@@ -1,17 +1,40 @@
 # Ufuq
 
-Shared data models for the Bahrain Polytechnic opportunity and CLP app.
+Bahrain Polytechnic opportunity and CLP app. This foundation includes a SwiftUI iOS app and a shared Swift models package.
 
-## Start here
+## Run the app
 
-Read [the data contract](docs/DATA_MODEL.md) before building a feature. The models live in `Sources/UfuqModels`, grouped into identity/media, opportunities/applications, projects/progress, and engagement.
+1. Open `Ufuq.xcodeproj` in Xcode 26.6 or later.
+2. Select the **Ufuq** scheme and an iOS 26+ simulator.
+3. Run, then choose a demo role. No backend credentials are required.
 
-This repository currently contains a standalone Swift package, not an Xcode app. Add this folder as a local package dependency of the eventual app, select the UfuqModels library, and use `import UfuqModels`. The package supports iOS 17+ for portability; set the app deployment target to iOS 26+ as required by the supplied brief.
+For a physical device, select your own development team in Signing & Capabilities and use a unique bundle identifier if required. No team or provisioning profile is committed.
 
-Run `swift test` from this folder to validate the package. No Firebase or Cloudinary credentials are needed to compile it.
+Demo mode includes role-based tabs, a searchable opportunity list, opportunity details, and bookmarks shared across tabs. Bookmarks reset on role switch or relaunch. Remaining feature views are intentional placeholders. This is an app foundation based on the design document's palette, not a completed implementation of the Figma screens.
 
-## Team workflow
+## Project structure
 
-Create focused branches from the latest main, for example `feature/student-profile`, `feature/opportunity-posting`, or `feature/applications`. Keep screens and services in their feature folders when the app is added. Shared model changes should be reviewed and merged early so other branches can adopt them.
+- `Ufuq/App`: app entry point, demo session and role-based tabs.
+- `Ufuq/Shared`: adaptive theme, reusable cards, placeholder view and sample fixtures.
+- `Ufuq/Features`: independently editable feature folders.
+- `Sources/UfuqModels`: shared Codable records, enums and progress calculation.
+- `Tests/UfuqModelsTests`: shared-model tests.
+- `docs/DATA_MODEL.md`: collection names, relationships, lifecycle and access requirements.
+- `docs/CONTRIBUTING.md`: feature ownership and Git workflow.
 
-Firebase configuration, Firestore adapters/security rules, Cloudinary upload service, navigation and app UI are still to be implemented. Keep secrets out of Git; distribute local configuration separately.
+The Xcode app references the local UfuqModels package; do not copy its files into the app target. Xcode automatically includes files added under `Ufuq`, avoiding project-file edits for each new screen. The app targets iOS 26. The standalone models package supports iOS 17+ and macOS 14+ for portability and host-side tests.
+
+## Checks
+
+From this folder:
+
+```sh
+swift test
+xcodebuild -project Ufuq.xcodeproj -scheme Ufuq -configuration Debug \
+  -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath /tmp/ufuq-derived CODE_SIGNING_ALLOWED=NO build
+```
+
+## Backend status
+
+Firebase Authentication, Firestore adapters/security rules and Cloudinary uploads are not connected yet. Demo role selection is not authentication or authorization. Before connecting live data, implement the permissions and state transitions described in the data contract. Cloudinary secrets belong on a trusted backend. Local Firebase configuration is ignored by Git.
