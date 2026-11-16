@@ -11,6 +11,7 @@ struct StaffHomeView: View {
             }
             if role == .supervisor {
                 Section("Project tools") {
+                    NavigationLink("Meetings") { MeetingsView() }
                     NavigationLink("Manage opportunities") { PublishingView() }
                     NavigationLink("Project workspaces") { ProjectsView() }
                 }
@@ -19,6 +20,6 @@ struct StaffHomeView: View {
                     NavigationLink("Project workspaces") { ProjectsView() }
                 }
             }
-        }.scrollContentBackground(.hidden).background(UfuqTheme.background).navigationTitle("Home")
+        }.scrollContentBackground(.hidden).background(UfuqTheme.background).navigationTitle("Overview")
     }
 }

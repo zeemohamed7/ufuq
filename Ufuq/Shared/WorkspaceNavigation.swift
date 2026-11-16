@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Shared workspace header: brand on the left, notifications and profile on the right.
+/// Shared workspace header: brand on the left, notifications on the right; Profile lives in the bottom tabs.
 struct WorkspaceNavigation<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -27,16 +27,6 @@ struct WorkspaceNavigation<Content: View>: View {
                         }
                         .accessibilityLabel("Notifications")
 
-                        NavigationLink {
-                            ProfileView()
-                        } label: {
-                            Text("NA")
-                                .font(.subheadline.bold())
-                                .foregroundStyle(.white)
-                                .frame(width: 44, height: 44)
-                                .background(Color(red: 0.45, green: 0.29, blue: 0.81), in: Circle())
-                        }
-                        .accessibilityLabel("Profile")
                     }
                 }
         }

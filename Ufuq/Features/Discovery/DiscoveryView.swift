@@ -20,6 +20,13 @@ struct DiscoveryView: View {
         .searchable(text: $search, prompt: "Search opportunities")
         .scrollContentBackground(.hidden).background(UfuqTheme.background)
         .navigationTitle("Explore")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { SavedView() } label: {
+                    Label("Saved opportunities", systemImage: "bookmark")
+                }
+            }
+        }
     }
 }
 
