@@ -1,0 +1,251 @@
+import Foundation
+
+public enum ProjectStatus: String, Codable, Sendable { case active, completed, cancelled }
+public enum JourneyStage: String, Codable, CaseIterable, Sendable {
+    case launch, orbit, firstContact, checkpoint, alignment, finalOrbit, landing
+}
+public enum MilestoneStatus: String, Codable, Sendable {
+    case upcoming, inProgress, pendingReview, changesRequested, approved, notApplicable
+}
+public enum ReviewDecision: String, Codable, Sendable { case approved, changesRequested }
+
+public struct Project: Codable, Identifiable, Sendable {
+    public var id: String
+    public var opportunityID: String
+    public var title: String
+    public var studentIDs: [String]
+    public var supervisorIDs: [String]
+    public var industryPartnerIDs: [String]
+    public var coordinatorIDs: [String]
+    public var cohortID: String
+    public var journeyTemplateID: String
+    public var status: ProjectStatus
+    public var createdAt: Date
+    public var completedAt: Date?
+    public init(
+        id: String,
+        opportunityID: String,
+        title: String,
+        studentIDs: [String],
+        supervisorIDs: [String],
+        industryPartnerIDs: [String],
+        coordinatorIDs: [String],
+        cohortID: String,
+        journeyTemplateID: String,
+        status: ProjectStatus,
+        createdAt: Date,
+        completedAt: Date?
+    ) {
+        self.id = id
+        self.opportunityID = opportunityID
+        self.title = title
+        self.studentIDs = studentIDs
+        self.supervisorIDs = supervisorIDs
+        self.industryPartnerIDs = industryPartnerIDs
+        self.coordinatorIDs = coordinatorIDs
+        self.cohortID = cohortID
+        self.journeyTemplateID = journeyTemplateID
+        self.status = status
+        self.createdAt = createdAt
+        self.completedAt = completedAt
+    }
+}
+
+/// One accepted application creates one membership; several memberships may share a project.
+public struct ProjectMembership: Codable, Identifiable, Sendable {
+    public var id: String
+    public var projectID: String
+    public var applicationID: String
+    public var studentID: String
+    public var joinedAt: Date
+    public init(
+        id: String,
+        projectID: String,
+        applicationID: String,
+        studentID: String,
+        joinedAt: Date
+    ) {
+        self.id = id
+        self.projectID = projectID
+        self.applicationID = applicationID
+        self.studentID = studentID
+        self.joinedAt = joinedAt
+    }
+}
+
+public struct JourneyStageDefinition: Codable, Sendable {
+    public var stage: JourneyStage
+    public var instructions: String
+    public var requiredEvidence: [String]
+    public var daysAfterStart: Int
+    public var reviewerRole: UserRole
+    public init(
+        stage: JourneyStage,
+        instructions: String,
+        requiredEvidence: [String],
+        daysAfterStart: Int,
+        reviewerRole: UserRole
+    ) {
+        self.stage = stage
+        self.instructions = instructions
+        self.requiredEvidence = requiredEvidence
+        self.daysAfterStart = daysAfterStart
+        self.reviewerRole = reviewerRole
+    }
+}
+
+/// Published versions are immutable; projects reference a specific version document.
+public struct JourneyTemplate: Codable, Identifiable, Sendable {
+    public var id: String
+    public var cohortID: String
+    public var version: Int
+    public var stages: [JourneyStageDefinition]
+    public var publishedAt: Date?
+    public init(
+        id: String,
+        cohortID: String,
+        version: Int,
+        stages: [JourneyStageDefinition],
+        publishedAt: Date?
+    ) {
+        self.id = id
+        self.cohortID = cohortID
+        self.version = version
+        self.stages = stages
+        self.publishedAt = publishedAt
+    }
+}
+
+/// Milestones belong to an individual student within a project, even for group projects.
+public struct Milestone: Codable, Identifiable, Sendable {
+    public var id: String
+    public var projectID: String
+    public var studentID: String
+    public var stage: JourneyStage
+    public var instructions: String
+    public var requiredEvidence: [String]
+    public var dueAt: Date?
+    public var moodleURL: URL?
+    public var reviewerID: String
+    public var status: MilestoneStatus
+    public var exemptionReason: String?
+    public var approvedAt: Date?
+    public init(
+        id: String,
+        projectID: String,
+        studentID: String,
+        stage: JourneyStage,
+        instructions: String,
+        requiredEvidence: [String],
+        dueAt: Date?,
+        moodleURL: URL?,
+        reviewerID: String,
+        status: MilestoneStatus,
+        exemptionReason: String?,
+        approvedAt: Date?
+    ) {
+        self.id = id
+        self.projectID = projectID
+        self.studentID = studentID
+        self.stage = stage
+        self.instructions = instructions
+        self.requiredEvidence = requiredEvidence
+        self.dueAt = dueAt
+        self.moodleURL = moodleURL
+        self.reviewerID = reviewerID
+        self.status = status
+        self.exemptionReason = exemptionReason
+        self.approvedAt = approvedAt
+    }
+}
+
+/// Each submitted revision is a separate immutable document; drafts may be edited.
+public struct ProgressSubmission: Codable, Identifiable, Sendable {
+    public var id: String
+    public var projectID: String
+    public var milestoneID: String
+    public var studentID: String
+    public var version: Int
+    public var previousSubmissionID: String?
+    public var completedWork: String
+    public var nextAction: String
+    public var individualContribution: String
+    public var evidence: [DocumentReference]
+    public var images: [CloudinaryImage]
+    public var skillCluster: SkillCluster?
+    public var skillReflection: String?
+    public var submittedAt: Date?
+    public var createdAt: Date
+    public init(
+        id: String,
+        projectID: String,
+        milestoneID: String,
+        studentID: String,
+        version: Int,
+        previousSubmissionID: String?,
+        completedWork: String,
+        nextAction: String,
+        individualContribution: String,
+        evidence: [DocumentReference],
+        images: [CloudinaryImage],
+        skillCluster: SkillCluster?,
+        skillReflection: String?,
+        submittedAt: Date?,
+        createdAt: Date
+    ) {
+        self.id = id
+        self.projectID = projectID
+        self.milestoneID = milestoneID
+        self.studentID = studentID
+        self.version = version
+        self.previousSubmissionID = previousSubmissionID
+        self.completedWork = completedWork
+        self.nextAction = nextAction
+        self.individualContribution = individualContribution
+        self.evidence = evidence
+        self.images = images
+        self.skillCluster = skillCluster
+        self.skillReflection = skillReflection
+        self.submittedAt = submittedAt
+        self.createdAt = createdAt
+    }
+}
+
+public struct SubmissionReview: Codable, Identifiable, Sendable {
+    public var id: String
+    public var submissionID: String
+    public var reviewerID: String
+    public var decision: ReviewDecision
+    public var feedback: String
+    public var requestedChanges: [String]
+    public var verifiedSkills: [SkillCluster]
+    public var createdAt: Date
+    public init(
+        id: String,
+        submissionID: String,
+        reviewerID: String,
+        decision: ReviewDecision,
+        feedback: String,
+        requestedChanges: [String],
+        verifiedSkills: [SkillCluster],
+        createdAt: Date
+    ) {
+        self.id = id
+        self.submissionID = submissionID
+        self.reviewerID = reviewerID
+        self.decision = decision
+        self.feedback = feedback
+        self.requestedChanges = requestedChanges
+        self.verifiedSkills = verifiedSkills
+        self.createdAt = createdAt
+    }
+}
+
+public enum JourneyProgress {
+    /// Pass only one student's milestones for one project. Nil means no applicable stages.
+    public static func fraction(for milestones: [Milestone]) -> Double? {
+        let applicable = milestones.filter { $0.status != .notApplicable }
+        guard !applicable.isEmpty else { return nil }
+        return Double(applicable.filter { $0.status == .approved }.count) / Double(applicable.count)
+    }
+}

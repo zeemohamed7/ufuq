@@ -1,0 +1,9 @@
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+.env
+.env.*
+!.env.example
+GoogleService-Info.plist
