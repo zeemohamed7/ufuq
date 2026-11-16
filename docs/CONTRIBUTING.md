@@ -1,5 +1,7 @@
 # Working on Ufuq
 
+This guide is for teammates. Coding agents should also read the repository-root [AGENTS.md](../AGENTS.md); it points here for the shared workflow and ownership rules.
+
 Start each feature branch from the latest working `main`. Keep `main` runnable and merge through reviewed pull requests. Repository branch protection must be configured separately in GitHub.
 
 ```sh
