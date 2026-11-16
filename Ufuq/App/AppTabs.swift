@@ -10,17 +10,23 @@ struct AppTabs: View {
             case .student:
                 Tab("Home", systemImage: "house") { NavigationStack { HomeView() } }
                 Tab("Explore", systemImage: "safari") { NavigationStack { DiscoveryView() } }
-                Tab("Projects", systemImage: "folder") { NavigationStack { ProjectsView() } }
-                Tab("Saved", systemImage: "bookmark") { NavigationStack { SavedView() } }
+                Tab("Saved / alerts", systemImage: "bookmark") { NavigationStack { SavedView() } }
+                Tab("Journey", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { NavigationStack { ProjectsView() } }
             case .supervisor:
+                Tab("Home", systemImage: "house") { NavigationStack { StaffHomeView(role: .supervisor) } }
                 Tab("Students", systemImage: "person.2") { NavigationStack { SupervisionView() } }
-                Tab("Publishing", systemImage: "square.and.pencil") { NavigationStack { PublishingView() } }
-                Tab("Projects", systemImage: "folder") { NavigationStack { ProjectsView() } }
+                Tab("Reviews", systemImage: "checkmark.bubble") { NavigationStack { ReviewsView() } }
+                Tab("Meetings", systemImage: "calendar") { NavigationStack { MeetingsView() } }
             case .industryPartner:
-                Tab("Publishing", systemImage: "square.and.pencil") { NavigationStack { PublishingView() } }
+                Tab("Home", systemImage: "house") { NavigationStack { StaffHomeView(role: .industryPartner) } }
+                Tab("Listings", systemImage: "list.bullet.rectangle") { NavigationStack { PublishingView() } }
                 Tab("Applicants", systemImage: "person.2") { NavigationStack { ApplicationsView() } }
+                Tab("Alerts", systemImage: "bell") { NavigationStack { AlertsView() } }
             case .coordinator:
-                Tab("Overview", systemImage: "chart.bar") { NavigationStack { CoordinatorView() } }
+                Tab("Home", systemImage: "house") { NavigationStack { CoordinatorView() } }
+                Tab("Cohorts", systemImage: "person.3") { NavigationStack { CohortsView() } }
+                Tab("Structure", systemImage: "list.bullet.indent") { NavigationStack { StructureView() } }
+                Tab("Alerts", systemImage: "bell") { NavigationStack { AlertsView() } }
             case nil:
                 Tab("Welcome", systemImage: "house") { DemoWelcomeView() }
             }

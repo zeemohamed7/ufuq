@@ -36,3 +36,18 @@ Avoid vague messages such as “updates”, “done” or “fix stuff”. Keep 
 ## Before opening a pull request
 
 Build the Ufuq scheme, run model tests if contracts or business rules changed, and exercise your feature in the simulator. Explain the resulting behavior, validation and remaining limitations in the PR. Never commit secrets, personal signing files or real student records. Demo role selection must not be reused as live access control.
+
+## Navigation contract
+
+Keep these tabs in the documented order:
+
+| Role | Tabs |
+| --- | --- |
+| Student | Home, Explore, Saved / alerts, Journey, Profile |
+| Supervisor | Home, Students, Reviews, Meetings, Profile |
+| Industry partner | Home, Listings, Applicants, Alerts, Profile |
+| Coordinator | Home, Cohorts, Structure, Alerts, Profile |
+
+Saved / alerts contains Saved and Notifications segments. Supervisor publishing and project tools remain accessible from Home. Unimplemented destinations are placeholders, not working backend features.
+
+On a fresh app launch, the adaptive light/dark splash uses the supplied Figma logo and brand text. After two seconds (or Continue to demo), it opens the temporary role selector. Switching roles from Profile returns directly to the selector. The splash respects Reduce Motion; it does not represent a network loading state.
