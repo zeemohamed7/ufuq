@@ -43,11 +43,13 @@ Keep these tabs in the documented order:
 
 | Role | Tabs |
 | --- | --- |
-| Student | Home, Explore, Saved / alerts, Journey, Profile |
-| Supervisor | Home, Students, Reviews, Meetings, Profile |
-| Industry partner | Home, Listings, Applicants, Alerts, Profile |
-| Coordinator | Home, Cohorts, Structure, Alerts, Profile |
+| Student | Home, Explore, Saved / alerts, Journey |
+| Supervisor | Home, Students, Reviews, Meetings |
+| Industry partner | Home, Listings, Applicants, Alerts |
+| Coordinator | Home, Cohorts, Structure, Alerts |
 
 Saved / alerts contains Saved and Notifications segments. Supervisor publishing and project tools remain accessible from Home. Unimplemented destinations are placeholders, not working backend features.
 
 On a fresh app launch, the adaptive light/dark splash uses the supplied Figma logo and brand text. After two seconds (or Continue to demo), it opens the temporary role selector. Switching roles from Profile returns directly to the selector. The splash respects Reduce Motion; it does not represent a network loading state.
+
+Profile is accessed through the top-right avatar beside the notifications bell, rather than a bottom tab. The shared header displays the supplied Ufuq logo. The NA initials are demo content; live profile details will replace them when authentication is connected.
