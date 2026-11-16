@@ -5,6 +5,10 @@ struct UfuqApp: App {
     @State private var session = DemoSession()
     @State private var showingSplash = true
 
+    init() {
+        FirebaseBootstrap.configure()
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {

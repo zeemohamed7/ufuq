@@ -37,4 +37,4 @@ xcodebuild -project Ufuq.xcodeproj -scheme Ufuq -configuration Debug \
 
 ## Backend status
 
-Firebase Authentication, Firestore adapters/security rules and Cloudinary uploads are not connected yet. Demo role selection is not authentication or authorization. Before connecting live data, implement the permissions and state transitions described in the data contract. Cloudinary secrets belong on a trusted backend. Local Firebase configuration is ignored by Git.
+The Firebase SDKs, optional initialization and account service are prepared on the Firebase setup branch; see [Firebase setup](docs/FIREBASE_SETUP.md). The demo UI does not yet invoke live authentication or data services. Initial restrictive Firestore rules are present but are not deployed or emulator-tested. Cloudinary uploads are not connected yet. Demo role selection is not authentication or authorization. Before connecting live data, implement the permissions and state transitions described in the data contract. Cloudinary secrets belong on a trusted backend. Local Firebase configuration is ignored by Git.

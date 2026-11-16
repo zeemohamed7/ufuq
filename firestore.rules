@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Bootstrap slice only. Roles/status are provisioned by trusted staff.
+    match /users/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+    // Add feature access deliberately with emulator tests before deployment.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

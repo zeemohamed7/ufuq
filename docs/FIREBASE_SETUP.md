@@ -1,0 +1,48 @@
+# Firebase setup
+
+This branch adds FirebaseAuth and FirebaseFirestore SDKs, optional startup configuration and an account service. It does not yet replace the demo entry screen or connect feature screens to live data. No cloud project has been created or rules deployed.
+
+## Create the shared development project
+
+1. Open https://console.firebase.google.com/ and create a project for Ufuq. Analytics is optional and is not used by this app.
+2. Register an Apple app with the exact bundle identifier `bh.edu.polytechnic.ufuq`.
+3. Download `GoogleService-Info.plist` and place it at `Ufuq/GoogleService-Info.plist`. The synchronized Xcode app folder includes it as a resource. Keep the filename unchanged. It is ignored by Git; share it with teammates privately.
+4. Enable Authentication → Email/Password.
+5. Create the default Cloud Firestore database in production mode. Choose the region deliberately with the team before creating it.
+6. Review `firestore.rules` and test with the Firebase emulator before deploying. The initial policy allows a signed-in user to get only their own account record. All client writes and every other collection are denied. It is deliberately not the complete app policy.
+
+The app remains in demo mode without the plist. A present configuration with a mismatched bundle identifier is rejected without initializing Firebase. This configuration check is local; it does not verify network connectivity.
+
+## Provision a development account
+
+Create a test email/password user in Firebase Authentication. Copy its UID. Through the trusted Firebase Console, create `users/{UID}` with:
+
+| Field | Firestore type | Value |
+| --- | --- | --- |
+| id | string | Same Auth UID and document ID |
+| displayName | string | Test person's name |
+| email | string | Test account email |
+| roles | array of strings | One or more of student, supervisor, industryPartner, coordinator |
+| status | string | active |
+| createdAt | timestamp | Creation date |
+| updatedAt | timestamp | Last update date |
+
+The optional avatar field may be omitted. Do not store passwords in Firestore. Clients cannot provision or change their own roles. A missing, inactive or malformed account must not enter the live workspace.
+
+## App-side integration
+
+`FirebaseBootstrap.configure()` runs at app initialization. `FirebaseAccountService` provides signIn, restoreAccount and signOut. It reads account records from the server and decodes the existing `UserAccount` model. Failed account authorization signs the Firebase user out. The service is separate from DemoSession and is not yet invoked by the demo selector.
+
+Next implementation slice: create the real sign-in form and a separate authenticated session, handle loading/error states and trusted role selection, then inject live repositories into screens. Do not use arbitrary DemoSession role selection for live access or present sample records as backend results. Permissions must still be enforced by Firestore rules on every operation, even after the app has loaded a role.
+
+Pictures will use Cloudinary through a separate upload service. No Cloudinary secrets belong in the app. Private CV/evidence storage remains a separate decision.
+
+## Verification before live use
+
+- Build once without the plist and confirm demo launch.
+- Build with the real plist and verify sign-in for an active provisioned test account.
+- Verify wrong password, absent account record, suspended account and offline failures.
+- Test rules in the emulator: unauthenticated reads denied; own get allowed; other-user get denied; collection listing denied; all user writes denied; other collections denied.
+- Deploy only after those checks, using an explicit project ID. No deployment is performed by builds or by this repository.
+
+Reference: https://firebase.google.com/docs/ios/setup and https://firebase.google.com/docs/firestore/security/rules-conditions
