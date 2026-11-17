@@ -1,6 +1,6 @@
 # Firebase setup
 
-This branch adds FirebaseAuth and FirebaseFirestore SDKs, optional startup configuration and an account service. It does not yet replace the demo entry screen or connect feature screens to live data. No cloud project has been created or rules deployed.
+This branch adds FirebaseAuth and FirebaseFirestore SDKs, optional startup configuration and an account service. It does not yet replace the demo entry screen or connect feature screens to live data. Cloud project creation is a console setup step; no rules are deployed by the app or its builds.
 
 ## Create the shared development project
 
@@ -46,3 +46,23 @@ Pictures will use Cloudinary through a separate upload service. No Cloudinary se
 - Deploy only after those checks, using an explicit project ID. No deployment is performed by builds or by this repository.
 
 Reference: https://firebase.google.com/docs/ios/setup and https://firebase.google.com/docs/firestore/security/rules-conditions
+
+## Interactive connection check
+
+In a Debug build, the temporary role selector includes **Test Firebase connection**. Enter a development account directly in this sheet. The check signs in, reads the matching `users/{UID}` document from the server, validates its ID/status/roles, and signs out. It clears the entered password after the attempt. It does not write database records or open live feature screens. Configuration loaded is not itself proof of backend access.
+
+If Authentication succeeds but Firestore reports permission denied, production-mode rules may still be denying the read. The local rules file is not automatically deployed. Do not enable broad test-mode access to work around that error; deploy the reviewed, tested policy explicitly when authorized.
+
+## Run the local rules tests
+
+The test harness uses the official Firebase emulator with synthetic accounts under the non-live `demo-ufuq` project. It never points at the configured cloud project. Firebase CLI 14.27 is pinned here for the installed Java 17; the app's Apple SDK version is independent.
+
+```sh
+cd Tests/FirebaseRules
+npm ci
+npm test
+```
+
+Tests cover own-account reads, unauthenticated and other-user reads, account listing, role escalation, document creation/replacement/deletion, subcollections and default-denied collections. Keep the dependency lockfile committed. No credentials or cloud login are needed.
+
+Validation on 17 November 2026: simulator Debug build passed with local configuration bundled; app launched; all 10 local Firestore rules tests passed. A live successful sign-in/account read still requires a provisioned test account and appropriate deployed rules.

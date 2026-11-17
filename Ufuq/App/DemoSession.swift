@@ -24,6 +24,9 @@ extension UserRole {
 }
 
 struct DemoWelcomeView: View {
+    #if DEBUG
+    @State private var showingFirebaseCheck = false
+    #endif
     @Environment(DemoSession.self) private var session
     private let roles: [UserRole] = [.student, .supervisor, .industryPartner, .coordinator]
 
@@ -51,8 +54,15 @@ struct DemoWelcomeView: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    #if DEBUG
+                    Button("Test Firebase connection") { showingFirebaseCheck = true }
+                        .buttonStyle(.bordered)
+                    #endif
                 }.padding(24).foregroundStyle(UfuqTheme.ink)
             }.background(UfuqTheme.background)
+            #if DEBUG
+            .sheet(isPresented: $showingFirebaseCheck) { FirebaseCheckView() }
+            #endif
         }
     }
 }
