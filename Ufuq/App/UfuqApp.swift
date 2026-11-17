@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct UfuqApp: App {
     @State private var session = DemoSession()
+    @State private var authentication = AuthenticatedSession()
     @State private var showingSplash = true
 
     init() {
@@ -14,13 +15,14 @@ struct UfuqApp: App {
             Group {
                 if showingSplash {
                     SplashView { showingSplash = false }
-                } else if session.role != nil {
+                } else if authentication.role != nil || session.role != nil {
                     AppTabs()
                 } else {
-                    DemoWelcomeView()
+                    SignInView()
                 }
             }
             .environment(session)
+            .environment(authentication)
             .tint(UfuqTheme.accent)
         }
     }

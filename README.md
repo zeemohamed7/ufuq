@@ -6,7 +6,7 @@ Bahrain Polytechnic opportunity and CLP app. This foundation includes a SwiftUI 
 
 1. Open `Ufuq.xcodeproj` in Xcode 26.6 or later.
 2. Select the **Ufuq** scheme and an iOS 26+ simulator.
-3. Run, then choose a demo role. No backend credentials are required.
+3. Run, then sign in with an active provisioned Firebase account, or choose Explore demo instead and select a demo role. No backend credentials are required for demo mode.
 
 For a physical device, select your own development team in Signing & Capabilities and use a unique bundle identifier if required. No team or provisioning profile is committed.
 
@@ -37,4 +37,4 @@ xcodebuild -project Ufuq.xcodeproj -scheme Ufuq -configuration Debug \
 
 ## Backend status
 
-The Firebase SDKs, optional initialization and account service are prepared on the Firebase setup branch; see [Firebase setup](docs/FIREBASE_SETUP.md). A Debug-only connection-check sheet can test live authentication and the account read without entering demo screens. Initial restrictive Firestore rules passed 10 local emulator tests; they have not been deployed by this repository. Cloudinary uploads are not connected yet. Demo role selection is not authentication or authorization. Before connecting live data, implement the permissions and state transitions described in the data contract. Cloudinary secrets belong on a trusted backend. Local Firebase configuration is ignored by Git.
+The Firebase SDKs, optional initialization and account service are prepared on the Firebase setup branch; see [Firebase setup](docs/FIREBASE_SETUP.md). The sign-in screen verifies the account and opens its assigned role’s navigation. Profile displays real account details and supports sign-out. Live feature repositories are still placeholders; sample content stays in demo mode. A Debug-only connection-check sheet remains available from the demo selector. Initial restrictive Firestore rules passed 10 local emulator tests; they have not been deployed by this repository. Cloudinary uploads are not connected yet. Demo role selection is not authentication or authorization. Before connecting live data, implement the permissions and state transitions described in the data contract. Cloudinary secrets belong on a trusted backend. Local Firebase configuration is ignored by Git.

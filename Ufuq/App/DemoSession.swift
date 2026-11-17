@@ -28,6 +28,7 @@ struct DemoWelcomeView: View {
     @State private var showingFirebaseCheck = false
     #endif
     @Environment(DemoSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
     private let roles: [UserRole] = [.student, .supervisor, .industryPartner, .coordinator]
 
     var body: some View {
@@ -44,7 +45,7 @@ struct DemoWelcomeView: View {
                         Text("Explore with sample data. No account is required and changes are not saved after closing the app.")
                             .font(.subheadline).foregroundStyle(.secondary)
                         ForEach(roles, id: \.self) { role in
-                            Button { session.role = role } label: {
+                            Button { session.role = role; dismiss() } label: {
                                 HStack {
                                     Text("Explore as \(role.title.lowercased())")
                                     Spacer()

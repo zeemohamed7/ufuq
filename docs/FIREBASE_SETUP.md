@@ -66,3 +66,9 @@ npm test
 Tests cover own-account reads, unauthenticated and other-user reads, account listing, role escalation, document creation/replacement/deletion, subcollections and default-denied collections. Keep the dependency lockfile committed. No credentials or cloud login are needed.
 
 Validation on 17 November 2026: simulator Debug build passed with local configuration bundled; app launched; all 10 local Firestore rules tests passed. A live successful sign-in/account read still requires a provisioned test account and appropriate deployed rules.
+
+## Sign-in flow
+
+The launch screen now opens Sign in. An active, provisioned account opens the four tabs for its first assigned role. Profile shows the verified name/email, permits switching only among assigned roles, and signs out. This iteration deliberately asks for sign-in on each fresh app launch; automatic restoration is not enabled yet.
+
+Explore demo instead clears any persisted Firebase authentication session before offering demo roles. Demo data and bookmarks remain local. Live feature tabs currently show explicit placeholders; their repositories will be connected in later features. A Firebase account is not shown sample opportunity records as though they were live data.

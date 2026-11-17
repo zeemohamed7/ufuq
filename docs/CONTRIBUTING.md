@@ -52,6 +52,6 @@ Keep these tabs in the documented order:
 
 Saved / alerts contains Saved and Notifications segments. Supervisor publishing and project tools remain accessible from Home. Unimplemented destinations are placeholders, not working backend features.
 
-On a fresh app launch, the adaptive light/dark splash uses the supplied Figma logo and brand text. After two seconds (or Continue to demo), it opens the temporary role selector. Switching roles from Profile returns directly to the selector. The splash respects Reduce Motion; it does not represent a network loading state.
+On a fresh app launch, the adaptive light/dark splash uses the supplied Figma logo and brand text. After two seconds (or Continue to demo), it opens Sign in. Explore demo instead opens the temporary role selector. Demo Profile returns to Sign in. The splash respects Reduce Motion; it does not represent a network loading state.
 
 The four tabs per role follow the Figma screenshots supplied on 17 November 2026, superseding the older document. Profile is a bottom tab, with no duplicate header avatar. Notifications remain in the header; saved opportunities are accessible from Explore, and supervisor meetings from Overview. Use semantic SF Symbols for each destination.
