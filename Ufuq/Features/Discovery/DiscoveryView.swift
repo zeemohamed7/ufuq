@@ -9,11 +9,7 @@ struct DiscoveryView: View {
     var body: some View {
         List(results) { opportunity in
             NavigationLink { OpportunityDetailView(opportunity: opportunity) } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(opportunity.title).font(.headline)
-                    Text(opportunity.organizationName).foregroundStyle(.secondary)
-                    Label(opportunity.location, systemImage: "mappin.and.ellipse").font(.caption)
-                }.padding(.vertical, 8)
+                OpportunityRow(opportunity: opportunity)
             }.listRowBackground(UfuqTheme.surface)
         }
         .overlay { if results.isEmpty { ContentUnavailableView.search(text: search) } }
@@ -51,7 +47,7 @@ struct OpportunityDetailView: View {
                     else { session.savedOpportunityIDs.insert(opportunity.id) }
                 } label: {
                     Label(isSaved ? "Remove from saved" : "Save opportunity", systemImage: isSaved ? "bookmark.fill" : "bookmark")
-                        .frame(maxWidth: .infinity).padding(8)
+                        .frame(maxWidth: .infinity)
                 }.buttonStyle(UfuqPrimaryButtonStyle())
                 .accessibilityValue(isSaved ? "Saved" : "Not saved")
                 NavigationLink("View applications") { ApplicationsView() }
