@@ -34,11 +34,11 @@ struct DemoWelcomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    Image(systemName: "sparkles").font(.system(size: 48)).foregroundStyle(UfuqTheme.accent)
+                VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+                    Image("UfuqLogo").resizable().scaledToFit().frame(width: 120, height: 80).accessibilityHidden(true)
                     Text("UFUQ / أفق").font(.largeTitle.bold())
-                    Text("Your next horizon.").font(.title2)
-                    Text("Discover opportunities. Build experience. See how far you’ve come.")
+                    Text("Choose a demo role").font(.title2.bold())
+                    Text("Preview the workspace for each role.")
                         .foregroundStyle(.secondary)
                     UfuqCard {
                         Label("Prototype demo", systemImage: "play.circle").font(.headline)
@@ -50,7 +50,7 @@ struct DemoWelcomeView: View {
                                     Text("Explore as \(role.title.lowercased())")
                                     Spacer()
                                     Image(systemName: "arrow.right")
-                                }.padding(.vertical, 10).contentShape(Rectangle())
+                                }.frame(minHeight: 44).padding(.vertical, UfuqTheme.compactSpacing).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }
@@ -59,7 +59,7 @@ struct DemoWelcomeView: View {
                     Button("Test Firebase connection") { showingFirebaseCheck = true }
                         .buttonStyle(.bordered)
                     #endif
-                }.padding(24).foregroundStyle(UfuqTheme.ink)
+                }.padding(UfuqTheme.spacing).foregroundStyle(UfuqTheme.ink)
             }.background(UfuqTheme.background)
             #if DEBUG
             .sheet(isPresented: $showingFirebaseCheck) { FirebaseCheckView() }

@@ -27,7 +27,7 @@ struct SplashView: View {
                 Text("Your next horizon.").font(.title3).foregroundStyle(.secondary)
                 Spacer()
                 Text("BAHRAIN POLYTECHNIC").font(.caption.weight(.medium)).tracking(3)
-                Button("Continue to demo", action: onContinue)
+                Button("Continue to sign in", action: onContinue)
                     .buttonStyle(.bordered).controlSize(.large)
                     .padding(.top, 12)
             }.padding(28).foregroundStyle(UfuqTheme.ink)

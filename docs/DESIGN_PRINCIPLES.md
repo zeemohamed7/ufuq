@@ -108,3 +108,7 @@ Derived from V4 and V5. Values are starting points, not mandatory settings for e
 - Build and exercise the changed flow as required by `AGENTS.md`. Report exactly what was checked; compilation alone does not establish Figma fidelity.
 
 Related: [Video evidence](DESIGN_VIDEO_NOTES.md), [Contribution guide](CONTRIBUTING.md), [Data model](DATA_MODEL.md), [Agent instructions](../AGENTS.md).
+
+## Shared implementation tokens
+
+`UfuqTheme.action` is the accessible functional purple (darker in light mode, lighter in dark mode); `accent` remains decorative brand colour. `onAction` defines primary-button foregrounds. Use `UfuqPrimaryButtonStyle` for the main screen action and native secondary controls for supporting actions. Shared spacing is 8/12/20 pt; card radius is 24 pt and standalone control radius is 12 pt. Concentric insets still determine nested geometry. `WorkspaceRow` groups related destinations without a card around each item.
