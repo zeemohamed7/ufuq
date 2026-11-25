@@ -9,11 +9,11 @@ struct DiscoveryView: View {
     var body: some View {
         List(results) { opportunity in
             NavigationLink { OpportunityDetailView(opportunity: opportunity) } label: {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                     Text(opportunity.title).font(.headline)
                     Text(opportunity.organizationName).foregroundStyle(.secondary)
                     Label(opportunity.location, systemImage: "mappin.and.ellipse").font(.caption)
-                }.padding(.vertical, 8)
+                }.padding(.vertical, UfuqTheme.compactSpacing)
             }.listRowBackground(UfuqTheme.surface)
         }
         .overlay { if results.isEmpty { ContentUnavailableView.search(text: search) } }
@@ -55,7 +55,7 @@ struct OpportunityDetailView: View {
                     else { session.savedOpportunityIDs.insert(opportunity.id) }
                 } label: {
                     Label(isSaved ? "Remove from saved" : "Save opportunity", systemImage: isSaved ? "bookmark.fill" : "bookmark")
-                        .frame(maxWidth: .infinity).padding(8)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }.buttonStyle(.bordered)
                 .accessibilityValue(isSaved ? "Saved" : "Not saved")
                 if session.role == .student {

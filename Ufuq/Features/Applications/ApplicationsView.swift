@@ -32,13 +32,13 @@ struct ApplicationsView: View {
                         NavigationLink {
                             ApplicationDraftView(opportunity: opportunity)
                         } label: {
-                            VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                                 Text(opportunity.title).font(.headline)
                                 Text(opportunity.organizationName).foregroundStyle(.secondary)
                                 Label(application.status == .draft ? "Continue draft" : "Submitted",
                                       systemImage: application.status == .draft ? "square.and.pencil" : "checkmark.circle")
                                 Text(application.updatedAt, style: .date).font(.caption).foregroundStyle(.secondary)
-                            }.padding(.vertical, 8)
+                            }.padding(.vertical, UfuqTheme.compactSpacing)
                         }.listRowBackground(UfuqTheme.surface)
                     }
                 }

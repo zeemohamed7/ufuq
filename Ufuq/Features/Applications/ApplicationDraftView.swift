@@ -31,7 +31,7 @@ struct ApplicationDraftView: View {
                         Text("Your demo application is now in My applications.")
                         if let date = application?.submittedAt { Text(date, style: .date).foregroundStyle(.secondary) }
                     }
-                    Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
+                    Button("Done") { dismiss() }.buttonStyle(UfuqPrimaryButtonStyle())
                 } else if reviewing {
                     review
                 } else {
@@ -39,7 +39,7 @@ struct ApplicationDraftView: View {
                 }
                 Text("Demo mode · Drafts and submissions reset when you leave demo mode or close the app.")
                     .font(.footnote).foregroundStyle(.secondary)
-            }.padding(UfuqTheme.spacing)
+            }.padding(UfuqTheme.spacing).foregroundStyle(UfuqTheme.ink)
         }
         .background(UfuqTheme.background)
         .navigationTitle(submitted ? "Submitted" : reviewing ? "Review application" : "Application form")
@@ -74,16 +74,19 @@ struct ApplicationDraftView: View {
                 Text("Motivation (required)").font(.headline)
                 TextField("Why are you interested in this opportunity?", text: $motivation, axis: .vertical)
                     .lineLimit(4...10).textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Motivation, required")
                 Text("Relevant experience (optional)").font(.headline)
                 TextField("Describe relevant projects, skills, or experience", text: $experience, axis: .vertical)
                     .lineLimit(4...10).textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Relevant experience, optional")
             }
             Button("Review application") {
                 saveDraft()
                 consent = false
                 reviewing = true
-            }.buttonStyle(.borderedProminent).disabled(!canReview)
-            Button("Save draft") { saveDraft(); saved = true }.buttonStyle(.bordered)
+            }.buttonStyle(UfuqPrimaryButtonStyle()).disabled(!canReview)
+            Button("Save draft") { saveDraft(); saved = true }
+                .buttonStyle(.bordered).frame(minHeight: 44)
         }
     }
 
@@ -107,8 +110,9 @@ struct ApplicationDraftView: View {
             Toggle("I consent to sharing this profile, selected CV, and application with the opportunity publisher.", isOn: $consent)
             Button("Submit demo application") {
                 submissionFailed = !session.applications.submit(opportunity: opportunity, consent: consent)
-            }.buttonStyle(.borderedProminent).disabled(!consent)
-            Button("Edit application") { reviewing = false }.buttonStyle(.bordered)
+            }.buttonStyle(UfuqPrimaryButtonStyle()).disabled(!consent)
+            Button("Edit application") { reviewing = false }
+                .buttonStyle(.bordered).frame(minHeight: 44)
         }
     }
 

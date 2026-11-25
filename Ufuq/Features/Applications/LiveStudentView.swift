@@ -15,7 +15,9 @@ struct LiveStudentView: View {
             if store.busy { ProgressView("Loading…") }
             if let error = store.error {
                 Section {
-                    Text(error).foregroundStyle(.red)
+                    Label("Unable to load your workspace", systemImage: "exclamationmark.triangle")
+                        .font(.headline)
+                    Text(error).foregroundStyle(.secondary)
                     Button("Retry") { Task { await store.load() } }
                 }
             } else if explore {
@@ -28,19 +30,15 @@ struct LiveStudentView: View {
                     NavigationLink {
                         LiveApplicationForm(store: store, opportunity: opportunity)
                     } label: {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                             Text(opportunity.title).font(.headline)
-                            Text(opportunity.organizationName)
-                            Text(opportunity.location).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
+                            Text(opportunity.organizationName).foregroundStyle(.secondary)
+                            Label(opportunity.location, systemImage: "mappin.and.ellipse")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }.padding(.vertical, UfuqTheme.compactSpacing)
+                    }.buttonStyle(.plain).listRowBackground(UfuqTheme.surface)
                 }
             } else {
-                Section {
-                    NavigationLink("Explore opportunities") {
-                        LiveStudentView(account: store.account, explore: true)
-                    }
-                }
                 Section("My applications") {
                     if !store.busy && store.applications.isEmpty {
                         Text("Your saved drafts and applications will appear here.").foregroundStyle(.secondary)
@@ -50,19 +48,26 @@ struct LiveStudentView: View {
                             NavigationLink {
                                 LiveApplicationForm(store: store, opportunity: opportunity)
                             } label: {
-                                VStack(alignment: .leading, spacing: 6) {
+                                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                                     Text(opportunity.title).font(.headline)
-                                    Text(application.status.rawValue.capitalized).foregroundStyle(.secondary)
+                                    Text(application.status.applicationTitle).foregroundStyle(.secondary)
                                 }
                             }
                         } else {
                             VStack(alignment: .leading) {
                                 Text("Opportunity unavailable")
-                                Text(application.status.rawValue.capitalized).foregroundStyle(.secondary)
+                                Text(application.status.applicationTitle).foregroundStyle(.secondary)
                             }
                         }
                     }
-                }
+                }.listRowBackground(UfuqTheme.surface)
+                Section {
+                    NavigationLink {
+                        LiveStudentView(account: store.account, explore: true)
+                    } label: {
+                        Label("Explore opportunities", systemImage: "safari")
+                    }.buttonStyle(UfuqPrimaryButtonStyle())
+                }.listRowBackground(Color.clear)
             }
         }
         .navigationTitle(explore ? "Explore" : "Home")
@@ -109,7 +114,10 @@ private struct LiveApplicationForm: View {
                     Text(store.account.displayName)
                     if let profile = store.profile {
                         Text(profile.programme)
-                        Text(profile.skills.map { $0.rawValue }.joined(separator: ", "))
+                        if !profile.skills.isEmpty {
+                            Text(profile.skills.map(\.applicationTitle).joined(separator: ", "))
+                                .foregroundStyle(.secondary)
+                        }
                         if let cv = profile.cv {
                             Toggle("Share \(cv.fileName)", isOn: $includeCV).disabled(reviewing)
                         } else {
@@ -124,25 +132,32 @@ private struct LiveApplicationForm: View {
                         Text(motivation)
                         if !experience.isEmpty { Text(experience) }
                     } else {
-                        TextField("Motivation (required)", text: $motivation, axis: .vertical).lineLimit(4...10)
-                        TextField("Relevant experience (optional)", text: $experience, axis: .vertical).lineLimit(4...10)
+                        Text("Motivation (required)").font(.headline)
+                        TextField("Why are you interested?", text: $motivation, axis: .vertical)
+                            .lineLimit(4...10).accessibilityLabel("Motivation, required")
+                        Text("Relevant experience (optional)").font(.headline)
+                        TextField("Describe relevant projects or skills", text: $experience, axis: .vertical)
+                            .lineLimit(4...10).accessibilityLabel("Relevant experience, optional")
                     }
                 }
                 if reviewing {
                     Section {
                         Toggle("I consent to sharing the profile, selected CV and application shown above with this publisher.", isOn: $consent)
-                        Button("Submit application") { persist(submit: true) }.disabled(!consent || !canSubmit)
-                        Button("Edit application") { reviewing = false; consent = false }
+                        Button("Submit application") { persist(submit: true) }
+                            .buttonStyle(UfuqPrimaryButtonStyle()).disabled(!consent || !canSubmit)
+                        Button("Edit application") { reviewing = false; consent = false }.frame(minHeight: 44)
                     }
                 } else {
                     Section {
-                        Button("Review application") { reviewing = true; consent = false }.disabled(!canSubmit)
-                        Button("Save draft") { persist(submit: false) }.disabled(store.profile == nil)
+                        Button("Review application") { reviewing = true; consent = false }
+                            .buttonStyle(UfuqPrimaryButtonStyle()).disabled(!canSubmit)
+                        Button("Save draft") { persist(submit: false) }
+                            .frame(minHeight: 44).disabled(store.profile == nil)
                     }
                 }
             } else if let application = original {
                 Section("Application") {
-                    Text(application.status.rawValue.capitalized).font(.headline)
+                    Text(application.status.applicationTitle).font(.headline)
                     Text(application.motivation)
                     if !application.relevantExperience.isEmpty { Text(application.relevantExperience) }
                     if let snapshot = application.snapshot {
@@ -153,8 +168,10 @@ private struct LiveApplicationForm: View {
                     if let date = application.submittedAt { Text("Submitted \(date.formatted())") }
                 }
             }
-            if saving { ProgressView("Saving…") }
+            if saving { ProgressView("Saving…").accessibilityLabel("Saving application") }
         }
+        .scrollContentBackground(.hidden).background(UfuqTheme.background)
+        .foregroundStyle(UfuqTheme.ink)
         .disabled(saving)
         .navigationTitle(reviewing && editable ? "Review application" : "Application")
         .navigationBarTitleDisplayMode(.inline)
