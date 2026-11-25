@@ -5,6 +5,8 @@
 - Read `README.md` for setup, `docs/CONTRIBUTING.md` for ownership and workflow, and `docs/DATA_MODEL.md` before changing data contracts.
 - This is a SwiftUI iOS 26+ app with a local `UfuqModels` Swift package. Open `Ufuq.xcodeproj`, not just `Package.swift`.
 
+- Before UI work, read `docs/DESIGN_PRINCIPLES.md`. Follow its confirmed project rules; the linked Instagram lessons are pending verification and must not be invented or presented as reviewed.
+
 ## Scope and implementation
 
 - Work on a focused `feature/...` branch unless the user explicitly requests another branch. Preserve unrelated local changes.
