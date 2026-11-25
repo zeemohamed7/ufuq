@@ -40,7 +40,8 @@ struct OpportunityDetailView: View {
     private var isSaved: Bool { session.savedOpportunityIDs.contains(opportunity.id) }
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+                Text("Demo opportunity").font(.subheadline).foregroundStyle(.secondary)
                 Text(opportunity.title).font(.largeTitle.bold())
                 Text(opportunity.organizationName).foregroundStyle(.secondary)
                 UfuqCard {
@@ -56,15 +57,16 @@ struct OpportunityDetailView: View {
                     Label(isSaved ? "Remove from saved" : "Save opportunity", systemImage: isSaved ? "bookmark.fill" : "bookmark")
                         .frame(maxWidth: .infinity).padding(8)
                 }.buttonStyle(.bordered)
+                .accessibilityValue(isSaved ? "Saved" : "Not saved")
                 if session.role == .student {
                     NavigationLink {
                         ApplicationDraftView(opportunity: opportunity)
                     } label: {
-                        Text(applicationAction).frame(maxWidth: .infinity).padding(8)
-                    }.buttonStyle(.borderedProminent)
+                        Text(applicationAction)
+                    }.buttonStyle(UfuqPrimaryButtonStyle())
                     NavigationLink("My applications") { ApplicationsView() }
                 }
-            }.padding(20)
+            }.padding(UfuqTheme.spacing)
         }.background(UfuqTheme.background).navigationTitle("Opportunity").navigationBarTitleDisplayMode(.inline)
     }
 }

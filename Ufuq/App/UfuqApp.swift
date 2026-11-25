@@ -23,7 +23,7 @@ struct UfuqApp: App {
             }
             .environment(session)
             .environment(authentication)
-            .tint(UfuqTheme.accent)
+            .tint(UfuqTheme.action)
         }
     }
 }
