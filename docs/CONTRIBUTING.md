@@ -10,7 +10,7 @@ git pull --ff-only
 git switch -c feature/opportunity-posting
 ```
 
-Before UI work, read [Design principles](DESIGN_PRINCIPLES.md). Its current project conventions are confirmed; the six requested video references are explicitly pending review.
+Before UI work, read [Design principles](DESIGN_PRINCIPLES.md). It combines our approved project conventions with reviewed lessons from six supplied design videos. Source transcripts and visual observations are in [Video notes](DESIGN_VIDEO_NOTES.md).
 
 ## Ownership
 
