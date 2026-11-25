@@ -72,3 +72,25 @@ Validation on 17 November 2026: simulator Debug build passed with local configur
 The launch screen now opens Sign in. An active, provisioned account opens the four tabs for its first assigned role. Profile shows the verified name/email, permits switching only among assigned roles, and signs out. This iteration deliberately asks for sign-in on each fresh app launch; automatic restoration is not enabled yet.
 
 Explore demo instead clears any persisted Firebase authentication session before offering demo roles. Demo data and bookmarks remain local. Live feature tabs currently show explicit placeholders; their repositories will be connected in later features. A Firebase account is not shown sample opportunity records as though they were live data.
+
+
+## Live student applications
+
+Signed-in students now use Firestore opportunities and applications from Home and Explore.
+Provision complete records matching `Opportunity` and `StudentProfile` in
+`Sources/UfuqModels`. IDs must match their document IDs. A student profile lives at
+`studentProfiles/{AuthUID}`. The account must be active and have the student role.
+A profile CV is a private `DocumentReference`, with an immutable storage object/version.
+This feature shares that metadata in the submission snapshot. CV upload and download
+remain the Profile/storage integration's responsibility.
+
+After running the emulator tests, deploy the reviewed rules explicitly to the intended
+project with separate authorization. The app reports permission errors until the project
+permits the new reads and writes. The local rules deny client profile provisioning,
+publisher decisions and post-submission student edits.
+
+New applications use `{studentUID}__{opportunityID}` document IDs. Before deploying
+against existing application data, reconcile duplicates and migrate older auto-ID
+applications and their dependent references with a trusted migration. Test sign-in with
+two provisioned student accounts, save/relaunch/resume, required-CV submission, offline
+errors and denied cross-account access. Local emulator tests use synthetic accounts.

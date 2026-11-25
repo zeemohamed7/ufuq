@@ -1,12 +1,67 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Bootstrap slice only. Roles/status are provisioned by trusted staff.
+    function student() {
+      return request.auth != null
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+        && 'student' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles;
+    }
     match /users/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
       allow list, create, update, delete: if false;
     }
-    // Add feature access deliberately with emulator tests before deployment.
+    match /studentProfiles/{uid} {
+      allow get: if student() && uid == request.auth.uid;
+    }
+    match /opportunities/{id} {
+      allow read: if student() && resource.data.status in ['published', 'closed'];
+    }
+    match /applications/{id} {
+      function validSnapshot(data) {
+        let profile = get(/databases/$(database)/documents/studentProfiles/$(request.auth.uid)).data;
+        let account = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+        let snapshot = data.snapshot;
+        return snapshot.keys().hasAll(['displayName', 'programme', 'skills'])
+          && snapshot.keys().hasOnly(['displayName', 'programme', 'skills', 'cv'])
+          && snapshot.displayName == account.displayName
+          && snapshot.programme == profile.programme
+          && snapshot.skills == profile.skills
+          && (snapshot.get('cv', null) == null || snapshot.cv == profile.get('cv', null));
+      }
+      function validWrite() {
+        let data = request.resource.data;
+        let opportunity = get(/databases/$(database)/documents/opportunities/$(data.opportunityID)).data;
+        return data.keys().hasAll(['id', 'studentID', 'opportunityID', 'snapshot', 'motivation',
+                                   'relevantExperience', 'status', 'createdAt', 'updatedAt'])
+          && data.keys().hasOnly(['id', 'studentID', 'opportunityID', 'snapshot', 'motivation',
+                                  'relevantExperience', 'status', 'createdAt', 'updatedAt',
+                                  'submittedAt', 'consentedAt'])
+          && data.id == id && data.studentID == request.auth.uid
+          && data.opportunityID is string
+          && data.motivation is string && data.motivation.size() <= 10000
+          && data.relevantExperience is string && data.relevantExperience.size() <= 10000
+          && data.updatedAt == request.time
+          && validSnapshot(data)
+          && (data.status == 'draft'
+            ? data.get('submittedAt', null) == null && data.get('consentedAt', null) == null
+            : data.status == 'submitted'
+              && opportunity.status == 'published'
+              && (opportunity.get('applicationDeadline', null) == null || opportunity.applicationDeadline > request.time)
+              && data.motivation.matches('(?s).*[^\\s].*')
+              && (!opportunity.cvRequired || data.snapshot.get('cv', null) != null)
+              && data.submittedAt == request.time && data.consentedAt == request.time);
+      }
+      allow get: if student() && (!exists(/databases/$(database)/documents/applications/$(id))
+        || resource.data.studentID == request.auth.uid);
+      allow list: if student() && resource.data.studentID == request.auth.uid;
+      // A deterministic ID serializes concurrent first saves for one student/listing pair.
+      allow create: if student() && id == request.auth.uid + '__' + request.resource.data.opportunityID
+        && request.resource.data.createdAt == request.time && validWrite();
+      allow update: if student() && resource.data.studentID == request.auth.uid
+        && resource.data.status == 'draft'
+        && request.resource.data.opportunityID == resource.data.opportunityID
+        && request.resource.data.createdAt == resource.data.createdAt && validWrite();
+    }
     match /{document=**} {
       allow read, write: if false;
     }

@@ -36,7 +36,10 @@ struct AppTabs: View {
     @ViewBuilder
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         WorkspaceNavigation {
-            if authentication.account != nil && title != "Profile" {
+            if let account = authentication.account, authentication.role == .student,
+               title == "Home" || title == "Explore" {
+                LiveStudentView(account: account, explore: title == "Explore").id(account.id)
+            } else if authentication.account != nil && title != "Profile" {
                 FeaturePlaceholder(title: title, symbol: "rectangle.stack",
                     message: "You’re signed in. Live data for this feature will be connected next. Use demo mode to explore sample content.")
             } else {

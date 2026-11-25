@@ -33,6 +33,10 @@ struct DiscoveryView: View {
 struct OpportunityDetailView: View {
     @Environment(DemoSession.self) private var session
     let opportunity: Opportunity
+    private var applicationAction: String {
+        guard let application = session.applications.application(for: opportunity.id) else { return "Apply" }
+        return application.status == .draft ? "Continue draft" : "View application"
+    }
     private var isSaved: Bool { session.savedOpportunityIDs.contains(opportunity.id) }
     var body: some View {
         ScrollView {
@@ -52,9 +56,14 @@ struct OpportunityDetailView: View {
                     Label(isSaved ? "Remove from saved" : "Save opportunity", systemImage: isSaved ? "bookmark.fill" : "bookmark")
                         .frame(maxWidth: .infinity).padding(8)
                 }.buttonStyle(.bordered)
-                NavigationLink("View applications") { ApplicationsView() }
-                Text("Demo listing. Application submission will be added in the applications feature.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                if session.role == .student {
+                    NavigationLink {
+                        ApplicationDraftView(opportunity: opportunity)
+                    } label: {
+                        Text(applicationAction).frame(maxWidth: .infinity).padding(8)
+                    }.buttonStyle(.borderedProminent)
+                    NavigationLink("My applications") { ApplicationsView() }
+                }
             }.padding(20)
         }.background(UfuqTheme.background).navigationTitle("Opportunity").navigationBarTitleDisplayMode(.inline)
     }

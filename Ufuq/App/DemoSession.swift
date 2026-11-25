@@ -3,7 +3,15 @@ import UfuqModels
 
 @Observable
 final class DemoSession {
-    var role: UserRole?
+    var applications = DemoApplications()
+    var role: UserRole? {
+        didSet {
+            if role != oldValue {
+                applications = DemoApplications()
+                savedOpportunityIDs = []
+            }
+        }
+    }
     var savedOpportunityIDs: Set<String> = []
 
     func signOut() {
