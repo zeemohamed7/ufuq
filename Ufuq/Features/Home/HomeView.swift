@@ -4,22 +4,27 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                Text("YOUR NEXT HORIZON").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text("Make room for\nyour next chapter.").font(.largeTitle.bold())
-                UfuqCard {
-                    Label("Your journey starts here", systemImage: "sparkles").font(.headline)
-                    Text("Explore an opportunity, prepare your profile, and take the first step.")
-                    NavigationLink("Browse opportunities") { DiscoveryView() }
-                }
-                Text("Your workspace").font(.title2.bold())
-                NavigationLink { ApplicationsView() } label: {
-                    UfuqCard { Label("My applications", systemImage: "doc.text"); Text("Keep track of your next steps.").font(.subheadline) }
-                }.buttonStyle(.plain)
-                NavigationLink { AchievementsView() } label: {
-                    UfuqCard { Label("Your horizon", systemImage: "star"); Text("Growth through meaningful experience.").font(.subheadline) }
-                }.buttonStyle(.plain)
-                Text("Sample content · Demo mode").font(.caption).foregroundStyle(.secondary)
-            }.padding(UfuqTheme.spacing)
+                Text("Demo workspace").font(.subheadline).foregroundStyle(.secondary)
+                Text("Find your next opportunity").font(.largeTitle.bold())
+                Text("Explore placements and projects that match your interests.")
+                    .foregroundStyle(.secondary)
+                NavigationLink { DiscoveryView() } label: {
+                    Label("Browse opportunities", systemImage: "safari")
+                }.buttonStyle(UfuqPrimaryButtonStyle())
+
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Your workspace").font(.title2.bold()).padding(.bottom, UfuqTheme.compactSpacing)
+                    NavigationLink { ApplicationsView() } label: {
+                        WorkspaceRow(title: "My applications", subtitle: "Track applications and next steps.", symbol: "doc.text")
+                    }.buttonStyle(.plain)
+                    Divider()
+                    NavigationLink { AchievementsView() } label: {
+                        WorkspaceRow(title: "Achievements", subtitle: "See milestones in your development.", symbol: "star")
+                    }.buttonStyle(.plain)
+                }.padding(.top, UfuqTheme.contentSpacing)
+                Text("Sample content. Demo changes are not saved to your account.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }.padding(UfuqTheme.spacing).foregroundStyle(UfuqTheme.ink)
         }.background(UfuqTheme.background).navigationTitle("Home")
     }
 }

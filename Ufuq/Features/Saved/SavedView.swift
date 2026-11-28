@@ -1,10 +1,16 @@
 import SwiftUI
+import UfuqModels
 
 struct SavedView: View {
     @Environment(DemoSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
     @State private var section: Section = .saved
     private enum Section: String, CaseIterable {
         case saved = "Saved", notifications = "Notifications"
+    }
+
+    private var opportunities: [Opportunity] {
+        SampleData.opportunities.filter { session.savedOpportunityIDs.contains($0.id) }
     }
 
     var body: some View {
@@ -13,22 +19,25 @@ struct SavedView: View {
                 ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
-            .padding()
+            .padding(UfuqTheme.spacing)
 
             if section == .notifications {
-                ContentUnavailableView("Notifications", systemImage: "bell",
-                    description: Text("Deadline reminders, status changes and feedback will appear here."))
-            } else {
-                List {
-                    ForEach(SampleData.opportunities.filter { session.savedOpportunityIDs.contains($0.id) }) { opportunity in
-                        NavigationLink(opportunity.title) { OpportunityDetailView(opportunity: opportunity) }
-                    }
+                ContentUnavailableView("Notifications are being prepared", systemImage: "bell",
+                    description: Text("Deadline reminders, status changes and feedback will appear here when connected."))
+            } else if opportunities.isEmpty {
+                ContentUnavailableView {
+                    Label("No saved opportunities", systemImage: "bookmark")
+                } description: {
+                    Text("Save an opportunity from Explore to find it here.")
+                } actions: {
+                    Button("Return to Explore") { dismiss() }
+                        .buttonStyle(.bordered).frame(minHeight: 44)
                 }
-                .overlay {
-                    if session.savedOpportunityIDs.isEmpty {
-                        ContentUnavailableView("Your shortlist starts here", systemImage: "bookmark",
-                            description: Text("Save opportunities from Explore to see them here."))
-                    }
+            } else {
+                List(opportunities) { opportunity in
+                    NavigationLink { OpportunityDetailView(opportunity: opportunity) } label: {
+                        OpportunityRow(opportunity: opportunity)
+                    }.listRowBackground(UfuqTheme.surface)
                 }
                 .scrollContentBackground(.hidden)
             }

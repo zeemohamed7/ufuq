@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Light/dark launch presentation; the temporary role selector follows it.
+/// Adaptive launch presentation before sign-in.
 struct SplashView: View {
     let onContinue: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,7 +19,7 @@ struct SplashView: View {
                     .frame(width: geometry.size.width * 1.5, height: 240)
                     .position(x: geometry.size.width / 2, y: geometry.size.height * 0.87)
             }.clipped().accessibilityHidden(true)
-            VStack(spacing: 20) {
+            VStack(spacing: UfuqTheme.spacing) {
                 Spacer()
                 Image("UfuqLogo").resizable().scaledToFit()
                     .frame(maxWidth: 240, maxHeight: 160).accessibilityHidden(true)
@@ -27,10 +27,10 @@ struct SplashView: View {
                 Text("Your next horizon.").font(.title3).foregroundStyle(.secondary)
                 Spacer()
                 Text("BAHRAIN POLYTECHNIC").font(.caption.weight(.medium)).tracking(3)
-                Button("Continue to demo", action: onContinue)
+                Button("Continue to sign in", action: onContinue)
                     .buttonStyle(.bordered).controlSize(.large)
-                    .padding(.top, 12)
-            }.padding(28).foregroundStyle(UfuqTheme.ink)
+                    .padding(.top, UfuqTheme.contentSpacing)
+            }.padding(UfuqTheme.spacing).foregroundStyle(UfuqTheme.ink)
         }
         .task {
             do { try await Task.sleep(for: .seconds(2)) }

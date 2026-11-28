@@ -9,11 +9,7 @@ struct DiscoveryView: View {
     var body: some View {
         List(results) { opportunity in
             NavigationLink { OpportunityDetailView(opportunity: opportunity) } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(opportunity.title).font(.headline)
-                    Text(opportunity.organizationName).foregroundStyle(.secondary)
-                    Label(opportunity.location, systemImage: "mappin.and.ellipse").font(.caption)
-                }.padding(.vertical, 8)
+                OpportunityRow(opportunity: opportunity)
             }.listRowBackground(UfuqTheme.surface)
         }
         .overlay { if results.isEmpty { ContentUnavailableView.search(text: search) } }
@@ -36,7 +32,8 @@ struct OpportunityDetailView: View {
     private var isSaved: Bool { session.savedOpportunityIDs.contains(opportunity.id) }
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+                Text("Demo opportunity").font(.subheadline).foregroundStyle(.secondary)
                 Text(opportunity.title).font(.largeTitle.bold())
                 Text(opportunity.organizationName).foregroundStyle(.secondary)
                 UfuqCard {
@@ -50,12 +47,13 @@ struct OpportunityDetailView: View {
                     else { session.savedOpportunityIDs.insert(opportunity.id) }
                 } label: {
                     Label(isSaved ? "Remove from saved" : "Save opportunity", systemImage: isSaved ? "bookmark.fill" : "bookmark")
-                        .frame(maxWidth: .infinity).padding(8)
-                }.buttonStyle(.bordered)
+                        .frame(maxWidth: .infinity)
+                }.buttonStyle(UfuqPrimaryButtonStyle())
+                .accessibilityValue(isSaved ? "Saved" : "Not saved")
                 NavigationLink("View applications") { ApplicationsView() }
                 Text("Demo listing. Application submission will be added in the applications feature.")
                     .font(.footnote).foregroundStyle(.secondary)
-            }.padding(20)
+            }.padding(UfuqTheme.spacing)
         }.background(UfuqTheme.background).navigationTitle("Opportunity").navigationBarTitleDisplayMode(.inline)
     }
 }
