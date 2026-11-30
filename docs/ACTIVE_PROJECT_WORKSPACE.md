@@ -1,26 +1,48 @@
-# Active Project Workspace implementation
+# Active Project Workspace
 
 Owner: Zainab. Tester: Dana. Branch: `feature/active-project-workspace`.
 
-## Design source and scope
+## Design source
 
-The supplied design document's Project overview specifies Campus companion, approved-stage journey progress, Next · Checkpoint, Project brief & files, Updates & feedback, Team, Next meeting, Open full journey and Report blocker.
+Implemented from the live [Ufuq Prototype](https://www.figma.com/design/gCmbVCKTwMnjmdzeZxg5qe/Ufuq-Prototype), inspected on 29 November 2026:
 
-Exact Figma screen layout/assets are pending access through a live file/frame link. Do not claim the current placeholder or sample records implement that design. The branch starts from `52de4e3` to retain the shared design-principles implementation.
+| Screen | Dark frame | Light frame |
+| --- | --- | --- |
+| Project workspace | 17:1657 | 17:1709 |
+| Project discussion | 25:2816 | 25:2726 |
+| Report a blocker | 25:2456 | 25:2366 |
+| Meet in Teams | 25:2636 | 25:2546 |
 
-## Data and integration
+The overview follows the current design: planetary summary, Checkpoint changes requested, Moodle action, team, coming meeting, activity, resources and supporting actions. It supersedes the older design-document arrangement. Native navigation, semantic text styles and existing theme components adapt the design to iOS. Background vectors and the 332 × 100 planetary illustration are local Figma exports with light/dark variants; no expiring asset URLs are used at runtime. The illustration is decorative; progress text is real SwiftUI text derived from sample milestones.
 
-`ProjectWorkspaceSample` contains deterministic, read-only demo records using the shared Project, ProjectMembership and Milestone contracts. It is not wired into live screens. Three of seven stages are approved; Checkpoint is in progress. Use `JourneyProgress.fraction(for:)` on one student's milestones for the overview; completion or submission alone must not increase approval progress.
+## Try the prototype
 
-- Student entry: Journey tab. Assigned supervisors/industry partners: Overview → Project workspaces.
-- Applications supplies an accepted application. Trusted backend logic creates project membership exactly once and enforces capacity; the workspace must not create a project merely because a client changes status.
-- Dana owns milestone/submission workflows; Widad owns review workflows. Pass project/student/milestone identifiers when integrating their destinations. Do not show unrelated records or build duplicate approval flows.
-- Team discussion, meetings, blocker reporting and project-file storage need agreed service contracts. Do not show a successful send/upload for an unconnected action.
-- Live participants must be verified by backend access rules. Keep sample records separate from authenticated accounts.
+1. Choose **Explore demo instead**, then Student.
+2. Open **Journey → Open project workspace**.
+3. For Academic supervisor or Industry partner, open **Overview → Project workspaces → Open project workspace**.
+4. Open the summary or milestones button for the read-only milestone/feedback preview.
+5. Open team/discussion, enter a message and add it to the local demo conversation.
+6. Open Report a blocker. All three descriptions are required. Save a local demo report; the confirmation explicitly states no notification was sent. Saved reports appear under Local demo reports on the workspace.
+7. The meeting screen links to Teams and a sample calendar draft. The user must confirm any external calendar action themselves.
 
-## Remaining work
+Dates are a fixed **19 October 2026 prototype snapshot**, not current deadlines. Three of seven stages are approved; Checkpoint requires changes. Progress uses `JourneyProgress` and never counts a submitted update as approval. Returning to sign-in resets local demo messages and blocker reports.
 
-1. Retrieve the Figma overview and its linked destinations, inspect assets and map components.
-2. Implement overview and relevant read-only detail navigation with explicit demo/empty/unavailable states.
-3. Connect teammates' feature destinations as their contracts become available.
-4. Build and inspect the implemented screens in the simulator against the reference, including light/dark appearance and text sizing.
+## Integration boundaries
+
+- Authenticated accounts still use the existing live-data gate. Sample records are never shown as a signed-in user's project.
+- Acceptance conversion is not implemented by this UI. The applications feature must call trusted backend logic that creates membership exactly once, checks capacity and assigns the project/stages.
+- Dana owns full milestone/submission screens; Widad owns review flows. The workspace provides an explicitly read-only preview until those destinations are connected. Their full Figma screens, planet animations and approval tools are not implemented here.
+- Project resources show an explicit unavailable-file state because the Figma prototype names files but supplies no actual documents. No fake PDF is generated.
+- Discussion and blockers are local session previews, not Firebase messages or notifications. Their service/data contracts and assigned-participant security rules must be agreed before live persistence.
+- Meetings are sample details and external links, not a booking service. Moodle remains the formal submission destination.
+- No Cloudinary uploads, backend rules or deployment changes are included.
+
+The branch starts from `52de4e3` to retain the shared design-principles implementation.
+
+## Validation — 30 November 2026
+
+- Ufuq Debug simulator build passed on iPhone 17 Pro / iOS 26.5.
+- Simulator checked: overview artwork in light/dark appearance; milestone preview and feedback; blank discussion send disabled and local message added; blocker required fields, local save confirmation and report readback; unavailable resource state; meeting details.
+- Background blur is applied in SwiftUI because the asset compiler omits SVG Gaussian filters. Planet artwork uses transparent SVG exports from the source frames.
+- External Moodle, Teams and calendar actions were not submitted; live Firebase workspace behavior, staff-role runtime paths and expanded text sizes were not tested in this pass.
+- `git diff --check` passed. Shared model contracts were not changed.

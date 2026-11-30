@@ -6,9 +6,14 @@ final class DemoSession {
     var role: UserRole?
     var savedOpportunityIDs: Set<String> = []
 
+    var workspaceMessages: [String] = []
+    var workspaceBlockers: [DemoWorkspaceBlocker] = []
+
     func signOut() {
         role = nil
         savedOpportunityIDs = []
+        workspaceMessages = []
+        workspaceBlockers = []
     }
 }
 
