@@ -15,7 +15,7 @@ struct UfuqApp: App {
             Group {
                 if showingSplash {
                     SplashView { showingSplash = false }
-                } else if authentication.role != nil || session.role != nil {
+                } else if authentication.role != nil {
                     AppTabs()
                 } else {
                     SignInView()

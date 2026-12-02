@@ -7,7 +7,7 @@ struct AppTabs: View {
 
     var body: some View {
         TabView {
-            switch authentication.role ?? session.role {
+            switch authentication.role {
             case .student:
                 Tab("Home", systemImage: "house") { destination("Home") { HomeView() } }
                 Tab("Explore", systemImage: "safari") { destination("Explore") { DiscoveryView() } }
@@ -25,9 +25,9 @@ struct AppTabs: View {
                 Tab("Cohort", systemImage: "person.3") { destination("Cohort") { CohortsView() } }
                 Tab("Structure", systemImage: "list.bullet.indent") { destination("Structure") { StructureView() } }
             case nil:
-                Tab("Welcome", systemImage: "house") { DemoWelcomeView() }
+                Tab("Welcome", systemImage: "house") { SignInView() }
             }
-            if authentication.role != nil || session.role != nil {
+            if authentication.role != nil {
                 Tab("Profile", systemImage: "person.crop.circle") { destination("Profile") { ProfileView() } }
             }
         }
@@ -36,11 +36,13 @@ struct AppTabs: View {
     @ViewBuilder
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         WorkspaceNavigation {
-            if authentication.account != nil && title != "Profile" {
-                FeaturePlaceholder(title: title, symbol: "rectangle.stack",
-                    message: "You’re signed in. Live data for this feature will be connected next. Use demo mode to explore sample content.")
+            if title == "Profile" {
+                ProfileView()
+            } else if title == "Journey" || (title == "Overview" && authentication.role != .coordinator) {
+                ProjectsView()
             } else {
-                content()
+                FeaturePlaceholder(title: title, symbol: "rectangle.stack",
+                    message: "This feature is not available yet.")
             }
         }
     }

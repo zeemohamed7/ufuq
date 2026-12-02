@@ -1,143 +1,126 @@
 import SwiftUI
+import UfuqModels
 
-/// Demo entry only. AppTabs keeps authenticated accounts behind the live-data gate.
 struct ProjectsView: View {
+    @Environment(AuthenticatedSession.self) private var authentication
+    @State private var projects: [Project] = []
+    @State private var loading = true
+    @State private var error: String?
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                Text("Demo workspace · Sample placement").font(.subheadline).foregroundStyle(.secondary)
-                NavigationLink { ProjectWorkspaceView() } label: {
-                    WorkspaceSummary(action: "Open project workspace →")
-                }.buttonStyle(.plain)
-                Text("An accepted opportunity becomes your project workspace. This example uses the October snapshot from the prototype.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }.padding(WorkspaceStyle.inset)
+        WorkspacePage(title: "Projects") {
+            if loading {
+                ProgressView("Loading projects…").frame(maxWidth: .infinity)
+            } else if let error {
+                ContentUnavailableView("Unable to load projects", systemImage: "exclamationmark.triangle", description: Text(error))
+                Button("Try again") { Task { await load() } }.buttonStyle(WorkspaceActionStyle())
+            } else if projects.isEmpty {
+                ContentUnavailableView("No projects assigned", systemImage: "folder", description: Text("Your projects will appear here once you are assigned to them."))
+            } else {
+                ForEach(projects) { project in
+                    NavigationLink { ProjectWorkspaceView(project: project) } label: {
+                        UfuqCard {
+                            Text(project.title).font(.headline)
+                            Text(project.status.rawValue.capitalized).font(.subheadline).foregroundStyle(.secondary)
+                            Text("Open project workspace →").font(.subheadline).foregroundStyle(UfuqTheme.action)
+                        }
+                    }.buttonStyle(.plain)
+                }
+            }
         }
-        .background { WorkspaceBackground() }
-        .navigationTitle("Journey")
+        .task(id: authentication.role) { await load() }
+        .refreshable { await load() }
+    }
+
+    @MainActor private func load() async {
+        projects = []; error = nil; loading = true
+        defer { loading = false }
+        guard let account = authentication.account, let role = authentication.role else {
+            error = "Sign in to view your projects."; return
+        }
+        do {
+            let result = try await FirebaseProjectService().projects(uid: account.id, role: role)
+            guard authentication.account?.id == account.id, authentication.role == role else { return }
+            projects = result
+        } catch { self.error = error.localizedDescription }
     }
 }
 
 struct ProjectWorkspaceView: View {
-    @Environment(DemoSession.self) private var session
+    let project: Project
+    @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.dynamicTypeSize) private var textSize
+    @State private var milestones: [Milestone] = []
+    @State private var loading = true
+    @State private var error: String?
     @State private var showingMilestones = false
-    @State private var resource: WorkspaceResource?
+    @State private var unavailable: String?
 
-    private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2)
+    private var current: Milestone? {
+        milestones.first { $0.status != .approved && $0.status != .notApplicable }
     }
 
     var body: some View {
         WorkspacePage(title: "Project workspace") {
-            Button { showingMilestones = true } label: {
-                Image("WorkspacePlanets").resizable().scaledToFit()
-                    .frame(maxWidth: .infinity).padding(.top, 12)
-                    .padding(.bottom, 8).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Campus Companion, 3 of 7 milestones approved. View milestones and feedback")
-
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Current Checkpoint").font(.headline)
-                Button { resource = .evidence } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Evidence guide").font(.subheadline.weight(.medium))
-                        Text("What to include in your checkpoint").font(.subheadline).foregroundStyle(.secondary)
-                    }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                Link("Go to Moodle", destination: WorkspaceStyle.moodle)
-                    .buttonStyle(WorkspaceActionStyle(primary: true))
-            }
-            .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-            .overlay { RoundedRectangle(cornerRadius: UfuqTheme.radius).strokeBorder(UfuqTheme.border) }
-            .shadow(color: UfuqTheme.action.opacity(0.18), radius: 16, y: 2)
-
-            WorkspaceSection(title: "Activity") {
-                VStack(spacing: 0) {
-                    Button { showingMilestones = true } label: {
-                        WorkspaceTimelineRow(title: "Changes requested", detail: "Dr House · Add test evidence and clarify your contribution", tint: UfuqTheme.action)
-                    }
-                    WorkspaceTimelineRow(title: "Prototype added", detail: "Noor · 18 Oct, 15:40", tint: UfuqTheme.action)
-                    Button { showingMilestones = true } label: {
-                        WorkspaceTimelineRow(title: "First Contact approved", detail: "15 Oct · Third milestone approved", tint: .yellow)
-                    }
-                    NavigationLink { ProjectMeetingView() } label: {
-                        WorkspaceTimelineRow(title: "Supervisor check-in", detail: "23 Oct, 10:00 · View meeting details", tint: .blue, last: true)
-                    }
-                }.buttonStyle(.plain)
-            }.padding(.top, 16)
-
-            WorkspaceSection(title: "Quick actions") {
-                LazyVGrid(columns: columns, spacing: 12) {
-                    Link(destination: WorkspaceStyle.teams) {
-                        WorkspaceActionTile(title: "Go to MS Teams", icon: "person.3.fill", tint: UfuqTheme.action)
-                    }
-                    NavigationLink { ProjectDiscussionView() } label: {
-                        WorkspaceActionTile(title: "Project discussion", icon: "bubble.left.and.bubble.right", tint: .yellow)
-                    }
-                    NavigationLink { ProjectBlockerView() } label: {
-                        WorkspaceActionTile(title: "Report a blocker", icon: "flag.fill", tint: .red)
-                    }
-                    Button { resource = .brief } label: {
-                        WorkspaceActionTile(title: "Project brief", icon: "doc", tint: .blue)
-                    }
-                }.buttonStyle(.plain)
-            }.padding(.top, 12)
-
-            DisclosureGroup("Project team") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Campus Companion · Dr House").font(.subheadline.weight(.medium))
-                    Text("Noor Ahmed · Interface & testing\nAli Hassan · Development\nMaryam Isa · Research & accessibility")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
-            }.font(.subheadline)
-            if !session.workspaceBlockers.isEmpty {
-                WorkspaceSection(title: "Local demo reports") {
-                    ForEach(Array(session.workspaceBlockers.enumerated()), id: \.offset) { _, report in
-                        UfuqCard {
-                            Text(report.category).font(.subheadline.weight(.semibold))
-                            Text(report.blocked).font(.subheadline)
-                            Text("Tried: \(report.tried)").font(.footnote)
-                            Text("Help needed: \(report.help)").font(.footnote)
-                            Text("Saved in this session · Not sent").font(.caption).foregroundStyle(.secondary)
+            Text(project.title).font(.headline)
+            // Artwork is decorative, not a representation of this project's stage count or approval state.
+            Image("WorkspacePlanets").resizable().scaledToFit().accessibilityHidden(true)
+            UfuqCard {
+                Text("Milestones").font(.headline)
+                if loading {
+                    ProgressView("Loading milestones…")
+                } else if let error {
+                    Text("Unable to load milestones").font(.subheadline.weight(.semibold))
+                    Text(error).font(.footnote).foregroundStyle(.secondary)
+                    Button("Try again") { Task { await loadMilestones() } }
+                } else if milestones.isEmpty {
+                    Text("No milestones assigned yet.").foregroundStyle(.secondary)
+                } else {
+                    if let current {
+                        Text(current.stage.workspaceName).font(.subheadline.weight(.semibold))
+                        Text(current.status.workspaceTitle).font(.subheadline)
+                        if let due = current.dueAt { Text("Due \(due.formatted(date: .abbreviated, time: .omitted))").font(.footnote) }
+                        if !current.instructions.isEmpty { Text(current.instructions).font(.subheadline) }
+                        if let url = current.moodleURL, url.scheme == "https" {
+                            Link("Go to Moodle", destination: url).buttonStyle(WorkspaceActionStyle(primary: true))
                         }
                     }
+                    Button("View milestones and evidence requirements") { showingMilestones = true }
+                        .buttonStyle(WorkspaceActionStyle())
                 }
             }
+            WorkspaceSection(title: "Activity") {
+                Text("Activity history is not available yet.").font(.subheadline).foregroundStyle(.secondary)
+            }.padding(.top, 16)
+            WorkspaceSection(title: "Quick actions") {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
+                    action("Microsoft Teams", icon: "person.3.fill", tint: UfuqTheme.action)
+                    action("Project discussion", icon: "bubble.left.and.bubble.right", tint: .yellow)
+                    action("Report a blocker", icon: "flag.fill", tint: .red)
+                    action("Project brief", icon: "doc", tint: .blue)
+                }.buttonStyle(.plain)
+            }
         }
-        .sheet(isPresented: $showingMilestones) { WorkspaceMilestonesPreview() }
-        .sheet(item: $resource) { item in WorkspaceResourceView(resource: item) }
+        .task(id: project.id) { await loadMilestones() }
+        .refreshable { await loadMilestones() }
+        .sheet(isPresented: $showingMilestones) { WorkspaceMilestonesPreview(project: project, milestones: milestones) }
+        .alert(unavailable ?? "Unavailable", isPresented: Binding(get: { unavailable != nil }, set: { if !$0 { unavailable = nil } })) {
+            Button("OK", role: .cancel) { unavailable = nil }
+        } message: { Text("This feature is not connected yet. No information has been saved or sent.") }
     }
-}
 
-private struct WorkspaceTimelineRow: View {
-    let title: String
-    let detail: String
-    let tint: Color
-    var last = false
+    private func action(_ title: String, icon: String, tint: Color) -> some View {
+        Button { unavailable = title } label: { WorkspaceActionTile(title: title, icon: icon, tint: tint) }
+    }
 
-    var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            Color.clear.frame(width: 16)
-                .overlay(alignment: .top) {
-                    GeometryReader { geometry in
-                        if !last {
-                            Rectangle().fill(UfuqTheme.border)
-                                .frame(width: 2, height: max(0, geometry.size.height - 12))
-                                .offset(x: 7, y: 12)
-                        }
-                        Circle().fill(tint).frame(width: 14, height: 14).offset(x: 1, y: 5)
-                    }
-                }.accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(detail).font(.footnote).foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
-                .padding(.bottom, last ? 0 : 24)
-        }.fixedSize(horizontal: false, vertical: true).contentShape(Rectangle())
+    @MainActor private func loadMilestones() async {
+        milestones = []; error = nil; loading = true
+        defer { loading = false }
+        guard let account = authentication.account, let role = authentication.role else {
+            error = "Sign in to view milestones."; return
+        }
+        do { milestones = try await FirebaseProjectService().milestones(projectID: project.id, uid: account.id, role: role) }
+        catch { self.error = error.localizedDescription }
     }
 }
 

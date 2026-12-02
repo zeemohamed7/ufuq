@@ -71,23 +71,3 @@ struct WorkspaceSection<Content: View>: View {
         }
     }
 }
-
-struct WorkspaceSummary: View {
-    var action = "Open journey map →"
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(ProjectWorkspaceSample.project.title).font(.headline)
-            Text("Dr House · \(ProjectWorkspaceSample.approvedCount) of \(ProjectWorkspaceSample.milestones.count) milestones approved")
-                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            Image("WorkspacePlanets").resizable().scaledToFit()
-                .frame(maxWidth: .infinity).accessibilityHidden(true)
-            Text("Reflection 3 · Changes requested").font(.subheadline.weight(.semibold))
-            Text("Due 22 Oct · Submit on Moodle").font(.caption).foregroundStyle(.secondary)
-            Text(action).font(.caption.weight(.medium)).foregroundStyle(UfuqTheme.action)
-        }
-        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-        .foregroundStyle(UfuqTheme.ink)
-        .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.radius))
-    }
-}

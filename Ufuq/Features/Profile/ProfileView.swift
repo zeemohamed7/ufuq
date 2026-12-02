@@ -43,16 +43,6 @@ struct ProfileView: View {
                     Button("Sign out", role: .destructive) { authentication.signOut() }
                         .frame(minHeight: 44)
                 }.listRowBackground(UfuqTheme.surface)
-            } else {
-                Section("Demo session") {
-                    Label(session.role?.title ?? "Guest", systemImage: "person.crop.circle")
-                    Text("You are exploring sample content. Changes are not saved to Firebase.")
-                        .foregroundStyle(.secondary)
-                }.listRowBackground(UfuqTheme.surface)
-                Section {
-                    Button("Return to sign in", role: .destructive) { session.signOut() }
-                        .frame(minHeight: 44)
-                }.listRowBackground(UfuqTheme.surface)
             }
         }.scrollContentBackground(.hidden).background(UfuqTheme.background).navigationTitle("Profile")
     }
