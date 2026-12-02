@@ -1,0 +1,18 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function student(uid) {
+      let account = firestore.get(/databases/(default)/documents/users/$(uid)).data;
+      return request.auth != null && request.auth.uid == uid && account.status == 'active' && 'student' in account.roles;
+    }
+    match /cvs/{uid}/{versionID} {
+      allow read: if student(uid);
+      // New immutable versions only. Submitted CV references must never change underneath applications.
+      allow create: if resource == null && student(uid) && versionID.matches('[A-Za-z0-9_-]{1,128}') &&
+        request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024 && request.resource.contentType == 'application/pdf';
+      allow update, delete: if false;
+    }
+    // Reviewers obtain authorized access to submitted snapshots through a trusted backend.
+    match /{path=**} { allow read, write: if false; }
+  }
+}

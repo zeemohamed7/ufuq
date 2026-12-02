@@ -1,48 +1,8 @@
 import SwiftUI
-import UfuqModels
 
 struct SavedView: View {
-    @Environment(DemoSession.self) private var session
-    @Environment(\.dismiss) private var dismiss
-    @State private var section: Section = .saved
-    private enum Section: String, CaseIterable {
-        case saved = "Saved", notifications = "Notifications"
-    }
-
-    private var opportunities: [Opportunity] {
-        SampleData.opportunities.filter { session.savedOpportunityIDs.contains($0.id) }
-    }
-
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("Saved and notifications", selection: $section) {
-                ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .padding(UfuqTheme.spacing)
-
-            if section == .notifications {
-                ContentUnavailableView("Notifications are being prepared", systemImage: "bell",
-                    description: Text("Deadline reminders, status changes and feedback will appear here when connected."))
-            } else if opportunities.isEmpty {
-                ContentUnavailableView {
-                    Label("No saved opportunities", systemImage: "bookmark")
-                } description: {
-                    Text("Save an opportunity from Explore to find it here.")
-                } actions: {
-                    Button("Return to Explore") { dismiss() }
-                        .buttonStyle(.bordered).frame(minHeight: 44)
-                }
-            } else {
-                List(opportunities) { opportunity in
-                    NavigationLink { OpportunityDetailView(opportunity: opportunity) } label: {
-                        OpportunityRow(opportunity: opportunity)
-                    }.listRowBackground(UfuqTheme.surface)
-                }
-                .scrollContentBackground(.hidden)
-            }
-        }
-        .background(UfuqTheme.background)
-        .navigationTitle("Saved / alerts")
+        FeaturePlaceholder(title: "Saved / alerts", symbol: "bookmark",
+                           message: "Saved opportunities and notifications are not available yet.")
     }
 }

@@ -13,7 +13,7 @@
 - Keep screens and view models in their feature folders; coordinate changes to shared models, navigation and theme through small separate commits.
 - Reuse `UfuqTheme`, shared components and `UfuqModels`. Do not copy the package sources into the app target.
 - Follow the current four-tab-per-role contract in the contribution guide. Newer user-supplied Figma references take precedence over older document mockups.
-- Preserve demo mode until explicitly asked to remove it. Demo role selection is not authentication or authorization.
+- Use database records only in the running app. Demo entry was removed at the user’s request; do not add fabricated records or local-only success flows.
 - Enforce live permissions in backend rules/services. Never let clients grant roles, approve their own progress or award achievements.
 - Do not commit credentials, private keys, local Firebase configuration, signing files or real student data.
 

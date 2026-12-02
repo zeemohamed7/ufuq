@@ -3,7 +3,7 @@ import SwiftUI
 import FirebaseAuth
 import FirebaseFirestore
 
-/// Developer-only smoke test. Does not route into demo screens or write cloud records.
+/// Developer-only smoke test. Does not write cloud records.
 struct FirebaseCheckView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var email = ""

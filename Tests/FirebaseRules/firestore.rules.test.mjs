@@ -54,8 +54,8 @@ test('client cannot overwrite their own account', async () => {
 test('client cannot delete their own account', async () => {
   await assertFails(deleteDoc(doc(alice(), 'users/alice')));
 });
-test('own-user subcollections are not implicitly readable or writable', async () => {
-  await assertFails(getDoc(doc(alice(), 'users/alice/notifications/example')));
+test('notifications are owner-readable but cannot be forged', async () => {
+  await assertSucceeds(getDoc(doc(alice(), 'users/alice/notifications/example')));
   await assertFails(setDoc(doc(alice(), 'users/alice/notifications/example'), { title: 'Injected' }));
 });
 test('other collections remain inaccessible, even with a claimed staff role', async () => {
