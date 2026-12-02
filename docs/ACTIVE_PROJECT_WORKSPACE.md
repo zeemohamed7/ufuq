@@ -12,7 +12,7 @@ Discussion, blockers, Teams meeting links, project files and activity history ne
 
 ## Backend prerequisite
 
-The repository’s current Firestore rules still deny project and milestone reads. This change does not deploy or weaken those rules. Participant-scoped read rules must be implemented, emulator-tested and deployed before these queries can succeed under that policy. A permission failure must not be presented as an empty project list. Acceptance-to-project conversion and all workspace writes remain unimplemented.
+Participant-scoped Firestore rules are now implemented and emulator-tested; see BACKEND_PERMISSIONS.md. They still need review and deployment to the actual Firebase project before these queries can succeed under the previously deployed account-only policy. A permission failure must not be presented as an empty project list. Acceptance-to-project conversion and all workspace writes remain unimplemented.
 
 ## Validation
 

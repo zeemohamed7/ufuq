@@ -1,0 +1,109 @@
+import {readFile} from 'node:fs/promises';
+import {before,after,test} from 'node:test';
+import assert from 'node:assert/strict';
+import {initializeTestEnvironment,assertSucceeds as ok,assertFails as no} from '@firebase/rules-unit-testing';
+import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,query,where,serverTimestamp,Timestamp} from 'firebase/firestore';
+import {ref,uploadBytes,getBytes,deleteObject,updateMetadata} from 'firebase/storage';
+let env;
+const stamp=Timestamp.fromMillis(1700000000000);
+const db=uid=>env.authenticatedContext(uid).firestore();
+const read=(uid,path)=>getDoc(doc(db(uid),path));
+const edit=(uid,path,data)=>updateDoc(doc(db(uid),path),data);
+const seed=records=>env.withSecurityRulesDisabled(async ctx=>{for(const [path,data] of Object.entries(records)) await setDoc(doc(ctx.firestore(),path),data)});
+before(async()=>{
+ const [host,port]=(process.env.FIRESTORE_EMULATOR_HOST||'').split(':');
+ assert.ok(['127.0.0.1','localhost'].includes(host));
+ env=await initializeTestEnvironment({projectId:'demo-ufuq',firestore:{host,port:Number(port),rules:await readFile('../../firestore.rules','utf8')},storage:{host:'127.0.0.1',port:9199,rules:await readFile('../../storage.rules','utf8')}});
+ await seed({
+  'users/s':{status:'active',roles:['student']},'users/other':{status:'active',roles:['student']},
+  'users/t':{status:'active',roles:['supervisor']},'users/ip':{status:'active',roles:['industryPartner']},
+  'users/c':{status:'active',roles:['coordinator']},'users/blocked':{status:'suspended',roles:['student']},
+  'studentProfiles/s':{id:'s',studentNumber:'123',programme:'Computing',cohortID:'cohort1',contactEmail:'s@example.test',introduction:'',interests:[],skills:[],recommendationConsent:false,updatedAt:stamp},
+  'projects/p':{studentIDs:['s','other'],supervisorIDs:['t'],industryPartnerIDs:['ip'],coordinatorIDs:[],cohortID:'cohort1'},
+  'projects/private':{studentIDs:['other'],supervisorIDs:[],industryPartnerIDs:[],coordinatorIDs:[],cohortID:'cohort2'},
+  'milestones/m':{projectID:'p',studentID:'s',status:'inProgress'},'milestones/other':{projectID:'p',studentID:'other',status:'approved'},
+  'opportunities/pub':{publisherID:'ip',status:'published'},'opportunities/draft':{publisherID:'ip',status:'draft'},
+  'applications/a':{studentID:'s',opportunityID:'pub',status:'submitted'},'applications/draft':{studentID:'s',opportunityID:'pub',status:'draft'},
+  'applicationReviews/r':{applicationID:'a'},'applicationEvents/e':{applicationID:'a'},
+  'progressSubmissions/sub':{projectID:'p',studentID:'s'},'submissionReviews/r':{submissionID:'sub'},
+  'journeyTemplates/public':{publishedAt:stamp},'journeyTemplates/draft':{publishedAt:null},
+  'users/s/notifications/n':{title:'Notice',readAt:null},'users/s/recommendations/r':{dismissedAt:null},'users/s/achievements/a':{studentID:'s'}
+ });
+});
+after(async()=>{await env?.cleanup()});
+test('profile editable fields, timestamps and protected academic identity',async()=>{
+ await ok(edit('s','studentProfiles/s',{introduction:'Updated',skills:['technology'],updatedAt:serverTimestamp()}));
+ for(const field of ['id','studentNumber','programme','cohortID','roles']) await no(edit('s','studentProfiles/s',{[field]:'forged',updatedAt:serverTimestamp()}));
+ await no(edit('s','studentProfiles/s',{skills:['invented'],updatedAt:serverTimestamp()}));
+ await no(edit('s','studentProfiles/s',{updatedAt:stamp}));
+ await no(read('other','studentProfiles/s'));await no(edit('other','studentProfiles/s',{introduction:'forged'}));
+ await no(setDoc(doc(db('other'),'studentProfiles/other'),{id:'other'}));
+ await no(deleteDoc(doc(db('s'),'studentProfiles/s')));
+});
+test('CV metadata validates owner path, type and size',async()=>{
+ const cv={id:'v1',storagePath:'cvs/s/v1',fileName:'cv.pdf',contentType:'application/pdf',byteCount:100,uploadedBy:'s',uploadedAt:stamp};
+ await ok(edit('s','studentProfiles/s',{cv,updatedAt:serverTimestamp()}));
+ for(const patch of [{storagePath:'cvs/other/v1'},{uploadedBy:'other'},{byteCount:20000000},{contentType:'text/html'},{downloadURL:'public'}]) await no(edit('s','studentProfiles/s',{cv:{...cv,...patch},updatedAt:serverTimestamp()}));
+});
+test('project participants and matching queries only',async()=>{
+ for(const uid of ['s','t','ip']) await ok(read(uid,'projects/p'));
+ for(const uid of ['s','t','ip','blocked']) await no(read(uid,'projects/private'));
+ await no(getDocs(collection(db('s'),'projects')));
+ for(const [uid,field] of [['s','studentIDs'],['t','supervisorIDs'],['ip','industryPartnerIDs']]) await ok(getDocs(query(collection(db(uid),'projects'),where(field,'array-contains',uid))));
+ await no(edit('s','projects/p',{studentIDs:['intruder']}));
+ await no(getDoc(doc(env.unauthenticatedContext().firestore(),'projects/p')));
+});
+test('coordinators require trusted cohort grants',async()=>{
+ await no(read('c','projects/p'));
+ await no(setDoc(doc(db('c'),'coordinatorAccess/c'),{cohortIDs:['cohort1']}));
+ await seed({'coordinatorAccess/c':{cohortIDs:['cohort1']}});
+ await ok(read('c','projects/p'));await no(read('c','projects/private'));await ok(read('c','studentProfiles/s'));
+ await ok(getDocs(query(collection(db('c'),'projects'),where('cohortID','==','cohort1'))));
+});
+test('milestones private between students; staff scope enforced',async()=>{
+ await ok(read('s','milestones/m'));await no(read('s','milestones/other'));
+ await ok(getDocs(query(collection(db('s'),'milestones'),where('projectID','==','p'),where('studentID','==','s'))));
+ await no(getDocs(query(collection(db('s'),'milestones'),where('projectID','==','p'))));
+ await ok(getDocs(query(collection(db('t'),'milestones'),where('projectID','==','p'))));
+ for(const uid of ['s','t']) await no(edit(uid,'milestones/m',{status:'approved'}));
+});
+test('discovery filters and publisher isolation',async()=>{
+ await ok(getDocs(query(collection(db('s'),'opportunities'),where('status','==','published'))));
+ await no(getDocs(collection(db('s'),'opportunities')));await no(read('s','opportunities/draft'));await ok(read('ip','opportunities/draft'));
+ await no(edit('ip','opportunities/draft',{status:'published',updatedAt:serverTimestamp()}));
+});
+test('application drafts private; lifecycle transitions server-only',async()=>{
+ const draft={id:'s_pub',studentID:'s',opportunityID:'pub',motivation:'Interested',relevantExperience:'',status:'draft',createdAt:serverTimestamp(),updatedAt:serverTimestamp()};
+ await ok(setDoc(doc(db('s'),'applications/s_pub'),draft));
+ await ok(edit('s','applications/s_pub',{motivation:'Updated',updatedAt:serverTimestamp()}));
+ await no(edit('s','applications/s_pub',{status:'accepted',updatedAt:serverTimestamp()}));
+ await no(read('ip','applications/draft'));await no(read('other','applications/a'));await ok(read('ip','applications/a'));
+ await ok(getDocs(query(collection(db('s'),'applications'),where('studentID','==','s'))));
+ await ok(getDocs(query(collection(db('ip'),'applications'),where('opportunityID','==','pub'),where('status','in',['submitted','reviewing','offered','accepted','rejected','declined','withdrawn']))));
+ await no(read('s','applicationReviews/r'));await ok(read('ip','applicationReviews/r'));await ok(read('s','applicationEvents/e'));
+});
+test('submission feedback reads and server-only review writes',async()=>{
+ await ok(read('s','submissionReviews/r'));await no(read('other','submissionReviews/r'));await ok(read('t','submissionReviews/r'));
+ await no(setDoc(doc(db('t'),'submissionReviews/new'),{submissionID:'sub',decision:'approved'}));
+ await no(setDoc(doc(db('s'),'progressSubmissions/new'),{projectID:'p',studentID:'s'}));
+});
+test('saved, notifications, recommendations, awards and templates',async()=>{
+ await ok(setDoc(doc(db('s'),'users/s/savedOpportunities/pub'),{id:'pub',studentID:'s',opportunityID:'pub',createdAt:serverTimestamp()}));
+ await no(setDoc(doc(db('s'),'users/other/savedOpportunities/pub'),{id:'pub'}));
+ await ok(edit('s','users/s/notifications/n',{readAt:serverTimestamp()}));await no(edit('s','users/s/notifications/n',{title:'forged'}));
+ await ok(edit('s','users/s/recommendations/r',{dismissedAt:serverTimestamp()}));await ok(read('s','users/s/achievements/a'));
+ await no(setDoc(doc(db('s'),'users/s/achievements/forged'),{studentID:'s'}));await no(read('other','users/s/achievements/a'));
+ await ok(read('s','journeyTemplates/public'));await no(read('s','journeyTemplates/draft'));
+});
+test('CV storage is private, PDF-only, bounded and immutable',async()=>{
+ const file=new TextEncoder().encode('%PDF-1.7 test fixture');
+ const own=ref(env.authenticatedContext('s').storage(),'cvs/s/v1');
+ await ok(uploadBytes(own,file,{contentType:'application/pdf'}));await ok(getBytes(own));
+ await no(uploadBytes(own,file,{contentType:'application/pdf'}));await no(deleteObject(own));await no(updateMetadata(own,{contentType:'text/html'}));
+ await no(getBytes(ref(env.authenticatedContext('other').storage(),'cvs/s/v1')));
+ await no(uploadBytes(ref(env.authenticatedContext('s').storage(),'cvs/other/v2'),file,{contentType:'application/pdf'}));
+ await no(uploadBytes(ref(env.authenticatedContext('s').storage(),'cvs/s/html'),file,{contentType:'text/html'}));
+ await no(uploadBytes(ref(env.authenticatedContext('s').storage(),'cvs/s/large'),new Uint8Array(10*1024*1024+1),{contentType:'application/pdf'}));
+ await no(uploadBytes(ref(env.authenticatedContext('blocked').storage(),'cvs/blocked/v1'),file,{contentType:'application/pdf'}));
+ await no(getBytes(ref(env.unauthenticatedContext().storage(),'cvs/s/v1')));
+});
