@@ -50,7 +50,7 @@ service cloud.firestore {
       return d.title is string && d.title.size() <= 200 && d.organizationName is string && d.organizationName.size() <= 200 &&
         d.description is string && d.description.size() <= 20000 && d.location is string && d.location.size() <= 500 &&
         d.eligibility is string && d.eligibility.size() <= 5000 && d.cvRequired is bool && skills(d.skillClusters) &&
-        d.type in ['clp','internship','academicProject','capstone','research','gameLab','partTime','graduate'] &&
+        !d.keys().hasAny(['type']) &&
         d.arrangement in ['onsite','hybrid','remote'] &&
         (d.get('capacity', null) == null || (d.capacity is int && d.capacity > 0)) &&
         (d.get('startDate', null) == null || d.startDate is timestamp) &&
@@ -81,15 +81,24 @@ service cloud.firestore {
     }
     match /studentProfiles/{uid} {
       allow read: if owner(uid) || cohort(resource.data.cohortID);
-      // Trusted staff must first provision id, studentNumber, programme and cohortID.
+      function validProfile(d) {
+        return d.contactEmail is string && d.contactEmail.size() <= 254 &&
+          d.introduction is string && d.introduction.size() <= 5000 &&
+          d.interests is list && d.interests.size() <= 30 && skills(d.skills) &&
+          (d.get('developmentGoal', null) == null || skills([d.developmentGoal])) &&
+          cv(d.get('cv', null), uid) && d.recommendationConsent is bool && d.updatedAt == request.time;
+      }
+      // Students initialize their own academic identity once; subsequent edits cannot change it.
+      allow create: if owner(uid) && role('student') &&
+        request.resource.data.keys().hasOnly(['id','studentNumber','programme','cohortID','contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','updatedAt']) &&
+        request.resource.data.id == uid &&
+        request.resource.data.studentNumber is string && request.resource.data.studentNumber.size() > 0 && request.resource.data.studentNumber.size() <= 120 &&
+        request.resource.data.programme is string && request.resource.data.programme.size() > 0 && request.resource.data.programme.size() <= 200 &&
+        request.resource.data.cohortID is string && request.resource.data.cohortID.size() > 0 && request.resource.data.cohortID.size() <= 200 &&
+        validProfile(request.resource.data);
       allow update: if owner(uid) && role('student') &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','updatedAt']) &&
-        request.resource.data.contactEmail is string && request.resource.data.contactEmail.size() <= 254 &&
-        request.resource.data.introduction is string && request.resource.data.introduction.size() <= 5000 &&
-        request.resource.data.interests is list && request.resource.data.interests.size() <= 30 &&
-        skills(request.resource.data.skills) &&
-        (request.resource.data.get('developmentGoal', null) == null || skills([request.resource.data.developmentGoal])) &&
-        cv(request.resource.data.get('cv', null), uid) && request.resource.data.recommendationConsent is bool && request.resource.data.updatedAt == request.time;
+        validProfile(request.resource.data);
     }
     match /coordinatorAccess/{uid} { allow get: if owner(uid) && role('coordinator'); }
     match /opportunities/{id} {
@@ -98,10 +107,10 @@ service cloud.firestore {
       allow create: if (role('supervisor') || role('industryPartner')) && request.resource.data.id == id &&
         request.resource.data.publisherID == request.auth.uid && request.resource.data.status == 'draft' && validOpportunity(request.resource.data) &&
         request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
-        request.resource.data.keys().hasOnly(['id','publisherID','title','organizationName','type','description','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','supervisorID','skillClusters','coverImage','status','createdAt','updatedAt']) &&
+        request.resource.data.keys().hasOnly(['id','publisherID','title','organizationName','description','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','supervisorID','skillClusters','coverImage','status','createdAt','updatedAt']) &&
         request.resource.data.get('supervisorID', null) == null && request.resource.data.get('coverImage', null) == null;
       allow update: if publisher(id) && resource.data.status == 'draft' && validOpportunity(request.resource.data) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','organizationName','type','description','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','skillClusters','updatedAt']) && request.resource.data.updatedAt == request.time;
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','organizationName','description','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','skillClusters','updatedAt']) && request.resource.data.updatedAt == request.time;
       allow delete: if publisher(id) && resource.data.status == 'draft';
     }
     match /applications/{id} {

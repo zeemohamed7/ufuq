@@ -9,8 +9,10 @@ import UfuqModels
 final class FirebaseAccountService {
     enum ServiceError: LocalizedError {
         case notConfigured, accessNotProvisioned
+        case missingAccountField(String)
         var errorDescription: String? {
             switch self {
+            case .missingAccountField(let field): "Your Ufuq account record is missing the required field ‘\(field)’. Ask your coordinator to complete your account setup."
             case .notConfigured: "Firebase is not configured on this device."
             case .accessNotProvisioned: "Your account does not have active Ufuq access. Contact your coordinator."
             }
@@ -50,7 +52,13 @@ final class FirebaseAccountService {
         let snapshot = try await Firestore.firestore().collection("users").document(uid)
             .getDocument(source: .server)
         guard snapshot.exists else { throw ServiceError.accessNotProvisioned }
-        let account = try snapshot.data(as: UserAccount.self)
+        let account: UserAccount
+        do {
+            account = try snapshot.data(as: UserAccount.self)
+        } catch DecodingError.keyNotFound(let key, let context) {
+            let path = (context.codingPath + [key]).map(\.stringValue).joined(separator: ".")
+            throw ServiceError.missingAccountField(path)
+        }
         guard account.id == uid, account.status == .active, !account.roles.isEmpty else {
             throw ServiceError.accessNotProvisioned
         }

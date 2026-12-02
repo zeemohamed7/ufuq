@@ -2,7 +2,6 @@ import SwiftUI
 import UfuqModels
 
 struct AppTabs: View {
-    @Environment(DemoSession.self) private var session
     @Environment(AuthenticatedSession.self) private var authentication
 
     var body: some View {

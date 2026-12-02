@@ -9,7 +9,7 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 | Collection | Reads | Client writes |
 | --- | --- | --- |
 | users | Own account only | Own displayName and server updatedAt only |
-| studentProfiles | Owner; coordinator with trusted cohort grant | Owner student editable fields only; no create/delete |
+| studentProfiles | Owner; coordinator with trusted cohort grant | Owner student create; editable fields only afterward; no delete |
 | coordinatorAccess | Own coordinator grant | None |
 | opportunities | Published listings; own listings | Authorized publisher draft create/edit/delete only |
 | applications | Owner; opportunity publisher after submission | Student draft create/edit/delete only |
@@ -29,15 +29,15 @@ Acceptance/capacity, project and milestone provisioning, application submission 
 
 ## Sara: profile saves
 
-Trusted staff/Admin SDK must first create `studentProfiles/{Auth UID}` with the model’s required fields. The academic fields `id`, `studentNumber`, `programme`, `cohortID` cannot be created or altered by a student. Display Student ID using `studentNumber`, not a new `studentID` field. These fields remain read-only in the UI as well.
+An active student with an existing trusted `users/{Auth UID}` account can create their own `studentProfiles/{Auth UID}` on first use; no separate staff profile-provisioning flow is required. Create with `setData`, all required StudentProfile fields, and `FieldValue.serverTimestamp()` for updatedAt. The id must equal the Auth UID. Student ID (`studentNumber`), programme and cohortID must be nonempty strings (maximum 120, 200 and 200 characters respectively). These initial values are student-supplied, not staff-verified. Unknown fields are rejected.
 
-Save via updateData, only changing `contactEmail`, `introduction`, `interests`, `skills`, `developmentGoal`, `cv`, `recommendationConsent`, and `updatedAt`. Use `FieldValue.serverTimestamp()` for updatedAt (not a client Date). Existing unchanged protected fields may be included but omitted fields must not be deleted by a full overwrite. Skills use the enum raw values from Identity.swift. Missing profiles need staff provisioning; do not create sample profiles or let students choose their programme.
+After creation, id, studentNumber, programme and cohortID are immutable to the client; display the academic fields read-only in the UI. Profile deletion is denied, so students cannot reset this protection by deleting and recreating. Save later edits via `updateData`, changing only contactEmail, introduction, interests, skills, developmentGoal, cv, recommendationConsent and updatedAt. Use a server timestamp for updatedAt and the SkillCluster enum raw values. Required editable fields and CV metadata are validated on both create and update. Account roles/status still require existing trusted provisioning.
 
 Coordinators receive trusted `coordinatorAccess/{uid}` documents containing `cohortIDs: [String]`. A coordinator role alone gives no global access. Publishers see submitted applicant snapshots, not private profiles.
 
 ## CV storage setup and upload contract
 
-FirebaseStorage is linked to the Xcode app. firebase.json now declares storage.rules and the local Storage emulator. The Firebase project must have a Storage bucket provisioned; adding the SDK does not create one. Deployment may require the Firebase-managed cross-service permission for Storage rules to read the default Firestore database.
+FirebaseStorage is linked to the Xcode app and imported by FirebaseBootstrap. The upload service can use `import FirebaseStorage` and `Storage.storage()` after FirebaseBootstrap is ready; the local GoogleService-Info.plist must specify the intended STORAGE_BUCKET. firebase.json now declares storage.rules and the local Storage emulator. The Firebase project must have a Storage bucket provisioned; adding the SDK does not create one. Deployment may require the Firebase-managed cross-service permission for Storage rules to read the default Firestore database.
 
 - Upload a new PDF, maximum 10 MiB, to `cvs/{Auth UID}/{new UUID}`. Versions are immutable: no overwrites or client deletes, so a submitted CV cannot change underneath an application.
 - Save profile `cv` metadata only after upload succeeds: `id` = UUID, `storagePath` = exact path above, `fileName`, `contentType` = application/pdf, `byteCount`, `uploadedBy` = UID, `uploadedAt` = completed upload timestamp. Then update profile updatedAt with a server timestamp.
@@ -69,7 +69,7 @@ cd Tests/FirebaseRules
 npm test
 ```
 
-Runs only the `demo-ufuq` local Firestore and Storage emulators. Twenty tests cover identity escalation, profile protected fields, participant queries, student separation, cohort grants, application confidentiality, server-only workflow writes, CV metadata and immutable private uploads. Ufuq simulator build also passed with FirebaseStorage linked.
+Runs only the `demo-ufuq` local Firestore and Storage emulators. Emulator tests cover identity escalation, profile protected fields, participant queries, student separation, cohort grants, application confidentiality, server-only workflow writes, CV metadata and immutable private uploads. Ufuq simulator build also passed with FirebaseStorage linked.
 
 After review, run from the repository root with the actual project ID:
 

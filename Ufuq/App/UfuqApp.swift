@@ -2,7 +2,6 @@ import SwiftUI
 
 @main
 struct UfuqApp: App {
-    @State private var session = DemoSession()
     @State private var authentication = AuthenticatedSession()
     @State private var showingSplash = true
 
@@ -21,7 +20,6 @@ struct UfuqApp: App {
                     SignInView()
                 }
             }
-            .environment(session)
             .environment(authentication)
             .tint(UfuqTheme.action)
         }

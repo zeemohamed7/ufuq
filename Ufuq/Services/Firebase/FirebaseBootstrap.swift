@@ -1,4 +1,5 @@
 import FirebaseCore
+import FirebaseStorage
 import Foundation
 
 /// Configures Firebase only when this developer has supplied a valid local plist.

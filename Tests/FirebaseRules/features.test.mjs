@@ -40,6 +40,27 @@ test('profile editable fields, timestamps and protected academic identity',async
  await no(setDoc(doc(db('other'),'studentProfiles/other'),{id:'other'}));
  await no(deleteDoc(doc(db('s'),'studentProfiles/s')));
 });
+test('students create their own profile once without staff profile provisioning',async()=>{
+ const profile=uid=>({id:uid,studentNumber:'456',programme:'Computing',cohortID:'cohort1',contactEmail:'student@example.test',introduction:'Hello',interests:['Design'],skills:['technology'],developmentGoal:null,cv:null,recommendationConsent:false,updatedAt:serverTimestamp()});
+ const create=(uid,data)=>setDoc(doc(db(uid),'studentProfiles/'+uid),data);
+ await ok(read('other','studentProfiles/other'));
+ for(const patch of [{id:'s'},{studentNumber:''},{programme:123},{cohortID:''},{roles:['coordinator']},{skills:['invented']},{updatedAt:stamp},{cv:{storagePath:'cvs/s/v1'}}])
+  await no(create('other',{...profile('other'),...patch}));
+ for(const field of ['studentNumber','programme','cohortID','contactEmail']){
+  const data=profile('other');delete data[field];await no(create('other',data));
+ }
+ for(const uid of ['t','blocked','missing']) await no(create(uid,profile(uid)));
+ await no(setDoc(doc(db('s'),'studentProfiles/other'),profile('other')));
+ await no(setDoc(doc(env.unauthenticatedContext().firestore(),'studentProfiles/other'),profile('other')));
+ await ok(create('other',profile('other')));
+ await ok(edit('other','studentProfiles/other',{contactEmail:'new@example.test',introduction:'Updated',interests:[],skills:['communication'],developmentGoal:'technology',recommendationConsent:true,updatedAt:serverTimestamp()}));
+ for(const field of ['id','studentNumber','programme','cohortID']){
+  await no(edit('other','studentProfiles/other',{[field]:'changed',updatedAt:serverTimestamp()}));
+  const replacement=profile('other');delete replacement[field];await no(create('other',replacement));
+ }
+ await no(create('other',{...profile('other'),studentNumber:'new'}));
+ await no(deleteDoc(doc(db('other'),'studentProfiles/other')));
+});
 test('CV metadata validates owner path, type and size',async()=>{
  const cv={id:'v1',storagePath:'cvs/s/v1',fileName:'cv.pdf',contentType:'application/pdf',byteCount:100,uploadedBy:'s',uploadedAt:stamp};
  await ok(edit('s','studentProfiles/s',{cv,updatedAt:serverTimestamp()}));
@@ -66,6 +87,15 @@ test('milestones private between students; staff scope enforced',async()=>{
  await no(getDocs(query(collection(db('s'),'milestones'),where('projectID','==','p'))));
  await ok(getDocs(query(collection(db('t'),'milestones'),where('projectID','==','p'))));
  for(const uid of ['s','t']) await no(edit(uid,'milestones/m',{status:'approved'}));
+});
+test('opportunity drafts omit type; create and update reject the removed field',async()=>{
+ const draft={id:'placement',publisherID:'ip',title:'Placement',organizationName:'Partner',description:'Placement description',location:'Bahrain',arrangement:'onsite',eligibility:'Students',cvRequired:true,skillClusters:['technology'],status:'draft',createdAt:serverTimestamp(),updatedAt:serverTimestamp()};
+ const target=doc(db('ip'),'opportunities/placement');
+ await no(setDoc(target,{...draft,type:'internship'}));
+ await ok(setDoc(target,draft));
+ await ok(updateDoc(target,{title:'Updated placement',updatedAt:serverTimestamp()}));
+ await no(updateDoc(target,{type:'internship',updatedAt:serverTimestamp()}));
+ await no(setDoc(target,{...draft,type:'clp'}));
 });
 test('discovery filters and publisher isolation',async()=>{
  await ok(getDocs(query(collection(db('s'),'opportunities'),where('status','==','published'))));
