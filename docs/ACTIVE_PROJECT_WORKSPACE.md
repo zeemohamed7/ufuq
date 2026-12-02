@@ -13,14 +13,14 @@ Implemented from the live [Ufuq Prototype](https://www.figma.com/design/gCmbVCKT
 | Report a blocker | 25:2456 | 25:2366 |
 | Meet in Teams | 25:2636 | 25:2546 |
 
-The overview follows the current design: planetary summary, Checkpoint changes requested, Moodle action, team, coming meeting, activity, resources and supporting actions. It supersedes the older design-document arrangement. Native navigation, semantic text styles and existing theme components adapt the design to iOS. Background vectors and the 332 × 100 planetary illustration are local Figma exports with light/dark variants; no expiring asset URLs are used at runtime. The illustration is decorative; progress text is real SwiftUI text derived from sample milestones.
+The overview now follows Zainab’s subsequent screenshot direction (30 November): standalone planetary artwork, a focused checkpoint/evidence card, a vertical activity timeline and a two-column quick-action grid. The grid becomes one column at accessibility text sizes. Team details use progressive disclosure. The original Figma supplies the artwork and supporting screens. It supersedes the older design-document arrangement. Native navigation, semantic text styles and existing theme components adapt the design to iOS. Background vectors and the 332 × 100 planetary illustration are local Figma exports with light/dark variants; no expiring asset URLs are used at runtime. The illustration is decorative; progress text is real SwiftUI text derived from sample milestones.
 
 ## Try the prototype
 
 1. Choose **Explore demo instead**, then Student.
 2. Open **Journey → Open project workspace**.
 3. For Academic supervisor or Industry partner, open **Overview → Project workspaces → Open project workspace**.
-4. Open the summary or milestones button for the read-only milestone/feedback preview.
+4. Tap the planetary artwork or a milestone activity entry for the read-only milestone/feedback preview.
 5. Open team/discussion, enter a message and add it to the local demo conversation.
 6. Open Report a blocker. All three descriptions are required. Save a local demo report; the confirmation explicitly states no notification was sent. Saved reports appear under Local demo reports on the workspace.
 7. The meeting screen links to Teams and a sample calendar draft. The user must confirm any external calendar action themselves.
@@ -46,3 +46,7 @@ The branch starts from `52de4e3` to retain the shared design-principles implemen
 - Background blur is applied in SwiftUI because the asset compiler omits SVG Gaussian filters. Planet artwork uses transparent SVG exports from the source frames.
 - External Moodle, Teams and calendar actions were not submitted; live Firebase workspace behavior, staff-role runtime paths and expanded text sizes were not tested in this pass.
 - `git diff --check` passed. Shared model contracts were not changed.
+
+## Screenshot-direction revision — 2 December 2026
+
+The revised overview builds successfully for the iPhone 17 Pro simulator, and `git diff --check` passes. Visual and interaction verification of this revised layout remains pending: Simulator UI access timed out on both connection attempts. Earlier simulator checks above refer to the previous layout. The user’s removal of the overview demo footer is preserved; the demo entry and supporting screens still explain the sample data.

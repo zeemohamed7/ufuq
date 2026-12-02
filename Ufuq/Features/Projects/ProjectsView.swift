@@ -20,61 +20,80 @@ struct ProjectsView: View {
 
 struct ProjectWorkspaceView: View {
     @Environment(DemoSession.self) private var session
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var showingMilestones = false
     @State private var resource: WorkspaceResource?
 
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2)
+    }
+
     var body: some View {
         WorkspacePage(title: "Project workspace") {
-            Text("Campus Companion").font(.caption)
-            Button { showingMilestones = true } label: { WorkspaceSummary() }.buttonStyle(.plain)
-            UfuqCard {
-                Text("CURRENT · CHECKPOINT").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text("Due 22 Oct · 3 days remaining").font(.subheadline.weight(.semibold))
-                Text("Changes requested: add test evidence and clarify your contribution.").font(.subheadline)
-                Link("Go to Moodle", destination: WorkspaceStyle.moodle).buttonStyle(WorkspaceActionStyle(primary: true))
+            Button { showingMilestones = true } label: {
+                Image("WorkspacePlanets").resizable().scaledToFit()
+                    .frame(maxWidth: .infinity).padding(.top, 12)
+                    .padding(.bottom, 8).contentShape(Rectangle())
             }
-            WorkspaceSection(title: "Your team") {
-                NavigationLink { ProjectDiscussionView() } label: {
-                    UfuqCard {
-                        Text("Dr House\nAcademic supervisor").font(.subheadline)
-                        Text("Noor Ahmed · Interface & testing\nAli Hassan · Development\nMaryam Isa · Research & accessibility")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        Text("View collaborators →").font(.footnote).foregroundStyle(UfuqTheme.action)
-                    }
-                }.buttonStyle(.plain)
-            }
-            WorkspaceSection(title: "Coming up") {
-                NavigationLink { ProjectMeetingView() } label: {
+            .buttonStyle(.plain)
+            .accessibilityLabel("Campus Companion, 3 of 7 milestones approved. View milestones and feedback")
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Current Checkpoint").font(.headline)
+                Button { resource = .evidence } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Supervisor check-in").font(.subheadline.weight(.semibold))
-                        Text("23 Oct, 10:00 · Bring updated test results").font(.subheadline)
-                    }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                        Text("Evidence guide").font(.subheadline.weight(.medium))
+                        Text("What to include in your checkpoint").font(.subheadline).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                Button("View 7 milestones & deliverables") { showingMilestones = true }
-                    .buttonStyle(WorkspaceActionStyle())
+                Link("Go to Moodle", destination: WorkspaceStyle.moodle)
+                    .buttonStyle(WorkspaceActionStyle(primary: true))
             }
+            .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
+            .overlay { RoundedRectangle(cornerRadius: UfuqTheme.radius).strokeBorder(UfuqTheme.border) }
+            .shadow(color: UfuqTheme.action.opacity(0.18), radius: 16, y: 2)
+
             WorkspaceSection(title: "Activity") {
-                UfuqCard {
+                VStack(spacing: 0) {
                     Button { showingMilestones = true } label: {
-                        activity("Dr House requested changes", detail: "Today, 09:10 · Checkpoint feedback")
-                    }.buttonStyle(.plain)
-                    activity("Noor added an interface prototype", detail: "18 Oct, 15:40 · Moodle evidence recorded")
-                    activity("First Contact approved", detail: "15 Oct · Third stage approved")
-                }
-            }
-            WorkspaceSection(title: "Project resources") {
-                UfuqCard {
-                    ForEach(WorkspaceResource.allCases) { item in
-                        Button { resource = item } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.rawValue).font(.subheadline)
-                                Text(item.subtitle).font(.footnote).foregroundStyle(.secondary)
-                            }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        WorkspaceTimelineRow(title: "Changes requested", detail: "Dr House · Add test evidence and clarify your contribution", tint: UfuqTheme.action)
                     }
-                }
-            }
-            NavigationLink("Report a blocker") { ProjectBlockerView() }.buttonStyle(WorkspaceActionStyle())
+                    WorkspaceTimelineRow(title: "Prototype added", detail: "Noor · 18 Oct, 15:40", tint: UfuqTheme.action)
+                    Button { showingMilestones = true } label: {
+                        WorkspaceTimelineRow(title: "First Contact approved", detail: "15 Oct · Third milestone approved", tint: .yellow)
+                    }
+                    NavigationLink { ProjectMeetingView() } label: {
+                        WorkspaceTimelineRow(title: "Supervisor check-in", detail: "23 Oct, 10:00 · View meeting details", tint: .blue, last: true)
+                    }
+                }.buttonStyle(.plain)
+            }.padding(.top, 16)
+
+            WorkspaceSection(title: "Quick actions") {
+                LazyVGrid(columns: columns, spacing: 12) {
+                    Link(destination: WorkspaceStyle.teams) {
+                        WorkspaceActionTile(title: "Go to MS Teams", icon: "person.3.fill", tint: UfuqTheme.action)
+                    }
+                    NavigationLink { ProjectDiscussionView() } label: {
+                        WorkspaceActionTile(title: "Project discussion", icon: "bubble.left.and.bubble.right", tint: .yellow)
+                    }
+                    NavigationLink { ProjectBlockerView() } label: {
+                        WorkspaceActionTile(title: "Report a blocker", icon: "flag.fill", tint: .red)
+                    }
+                    Button { resource = .brief } label: {
+                        WorkspaceActionTile(title: "Project brief", icon: "doc", tint: .blue)
+                    }
+                }.buttonStyle(.plain)
+            }.padding(.top, 12)
+
+            DisclosureGroup("Project team") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Campus Companion · Dr House").font(.subheadline.weight(.medium))
+                    Text("Noor Ahmed · Interface & testing\nAli Hassan · Development\nMaryam Isa · Research & accessibility")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
+            }.font(.subheadline)
             if !session.workspaceBlockers.isEmpty {
                 WorkspaceSection(title: "Local demo reports") {
                     ForEach(Array(session.workspaceBlockers.enumerated()), id: \.offset) { _, report in
@@ -88,19 +107,55 @@ struct ProjectWorkspaceView: View {
                     }
                 }
             }
-            Link("Go to Microsoft Teams", destination: WorkspaceStyle.teams).buttonStyle(WorkspaceActionStyle())
-            NavigationLink("Open project discussion") { ProjectDiscussionView() }.buttonStyle(WorkspaceActionStyle())
-            Text("Demo · Snapshot: 19 October 2026. Dates and activity are sample records, not live progress.")
-                .font(.footnote).foregroundStyle(.secondary)
         }
         .sheet(isPresented: $showingMilestones) { WorkspaceMilestonesPreview() }
         .sheet(item: $resource) { item in WorkspaceResourceView(resource: item) }
     }
+}
 
-    private func activity(_ title: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.subheadline.weight(.semibold))
-            Text(detail).font(.footnote).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+private struct WorkspaceTimelineRow: View {
+    let title: String
+    let detail: String
+    let tint: Color
+    var last = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            Color.clear.frame(width: 16)
+                .overlay(alignment: .top) {
+                    GeometryReader { geometry in
+                        if !last {
+                            Rectangle().fill(UfuqTheme.border)
+                                .frame(width: 2, height: max(0, geometry.size.height - 12))
+                                .offset(x: 7, y: 12)
+                        }
+                        Circle().fill(tint).frame(width: 14, height: 14).offset(x: 1, y: 5)
+                    }
+                }.accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(detail).font(.footnote).foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
+                .padding(.bottom, last ? 0 : 24)
+        }.fixedSize(horizontal: false, vertical: true).contentShape(Rectangle())
+    }
+}
+
+private struct WorkspaceActionTile: View {
+    let title: String
+    let icon: String
+    let tint: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Image(systemName: icon).font(.title2).foregroundStyle(tint).accessibilityHidden(true)
+            Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(20).frame(maxWidth: .infinity, minHeight: 144, alignment: .topLeading)
+        .foregroundStyle(UfuqTheme.ink)
+        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
+        .overlay { RoundedRectangle(cornerRadius: UfuqTheme.radius).strokeBorder(UfuqTheme.border) }
+        .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.radius))
     }
 }
