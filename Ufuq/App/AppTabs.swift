@@ -13,9 +13,17 @@ struct AppTabs: View {
                 Tab("Explore", systemImage: "safari") { destination("Explore") { DiscoveryView() } }
                 Tab("Journey", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { destination("Journey") { ProjectsView() } }
             case .supervisor:
-                Tab("Overview", systemImage: "house") { destination("Overview") { StaffHomeView(role: .supervisor) } }
+                Tab("Overview", systemImage: "house") {
+                    destination("Overview") {
+                        SupervisorOverviewView(isDemo: authentication.account == nil && session.role != nil)
+                    }
+                }
                 Tab("Students", systemImage: "person.2") { destination("Students") { SupervisionView() } }
-                Tab("Reviews", systemImage: "checkmark.bubble") { destination("Reviews") { ReviewsView() } }
+                Tab("Reviews", systemImage: "checkmark.bubble") {
+                    destination("Reviews") {
+                        ReviewsView(isDemo: authentication.account == nil && session.role != nil)
+                    }
+                }
             case .industryPartner:
                 Tab("Overview", systemImage: "house") { destination("Overview") { StaffHomeView(role: .industryPartner) } }
                 Tab("Postings", systemImage: "list.bullet.rectangle") { destination("Postings") { PublishingView() } }
