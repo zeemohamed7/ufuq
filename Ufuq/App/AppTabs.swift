@@ -4,38 +4,42 @@ import UfuqModels
 struct AppTabs: View {
     @Environment(AuthenticatedSession.self) private var authentication
 
+    @State private var selectedTab = 0
+
     var body: some View {
-        TabView {
+        TabView(selection: $selectedTab) {
             switch authentication.role {
             case .student:
-                Tab("Home", systemImage: "house") { destination("Home") { HomeView() } }
-                Tab("Explore", systemImage: "safari") { destination("Explore") { DiscoveryView() } }
-                Tab("Journey", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { destination("Journey") { ProjectsView() } }
+                Tab("Home", systemImage: "house", value: 0) { destination("Home") { HomeView() } }
+                Tab("Explore", systemImage: "safari", value: 1) { destination("Explore") { DiscoveryView() } }
+                Tab("Journey", systemImage: "point.topleft.down.to.point.bottomright.curvepath", value: 2) { destination("Journey") { ProjectsView() } }
             case .supervisor:
-                Tab("Overview", systemImage: "house") { destination("Overview") { StaffHomeView(role: .supervisor) } }
-                Tab("Students", systemImage: "person.2") { destination("Students") { SupervisionView() } }
-                Tab("Reviews", systemImage: "checkmark.bubble") { destination("Reviews") { ReviewsView() } }
+                Tab("Overview", systemImage: "house", value: 0) { destination("Overview") { StaffHomeView(role: .supervisor) } }
+                Tab("Students", systemImage: "person.2", value: 1) { destination("Students") { SupervisionView() } }
+                Tab("Reviews", systemImage: "checkmark.bubble", value: 2) { destination("Reviews") { ReviewsView() } }
             case .industryPartner:
-                Tab("Overview", systemImage: "house") { destination("Overview") { StaffHomeView(role: .industryPartner) } }
-                Tab("Postings", systemImage: "list.bullet.rectangle") { destination("Postings") { PublishingView() } }
-                Tab("Applicants", systemImage: "person.2") { destination("Applicants") { ApplicationsView() } }
+                Tab("Overview", systemImage: "house", value: 0) { destination("Overview") { StaffHomeView(role: .industryPartner) } }
+                Tab("Postings", systemImage: "list.bullet.rectangle", value: 1) { destination("Postings") { PublishingView() } }
+                Tab("Applicants", systemImage: "person.2", value: 2) { destination("Applicants") { ApplicationsView() } }
             case .coordinator:
-                Tab("Overview", systemImage: "house") { destination("Overview") { CoordinatorView() } }
-                Tab("Cohort", systemImage: "person.3") { destination("Cohort") { CohortsView() } }
-                Tab("Structure", systemImage: "list.bullet.indent") { destination("Structure") { StructureView() } }
+                Tab("Overview", systemImage: "house", value: 0) { destination("Overview") { CoordinatorView() } }
+                Tab("Cohort", systemImage: "person.3", value: 1) { destination("Cohort") { CohortsView() } }
+                Tab("Structure", systemImage: "list.bullet.indent", value: 2) { destination("Structure") { StructureView() } }
             case nil:
-                Tab("Welcome", systemImage: "house") { SignInView() }
+                Tab("Welcome", systemImage: "house", value: 0) { SignInView() }
             }
             if authentication.role != nil {
-                Tab("Profile", systemImage: "person.crop.circle") { destination("Profile") { ProfileView() } }
+                Tab("Profile", systemImage: "person.crop.circle", value: 3) { destination("Profile") { ProfileView() } }
             }
         }
     }
 
     @ViewBuilder
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        WorkspaceNavigation {
-            if title == "Profile" {
+        WorkspaceNavigation(onHome: { selectedTab = 0 }) {
+            if title == "Home" {
+                content()
+            } else if title == "Profile" {
                 ProfileView()
             } else if title == "Journey" || (title == "Overview" && authentication.role != .coordinator) {
                 ProjectsView()

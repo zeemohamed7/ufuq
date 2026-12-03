@@ -34,7 +34,6 @@ struct WorkspacePage<Content: View>: View {
         .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink)
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
     }
 }
 
