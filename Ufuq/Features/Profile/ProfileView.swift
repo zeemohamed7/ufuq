@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct ProfileView: View {
-    @Environment(DemoSession.self) private var session
     @Environment(AuthenticatedSession.self) private var authentication
 
     var body: some View {
@@ -41,16 +40,6 @@ struct ProfileView: View {
                 }
                 Section {
                     Button("Sign out", role: .destructive) { authentication.signOut() }
-                        .frame(minHeight: 44)
-                }.listRowBackground(UfuqTheme.surface)
-            } else {
-                Section("Demo session") {
-                    Label(session.role?.title ?? "Guest", systemImage: "person.crop.circle")
-                    Text("You are exploring sample content. Changes are not saved to Firebase.")
-                        .foregroundStyle(.secondary)
-                }.listRowBackground(UfuqTheme.surface)
-                Section {
-                    Button("Return to sign in", role: .destructive) { session.signOut() }
                         .frame(minHeight: 44)
                 }.listRowBackground(UfuqTheme.surface)
             }

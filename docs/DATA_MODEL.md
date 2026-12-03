@@ -29,6 +29,7 @@ Cohort IDs are stable programme/cohort keys initially configured by the team; no
 
 ## Lifecycle rules
 
+- All opportunities are placements/internships; there is no opportunity `type` field.
 - Opportunities: draft → published → closed. Drafts can have missing dates/capacity. Publishing requires nonempty title/description/eligibility/location, positive capacity, valid start/end/deadline ordering and an authorized publisher.
 - Applications: draft → submitted → reviewing → offered → accepted or declined. Submitted/reviewing applications may be rejected; students may withdraw before acceptance. Offer acceptance means the student has accepted the provider's offer, not simply that the provider selected them.
 - On submit, require consent and snapshot the shared profile and CV version. Do not expose the whole private profile to publishers. Enforce one application per student/opportunity using a deterministic ID or a transactional uniqueness record; do not rely on a UI check.

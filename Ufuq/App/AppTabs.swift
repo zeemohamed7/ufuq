@@ -2,53 +2,52 @@ import SwiftUI
 import UfuqModels
 
 struct AppTabs: View {
-    @Environment(DemoSession.self) private var session
     @Environment(AuthenticatedSession.self) private var authentication
 
+    @State private var selectedTab = 0
+
     var body: some View {
-        TabView {
-            switch authentication.role ?? session.role {
+        TabView(selection: $selectedTab) {
+            switch authentication.role {
             case .student:
-                Tab("Home", systemImage: "house") { destination("Home") { HomeView() } }
-                Tab("Explore", systemImage: "safari") { destination("Explore") { DiscoveryView() } }
-                Tab("Journey", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { destination("Journey") { ProjectsView() } }
+                Tab("Home", systemImage: "house", value: 0) { destination("Home") { HomeView() } }
+                Tab("Explore", systemImage: "safari", value: 1) { destination("Explore") { DiscoveryView() } }
+                Tab("Journey", systemImage: "point.topleft.down.to.point.bottomright.curvepath", value: 2) { destination("Journey") { ProjectsView() } }
             case .supervisor:
-                Tab("Overview", systemImage: "house") {
-                    destination("Overview") {
-                        SupervisorOverviewView(isDemo: authentication.account == nil && session.role != nil)
-                    }
-                }
-                Tab("Students", systemImage: "person.2") { destination("Students") { SupervisionView() } }
-                Tab("Reviews", systemImage: "checkmark.bubble") {
-                    destination("Reviews") {
-                        ReviewsView(isDemo: authentication.account == nil && session.role != nil)
-                    }
-                }
+                Tab("Overview", systemImage: "house", value: 0) { destination("Overview") { SupervisorOverviewView(isDemo: false) } }
+                Tab("Students", systemImage: "person.2", value: 1) { destination("Students") { SupervisionView() } }
+                Tab("Reviews", systemImage: "checkmark.bubble", value: 2) { destination("Reviews") { ReviewsView(isDemo: false) } }
             case .industryPartner:
-                Tab("Overview", systemImage: "house") { destination("Overview") { StaffHomeView(role: .industryPartner) } }
-                Tab("Postings", systemImage: "list.bullet.rectangle") { destination("Postings") { PublishingView() } }
-                Tab("Applicants", systemImage: "person.2") { destination("Applicants") { ApplicationsView() } }
+                Tab("Overview", systemImage: "house", value: 0) { destination("Overview") { StaffHomeView(role: .industryPartner) } }
+                Tab("Postings", systemImage: "list.bullet.rectangle", value: 1) { destination("Postings") { PublishingView() } }
+                Tab("Applicants", systemImage: "person.2", value: 2) { destination("Applicants") { ApplicationsView() } }
             case .coordinator:
-                Tab("Overview", systemImage: "house") { destination("Overview") { CoordinatorView() } }
-                Tab("Cohort", systemImage: "person.3") { destination("Cohort") { CohortsView() } }
-                Tab("Structure", systemImage: "list.bullet.indent") { destination("Structure") { StructureView() } }
+                Tab("Overview", systemImage: "house", value: 0) { destination("Overview") { CoordinatorView() } }
+                Tab("Cohort", systemImage: "person.3", value: 1) { destination("Cohort") { CohortsView() } }
+                Tab("Structure", systemImage: "list.bullet.indent", value: 2) { destination("Structure") { StructureView() } }
             case nil:
-                Tab("Welcome", systemImage: "house") { DemoWelcomeView() }
+                Tab("Welcome", systemImage: "house", value: 0) { SignInView() }
             }
-            if authentication.role != nil || session.role != nil {
-                Tab("Profile", systemImage: "person.crop.circle") { destination("Profile") { ProfileView() } }
+            if authentication.role != nil {
+                Tab("Profile", systemImage: "person.crop.circle", value: 3) { destination("Profile") { ProfileView() } }
             }
         }
     }
 
     @ViewBuilder
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        WorkspaceNavigation {
-            if authentication.account != nil && title != "Profile" {
-                FeaturePlaceholder(title: title, symbol: "rectangle.stack",
-                    message: "You’re signed in. Live data for this feature will be connected next. Use demo mode to explore sample content.")
-            } else {
+        WorkspaceNavigation(onHome: { selectedTab = 0 }) {
+            if authentication.role == .supervisor && (title == "Overview" || title == "Reviews") {
                 content()
+            } else if title == "Home" {
+                content()
+            } else if title == "Profile" {
+                ProfileView()
+            } else if title == "Journey" || (title == "Overview" && authentication.role != .coordinator) {
+                ProjectsView()
+            } else {
+                FeaturePlaceholder(title: title, symbol: "rectangle.stack",
+                    message: "This feature is not available yet.")
             }
         }
     }
