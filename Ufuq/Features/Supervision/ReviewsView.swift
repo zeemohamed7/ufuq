@@ -6,79 +6,49 @@
 //
 
 import SwiftUI
+import UfuqModels
 
 struct ReviewsView: View {
     let isDemo: Bool
 
+    @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var selectedFilter: ReviewFilter = .all
+    @State private var snapshot: SupervisionSnapshot?
+    @State private var isLoading = false
+    @State private var errorMessage: String?
 
     // MARK: - Filters
 
-    fileprivate enum ReviewFilter: String, CaseIterable {
+    private enum ReviewFilter: String, CaseIterable {
         case all = "All"
         case awaitingReview = "Awaiting review"
         case followUp = "Follow-up"
     }
 
-    // MARK: - Demo Data
+    // MARK: - Derived State
 
-    fileprivate struct ReviewQueueItem: Identifiable, Hashable {
-        let id: Int
-        let studentName: String
-        let projectTitle: String
-        let milestoneTitle: String
-        let statusLabel: String
-        let detailsText: String
-        let category: ReviewFilter
-        let actionKind: ActionKind
-
-        enum ActionKind: Hashable {
-            case moodle
-            case followUp
+    private var supervisorName: String {
+        if isDemo {
+            return "Dr House"
         }
+        let name = authentication.account?.displayName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? "Academic supervisor" : name
     }
 
-    private let reviewItems: [ReviewQueueItem] = [
-        ReviewQueueItem(
-            id: 1,
-            studentName: "Ali Hassan",
-            projectTitle: "Smart wayfinding",
-            milestoneTitle: "Project Plan milestone",
-            statusLabel: "NEEDS REVIEW",
-            detailsText: "2 evidence files · Moodle record · 18 Oct",
-            category: .awaitingReview,
-            actionKind: .moodle
-        ),
-        ReviewQueueItem(
-            id: 2,
-            studentName: "Maryam Isa",
-            projectTitle: "Inclusive campus",
-            milestoneTitle: "First Contact evidence",
-            statusLabel: "NEEDS REVIEW",
-            detailsText: "1 evidence file · Moodle record · 18 Oct",
-            category: .awaitingReview,
-            actionKind: .moodle
-        ),
-        ReviewQueueItem(
-            id: 3,
-            studentName: "Noor Ahmed",
-            projectTitle: "Campus Companion",
-            milestoneTitle: "Campus Companion · 3/7",
-            statusLabel: "REVISION",
-            detailsText: "Biweekly reflection 3 · Due 22 Oct",
-            category: .followUp,
-            actionKind: .followUp
-        )
-    ]
+    private var reviewItems: [SupervisorQueueItem] {
+        snapshot?.queueItems ?? []
+    }
 
-    private var filteredItems: [ReviewQueueItem] {
+    private var filteredItems: [SupervisorQueueItem] {
         switch selectedFilter {
         case .all:
             return reviewItems
-        case .awaitingReview, .followUp:
-            return reviewItems.filter { $0.category == selectedFilter }
+        case .awaitingReview:
+            return reviewItems.filter { $0.category == .review }
+        case .followUp:
+            return reviewItems.filter { $0.category == .followUp }
         }
     }
 
@@ -88,17 +58,17 @@ struct ReviewsView: View {
             : Color(red: 0.50, green: 0.31, blue: 0.05)
     }
 
+    private var sessionTaskKey: String {
+        "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isDemo)"
+    }
+
     // MARK: - Body
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                if isDemo {
-                    headerSection
-                    reviewQueueSection
-                } else {
-                    liveUnavailableSection
-                }
+                headerSection
+                reviewQueueSection
             }
             .padding(UfuqTheme.spacing)
             .foregroundStyle(UfuqTheme.ink)
@@ -109,6 +79,12 @@ struct ReviewsView: View {
         }
         .navigationTitle("Reviews")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: sessionTaskKey) {
+            await load()
+        }
+        .refreshable {
+            await load()
+        }
     }
 
     // MARK: - Header
@@ -119,13 +95,15 @@ struct ReviewsView: View {
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            Text("Dr House · Coursework awaiting review")
+            Text("\(supervisorName) · Coursework awaiting review")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-            Label("Demo workspace", systemImage: "play.circle")
-                .font(.caption)
-                .foregroundStyle(UfuqTheme.action)
+            if isDemo {
+                Label("Preview data", systemImage: "eye")
+                    .font(.caption)
+                    .foregroundStyle(UfuqTheme.action)
+            }
         }
     }
 
@@ -152,11 +130,38 @@ struct ReviewsView: View {
             }
             .pickerStyle(.segmented)
 
-            if filteredItems.isEmpty {
+            if isLoading && snapshot == nil {
+                UfuqCard {
+                    HStack(spacing: UfuqTheme.contentSpacing) {
+                        ProgressView()
+                        Text("Loading submission reviews…")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else if let errorMessage, snapshot == nil {
+                UfuqCard {
+                    Label("Unable to load reviews", systemImage: "exclamationmark.triangle")
+                        .font(.headline)
+
+                    Text(errorMessage)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    Button("Try again") {
+                        Task { await load() }
+                    }
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+                }
+            } else if filteredItems.isEmpty {
                 ContentUnavailableView(
                     "No submissions in this view",
                     systemImage: "checkmark.circle",
-                    description: Text("There are no coursework items matching this filter.")
+                    description: Text(
+                        reviewItems.isEmpty
+                            ? "No coursework submissions currently require review across your assigned projects."
+                            : "There are no coursework items matching this filter."
+                    )
                 )
             } else {
                 ForEach(filteredItems) { item in
@@ -166,8 +171,8 @@ struct ReviewsView: View {
         }
     }
 
-    private func reviewCard(_ item: ReviewQueueItem) -> some View {
-        let statusColor = item.category == .awaitingReview
+    private func reviewCard(_ item: SupervisorQueueItem) -> some View {
+        let statusColor = item.category == .review
             ? reviewColor
             : UfuqTheme.action
 
@@ -176,16 +181,22 @@ struct ReviewsView: View {
                 HStack(alignment: .center, spacing: UfuqTheme.compactSpacing) {
                     cardHeaderText(item)
                     Spacer(minLength: UfuqTheme.compactSpacing)
-                    statusBadge(item.statusLabel, color: statusColor)
+                    SupervisionStatusBadge(
+                        text: item.statusLabel.uppercased(),
+                        color: statusColor
+                    )
                 }
 
                 VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                     cardHeaderText(item)
-                    statusBadge(item.statusLabel, color: statusColor)
+                    SupervisionStatusBadge(
+                        text: item.statusLabel.uppercased(),
+                        color: statusColor
+                    )
                 }
             }
 
-            Text(item.milestoneTitle)
+            Text(reviewCardTitle(for: item))
                 .font(.headline)
 
             Text(item.detailsText)
@@ -193,18 +204,18 @@ struct ReviewsView: View {
                 .foregroundStyle(.secondary)
 
             NavigationLink {
-                MoodleSubmissionView(item: item)
+                MoodleSubmissionView(item: item, isDemo: isDemo)
             } label: {
                 reviewActionLabel(
-                    title: item.actionKind == .moodle ? "Go to Moodle" : "View checkpoint",
-                    symbol: item.actionKind == .moodle ? "arrow.up.right" : "arrow.right"
+                    title: item.category == .review ? "Go to Moodle" : "View checkpoint",
+                    symbol: item.category == .review ? "arrow.up.right" : "arrow.right"
                 )
             }
             .buttonStyle(.plain)
             .accessibilityLabel(
-                item.actionKind == .moodle
-                    ? "Go to Moodle submission for \(item.studentName)"
-                    : "View checkpoint submission for \(item.studentName)"
+                item.category == .review
+                    ? "Go to Moodle submission for \(item.studentLabel)"
+                    : "View checkpoint submission for \(item.studentLabel)"
             )
         }
     }
@@ -230,58 +241,87 @@ struct ReviewsView: View {
         }
     }
 
-    private func cardHeaderText(_ item: ReviewQueueItem) -> some View {
+    private func reviewCardTitle(for item: SupervisorQueueItem) -> String {
+        if item.category == .review {
+            return item.milestoneTitle
+        }
+        if item.applicableMilestonesCount == 0 {
+            return "\(item.projectTitle) · No applicable stages"
+        }
+        return "\(item.projectTitle) · \(item.approvedMilestonesCount)/\(item.applicableMilestonesCount)"
+    }
+
+    private func cardHeaderText(_ item: SupervisorQueueItem) -> some View {
         Text(
-            item.actionKind == .moodle
-                ? "\(item.studentName) · \(item.projectTitle)"
-                : item.studentName
+            item.category == .review
+                ? "\(item.studentLabel) · \(item.projectTitle)"
+                : item.studentLabel
         )
         .font(.subheadline)
         .foregroundStyle(.secondary)
     }
 
-    private func statusBadge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, UfuqTheme.compactSpacing)
-            .padding(.vertical, 4)
-            .background(color.opacity(0.12), in: Capsule())
-    }
+    // MARK: - Data Loading
 
-    // MARK: - Live Workspace
+    @MainActor
+    private func load() async {
+        if isDemo {
+            #if DEBUG
+            snapshot = .previewSample
+            #else
+            snapshot = nil
+            #endif
+            errorMessage = nil
+            isLoading = false
+            return
+        }
 
-    private var liveUnavailableSection: some View {
-        ContentUnavailableView(
-            "Submission reviews",
-            systemImage: "checkmark.bubble",
-            description: Text("Live coursework submissions awaiting review are not connected yet.")
-        )
+        errorMessage = nil
+        isLoading = true
+        defer { isLoading = false }
+
+        guard let account = authentication.account,
+              authentication.role == .supervisor else {
+            snapshot = nil
+            errorMessage = "Sign in with an authorized academic supervisor account to load reviews."
+            return
+        }
+
+        do {
+            let loaded = try await SupervisorDashboardService().fetchSnapshot(uid: account.id)
+            guard authentication.account?.id == account.id,
+                  authentication.role == .supervisor else { return }
+            snapshot = loaded
+        } catch {
+            snapshot = nil
+            errorMessage = error.localizedDescription
+        }
     }
 }
 
 // MARK: - Moodle Submission Screen
 
 private struct MoodleSubmissionView: View {
-    let item: ReviewsView.ReviewQueueItem
+    let item: SupervisorQueueItem
+    let isDemo: Bool
 
-    @State private var showingDemoNotice = false
+    @State private var showingUnavailableNotice = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 UfuqCard {
-                    Text(item.studentName)
+                    Text(item.studentLabel)
                         .font(.title3.bold())
 
-                    Text("\(item.projectTitle) · CLP checkpoint")
+                    Text("\(item.projectTitle) · \(item.stageName)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
                     Text(
-                        item.actionKind == .moodle
-                            ? "Submitted on Moodle"
-                            : "Revision requested · Checkpoint record on Moodle"
+                        item.category == .review
+                            ? "Pending supervisor review"
+                            : "Revision requested"
                     )
                     .font(.subheadline.weight(.semibold))
                     .padding(.top, 2)
@@ -291,23 +331,82 @@ private struct MoodleSubmissionView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Button {
-                    showingDemoNotice = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Text("Open Moodle")
-                        Image(systemName: "arrow.up.right")
-                            .accessibilityHidden(true)
-                    }
-                }
-                .buttonStyle(UfuqPrimaryButtonStyle())
-
-                if showingDemoNotice {
+                if let submission = item.submission {
                     UfuqCard {
-                        Label("Demo record", systemImage: "info.circle")
+                        Text("Submitted revision v\(submission.version)")
                             .font(.headline)
 
-                        Text("No external Moodle submission URL is configured for this sample record. Verified Moodle links will open once backend integration is connected.")
+                        Text("Submitted \(submission.submittedAt.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        if !submission.completedWork.isEmpty {
+                            Text(submission.completedWork)
+                                .font(.subheadline)
+                        }
+
+                        if !submission.nextAction.isEmpty {
+                            Text("Next action: \(submission.nextAction)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        if !submission.evidenceFiles.isEmpty {
+                            Divider()
+                            ForEach(submission.evidenceFiles) { file in
+                                Label(
+                                    "\(file.fileName) · \(ByteCountFormatter.string(fromByteCount: Int64(file.byteCount), countStyle: .file))",
+                                    systemImage: "doc"
+                                )
+                                .font(.caption)
+                            }
+                        }
+                    }
+                }
+
+                if let moodleURL = item.moodleURL {
+                    Link(destination: moodleURL) {
+                        HStack(spacing: 6) {
+                            Text("Open Moodle")
+                            Image(systemName: "arrow.up.right")
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+                } else {
+                    Button {
+                        showingUnavailableNotice = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("Open Moodle")
+                            Image(systemName: "arrow.up.right")
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+
+                    if showingUnavailableNotice {
+                        UfuqCard {
+                            Label("Moodle link unavailable", systemImage: "info.circle")
+                                .font(.headline)
+
+                            Text(
+                                isDemo
+                                    ? "No external Moodle submission URL is configured for this preview record."
+                                    : "No external Moodle URL is configured on this milestone record yet."
+                            )
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                if !isDemo {
+                    UfuqCard {
+                        Label("Review decision unavailable", systemImage: "lock.shield")
+                            .font(.headline)
+
+                        Text("Submitting formal review approvals or change requests requires trusted backend actions and is not enabled on client devices.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -325,44 +424,13 @@ private struct MoodleSubmissionView: View {
     }
 }
 
-// MARK: - Shared Background
-
-private struct UfuqSupervisionBackground: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        ZStack {
-            UfuqTheme.background
-
-            RadialGradient(
-                colors: [
-                    UfuqTheme.accent.opacity(colorScheme == .dark ? 0.20 : 0.24),
-                    .clear
-                ],
-                center: .topTrailing,
-                startRadius: 10,
-                endRadius: 400
-            )
-
-            RadialGradient(
-                colors: [
-                    UfuqTheme.gold.opacity(0.10),
-                    .clear
-                ],
-                center: .bottomLeading,
-                startRadius: 10,
-                endRadius: 300
-            )
-        }
-    }
-}
-
 // MARK: - Previews
 
 #Preview("Light Mode") {
     NavigationStack {
         ReviewsView(isDemo: true)
     }
+    .environment(AuthenticatedSession())
     .preferredColorScheme(.light)
 }
 
@@ -370,5 +438,6 @@ private struct UfuqSupervisionBackground: View {
     NavigationStack {
         ReviewsView(isDemo: true)
     }
+    .environment(AuthenticatedSession())
     .preferredColorScheme(.dark)
 }
