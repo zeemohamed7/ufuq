@@ -39,11 +39,18 @@ final class LiveApplications {
                 return value
             }.sorted { $0.updatedAt > $1.updatedAt }
             for id in Set(applications.map(\.opportunityID)).subtracting(opportunities.map(\.id)) {
-                let document = try await db.collection("opportunities").document(id).getDocument(source: .server)
-                if document.exists {
-                    let value = try document.data(as: Opportunity.self)
-                    guard value.id == id else { throw failure("An opportunity has an invalid ID.") }
-                    opportunities.append(value)
+                do {
+                    let document = try await db.collection("opportunities").document(id).getDocument(source: .server)
+                    if document.exists {
+                        let value = try document.data(as: Opportunity.self)
+                        guard value.id == id else { throw failure("An opportunity has an invalid ID.") }
+                        opportunities.append(value)
+                    }
+                } catch let error as NSError where error.domain == FirestoreErrorDomain &&
+                    error.code == FirestoreErrorCode.permissionDenied.rawValue {
+                    // Closed or removed listings may no longer be student-readable.
+                    // Keep the application visible as an unavailable opportunity.
+                    continue
                 }
             }
             let document = try await db.collection("studentProfiles").document(account.id).getDocument(source: .server)
@@ -58,18 +65,16 @@ final class LiveApplications {
         applications.first { $0.opportunityID == id }
     }
 
-    func save(opportunity: Opportunity, original: Application?, motivation: String,
-              experience: String, includeCV: Bool, submit: Bool) async throws -> Application {
-        guard let profile else { throw failure("Your student profile needs to be provisioned before applying.") }
-        let id = original?.id ?? "\(account.id)__\(opportunity.id)"
+    func saveDraft(opportunity: Opportunity, original: Application?, motivation: String,
+                   experience: String) async throws -> Application {
+        guard profile != nil else { throw failure("Your student profile needs to be provisioned before applying.") }
+        let id = original?.id ?? "\(account.id)_\(opportunity.id)"
         let reference = Firestore.firestore().collection("applications").document(id)
         let now = Date()
-        let snapshot = ApplicantSnapshot(displayName: account.displayName, programme: profile.programme,
-                                        skills: profile.skills, cv: includeCV ? profile.cv : nil)
         let value = Application(id: id, opportunityID: opportunity.id, studentID: account.id,
-            snapshot: snapshot, motivation: motivation.trimmingCharacters(in: .whitespacesAndNewlines),
-            relevantExperience: experience, consentedAt: submit ? now : nil,
-            status: submit ? .submitted : .draft, submittedAt: submit ? now : nil,
+            snapshot: nil, motivation: motivation.trimmingCharacters(in: .whitespacesAndNewlines),
+            relevantExperience: experience, consentedAt: nil,
+            status: .draft, submittedAt: nil,
             createdAt: original?.createdAt ?? now, updatedAt: now)
         _ = try await Firestore.firestore().runTransaction { @Sendable transaction, errorPointer in
             do {
@@ -88,10 +93,6 @@ final class LiveApplications {
                 var fields = try Firestore.Encoder().encode(value)
                 fields["updatedAt"] = FieldValue.serverTimestamp()
                 if original == nil { fields["createdAt"] = FieldValue.serverTimestamp() }
-                if submit {
-                    fields["submittedAt"] = FieldValue.serverTimestamp()
-                    fields["consentedAt"] = FieldValue.serverTimestamp()
-                }
                 transaction.setData(fields, forDocument: reference)
                 return nil
             } catch {

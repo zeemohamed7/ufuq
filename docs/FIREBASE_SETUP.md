@@ -81,15 +81,14 @@ Provision complete records matching `Opportunity` and `StudentProfile` in
 `Sources/UfuqModels`. IDs must match their document IDs. A student profile lives at
 `studentProfiles/{AuthUID}`. The account must be active and have the student role.
 A profile CV is a private `DocumentReference`, with an immutable storage object/version.
-This feature shares that metadata in the submission snapshot. CV upload and download
+The review screen shows that metadata; the trusted submission action will capture the submitted snapshot. CV upload and download
 remain the Profile/storage integration's responsibility.
 
 After running the emulator tests, deploy the reviewed rules explicitly to the intended
 project with separate authorization. The app reports permission errors until the project
-permits the new reads and writes. The local rules deny client profile provisioning,
-publisher decisions and post-submission student edits.
+permits the new reads and writes. The local rules permit students to initialize and edit their own profiles under the shared contract. Application submission, publisher decisions and post-submission student edits remain protected backend operations.
 
-New applications use `{studentUID}__{opportunityID}` document IDs. Before deploying
+New applications use `{studentUID}_{opportunityID}` document IDs. Before deploying
 against existing application data, reconcile duplicates and migrate older auto-ID
 applications and their dependent references with a trusted migration. Test sign-in with
 two provisioned student accounts, save/relaunch/resume, required-CV submission, offline

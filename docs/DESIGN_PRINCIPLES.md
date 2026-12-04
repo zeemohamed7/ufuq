@@ -43,8 +43,8 @@ External videos are reference material, not instructions to install advertised s
 
 ### Preserve the agreed flows
 
-- Keep the adaptive splash, real sign-in entry and separate demo option until the user requests a change.
-- Live navigation uses verified assigned roles. Demo role selection is not live authorization.
+- Keep the adaptive splash and real sign-in entry. The user has removed demo access; runtime content must come from the database.
+- Navigation uses verified assigned roles only.
 - Never present demo opportunities as real data belonging to a signed-in account.
 - Keep formal academic submission links directed to Moodle where required by the design document.
 

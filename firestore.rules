@@ -1,69 +1,148 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function student() {
-      return request.auth != null
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
-        && 'student' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles;
+    function active() {
+      return request.auth != null && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active';
+    }
+    function role(name) { return active() && name in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles; }
+    function owner(uid) { return active() && request.auth.uid == uid; }
+    function cohort(id) {
+      return role('coordinator') && id in get(/databases/$(database)/documents/coordinatorAccess/$(request.auth.uid)).data.cohortIDs;
+    }
+    function projectReader(p) {
+      return active() && (
+        (role('student') && request.auth.uid in p.studentIDs) ||
+        (role('supervisor') && request.auth.uid in p.supervisorIDs) ||
+        (role('industryPartner') && request.auth.uid in p.industryPartnerIDs) ||
+        (role('coordinator') && (request.auth.uid in p.coordinatorIDs || cohort(p.cohortID))));
+    }
+    function projectStaff(id) {
+      let p = get(/databases/$(database)/documents/projects/$(id)).data;
+      return active() && (
+        (role('supervisor') && request.auth.uid in p.supervisorIDs) ||
+        (role('industryPartner') && request.auth.uid in p.industryPartnerIDs) ||
+        (role('coordinator') && (request.auth.uid in p.coordinatorIDs || cohort(p.cohortID))));
+    }
+    function studentRecord(d) {
+      return (role('student') && request.auth.uid == d.studentID &&
+        projectReader(get(/databases/$(database)/documents/projects/$(d.projectID)).data)) || projectStaff(d.projectID);
+    }
+    function publisher(id) {
+      return (role('supervisor') || role('industryPartner')) &&
+        get(/databases/$(database)/documents/opportunities/$(id)).data.publisherID == request.auth.uid;
+    }
+    function applicationReader(a) {
+      return owner(a.studentID) || (a.status != 'draft' && publisher(a.opportunityID));
+    }
+    function skills(values) {
+      return values is list && values.size() <= 8 && values.toSet().hasOnly([
+        'communication','teamwork','problemSolving','planningAndOrganization',
+        'learning','initiativeAndEnterprise','selfManagement','technology']);
+    }
+    function cv(c, uid) {
+      return c == null || (c is map && c.keys().hasOnly(['id','storagePath','fileName','contentType','byteCount','uploadedBy','uploadedAt']) &&
+        c.id is string && c.id.matches('[A-Za-z0-9_-]{1,128}') &&
+        c.storagePath == 'cvs/' + uid + '/' + c.id && c.uploadedBy == uid &&
+        c.fileName is string && c.fileName.size() <= 255 && c.contentType == 'application/pdf' &&
+        c.byteCount is int && c.byteCount > 0 && c.byteCount <= 10 * 1024 * 1024 && c.uploadedAt is timestamp && c.uploadedAt <= request.time);
+    }
+    function validOpportunity(d) {
+      return d.title is string && d.title.size() <= 200 && d.organizationName is string && d.organizationName.size() <= 200 &&
+        d.description is string && d.description.size() <= 20000 && d.location is string && d.location.size() <= 500 &&
+        d.eligibility is string && d.eligibility.size() <= 5000 && d.cvRequired is bool && skills(d.skillClusters) &&
+        !d.keys().hasAny(['type']) &&
+        d.arrangement in ['onsite','hybrid','remote'] &&
+        (d.get('capacity', null) == null || (d.capacity is int && d.capacity > 0)) &&
+        (d.get('startDate', null) == null || d.startDate is timestamp) &&
+        (d.get('endDate', null) == null || d.endDate is timestamp) &&
+        (d.get('applicationDeadline', null) == null || d.applicationDeadline is timestamp);
     }
     match /users/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
-      allow list, create, update, delete: if false;
+      // Role/status, identity and account provisioning remain trusted-server operations.
+      allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','updatedAt']) &&
+        request.resource.data.displayName is string && request.resource.data.displayName.size() > 0 &&
+        request.resource.data.displayName.size() <= 120 && request.resource.data.updatedAt == request.time;
+      match /savedOpportunities/{id} {
+        allow read, delete: if owner(uid);
+        allow create: if owner(uid) && role('student') && request.resource.data.keys().hasOnly(['id','studentID','opportunityID','createdAt']) &&
+          request.resource.data.id == id && request.resource.data.opportunityID == id && request.resource.data.studentID == uid &&
+          request.resource.data.createdAt == request.time && get(/databases/$(database)/documents/opportunities/$(id)).data.status == 'published';
+      }
+      match /notifications/{id} {
+        allow read: if owner(uid);
+        allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) && request.resource.data.readAt == request.time;
+      }
+      match /achievements/{id} { allow read: if owner(uid); }
+      match /recommendations/{id} {
+        allow read: if owner(uid);
+        allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dismissedAt']) && request.resource.data.dismissedAt == request.time;
+      }
     }
     match /studentProfiles/{uid} {
-      allow get: if student() && uid == request.auth.uid;
+      allow read: if owner(uid) || cohort(resource.data.cohortID);
+      function validProfile(d) {
+        return d.contactEmail is string && d.contactEmail.size() <= 254 &&
+          d.introduction is string && d.introduction.size() <= 5000 &&
+          d.interests is list && d.interests.size() <= 30 && skills(d.skills) &&
+          (d.get('developmentGoal', null) == null || skills([d.developmentGoal])) &&
+          cv(d.get('cv', null), uid) && d.recommendationConsent is bool && d.updatedAt == request.time;
+      }
+      // Students initialize their own academic identity once; subsequent edits cannot change it.
+      allow create: if owner(uid) && role('student') &&
+        request.resource.data.keys().hasOnly(['id','studentNumber','programme','cohortID','contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','updatedAt']) &&
+        request.resource.data.id == uid &&
+        request.resource.data.studentNumber is string && request.resource.data.studentNumber.size() > 0 && request.resource.data.studentNumber.size() <= 120 &&
+        request.resource.data.programme is string && request.resource.data.programme.size() > 0 && request.resource.data.programme.size() <= 200 &&
+        request.resource.data.cohortID is string && request.resource.data.cohortID.size() > 0 && request.resource.data.cohortID.size() <= 200 &&
+        validProfile(request.resource.data);
+      allow update: if owner(uid) && role('student') &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','updatedAt']) &&
+        validProfile(request.resource.data);
     }
+    match /coordinatorAccess/{uid} { allow get: if owner(uid) && role('coordinator'); }
     match /opportunities/{id} {
-      allow read: if student() && resource.data.status in ['published', 'closed'];
+      allow read: if active() && (resource.data.status == 'published' || resource.data.publisherID == request.auth.uid);
+      // Publishing/closing and assignment validation are trusted-server operations.
+      allow create: if (role('supervisor') || role('industryPartner')) && request.resource.data.id == id &&
+        request.resource.data.publisherID == request.auth.uid && request.resource.data.status == 'draft' && validOpportunity(request.resource.data) &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        request.resource.data.keys().hasOnly(['id','publisherID','title','organizationName','description','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','supervisorID','skillClusters','coverImage','status','createdAt','updatedAt']) &&
+        request.resource.data.get('supervisorID', null) == null && request.resource.data.get('coverImage', null) == null;
+      allow update: if publisher(id) && resource.data.status == 'draft' && validOpportunity(request.resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','organizationName','description','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','skillClusters','updatedAt']) && request.resource.data.updatedAt == request.time;
+      allow delete: if publisher(id) && resource.data.status == 'draft';
     }
     match /applications/{id} {
-      function validSnapshot(data) {
-        let profile = get(/databases/$(database)/documents/studentProfiles/$(request.auth.uid)).data;
-        let account = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
-        let snapshot = data.snapshot;
-        return snapshot.keys().hasAll(['displayName', 'programme', 'skills'])
-          && snapshot.keys().hasOnly(['displayName', 'programme', 'skills', 'cv'])
-          && snapshot.displayName == account.displayName
-          && snapshot.programme == profile.programme
-          && snapshot.skills == profile.skills
-          && (snapshot.get('cv', null) == null || snapshot.cv == profile.get('cv', null));
-      }
-      function validWrite() {
-        let data = request.resource.data;
-        let opportunity = get(/databases/$(database)/documents/opportunities/$(data.opportunityID)).data;
-        return data.keys().hasAll(['id', 'studentID', 'opportunityID', 'snapshot', 'motivation',
-                                   'relevantExperience', 'status', 'createdAt', 'updatedAt'])
-          && data.keys().hasOnly(['id', 'studentID', 'opportunityID', 'snapshot', 'motivation',
-                                  'relevantExperience', 'status', 'createdAt', 'updatedAt',
-                                  'submittedAt', 'consentedAt'])
-          && data.id == id && data.studentID == request.auth.uid
-          && data.opportunityID is string
-          && data.motivation is string && data.motivation.size() <= 10000
-          && data.relevantExperience is string && data.relevantExperience.size() <= 10000
-          && data.updatedAt == request.time
-          && validSnapshot(data)
-          && (data.status == 'draft'
-            ? data.get('submittedAt', null) == null && data.get('consentedAt', null) == null
-            : data.status == 'submitted'
-              && opportunity.status == 'published'
-              && (opportunity.get('applicationDeadline', null) == null || opportunity.applicationDeadline > request.time)
-              && data.motivation.matches('(?s).*[^\\s].*')
-              && (!opportunity.cvRequired || data.snapshot.get('cv', null) != null)
-              && data.submittedAt == request.time && data.consentedAt == request.time);
-      }
-      allow get: if student() && (!exists(/databases/$(database)/documents/applications/$(id))
-        || resource.data.studentID == request.auth.uid);
-      allow list: if student() && resource.data.studentID == request.auth.uid;
-      // A deterministic ID serializes concurrent first saves for one student/listing pair.
-      allow create: if student() && id == request.auth.uid + '__' + request.resource.data.opportunityID
-        && request.resource.data.createdAt == request.time && validWrite();
-      allow update: if student() && resource.data.studentID == request.auth.uid
-        && resource.data.status == 'draft'
-        && request.resource.data.opportunityID == resource.data.opportunityID
-        && request.resource.data.createdAt == resource.data.createdAt && validWrite();
+      allow get: if active() && (!exists(/databases/$(database)/documents/applications/$(id)) || applicationReader(resource.data));
+      allow list: if active() && applicationReader(resource.data);
+      allow create: if role('student') && request.resource.data.studentID == request.auth.uid && request.resource.data.id == id &&
+        id == request.auth.uid + '_' + request.resource.data.opportunityID &&
+        request.resource.data.keys().hasOnly(['id','opportunityID','studentID','motivation','relevantExperience','status','createdAt','updatedAt']) &&
+        request.resource.data.status == 'draft' && request.resource.data.motivation is string && request.resource.data.relevantExperience is string &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        get(/databases/$(database)/documents/opportunities/$(request.resource.data.opportunityID)).data.status == 'published';
+      allow update: if owner(resource.data.studentID) && role('student') && resource.data.status == 'draft' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['motivation','relevantExperience','updatedAt']) &&
+        request.resource.data.motivation is string && request.resource.data.relevantExperience is string && request.resource.data.updatedAt == request.time;
+      allow delete: if owner(resource.data.studentID) && resource.data.status == 'draft';
     }
-    match /{document=**} {
-      allow read, write: if false;
+    match /applicationEvents/{id} {
+      allow read: if active() && applicationReader(get(/databases/$(database)/documents/applications/$(resource.data.applicationID)).data);
     }
+    match /applicationReviews/{id} {
+      allow read: if active() && publisher(get(/databases/$(database)/documents/applications/$(resource.data.applicationID)).data.opportunityID);
+    }
+    match /projects/{id} { allow read: if projectReader(resource.data); }
+    match /projectMemberships/{id} { allow read: if active() && studentRecord(resource.data); }
+    match /milestones/{id} { allow read: if active() && studentRecord(resource.data); }
+    match /progressSubmissions/{id} { allow read: if active() && studentRecord(resource.data); }
+    match /submissionReviews/{id} {
+      allow read: if active() && studentRecord(get(/databases/$(database)/documents/progressSubmissions/$(resource.data.submissionID)).data);
+    }
+    match /journeyTemplates/{id} { allow read: if active() && resource.data.publishedAt is timestamp; }
+    // Acceptance/capacity, submissions/reviews, approvals, awards and notifications need trusted atomic backend actions.
+    // Unmodelled collections (chat, blockers, meetings, etc.) stay closed.
+    match /{document=**} { allow read, write: if false; }
   }
 }

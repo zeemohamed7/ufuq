@@ -70,7 +70,7 @@ struct LiveStudentView: View {
                 }.listRowBackground(Color.clear)
             }
         }
-        .navigationTitle(explore ? "Explore" : "Home")
+        .navigationTitle(explore ? "Explore" : "My applications")
         .scrollContentBackground(.hidden).background(UfuqTheme.background)
         .task { await store.load() }
         .refreshable { await store.load() }
@@ -84,14 +84,13 @@ private struct LiveApplicationForm: View {
     @State private var motivation = ""
     @State private var experience = ""
     @State private var includeCV = false
-    @State private var consent = false
     @State private var reviewing = false
     @State private var saving = false
     @State private var message: String?
     @State private var initialized = false
 
     private var editable: Bool { original == nil || original?.status == .draft }
-    private var canSubmit: Bool {
+    private var canReview: Bool {
         store.profile != nil && !motivation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         (!opportunity.cvRequired || (includeCV && store.profile?.cv != nil)) &&
         opportunity.status == .published && (opportunity.applicationDeadline.map { $0 > Date() } ?? true)
@@ -142,16 +141,16 @@ private struct LiveApplicationForm: View {
                 }
                 if reviewing {
                     Section {
-                        Toggle("I consent to sharing the profile, selected CV and application shown above with this publisher.", isOn: $consent)
-                        Button("Submit application") { persist(submit: true) }
-                            .buttonStyle(UfuqPrimaryButtonStyle()).disabled(!consent || !canSubmit)
-                        Button("Edit application") { reviewing = false; consent = false }.frame(minHeight: 44)
+                        Text("Application submission is being connected to the trusted backend service. You can save and return to your draft.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Button("Save draft") { saveDraft() }.buttonStyle(UfuqPrimaryButtonStyle())
+                        Button("Edit application") { reviewing = false }.frame(minHeight: 44)
                     }
                 } else {
                     Section {
-                        Button("Review application") { reviewing = true; consent = false }
-                            .buttonStyle(UfuqPrimaryButtonStyle()).disabled(!canSubmit)
-                        Button("Save draft") { persist(submit: false) }
+                        Button("Review application") { reviewing = true }
+                            .buttonStyle(UfuqPrimaryButtonStyle()).disabled(!canReview)
+                        Button("Save draft") { saveDraft() }
                             .frame(minHeight: 44).disabled(store.profile == nil)
                     }
                 }
@@ -181,22 +180,22 @@ private struct LiveApplicationForm: View {
             original = store.application(for: opportunity.id)
             motivation = original?.motivation ?? ""
             experience = original?.relevantExperience ?? ""
-            includeCV = original == nil ? store.profile?.cv != nil : original?.snapshot?.cv != nil
+            includeCV = store.profile?.cv != nil
         }
         .alert("Application", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) { }
         } message: { Text(message ?? "") }
     }
 
-    private func persist(submit: Bool) {
-        guard !saving, !submit || (consent && canSubmit) else { return }
+    private func saveDraft() {
+        guard !saving else { return }
         saving = true
         Task {
             defer { saving = false }
             do {
-                original = try await store.save(opportunity: opportunity, original: original,
-                    motivation: motivation, experience: experience, includeCV: includeCV, submit: submit)
-                message = submit ? "Application submitted." : "Draft saved. You can resume it from Home."
+                original = try await store.saveDraft(opportunity: opportunity, original: original,
+                    motivation: motivation, experience: experience)
+                message = "Draft saved. You can resume it from My applications."
             } catch { message = error.localizedDescription }
         }
     }
