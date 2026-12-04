@@ -4,9 +4,14 @@ import UfuqModels
 struct SavedView: View {
     @Environment(DemoSession.self) private var session
     @Environment(\.dismiss) private var dismiss
-    @State private var section: Section = .saved
-    private enum Section: String, CaseIterable {
+    @State private var section: Section
+
+    enum Section: String, CaseIterable {
         case saved = "Saved", notifications = "Notifications"
+    }
+
+    init(initialSection: Section = .saved) {
+        _section = State(initialValue: initialSection)
     }
 
     private var opportunities: [Opportunity] {
@@ -22,8 +27,7 @@ struct SavedView: View {
             .padding(UfuqTheme.spacing)
 
             if section == .notifications {
-                ContentUnavailableView("Notifications are being prepared", systemImage: "bell",
-                    description: Text("Deadline reminders, status changes and feedback will appear here when connected."))
+                NotificationsContentView()
             } else if opportunities.isEmpty {
                 ContentUnavailableView {
                     Label("No saved opportunities", systemImage: "bookmark")
@@ -31,7 +35,8 @@ struct SavedView: View {
                     Text("Save an opportunity from Explore to find it here.")
                 } actions: {
                     Button("Return to Explore") { dismiss() }
-                        .buttonStyle(.bordered).frame(minHeight: 44)
+                        .buttonStyle(.bordered)
+                        .frame(minHeight: 44)
                 }
             } else {
                 List(opportunities) { opportunity in
@@ -42,7 +47,8 @@ struct SavedView: View {
                 .scrollContentBackground(.hidden)
             }
         }
-        .background(UfuqTheme.background)
-        .navigationTitle("Saved / alerts")
+        .background(UfuqTheme.background.ignoresSafeArea())
+        .navigationTitle(section == .notifications ? "Notifications" : "Saved / alerts")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
