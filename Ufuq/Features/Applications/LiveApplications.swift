@@ -9,6 +9,7 @@ final class LiveApplications {
     private(set) var opportunities: [Opportunity] = []
     private(set) var applications: [Application] = []
     private(set) var profile: StudentProfile?
+    private(set) var pendingCV: UfuqModels.DocumentReference?
     var busy = false
     var error: String?
     let account: UserAccount
@@ -61,6 +62,23 @@ final class LiveApplications {
         }
     }
 
+    func uploadCV(_ file: CVFile) async throws {
+        guard profile != nil else { throw failure("Complete your student profile before uploading a CV.") }
+        pendingCV = try await FirebaseCVService().upload(file, uid: account.id)
+        try await savePendingCV()
+    }
+
+    func savePendingCV() async throws {
+        guard let uploaded = pendingCV else { return }
+        let metadata = try Firestore.Encoder().encode(uploaded)
+        // Retain pending metadata on failure so Retry saves the same immutable upload.
+        // Updating only these fields preserves unrelated profile edits.
+        try await Firestore.firestore().collection("studentProfiles").document(account.id)
+            .updateData(["cv": metadata, "updatedAt": FieldValue.serverTimestamp()])
+        profile?.cv = uploaded
+        pendingCV = nil
+    }
+
     func application(for id: String) -> Application? {
         applications.first { $0.opportunityID == id }
     }
@@ -71,6 +89,7 @@ final class LiveApplications {
         let id = original?.id ?? "\(account.id)_\(opportunity.id)"
         let reference = Firestore.firestore().collection("applications").document(id)
         let now = Date()
+        // Drafts store editable text only. Profile/CV snapshots and consent belong to trusted submission.
         let value = Application(id: id, opportunityID: opportunity.id, studentID: account.id,
             snapshot: nil, motivation: motivation.trimmingCharacters(in: .whitespacesAndNewlines),
             relevantExperience: experience, consentedAt: nil,

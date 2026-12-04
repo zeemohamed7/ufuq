@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import UfuqModels
 
 struct LiveStudentView: View {
@@ -83,108 +84,283 @@ private struct LiveApplicationForm: View {
     @State private var original: Application?
     @State private var motivation = ""
     @State private var experience = ""
-    @State private var includeCV = false
+    // Reconfirm eligibility when reviewing; this UI checkbox never grants backend permissions.
+    @State private var eligibilityConfirmed = false
     @State private var reviewing = false
     @State private var saving = false
     @State private var message: String?
     @State private var initialized = false
+    @State private var showingCVPicker = false
+    @State private var processingCV = false
+    @State private var cvError: String?
+    @State private var cvPreview: CVPreviewSource?
 
+    private var cvFileName: String? { store.profile?.cv?.fileName }
     private var editable: Bool { original == nil || original?.status == .draft }
+    private var wordCount: Int { motivation.split(whereSeparator: { $0.isWhitespace }).count }
     private var canReview: Bool {
-        store.profile != nil && !motivation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        (!opportunity.cvRequired || (includeCV && store.profile?.cv != nil)) &&
+        store.profile != nil && wordCount > 0 && wordCount <= 250 && eligibilityConfirmed &&
+        cvFileName != nil &&
         opportunity.status == .published && (opportunity.applicationDeadline.map { $0 > Date() } ?? true)
     }
 
     var body: some View {
-        Form {
-            Section {
-                Text(opportunity.title).font(.headline)
-                Text(opportunity.organizationName)
-                Text(opportunity.description)
-                Text("Eligibility").font(.headline)
-                Text(opportunity.eligibility)
-                if let deadline = opportunity.applicationDeadline {
-                    LabeledContent("Apply by", value: deadline.formatted(date: .abbreviated, time: .shortened))
-                }
-            }
-            if editable {
-                Section("Your profile") {
-                    Text(store.account.displayName)
-                    if let profile = store.profile {
-                        Text(profile.programme)
-                        if !profile.skills.isEmpty {
-                            Text(profile.skills.map(\.applicationTitle).joined(separator: ", "))
-                                .foregroundStyle(.secondary)
-                        }
-                        if let cv = profile.cv {
-                            Toggle("Share \(cv.fileName)", isOn: $includeCV).disabled(reviewing)
-                        } else {
-                            Text(opportunity.cvRequired ? "A CV is required. Ask your profile administrator to add your CV before submitting." : "Your profile has no CV.")
-                        }
-                    } else {
-                        Text("Ask your coordinator to provision your student profile before applying.")
-                    }
-                }
-                Section("Application") {
+        ScrollViewReader { scroll in
+            // WorkspacePage supplies the prototype background, content inset and readable width.
+            // Explicit groups avoid Form's automatic row separators and vertical padding.
+            WorkspacePage(title: reviewing && editable ? "Review application" : "Apply") {
+                opportunitySummary.id("application-top")
+                if editable {
+                    applicantSummary
                     if reviewing {
-                        Text(motivation)
-                        if !experience.isEmpty { Text(experience) }
+                        reviewDetails
                     } else {
-                        Text("Motivation (required)").font(.headline)
-                        TextField("Why are you interested?", text: $motivation, axis: .vertical)
-                            .lineLimit(4...10).accessibilityLabel("Motivation, required")
-                        Text("Relevant experience (optional)").font(.headline)
-                        TextField("Describe relevant projects or skills", text: $experience, axis: .vertical)
-                            .lineLimit(4...10).accessibilityLabel("Relevant experience, optional")
+                        motivationField
+                        DisclosureGroup("Relevant experience (optional)") {
+                            TextField("Describe relevant projects or skills", text: $experience, axis: .vertical)
+                                .lineLimit(3...6)
+                                .padding(UfuqTheme.contentSpacing)
+                                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                                .accessibilityLabel("Relevant experience, optional")
+                        }.font(.subheadline)
+                        eligibilityConfirmation
+                    }
+                    actions
+                } else if let application = original {
+                    UfuqCard {
+                        Text(application.status.applicationTitle).font(.headline)
+                        Text(application.motivation)
+                        if !application.relevantExperience.isEmpty { Text(application.relevantExperience) }
+                        if let snapshot = application.snapshot {
+                            Text(snapshot.displayName)
+                            Text(snapshot.programme)
+                            Text(snapshot.cv?.fileName ?? "No CV shared")
+                            if let cv = snapshot.cv {
+                                // Submitted applications retain the exact CV version shared at submission.
+                                Button("Preview CV") { cvPreview = CVPreviewSource(document: cv) }.frame(minHeight: 44)
+                            }
+                        }
+                        if let date = application.submittedAt { Text("Submitted \(date.formatted())") }
                     }
                 }
-                if reviewing {
-                    Section {
-                        Text("Application submission is being connected to the trusted backend service. You can save and return to your draft.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        Button("Save draft") { saveDraft() }.buttonStyle(UfuqPrimaryButtonStyle())
-                        Button("Edit application") { reviewing = false }.frame(minHeight: 44)
-                    }
-                } else {
-                    Section {
-                        Button("Review application") { reviewing = true }
-                            .buttonStyle(UfuqPrimaryButtonStyle()).disabled(!canReview)
-                        Button("Save draft") { saveDraft() }
-                            .frame(minHeight: 44).disabled(store.profile == nil)
-                    }
-                }
-            } else if let application = original {
-                Section("Application") {
-                    Text(application.status.applicationTitle).font(.headline)
-                    Text(application.motivation)
-                    if !application.relevantExperience.isEmpty { Text(application.relevantExperience) }
-                    if let snapshot = application.snapshot {
-                        Text(snapshot.displayName)
-                        Text(snapshot.programme)
-                        Text(snapshot.cv?.fileName ?? "No CV shared")
-                    }
-                    if let date = application.submittedAt { Text("Submitted \(date.formatted())") }
+                if saving { ProgressView("Saving draft…").accessibilityLabel("Saving application draft") }
+            }
+            .onChange(of: reviewing) { _, _ in
+                scroll.scrollTo("application-top", anchor: .top)
+            }
+        }
+        // The prototype presents Apply as a focused flow; the four role tabs remain on its parent screens.
+        .toolbar(.hidden, for: .tabBar)
+        .scrollDismissesKeyboard(.interactively)
+        .disabled(saving || processingCV)
+        .sheet(item: $cvPreview) { source in
+            CVPreviewSheet(source: source, uid: store.account.id)
+        }
+        .fileImporter(isPresented: $showingCVPicker, allowedContentTypes: [.pdf]) { result in
+            switch result {
+            case .success(let url):
+                Task { await selectCV(at: url) }
+            case .failure(let error):
+                if (error as NSError).code != NSUserCancelledError {
+                    cvError = error.localizedDescription
                 }
             }
-            if saving { ProgressView("Saving…").accessibilityLabel("Saving application") }
         }
-        .scrollContentBackground(.hidden).background(UfuqTheme.background)
-        .foregroundStyle(UfuqTheme.ink)
-        .disabled(saving)
-        .navigationTitle(reviewing && editable ? "Review application" : "Application")
-        .navigationBarTitleDisplayMode(.inline)
         .onAppear {
+            // Seed the editor once so view updates cannot overwrite in-progress typing.
             guard !initialized else { return }
             initialized = true
             original = store.application(for: opportunity.id)
             motivation = original?.motivation ?? ""
             experience = original?.relevantExperience ?? ""
-            includeCV = store.profile?.cv != nil
         }
         .alert("Application", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) { }
         } message: { Text(message ?? "") }
+    }
+
+    private var opportunitySummary: some View {
+        UfuqCard {
+            if editable {
+                Text(reviewing ? "STEP 2 OF 2" : "STEP 1 OF 2")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            Text(opportunity.title).font(.headline)
+            Text("\(opportunity.arrangement.rawValue.capitalized) · \(opportunity.location)")
+                .font(.subheadline).foregroundStyle(.secondary)
+            if let deadline = opportunity.applicationDeadline {
+                Text("Apply by \(deadline.formatted(date: .abbreviated, time: .omitted))")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var applicantSummary: some View {
+        UfuqCard {
+            if let profile = store.profile {
+                Text("\(store.account.displayName) · \(profile.programme)").font(.subheadline)
+                if let name = cvFileName {
+                    HStack(alignment: .center, spacing: UfuqTheme.compactSpacing) {
+                        Label("\(name) · Attached", systemImage: "doc.text")
+                            .font(.subheadline)
+                        Spacer(minLength: 0)
+                        Button {
+                            if let cv = store.profile?.cv {
+                                cvPreview = CVPreviewSource(document: cv)
+                            }
+                        } label: {
+                            Image(systemName: "eye")
+                                .font(.body.weight(.medium))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(UfuqTheme.action)
+                        .accessibilityLabel("Preview CV, \(name)")
+                    }
+                } else {
+                    Label("Upload your CV to continue",
+                          systemImage: "doc.text")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                if !reviewing {
+                    if processingCV {
+                        ProgressView("Uploading CV…")
+                    } else {
+                        Button {
+                            showingCVPicker = true
+                        } label: {
+                            Label(cvFileName == nil ? "Upload CV" : "Replace CV",
+                                  systemImage: "square.and.arrow.up")
+                        }
+                        .buttonStyle(WorkspaceActionStyle())
+                    }
+                    Text("PDF · Up to 10 MiB · Updates your profile CV")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let cvError {
+                        Label(cvError, systemImage: "exclamationmark.circle")
+                            .font(.footnote)
+                        if let pending = store.pendingCV {
+                            Text("Pending upload · \(pending.fileName)")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Button("Retry saving CV") {
+                                Task { await retryCVSave() }
+                            }.frame(minHeight: 44)
+                        }
+                    }
+                }
+            } else {
+                Text(store.account.displayName).font(.subheadline)
+                Text("Complete your student profile before applying.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var motivationField: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text("Why are you interested? *").font(.subheadline).foregroundStyle(.secondary)
+            TextField("Tell the opportunity team why you would like to apply", text: $motivation, axis: .vertical)
+                .font(.body).lineLimit(5...8)
+                .padding(UfuqTheme.contentSpacing)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(UfuqTheme.background, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                .overlay {
+                    RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+                        .strokeBorder(UfuqTheme.ink.opacity(0.3))
+                        .allowsHitTesting(false)
+                }
+                .accessibilityLabel("Motivation, required, maximum 250 words")
+            Text("\(wordCount) / 250 words").font(.caption.weight(.semibold)).monospacedDigit()
+                .foregroundStyle(wordCount > 250 ? UfuqTheme.ink : UfuqTheme.ink.opacity(0.7))
+            if wordCount > 250 {
+                Text("Shorten your statement to 250 words to continue.").font(.caption)
+            }
+        }
+    }
+
+    private var eligibilityConfirmation: some View {
+        Button {
+            eligibilityConfirmed.toggle()
+        } label: {
+            HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
+                Image(systemName: eligibilityConfirmed ? "checkmark.square" : "square")
+                    .font(.body.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                    Text("I meet the eligibility requirements").font(.subheadline.weight(.semibold))
+                    Text("I can commit to the placement dates.").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation {
+            Toggle("I meet the eligibility requirements and can commit to the placement dates",
+                   isOn: $eligibilityConfirmed)
+        }
+    }
+
+    private var reviewDetails: some View {
+        UfuqCard {
+            Text("Motivation").font(.headline)
+            Text(motivation)
+            if !experience.isEmpty {
+                Text("Relevant experience").font(.headline)
+                Text(experience)
+            }
+            Label("Eligibility confirmed", systemImage: "checkmark.circle")
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    private var actions: some View {
+        VStack(spacing: UfuqTheme.contentSpacing) {
+            if reviewing {
+                // Submission stays with the trusted backend. A review must never imply it was sent.
+                Text("Submission is being connected. You can save your draft and return later.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Button("Save draft") { saveDraft() }
+                    .buttonStyle(WorkspaceActionStyle(primary: true))
+                Button("Edit application") { reviewing = false }
+                    .buttonStyle(WorkspaceActionStyle())
+            } else {
+                Button("Review application") { reviewing = true }
+                    .buttonStyle(WorkspaceActionStyle(primary: true)).disabled(!canReview)
+                Button("Save draft") { saveDraft() }
+                    .buttonStyle(WorkspaceActionStyle())
+                    .disabled(store.profile == nil)
+            }
+        }
+    }
+
+    private func selectCV(at url: URL) async {
+        guard !processingCV else { return }
+        processingCV = true
+        cvError = nil
+        let previousPendingID = store.pendingCV?.id
+        defer { processingCV = false }
+        do {
+            let file = try await CVFile.read(at: url)
+            try await store.uploadCV(file)
+        } catch {
+            cvError = store.pendingCV?.id != previousPendingID
+                ? "Your PDF uploaded, but saving it to your profile failed. Retry saving the CV. \(error.localizedDescription)"
+                : error.localizedDescription
+        }
+    }
+
+    private func retryCVSave() async {
+        guard !processingCV else { return }
+        processingCV = true
+        cvError = nil
+        defer { processingCV = false }
+        do {
+            try await store.savePendingCV()
+        } catch {
+            cvError = "Your profile could not be updated. You can retry saving this CV. \(error.localizedDescription)"
+        }
     }
 
     private func saveDraft() {
