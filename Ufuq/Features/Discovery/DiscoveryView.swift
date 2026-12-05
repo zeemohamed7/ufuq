@@ -160,6 +160,7 @@ struct DiscoveryView: View {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(.secondary)
                         }
+                                                .accessibilityLabel("Clear search")
                     }
                 }
                 .padding(.horizontal, 16)
@@ -564,6 +565,8 @@ struct FigmaOpportunityCard: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityLabel(isSaved ? "Remove from saved" : "Save opportunity")
             }
 
             HStack(spacing: UfuqTheme.compactSpacing) {
@@ -767,7 +770,9 @@ struct OpportunityDetailView: View {
                             .foregroundStyle(UfuqTheme.ink)
 
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(opportunity.organizationName) · Bahrain Polytechnic")
+                            Text(opportunity.organizationName == "Bahrain Polytechnic"
+                                 ? "Bahrain Polytechnic"
+                                 : "\(opportunity.organizationName) · Bahrain Polytechnic")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
 
