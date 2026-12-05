@@ -7,7 +7,25 @@ struct ProjectsView: View {
     @State private var loading = true
     @State private var error: String?
 
+    private var studentProject: Project? {
+        let active = projects.filter { $0.status == .active }
+        guard authentication.role == .student, !loading, error == nil else { return nil }
+        return active.count == 1 ? active.first : projects.count == 1 ? projects.first : nil
+    }
+
     var body: some View {
+        Group {
+            if let project = studentProject {
+                ProjectWorkspaceView(project: project)
+            } else {
+                projectList
+            }
+        }
+        .task(id: authentication.role) { await load() }
+        .refreshable { await load() }
+    }
+
+    private var projectList: some View {
         WorkspacePage(title: "Projects") {
             if loading {
                 ProgressView("Loading projects…").frame(maxWidth: .infinity)
@@ -18,7 +36,9 @@ struct ProjectsView: View {
                 ContentUnavailableView("No projects assigned", systemImage: "folder", description: Text("Your projects will appear here once you are assigned to them."))
             } else {
                 ForEach(projects) { project in
-                    NavigationLink { ProjectWorkspaceView(project: project) } label: {
+                    NavigationLink {
+                        ProjectWorkspaceView(project: project)
+                    } label: {
                         UfuqCard {
                             Text(project.title).font(.headline)
                             Text(project.status.rawValue.capitalized).font(.subheadline).foregroundStyle(.secondary)
@@ -28,8 +48,6 @@ struct ProjectsView: View {
                 }
             }
         }
-        .task(id: authentication.role) { await load() }
-        .refreshable { await load() }
     }
 
     @MainActor private func load() async {
@@ -53,20 +71,23 @@ struct ProjectWorkspaceView: View {
     @State private var milestones: [Milestone] = []
     @State private var loading = true
     @State private var error: String?
-    @State private var showingMilestones = false
     @State private var unavailable: String?
+    @State private var showingMilestones = false
 
-    private var current: Milestone? {
-        milestones.first { $0.status != .approved && $0.status != .notApplicable }
-    }
+    private var timeline: JourneyTimeline { JourneyTimeline(milestones: milestones) }
+    private var current: Milestone? { timeline.current }
 
     var body: some View {
         WorkspacePage(title: "Project workspace") {
             Text(project.title).font(.headline)
-            // Artwork is decorative, not a representation of this project's stage count or approval state.
-            Image("WorkspacePlanets").resizable().scaledToFit().accessibilityHidden(true)
+            if authentication.role == .student && !loading && error == nil {
+                NavigationLink { JourneyMilestonesView(project: project) } label: {
+                    JourneySummaryCard(projectTitle: project.title,
+                                       studentName: authentication.account?.displayName ?? "",
+                                       timeline: timeline, actionTitle: "Open journey map →")
+                }.buttonStyle(.plain)
+            }
             UfuqCard {
-                Text("Milestones").font(.headline)
                 if loading {
                     ProgressView("Loading milestones…")
                 } else if let error {
@@ -77,18 +98,38 @@ struct ProjectWorkspaceView: View {
                     Text("No milestones assigned yet.").foregroundStyle(.secondary)
                 } else {
                     if let current {
-                        Text(current.stage.workspaceName).font(.subheadline.weight(.semibold))
+                        Text("CURRENT · \(current.stage.workspaceName.uppercased())")
+                            .font(.caption.weight(.semibold)).foregroundStyle(JourneyAppearance.muted)
+                        if let due = current.dueAt {
+                            Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
+                                .font(.headline)
+                            TimelineView(.periodic(from: .now, by: 60)) { context in
+                                let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: context.date),
+                                                                           to: Calendar.current.startOfDay(for: due)).day ?? 0
+                                Text(days == 0 ? "Due today" : days > 0 ? "\(days) days remaining" : "\(-days) days overdue")
+                                    .font(.subheadline).foregroundStyle(JourneyAppearance.muted)
+                            }
+                        }
                         Text(current.status.workspaceTitle).font(.subheadline)
-                        if let due = current.dueAt { Text("Due \(due.formatted(date: .abbreviated, time: .omitted))").font(.footnote) }
                         if !current.instructions.isEmpty { Text(current.instructions).font(.subheadline) }
                         if let url = current.moodleURL, url.scheme == "https" {
                             Link("Go to Moodle", destination: url).buttonStyle(WorkspaceActionStyle(primary: true))
                         }
                     }
-                    Button("View milestones and evidence requirements") { showingMilestones = true }
-                        .buttonStyle(WorkspaceActionStyle())
+                    if authentication.role != .student {
+                        Button("View milestones and evidence requirements") { showingMilestones = true }
+                            .buttonStyle(WorkspaceActionStyle())
+                    }
+                    if current == nil {
+                        Text(timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
+                    }
                 }
             }
+            WorkspaceSection(title: "Your team") {
+                UfuqCard {
+                    Text("Team details are not available yet.").foregroundStyle(.secondary)
+                }
+            }.padding(.top, 16)
             WorkspaceSection(title: "Activity") {
                 Text("Activity history is not available yet.").font(.subheadline).foregroundStyle(.secondary)
             }.padding(.top, 16)
@@ -101,6 +142,8 @@ struct ProjectWorkspaceView: View {
                 }.buttonStyle(.plain)
             }
         }
+        .preferredColorScheme(.dark)
+        .toolbar(.visible, for: .tabBar)
         .task(id: project.id) { await loadMilestones() }
         .refreshable { await loadMilestones() }
         .sheet(isPresented: $showingMilestones) { WorkspaceMilestonesPreview(project: project, milestones: milestones) }
