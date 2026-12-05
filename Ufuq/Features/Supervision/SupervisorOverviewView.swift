@@ -32,11 +32,7 @@ struct SupervisorOverviewView: View {
     // MARK: - Derived State
 
     private var supervisorName: String {
-        if isDemo {
-            return "Dr House"
-        }
-        let name = authentication.account?.displayName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return name.isEmpty ? "Academic supervisor" : name
+        SupervisorDashboardService.displayName(for: authentication, isDemo: isDemo)
     }
 
     private var queueItems: [SupervisorQueueItem] {
@@ -421,9 +417,10 @@ struct SupervisorOverviewView: View {
     private func studentStatus(
         _ item: SupervisorQueueItem
     ) -> some View {
-        let statusColor = item.category == .review
-            ? reviewColor
-            : UfuqTheme.action
+        let statusColor = SupervisionToneStyle.color(
+            for: item.statusTone,
+            colorScheme: colorScheme
+        )
 
         return VStack(alignment: .leading, spacing: 6) {
             SupervisionStatusBadge(text: item.statusLabel, color: statusColor)
