@@ -112,3 +112,5 @@ Related: [Video evidence](DESIGN_VIDEO_NOTES.md), [Contribution guide](CONTRIBUT
 ## Shared implementation tokens
 
 `UfuqTheme.action` is the accessible functional purple (darker in light mode, lighter in dark mode); `accent` remains decorative brand colour. `onAction` defines primary-button foregrounds. Use `UfuqPrimaryButtonStyle` for the main screen action and native secondary controls for supporting actions. Shared spacing is 8/12/20 pt; card radius is 24 pt and standalone control radius is 12 pt. Concentric insets still determine nested geometry. `WorkspaceRow` groups related destinations without a card around each item.
+
+`UfuqTheme.destructive` defines the adaptive red used by `UfuqDestructiveButtonStyle` for outlined pill withdrawal actions.
