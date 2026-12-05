@@ -1,0 +1,20 @@
+<svg width="100" height="100" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path opacity="0.55" d="M92.7974 37.0943C94.8454 43.3974 77.3445 54.7328 53.7081 62.4128C30.0717 70.0927 9.25033 71.2089 7.20234 64.9058C5.15436 58.6028 22.6553 47.2673 46.2917 39.5874C69.9281 31.9075 90.7494 30.7913 92.7974 37.0943Z" stroke-width="2" stroke="#F3C969"/>
+<path d="M50 78C65.464 78 78 65.464 78 50C78 34.536 65.464 22 50 22C34.536 22 22 34.536 22 50C22 65.464 34.536 78 50 78Z" fill="url(#paint0_radial_221_5115)" stroke-width="0.8" stroke="#FFF6D3" stroke-opacity="0.35"/>
+<mask id="mask0_221_5115" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="22" y="22" width="56" height="56">
+<path d="M50 78C65.464 78 78 65.464 78 50C78 34.536 65.464 22 50 22C34.536 22 22 34.536 22 50C22 65.464 34.536 78 50 78Z" fill="white"/>
+</mask>
+<g mask="url(#mask0_221_5115)">
+<path opacity="0.45" d="M25 43C41.6667 39 58.3333 40.6666 75 48M23 53C39.6667 50.3333 57.6667 52 77 58M30 65C43.3333 61.6666 56.6667 62.3333 70 67" stroke-width="3" stroke="#8C632B"/>
+<path opacity="0.2" d="M65 23C45 49 63 69 39 78C85 86 94 32 65 23Z" fill="#060914"/>
+</g>
+<path opacity="0.6" d="M29 46C29.8033 41.9506 31.7297 38.2089 34.5591 35.2027C37.3885 32.1965 41.0067 30.047 45 29" stroke-width="1.4" stroke="#FFF6D3"/>
+<path opacity="0.85" d="M9.10547 64.2878C14.3588 80.4558 96.1496 53.8803 90.8963 37.7124" stroke-width="2" stroke="#F3C969"/>
+<defs>
+<radialGradient id="paint0_radial_221_5115" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(37.12 34.88) scale(47.6)">
+<stop stop-color="#FFF6D3"/>
+<stop offset="0.46" stop-color="#F3C969"/>
+<stop offset="1" stop-color="#6E4723"/>
+</radialGradient>
+</defs>
+</svg>
