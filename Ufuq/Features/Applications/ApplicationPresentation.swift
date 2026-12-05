@@ -29,3 +29,38 @@ extension SkillCluster {
         }
     }
 }
+
+
+extension ApplicationSection {
+    var title: String {
+        switch self {
+        case .active: "Active"
+        case .drafts: "Drafts"
+        case .history: "History"
+        }
+    }
+}
+
+extension ApplicationStatus {
+    var nextActionTitle: String {
+        switch self {
+        case .draft: "Continue draft"
+        case .offered: "View offer status"
+        case .submitted, .reviewing: "View status"
+        case .accepted, .rejected, .declined, .withdrawn: "View details"
+        }
+    }
+
+    var studentGuidance: String {
+        switch self {
+        case .draft: "Finish your application and review it when you are ready."
+        case .submitted: "Your application has been submitted. Check here for a review update."
+        case .reviewing: "The opportunity team is reviewing your application."
+        case .offered: "You have received an offer. Offer response actions are not available yet."
+        case .accepted: "You accepted the offer. Check Journey for your assigned project."
+        case .rejected: "You were not selected for this opportunity."
+        case .declined: "You declined this offer."
+        case .withdrawn: "You withdrew this application and are no longer being considered."
+        }
+    }
+}

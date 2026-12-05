@@ -11,17 +11,32 @@ struct LiveStudentView: View {
         self.explore = explore
     }
 
+    init(store: LiveApplications, explore: Bool) {
+        _store = State(initialValue: store)
+        self.explore = explore
+    }
+
     var body: some View {
+        Group {
+            if explore {
+                exploreList
+            } else {
+                MyApplicationsView(store: store)
+            }
+        }
+        .task { await store.load() }
+    }
+
+    private var exploreList: some View {
         List {
             if store.busy { ProgressView("Loading…") }
             if let error = store.error {
                 Section {
-                    Label("Unable to load your workspace", systemImage: "exclamationmark.triangle")
-                        .font(.headline)
+                    Label("Unable to load opportunities", systemImage: "exclamationmark.triangle").font(.headline)
                     Text(error).foregroundStyle(.secondary)
                     Button("Retry") { Task { await store.load() } }
                 }
-            } else if explore {
+            } else {
                 let published = store.opportunities.filter { $0.status == .published }
                 if !store.busy && published.isEmpty {
                     ContentUnavailableView("No opportunities yet", systemImage: "safari",
@@ -31,54 +46,18 @@ struct LiveStudentView: View {
                     NavigationLink {
                         LiveApplicationForm(store: store, opportunity: opportunity)
                     } label: {
-                        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                            Text(opportunity.title).font(.headline)
-                            Text(opportunity.organizationName).foregroundStyle(.secondary)
-                            Label(opportunity.location, systemImage: "mappin.and.ellipse")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }.padding(.vertical, UfuqTheme.compactSpacing)
-                    }.buttonStyle(.plain).listRowBackground(UfuqTheme.surface)
+                        OpportunityRow(opportunity: opportunity)
+                    }.listRowBackground(UfuqTheme.surface)
                 }
-            } else {
-                Section("My applications") {
-                    if !store.busy && store.applications.isEmpty {
-                        Text("Your saved drafts and applications will appear here.").foregroundStyle(.secondary)
-                    }
-                    ForEach(store.applications) { application in
-                        if let opportunity = store.opportunities.first(where: { $0.id == application.opportunityID }) {
-                            NavigationLink {
-                                LiveApplicationForm(store: store, opportunity: opportunity)
-                            } label: {
-                                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                                    Text(opportunity.title).font(.headline)
-                                    Text(application.status.applicationTitle).foregroundStyle(.secondary)
-                                }
-                            }
-                        } else {
-                            VStack(alignment: .leading) {
-                                Text("Opportunity unavailable")
-                                Text(application.status.applicationTitle).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }.listRowBackground(UfuqTheme.surface)
-                Section {
-                    NavigationLink {
-                        LiveStudentView(account: store.account, explore: true)
-                    } label: {
-                        Label("Explore opportunities", systemImage: "safari")
-                    }.buttonStyle(UfuqPrimaryButtonStyle())
-                }.listRowBackground(Color.clear)
             }
         }
-        .navigationTitle(explore ? "Explore" : "My applications")
+        .navigationTitle("Explore")
         .scrollContentBackground(.hidden).background(UfuqTheme.background)
-        .task { await store.load() }
         .refreshable { await store.load() }
     }
 }
 
-private struct LiveApplicationForm: View {
+struct LiveApplicationForm: View {
     @Bindable var store: LiveApplications
     let opportunity: Opportunity
     @State private var original: Application?
@@ -330,7 +309,6 @@ private struct LiveApplicationForm: View {
                     .buttonStyle(WorkspaceActionStyle(primary: true)).disabled(!canReview)
                 Button("Save draft") { saveDraft() }
                     .buttonStyle(WorkspaceActionStyle())
-                    .disabled(store.profile == nil)
             }
         }
     }

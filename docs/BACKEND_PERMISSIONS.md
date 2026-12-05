@@ -12,8 +12,8 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 | studentProfiles | Owner; coordinator with trusted cohort grant | Owner student create; editable fields only afterward; no delete |
 | coordinatorAccess | Own coordinator grant | None |
 | opportunities | Published listings; own listings | Authorized publisher draft create/edit/delete only |
-| applications | Owner; opportunity publisher after submission | Student draft create/edit/delete only |
-| applicationEvents | Application owner/publisher | None |
+| applications | Owner; opportunity publisher after submission | Student draft create/edit/delete; owner withdrawal with an atomic event only |
+| applicationEvents | Application owner/publisher | Atomic owner withdrawal event only |
 | applicationReviews | Opportunity publisher only, never student | None |
 | projects | Assigned students, supervisors, partners, coordinators; cohort-scoped coordinators | None |
 | projectMemberships, milestones, progressSubmissions | Own student records in assigned project; assigned staff | None |

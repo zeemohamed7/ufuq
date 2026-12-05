@@ -9,6 +9,7 @@ final class LiveApplications {
     private(set) var opportunities: [Opportunity] = []
     private(set) var applications: [Application] = []
     private(set) var profile: StudentProfile?
+    private(set) var withdrawingIDs: Set<String> = []
     private(set) var pendingCV: UfuqModels.DocumentReference?
     var busy = false
     var error: String?
@@ -17,7 +18,7 @@ final class LiveApplications {
     init(account: UserAccount) { self.account = account }
 
     func load() async {
-        guard !busy else { return }
+        guard !busy, withdrawingIDs.isEmpty else { return }
         busy = true
         error = nil
         defer { busy = false }
@@ -85,9 +86,7 @@ final class LiveApplications {
 
     func saveDraft(opportunity: Opportunity, original: Application?, motivation: String,
                    experience: String) async throws -> Application {
-        guard profile != nil else { throw failure("Your student profile needs to be provisioned before applying.") }
         let id = original?.id ?? "\(account.id)_\(opportunity.id)"
-        let reference = Firestore.firestore().collection("applications").document(id)
         let now = Date()
         // Drafts store editable text only. Profile/CV snapshots and consent belong to trusted submission.
         let value = Application(id: id, opportunityID: opportunity.id, studentID: account.id,
@@ -95,6 +94,7 @@ final class LiveApplications {
             relevantExperience: experience, consentedAt: nil,
             status: .draft, submittedAt: nil,
             createdAt: original?.createdAt ?? now, updatedAt: now)
+        let reference = Firestore.firestore().collection("applications").document(id)
         _ = try await Firestore.firestore().runTransaction { @Sendable transaction, errorPointer in
             do {
                 let document = try transaction.getDocument(reference)
@@ -124,6 +124,50 @@ final class LiveApplications {
         applications.removeAll { $0.id == saved.id }
         applications.insert(saved, at: 0)
         return saved
+    }
+
+    func withdraw(applicationID: String) async throws {
+        guard !busy else { throw failure("Wait for the application refresh to finish, then try again.") }
+        guard !withdrawingIDs.contains(applicationID) else { return }
+        withdrawingIDs.insert(applicationID)
+        defer { withdrawingIDs.remove(applicationID) }
+
+        let uid = account.id
+        let reference = Firestore.firestore().collection("applications").document(applicationID)
+        let event = Firestore.firestore().collection("applicationEvents").document(applicationID + "_withdrawn")
+        // Transaction retries recheck the latest status, including concurrent offer acceptance.
+        _ = try await Firestore.firestore().runTransaction { @Sendable transaction, errorPointer in
+            do {
+                let document = try transaction.getDocument(reference)
+                let current = try document.data(as: Application.self)
+                guard current.id == applicationID, current.studentID == uid else {
+                    throw NSError(domain: "Applications", code: 3,
+                        userInfo: [NSLocalizedDescriptionKey: "This application does not belong to your account."])
+                }
+                // A repeated request must not create another withdrawal or history event.
+                if current.status == .withdrawn { return nil }
+                guard current.status.canWithdraw else {
+                    throw NSError(domain: "Applications", code: 4,
+                        userInfo: [NSLocalizedDescriptionKey: "This application's status changed. Refresh to see the available actions."])
+                }
+                transaction.updateData(["status": "withdrawn", "updatedAt": FieldValue.serverTimestamp()],
+                                       forDocument: reference)
+                transaction.setData([
+                    "id": event.documentID, "applicationID": applicationID, "actorID": uid,
+                    "status": "withdrawn", "studentVisibleMessage": "You withdrew this application.",
+                    "createdAt": FieldValue.serverTimestamp()
+                ], forDocument: event)
+                return nil
+            } catch {
+                errorPointer?.pointee = error as NSError
+                return nil
+            }
+        }
+        let document = try await reference.getDocument(source: .server)
+        let saved = try document.data(as: Application.self)
+        applications.removeAll { $0.id == saved.id }
+        applications.append(saved)
+        applications.sort { $0.updatedAt > $1.updatedAt }
     }
 
     private func failure(_ message: String) -> NSError {

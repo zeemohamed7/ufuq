@@ -11,6 +11,16 @@ struct ProfileView: View {
                     Text(account.email)
                     Label(authentication.role?.title ?? "Account", systemImage: "person.crop.circle")
                 }.listRowBackground(UfuqTheme.surface)
+                if authentication.role == .student {
+                    Section {
+                        NavigationLink {
+                            ApplicationsView()
+                        } label: {
+                            Label("My applications", systemImage: "doc.text")
+                                .frame(minHeight: 44)
+                        }
+                    }.listRowBackground(UfuqTheme.surface)
+                }
                 if Set(account.roles).count > 1 {
                     Section("Assigned roles") {
                         ForEach(Array(Set(account.roles)).sorted { $0.rawValue < $1.rawValue }, id: \.self) { role in

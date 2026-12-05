@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {before,after,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeTestEnvironment,assertSucceeds as ok,assertFails as no} from '@firebase/rules-unit-testing';
-import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,query,where,serverTimestamp,Timestamp} from 'firebase/firestore';
+import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,query,where,serverTimestamp,Timestamp,writeBatch} from 'firebase/firestore';
 import {ref,uploadBytes,getBytes,deleteObject,updateMetadata} from 'firebase/storage';
 let env;
 const stamp=Timestamp.fromMillis(1700000000000);
@@ -102,7 +102,7 @@ test('discovery filters and publisher isolation',async()=>{
  await no(getDocs(collection(db('s'),'opportunities')));await no(read('s','opportunities/draft'));await ok(read('ip','opportunities/draft'));
  await no(edit('ip','opportunities/draft',{status:'published',updatedAt:serverTimestamp()}));
 });
-test('application drafts private; lifecycle transitions server-only',async()=>{
+test('application drafts private; submission and decisions remain server-only',async()=>{
  const draft={id:'s_pub',studentID:'s',opportunityID:'pub',motivation:'Interested',relevantExperience:'',status:'draft',createdAt:serverTimestamp(),updatedAt:serverTimestamp()};
  await ok(setDoc(doc(db('s'),'applications/s_pub'),draft));
  await ok(edit('s','applications/s_pub',{motivation:'Updated',updatedAt:serverTimestamp()}));
@@ -136,4 +136,39 @@ test('CV storage is private, PDF-only, bounded and immutable',async()=>{
  await no(uploadBytes(ref(env.authenticatedContext('s').storage(),'cvs/s/large'),new Uint8Array(10*1024*1024+1),{contentType:'application/pdf'}));
  await no(uploadBytes(ref(env.authenticatedContext('blocked').storage(),'cvs/blocked/v1'),file,{contentType:'application/pdf'}));
  await no(getBytes(ref(env.unauthenticatedContext().storage(),'cvs/s/v1')));
+});
+
+test('withdrawal requires an eligible owned application and its atomic event',async()=>{
+ const withdraw=async(uid,id,patch={})=>{
+  const client=db(uid);
+  const batch=writeBatch(client);
+  batch.update(doc(client,'applications/'+id),{status:'withdrawn',updatedAt:serverTimestamp(),...patch});
+  batch.set(doc(client,'applicationEvents/'+id+'_withdrawn'),{
+   id:id+'_withdrawn',applicationID:id,actorID:uid,status:'withdrawn',
+   studentVisibleMessage:'You withdrew this application.',createdAt:serverTimestamp()
+  });
+  return batch.commit();
+ };
+ for(const status of ['submitted','reviewing','offered','accepted','rejected','declined','withdrawn','draft']){
+  await seed({['applications/withdraw-'+status]:{
+   id:'withdraw-'+status,studentID:'s',opportunityID:'pub',status,motivation:'Original',updatedAt:stamp
+  }});
+ }
+ await no(edit('s','applications/withdraw-submitted',{status:'withdrawn',updatedAt:serverTimestamp()}));
+ await no(setDoc(doc(db('s'),'applicationEvents/withdraw-submitted_withdrawn'),{
+  id:'withdraw-submitted_withdrawn',applicationID:'withdraw-submitted',actorID:'s',status:'withdrawn',
+  studentVisibleMessage:'You withdrew this application.',createdAt:serverTimestamp()
+ }));
+ await no(withdraw('other','withdraw-submitted'));
+ await no(withdraw('blocked','withdraw-submitted'));
+ await no(withdraw('ip','withdraw-submitted'));
+ await no(withdraw('s','withdraw-submitted',{motivation:'Changed during withdrawal'}));
+ for(const status of ['accepted','rejected','declined','withdrawn','draft']) await no(withdraw('s','withdraw-'+status));
+ for(const status of ['submitted','reviewing','offered']) await ok(withdraw('s','withdraw-'+status));
+ await no(withdraw('s','withdraw-submitted'));
+ await no(edit('s','applicationEvents/withdraw-submitted_withdrawn',{studentVisibleMessage:'Changed'}));
+ await no(deleteDoc(doc(db('s'),'applicationEvents/withdraw-submitted_withdrawn')));
+ const saved=await ok(read('s','applications/withdraw-submitted'));
+ assert.equal(saved.data().status,'withdrawn');
+ assert.equal(saved.data().motivation,'Original');
 });

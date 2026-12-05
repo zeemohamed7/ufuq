@@ -125,9 +125,31 @@ service cloud.firestore {
       allow update: if owner(resource.data.studentID) && role('student') && resource.data.status == 'draft' &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['motivation','relevantExperience','updatedAt']) &&
         request.resource.data.motivation is string && request.resource.data.relevantExperience is string && request.resource.data.updatedAt == request.time;
+      function withdrawalRecorded() {
+        let event = getAfter(/databases/$(database)/documents/applicationEvents/$(id + '_withdrawn')).data;
+        return event.applicationID == id && event.actorID == request.auth.uid &&
+          event.status == 'withdrawn' && event.createdAt == request.time;
+      }
+      allow update: if owner(resource.data.studentID) && role('student') &&
+        resource.data.status in ['submitted','reviewing','offered'] &&
+        request.resource.data.status == 'withdrawn' &&
+        request.resource.data.updatedAt == request.time &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']) &&
+        withdrawalRecorded();
       allow delete: if owner(resource.data.studentID) && resource.data.status == 'draft';
     }
     match /applicationEvents/{id} {
+      // The sole client-created event is the owner's atomic withdrawal record.
+      allow create: if role('student') &&
+        request.resource.data.keys().hasOnly(['id','applicationID','actorID','status','studentVisibleMessage','createdAt']) &&
+        request.resource.data.id == id && id == request.resource.data.applicationID + '_withdrawn' &&
+        request.resource.data.actorID == request.auth.uid && request.resource.data.status == 'withdrawn' &&
+        request.resource.data.studentVisibleMessage == 'You withdrew this application.' &&
+        request.resource.data.createdAt == request.time &&
+        get(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.studentID == request.auth.uid &&
+        get(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.status in ['submitted','reviewing','offered'] &&
+        getAfter(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.status == 'withdrawn' &&
+        getAfter(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.updatedAt == request.time;
       allow read: if active() && applicationReader(get(/databases/$(database)/documents/applications/$(resource.data.applicationID)).data);
     }
     match /applicationReviews/{id} {
