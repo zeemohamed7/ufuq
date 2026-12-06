@@ -1,0 +1,19 @@
+<svg width="100" height="100" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M50 78C65.464 78 78 65.464 78 50C78 34.536 65.464 22 50 22C34.536 22 22 34.536 22 50C22 65.464 34.536 78 50 78Z" fill="url(#paint0_radial_221_5103)" stroke-width="0.8" stroke="#FFF0C3" stroke-opacity="0.35"/>
+<mask id="mask0_221_5103" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="22" y="22" width="56" height="56">
+<path d="M50 78C65.464 78 78 65.464 78 50C78 34.536 65.464 22 50 22C34.536 22 22 34.536 22 50C22 65.464 34.536 78 50 78Z" fill="white"/>
+</mask>
+<g mask="url(#mask0_221_5103)">
+<path opacity="0.6" d="M28 40C40.6667 46 56 46 74 40M24 54C42 62 59.3333 61.6667 76 53" stroke-width="3" stroke="#A97D37"/>
+<path d="M77 27C79.7614 27 82 24.7614 82 22C82 19.2386 79.7614 17 77 17C74.2386 17 72 19.2386 72 22C72 24.7614 74.2386 27 77 27Z" fill="#B69CFF"/>
+<path opacity="0.2" d="M65 23C45 49 63 69 39 78C85 86 94 32 65 23Z" fill="#060914"/>
+</g>
+<path opacity="0.6" d="M29 46C29.8033 41.9506 31.7297 38.2089 34.5591 35.2027C37.3885 32.1965 41.0067 30.047 45 29" stroke-width="1.4" stroke="#FFF0C3"/>
+<defs>
+<radialGradient id="paint0_radial_221_5103" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(37.12 34.88) scale(47.6)">
+<stop stop-color="#FFF0C3"/>
+<stop offset="0.46" stop-color="#F3C969"/>
+<stop offset="1" stop-color="#745226"/>
+</radialGradient>
+</defs>
+</svg>

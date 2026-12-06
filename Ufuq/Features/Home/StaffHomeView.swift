@@ -7,10 +7,7 @@ struct StaffHomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                Text("Demo workspace").font(.subheadline).foregroundStyle(.secondary)
                 Text(role.title).font(.title2.bold())
-                Text("Preview your tools. Sample content is available during this session.")
-                    .foregroundStyle(.secondary)
 
                 VStack(alignment: .leading, spacing: 0) {
                     Text(role == .supervisor ? "Project tools" : "Placement tools")

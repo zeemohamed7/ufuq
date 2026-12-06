@@ -1,8 +1,5 @@
 import Foundation
 
-public enum OpportunityType: String, Codable, CaseIterable, Sendable {
-    case clp, internship, academicProject, capstone, research, gameLab, partTime, graduate
-}
 public enum WorkingArrangement: String, Codable, Sendable { case onsite, hybrid, remote }
 public enum OpportunityStatus: String, Codable, Sendable { case draft, published, closed }
 public enum ApplicationStatus: String, Codable, Sendable {
@@ -14,7 +11,6 @@ public struct Opportunity: Codable, Identifiable, Sendable {
     public var publisherID: String
     public var title: String
     public var organizationName: String
-    public var type: OpportunityType
     public var description: String
     public var location: String
     public var arrangement: WorkingArrangement
@@ -35,7 +31,6 @@ public struct Opportunity: Codable, Identifiable, Sendable {
         publisherID: String,
         title: String,
         organizationName: String,
-        type: OpportunityType,
         description: String,
         location: String,
         arrangement: WorkingArrangement,
@@ -56,7 +51,6 @@ public struct Opportunity: Codable, Identifiable, Sendable {
         self.publisherID = publisherID
         self.title = title
         self.organizationName = organizationName
-        self.type = type
         self.description = description
         self.location = location
         self.arrangement = arrangement

@@ -1,5 +1,4 @@
 import SwiftUI
-import UfuqModels
 
 struct SavedView: View {
     @Environment(DemoSession.self) private var session

@@ -1,5 +1,4 @@
 import SwiftUI
-import UfuqModels
 
 // MARK: - Filter Enum
 enum DiscoveryCategoryFilter: String, CaseIterable {

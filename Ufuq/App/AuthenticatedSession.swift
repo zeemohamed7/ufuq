@@ -31,18 +31,6 @@ final class AuthenticatedSession {
         role = selected
     }
 
-    /// Demo mode must not inherit a Firebase session persisted by the SDK.
-    func beginDemo() -> Bool {
-        if FirebaseBootstrap.status == .ready {
-            do { try service.signOut() }
-            catch { errorMessage = error.localizedDescription; return false }
-        }
-        account = nil
-        role = nil
-        errorMessage = nil
-        return true
-    }
-
     func signOut() {
         do {
             try service.signOut()

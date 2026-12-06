@@ -4,7 +4,6 @@ struct SignInView: View {
     @Environment(AuthenticatedSession.self) private var authentication
     @State private var email = ""
     @State private var password = ""
-    @State private var showingDemo = false
 
     @FocusState private var focusedField: Field?
     private enum Field { case email, password }
@@ -53,7 +52,7 @@ struct SignInView: View {
                             Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(UfuqTheme.ink)
                         }
                         if FirebaseBootstrap.status != .ready {
-                            Text("Firebase is not configured. Demo mode is still available.")
+                            Text("Sign-in is unavailable because Firebase is not configured. Contact your coordinator.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                         Button(action: signIn) {
@@ -66,14 +65,10 @@ struct SignInView: View {
                         .disabled(!canSignIn)
                     }
                     .disabled(authentication.busy)
-                    Button("Explore demo instead") { showingDemo = authentication.beginDemo() }
-                        .frame(minHeight: 44)
-                        .disabled(authentication.busy)
                     Text("Need access? Contact your coordinator to activate your account.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding(UfuqTheme.spacing).foregroundStyle(UfuqTheme.ink)
             }.scrollDismissesKeyboard(.interactively).background(UfuqTheme.background)
-            .sheet(isPresented: $showingDemo) { DemoWelcomeView() }
         }
     }
 }
