@@ -1,0 +1,205 @@
+import SwiftUI
+import UfuqModels
+
+struct StudentProfileView: View {
+    @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var viewModel: ProfileViewModel
+
+    init(account: UserAccount) {
+        _viewModel = State(initialValue: ProfileViewModel(account: account))
+    }
+
+    var body: some View {
+        WorkspacePage(title: "Profile") {
+            header
+            statusCard
+            profileMenu
+            skillsMenu
+            if assignedRoles.count > 1 { rolesCard }
+            if let error = authentication.errorMessage { errorCard(error) }
+            signOutCard
+        }
+        .task { await viewModel.load() }
+    }
+
+    // MARK: - Header (avatar, name, email, "ID · Programme")
+
+    private var header: some View {
+        VStack(spacing: UfuqTheme.compactSpacing) {
+            ZStack {
+                Circle().fill(colorScheme == .dark ? UfuqTheme.surface : UfuqTheme.accent.opacity(0.22))
+                Circle().strokeBorder(UfuqTheme.border, lineWidth: 1)
+                Text(viewModel.initials).font(.title2.bold())
+            }
+            .frame(width: 76, height: 76)
+            .accessibilityHidden(true)
+
+            Text(viewModel.account.displayName)
+                .font(.title2.bold())
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            Text(viewModel.account.email)
+                .font(.subheadline).foregroundStyle(.secondary)
+            if let line = viewModel.studentLine {
+                Text(line).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Loading / error / "not set up yet" states
+
+    @ViewBuilder
+    private var statusCard: some View {
+        switch viewModel.state {
+        case .loading:
+            ProgressView("Loading profile…").frame(maxWidth: .infinity)
+        case .failed(let message):
+            UfuqCard {
+                Label("Unable to load your profile", systemImage: "exclamationmark.triangle")
+                    .font(.headline)
+                Text(message).font(.subheadline).foregroundStyle(.secondary)
+                Button("Retry") { Task { await viewModel.load() } }
+                    .buttonStyle(WorkspaceActionStyle())
+            }
+        case .loaded:
+            if viewModel.profile == nil {
+                UfuqCard {
+                    Label("Profile not set up yet", systemImage: "person.crop.circle.badge.questionmark")
+                        .font(.headline)
+                    Text("Your student profile has not been created yet.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    // MARK: - Menu cards
+
+    private var profileMenu: some View {
+        UfuqCard {
+            menuRow("Edit profile & CV", symbol: "person") {
+                comingSoon("Edit profile", symbol: "person.crop.circle")
+            }
+            Divider()
+            menuRow("CV document", symbol: "doc.text") {
+                comingSoon("CV document", symbol: "doc.text")
+            }
+            Divider()
+            menuRow("CV preparation checklist", symbol: "checklist") {
+                comingSoon("CV preparation checklist", symbol: "checklist")
+            }
+            Divider()
+            menuRow("Launch checklist", symbol: "checklist.checked") {
+                comingSoon("Launch checklist", symbol: "checklist.checked")
+            }
+            Divider()
+            menuRow("My applications", symbol: "doc.text.magnifyingglass") {
+                ApplicationsView()
+            }
+        }
+    }
+
+    private var skillsMenu: some View {
+        UfuqCard {
+            menuRow("Skills", symbol: "sparkles") {
+                comingSoon("Skills", symbol: "sparkles")
+            }
+        }
+    }
+
+    private func menuRow<Destination: View>(
+        _ title: String,
+        symbol: String,
+        @ViewBuilder destination: () -> Destination
+    ) -> some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack(spacing: UfuqTheme.contentSpacing) {
+                Image(systemName: symbol)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                Text(title).font(.subheadline.weight(.medium))
+                Spacer(minLength: UfuqTheme.compactSpacing)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // Honest placeholder for screens that are not built yet.
+    private func comingSoon(_ title: String, symbol: String) -> some View {
+        FeaturePlaceholder(title: title, symbol: symbol,
+                           message: "This screen is not available yet.")
+    }
+
+    // MARK: - Preserved account features (roles, errors, sign out)
+
+    private var assignedRoles: [UserRole] {
+        Array(Set(viewModel.account.roles)).sorted { $0.rawValue < $1.rawValue }
+    }
+
+    private var rolesCard: some View {
+        UfuqCard {
+            Text("Assigned roles").font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(assignedRoles, id: \.self) { role in
+                Button {
+                    authentication.selectRole(role)
+                } label: {
+                    HStack(spacing: UfuqTheme.contentSpacing) {
+                        Text(role.title).font(.subheadline)
+                        Spacer(minLength: UfuqTheme.compactSpacing)
+                        if authentication.role == role {
+                            Image(systemName: "checkmark")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(UfuqTheme.action)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(authentication.role == role ? "Selected" : "Not selected")
+            }
+        }
+    }
+
+    private func errorCard(_ error: String) -> some View {
+        UfuqCard {
+            Label("Unable to complete the account action", systemImage: "exclamationmark.triangle")
+                .font(.headline)
+            Text(error).font(.subheadline).foregroundStyle(.secondary)
+            Text("Try the action again. Contact your coordinator if the problem continues.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var signOutCard: some View {
+        UfuqCard {
+            Button(role: .destructive) {
+                authentication.signOut()
+            } label: {
+                HStack(spacing: UfuqTheme.contentSpacing) {
+                    Image(systemName: "rectangle.portrait.and.arrow.right")
+                        .frame(width: 24)
+                        .accessibilityHidden(true)
+                    Text("Sign out").font(.subheadline.weight(.medium))
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(UfuqTheme.destructive)
+        }
+    }
+}
