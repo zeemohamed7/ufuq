@@ -1,71 +1,31 @@
 import SwiftUI
+import UfuqModels
 
-// MARK: - Filter Enum
-enum DiscoveryCategoryFilter: String, CaseIterable {
-    case all = "All"
-    case clp = "CLP"
-    case projects = "Projects"
-}
-
-// MARK: - Shared Photo & Metadata Helpers for Discovery
+// MARK: - Metadata from the current opportunity schema
 private extension Opportunity {
     var coverPhotoURL: URL? {
-        if type == .clp || id == "demo-mobile" {
-            return URL(string: "https://images.unsplash.com/photo-1531403009284-440f080d1e12?w=800&auto=format&fit=crop&q=80")
-        } else if type == .gameLab || id == "demo-game" {
-            return URL(string: "https://images.unsplash.com/photo-1542751371-adc38448a05e?w=800&auto=format&fit=crop&q=80")
-        } else {
-            return URL(string: "https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=800&auto=format&fit=crop&q=80")
-        }
+        guard let url = coverImage?.secureURL, url.scheme == "https" else { return nil }
+        return url
     }
-
-    var cardCategoryLabel: String {
-        switch type {
-        case .clp, .internship:
-            return "PLACEMENT · CLP"
-        case .capstone, .gameLab:
-            return "CAPSTONE PROJECT"
-        case .research, .academicProject:
-            return "RESEARCH PROJECT"
-        default:
-            return "OPPORTUNITY"
-        }
-    }
-
-    var detailCategoryLabel: String {
-        switch type {
-        case .clp, .internship:
-            return "INDUSTRY PLACEMENT · CLP"
-        case .capstone, .gameLab:
-            return "CAPSTONE PROJECT · GAME LAB"
-        case .research, .academicProject:
-            return "ACADEMIC RESEARCH PROJECT"
-        default:
-            return "OPPORTUNITY"
-        }
-    }
-
+    var cardCategoryLabel: String { "PLACEMENT" }
+    var detailCategoryLabel: String { "INDUSTRY PLACEMENT" }
     var durationAndModeText: String {
-        let weeks = type == .clp ? "12 weeks" : "8 weeks"
-        let mode = arrangement == .hybrid ? "Hybrid, Manama" : "On campus"
-        return "\(weeks) · \(mode)"
+        var parts = [arrangement.rawValue.capitalized, location]
+        if let startDate, let endDate {
+            parts.append("\(startDate.formatted(date: .abbreviated, time: .omitted)) – \(endDate.formatted(date: .abbreviated, time: .omitted))")
+        }
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
-
     var closingDateShortText: String {
-        type == .clp ? "Closes 28 Oct" : "Closes 30 Oct"
+        applicationDeadline.map { "Closes \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "No closing date set"
     }
-
-    var closingDateFullText: String {
-        type == .clp ? "Applications close 28 Oct" : "Applications close 30 Oct"
-    }
+    var closingDateFullText: String { closingDateShortText }
 }
 
 // MARK: - 1. Main Explore Screen
 struct DiscoveryView: View {
-    @Environment(DemoSession.self) private var session
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var searchText = ""
-    @State private var selectedCategory: DiscoveryCategoryFilter = .all
     @State private var selectedLocation = "All"
     @State private var sortByClosingSoon = false
     @State private var selectedProgramme = "All"
@@ -81,63 +41,38 @@ struct DiscoveryView: View {
     }
 
     private var hasActiveFilters: Bool {
-        !searchText.isEmpty || selectedCategory != .all || selectedLocation != "All" || sortByClosingSoon || selectedProgramme != "All"
+        !searchText.isEmpty || selectedLocation != "All" || sortByClosingSoon || selectedProgramme != "All"
     }
 
     private func resetFilters() {
         searchText = ""
-        selectedCategory = .all
         selectedLocation = "All"
         sortByClosingSoon = false
         selectedProgramme = "All"
     }
 
+    // No live discovery repository is connected yet. Never substitute demo records.
+    private let opportunities: [Opportunity] = []
+
     private var filteredOpportunities: [Opportunity] {
-        SampleData.opportunities.filter { opp in
+        let matches = opportunities.filter { opp in
             let matchesSearch = searchText.isEmpty ||
                 opp.title.localizedCaseInsensitiveContains(searchText) ||
                 opp.organizationName.localizedCaseInsensitiveContains(searchText) ||
                 opp.skillClusters.contains { $0.rawValue.localizedCaseInsensitiveContains(searchText) }
-
-            let matchesCategory: Bool
-            switch selectedCategory {
-            case .all:
-                matchesCategory = true
-            case .clp:
-                matchesCategory = opp.type == .clp || opp.type == .internship
-            case .projects:
-                matchesCategory = opp.type == .academicProject || opp.type == .capstone || opp.type == .gameLab || opp.type == .research
-            }
-
             let matchesLocation: Bool
             switch selectedLocation {
-            case "Manama":
-                matchesLocation = opp.type == .clp || opp.arrangement == .hybrid && opp.organizationName != "Bahrain Polytechnic"
-            case "On campus":
-                matchesLocation = opp.organizationName == "Bahrain Polytechnic" || opp.arrangement == .onsite
-            case "Remote":
-                matchesLocation = opp.arrangement == .remote
-            default:
-                matchesLocation = true
+            case "Remote": matchesLocation = opp.arrangement == .remote
+            case "On campus": matchesLocation = opp.location.localizedCaseInsensitiveContains("campus")
+            case "Manama": matchesLocation = opp.location.localizedCaseInsensitiveContains("Manama")
+            default: matchesLocation = true
             }
-
-            let matchesClosingSoon = !sortByClosingSoon || opp.type == .clp || opp.type == .gameLab
-
-            let matchesProgramme: Bool
-            switch selectedProgramme {
-            case "ICT":
-                matchesProgramme = opp.skillClusters.contains(.technology) || opp.type == .clp || opp.type == .gameLab
-            case "Business":
-                matchesProgramme = opp.type == .research
-            case "Engineering":
-                matchesProgramme = opp.type == .research || opp.type == .academicProject
-            case "Logistics", "Creative Media":
-                matchesProgramme = false
-            default:
-                matchesProgramme = true
-            }
-            return matchesSearch && matchesCategory && matchesLocation && matchesClosingSoon && matchesProgramme
+            let matchesProgramme = selectedProgramme == "All" || opp.eligibility.localizedCaseInsensitiveContains(selectedProgramme)
+            return matchesSearch && matchesLocation && matchesProgramme
         }
+        return sortByClosingSoon ? matches.sorted {
+            ($0.applicationDeadline ?? .distantFuture) < ($1.applicationDeadline ?? .distantFuture)
+        } : matches
     }
     var body: some View {
         ScrollView {
@@ -168,36 +103,6 @@ struct DiscoveryView: View {
                 .overlay {
                     RoundedRectangle(cornerRadius: 16)
                         .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                }
-
-                // 3. Primary Filter Pills (All / CLP / Projects in one container)
-                HStack(spacing: 4) {
-                    ForEach(DiscoveryCategoryFilter.allCases, id: \.self) { category in
-                        let isSelected = (selectedCategory == category)
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                selectedCategory = category
-                            }
-                        } label: {
-                            Text(category.rawValue)
-                                .font(.subheadline.weight(isSelected ? .semibold : .medium))
-                                .foregroundStyle(isSelected ? UfuqTheme.ink : .secondary)
-                                .frame(maxWidth: .infinity)
-                                .frame(minHeight: 38)
-                                .background(
-                                    isSelected ? UfuqTheme.accent.opacity(0.22) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(4)
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                        .allowsHitTesting(false)
                 }
 
                 // 4. Secondary Filter Chips
@@ -273,7 +178,7 @@ struct DiscoveryView: View {
                     NavigationLink {
                         SavedView()
                     } label: {
-                        Text("Saved (\(session.savedOpportunityIDs.count))")
+                        Text("Saved")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(UfuqTheme.action)
                     }
@@ -313,9 +218,9 @@ struct DiscoveryView: View {
                 // 7. Opportunity Cards Grid (Adaptive for iPhone & iPad)
                 if filteredOpportunities.isEmpty {
                     ContentUnavailableView {
-                        Label("No matching opportunities", systemImage: "line.3.horizontal.decrease.circle")
+                        Label(opportunities.isEmpty ? "No opportunities to show yet" : "No matching opportunities", systemImage: "line.3.horizontal.decrease.circle")
                     } description: {
-                        Text("Try clearing your filters or searching with different keywords.")
+                        Text(opportunities.isEmpty ? "Opportunity browsing is not connected yet." : "Try clearing your filters or searching with different keywords.")
                     } actions: {
                         if hasActiveFilters {
                             Button("Reset filters") {
@@ -340,7 +245,7 @@ struct DiscoveryView: View {
                     SavedView()
                 } label: {
                     HStack {
-                        Text("\(session.savedOpportunityIDs.count) saved in your Horizon queue")
+                        Text("View your saved opportunities")
                             .font(.subheadline)
                             .foregroundStyle(UfuqTheme.ink)
                         Spacer()
@@ -372,27 +277,9 @@ struct DiscoveryView: View {
         }
         
         .navigationTitle("Explore")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink {
-                    ProfileView()
-                } label: {
-                    ZStack {
-                        Circle()
-                            .fill(UfuqTheme.action)
-                            .frame(width: 28, height: 28)
-
-                        Text("NA")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(UfuqTheme.onAction)
-                    }
-                }
-            }
-            
-        }
+        .toolbar(.visible, for: .tabBar)
     }
 }
-
 
 // MARK: - Atmosphere Background (Top Purple Fading Down)
 struct UfuqAtmosphereBackground: View {
@@ -427,7 +314,7 @@ struct AIOrbitRadarCard: View {
                     .font(.headline)
                     .foregroundStyle(UfuqTheme.ink)
                 Spacer()
-                Text("2 pathways")
+                Text("No recommendations yet")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -520,19 +407,17 @@ struct RadarArcShape: Shape {
     }
 }// MARK: - 3. Figma Opportunity Card
 struct FigmaOpportunityCard: View {
-    @Environment(DemoSession.self) private var session
     let opportunity: Opportunity
 
-    private var isSaved: Bool {
-        session.savedOpportunityIDs.contains(opportunity.id)
-    }
+    // Saving is disabled until a persistent saved-opportunity service is connected.
+    private var isSaved: Bool { false }
 
     private var requirementsText: String {
-        opportunity.type == .clp ? "ICT students · CV required" : "UI design · Programming"
+        [opportunity.eligibility, opportunity.cvRequired ? "CV required" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private var skillsText: String {
-        opportunity.type == .clp ? "Technology · Teamwork" : "UI design · Programming"
+        opportunity.skillClusters.map(\.rawValue).joined(separator: " · ")
     }
 
     var body: some View {
@@ -546,13 +431,7 @@ struct FigmaOpportunityCard: View {
                 Spacer()
 
                 Button {
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
-                        if isSaved {
-                            session.savedOpportunityIDs.remove(opportunity.id)
-                        } else {
-                            session.savedOpportunityIDs.insert(opportunity.id)
-                        }
-                    }
+                    // No local-only save: the persistent service is not connected.
                 } label: {
                     Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
                         .font(.subheadline.weight(.semibold))
@@ -565,7 +444,8 @@ struct FigmaOpportunityCard: View {
                 }
                 .buttonStyle(.plain)
                 .frame(minWidth: 44, minHeight: 44)
-                .accessibilityLabel(isSaved ? "Remove from saved" : "Save opportunity")
+                .disabled(true)
+                .accessibilityLabel("Saving opportunities is not available yet")
             }
 
             HStack(spacing: UfuqTheme.compactSpacing) {
@@ -685,7 +565,7 @@ private struct OpportunityPhotoBanner: View {
                 )
                 .frame(height: height)
 
-            Image(systemName: opportunity.type == .clp ? "desktopcomputer" : "gamecontroller.fill")
+            Image(systemName: "briefcase")
                 .font(.title)
                 .foregroundStyle(UfuqTheme.onAction.opacity(0.9))
                 .padding(14)
@@ -695,61 +575,15 @@ private struct OpportunityPhotoBanner: View {
 
 // MARK: - 4. Figma Opportunity Detail View
 struct OpportunityDetailView: View {
-    @Environment(DemoSession.self) private var session
     let opportunity: Opportunity
 
-    private var isSaved: Bool {
-        session.savedOpportunityIDs.contains(opportunity.id)
-    }
+    // Saving is disabled until a persistent saved-opportunity service is connected.
+    private var isSaved: Bool { false }
 
-    private var roleSummaryText: String {
-        if opportunity.type == .clp {
-            return "Build a mobile feature with a supervised product team, from planning and interface design to development and testing."
-        }
-        return opportunity.description
-    }
-
-    private var focusAreas: [String] {
-        if opportunity.type == .clp {
-            return [
-                "Prototype an interface",
-                "Implement and test a mobile feature",
-                "Present progress in weekly meetings"
-            ]
-        } else if opportunity.type == .gameLab {
-            return [
-                "Design interactive game UI flows",
-                "Implement gameplay prototypes in sprints",
-                "Conduct playtesting and polish sessions"
-            ]
-        } else {
-            return [
-                "Evaluate campus accessibility requirements",
-                "Prototype assistive student workflows",
-                "Document findings with faculty supervisors"
-            ]
-        }
-    }
-
-    private var keyDeliverables: [String] {
-        if opportunity.type == .clp {
-            return [
-                "Interface prototype and tested feature",
-                "Weekly progress updates",
-                "Final report and placement sign-off"
-            ]
-        } else {
-            return [
-                "Project proposal and sprint plan",
-                "Biweekly supervisor reflection logs",
-                "Final demo and technical handover"
-            ]
-        }
-    }
-
-    private var applyButtonLabel: String {
-        opportunity.type == .clp ? "Apply for placement" : "Apply for project"
-    }
+    private var roleSummaryText: String { opportunity.description }
+    private var focusAreas: [String] { opportunity.skillClusters.map(\.rawValue) }
+    private var keyDeliverables: [String] { ["Deliverables will be confirmed with your supervisor."] }
+    private var applyButtonLabel: String { "Apply for placement" }
 
     var body: some View {
         ScrollView {
@@ -779,7 +613,7 @@ struct OpportunityDetailView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
 
-                            Text("\(opportunity.capacity ?? 2) places · \(opportunity.closingDateFullText)")
+                            Text([opportunity.capacity.map { "\($0) places" }, opportunity.closingDateFullText].compactMap { $0 }.joined(separator: " · "))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -835,7 +669,7 @@ struct OpportunityDetailView: View {
                             .foregroundStyle(UfuqTheme.action)
                     }
 
-                    Text("Dr House · Weekly check-in")
+                    Text("Confirm supervision details with the placement provider.")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(UfuqTheme.ink)
 
@@ -861,17 +695,11 @@ struct OpportunityDetailView: View {
         }
         .background(UfuqAtmosphereBackground())        .navigationTitle("Opportunity details")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .toolbar(.visible, for: .tabBar)
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: UfuqTheme.contentSpacing) {
                 Button {
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
-                        if isSaved {
-                            session.savedOpportunityIDs.remove(opportunity.id)
-                        } else {
-                            session.savedOpportunityIDs.insert(opportunity.id)
-                        }
-                    }
+                    // No local-only save: the persistent service is not connected.
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
@@ -888,7 +716,8 @@ struct OpportunityDetailView: View {
                     .foregroundStyle(isSaved ? UfuqTheme.action : UfuqTheme.ink)
                 }
                 .buttonStyle(.plain)
-                .accessibilityValue(isSaved ? "Saved" : "Not saved")
+                .disabled(true)
+                .accessibilityLabel("Saving opportunities is not available yet")
 
                 NavigationLink {
                     ApplicationsView()

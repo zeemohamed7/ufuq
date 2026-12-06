@@ -1,7 +1,7 @@
 import SwiftUI
+import UfuqModels
 
 struct SavedView: View {
-    @Environment(DemoSession.self) private var session
     @Environment(\.dismiss) private var dismiss
     @State private var section: Section
 
@@ -13,9 +13,8 @@ struct SavedView: View {
         _section = State(initialValue: initialSection)
     }
 
-    private var opportunities: [Opportunity] {
-        SampleData.opportunities.filter { session.savedOpportunityIDs.contains($0.id) }
-    }
+    // Keep the incoming layout without resurrecting the removed in-memory demo session.
+    private let opportunities: [Opportunity] = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,7 +30,7 @@ struct SavedView: View {
                 ContentUnavailableView {
                     Label("No saved opportunities", systemImage: "bookmark")
                 } description: {
-                    Text("Save an opportunity from Explore to find it here.")
+                    Text("Saved opportunities are not connected yet.")
                 } actions: {
                     Button("Return to Explore") { dismiss() }
                         .buttonStyle(.bordered)
