@@ -177,7 +177,8 @@ struct JourneySummaryCard: View {
     }
 }
 
-private struct JourneyPlanetarySummary: View {
+/// Shared planetary progress artwork for Journey and the student dashboard.
+struct JourneyPlanetarySummary: View {
     let timeline: JourneyTimeline
     private let centers: [CGPoint] = [
         CGPoint(x: 22, y: 76), CGPoint(x: 70, y: 49), CGPoint(x: 118, y: 35),
