@@ -56,7 +56,7 @@ Keep applicationReviews separate: a student-readable document must never contain
 
 Cloudinary stores pictures; Firestore stores CloudinaryImage metadata (publicID, secureURL, version, dimensions). publicID is needed to replace/delete assets. Perform signed uploads/deletion through a trusted service; never bundle the Cloudinary API secret in the app. A URL is not an access-control mechanism: private evidence pictures require an authenticated delivery strategy before use.
 
-CVs and evidence documents use DocumentReference with a private object path. Proposed storage is Firebase Storage, pending team confirmation. Do not upload private CVs into public Cloudinary picture storage. Resolve authorized temporary access in the storage service. Submitted CV/evidence objects must remain immutable while referenced; replacement creates a new object. Validate content type and file size in both client and backend.
+CVs use DocumentReference with a logical cvs/{uid}/{id} path. The private CV backend resolves server-only cvAssets records to immutable Cloudinary raw/private files; the shared metadata schema is unchanged. Existing Firebase Storage CV versions use a legacy backend fallback. Evidence document storage is unchanged. Do not upload private CVs into public Cloudinary picture storage. Resolve authorized temporary access in the storage service. Submitted CV/evidence objects must remain immutable while referenced; replacement creates a new object. Validate content type and file size in both client and backend.
 
 ## Feature boundaries
 

@@ -1,59 +1,97 @@
 import FirebaseAuth
 import FirebaseCore
-import FirebaseStorage
 import Foundation
 import UfuqModels
 
+/// Firebase authenticates requests; the backend resolves private Cloudinary assets.
+/// DocumentReference keeps its existing logical cvs/{uid}/{id} path and schema.
 @MainActor
 final class FirebaseCVService {
     func upload(_ file: CVFile, uid: String) async throws -> UfuqModels.DocumentReference {
-        try requireSession(uid: uid)
-        let id = UUID().uuidString
-        let path = "cvs/\(uid)/\(id)"
-        let metadata = StorageMetadata()
-        metadata.contentType = "application/pdf"
-
-        // A fresh object key preserves CVs already referenced by submitted applications.
-        let uploaded = try await Storage.storage().reference(withPath: path)
-            .putDataAsync(file.data, metadata: metadata)
-        guard let timestamp = uploaded.timeCreated else {
-            throw NSError(domain: "CVUpload", code: 2,
-                userInfo: [NSLocalizedDescriptionKey: "The uploaded file could not be verified. Your previous CV is still selected."])
+        var request = try await authorizedRequest(uid: uid)
+        request.httpMethod = "POST"
+        request.setValue("application/pdf", forHTTPHeaderField: "Content-Type")
+        let filename = file.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        request.setValue(filename, forHTTPHeaderField: "X-CV-Filename")
+        request.httpBody = file.data
+        let data = try await perform(request)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let text = try decoder.singleValueContainer().decode(String.self)
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            guard let date = formatter.date(from: text) else {
+                throw DecodingError.dataCorruptedError(in: try decoder.singleValueContainer(),
+                    debugDescription: "Invalid CV upload timestamp.")
+            }
+            return date
         }
-        return UfuqModels.DocumentReference(id: id, storagePath: path, fileName: file.name,
-            contentType: "application/pdf", byteCount: file.data.count, uploadedBy: uid,
-            uploadedAt: timestamp)
+        let uploaded = try decoder.decode(UfuqModels.DocumentReference.self, from: data)
+        try validate(uploaded, uid: uid)
+        guard uploaded.fileName == file.name, uploaded.byteCount == file.data.count else {
+            throw failure("The uploaded CV metadata could not be verified.")
+        }
+        return uploaded
     }
 
     func download(_ document: UfuqModels.DocumentReference, uid: String) async throws -> CVFile {
-        try requireSession(uid: uid)
-        guard document.uploadedBy == uid, document.storagePath == "cvs/\(uid)/\(document.id)",
-              document.contentType == "application/pdf" else {
-            throw NSError(domain: "CVPreview", code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "This CV reference is invalid. Upload your CV again."])
-        }
-        // Authenticated SDK reads keep private document access behind Storage rules.
-        // No download-token URL or persistent phone-local copy is created.
-        let data = try await Storage.storage().reference(withPath: document.storagePath)
-            .data(maxSize: Int64(CVFile.maximumByteCount))
-        try requireSession(uid: uid)
+        try validate(document, uid: uid)
+        var request = try await authorizedRequest(uid: uid, id: document.id)
+        request.httpMethod = "GET"
+        let data = try await perform(request)
         return try await Task.detached(priority: .userInitiated) {
             try CVFile.validate(data: data, name: document.fileName)
         }.value
     }
 
-    private func requireSession(uid: String) throws {
-        guard FirebaseBootstrap.status == .ready else {
+    private func validate(_ document: UfuqModels.DocumentReference, uid: String) throws {
+        guard document.uploadedBy == uid,
+              document.id.range(of: "^[A-Za-z0-9_-]{1,128}$", options: .regularExpression) != nil,
+              document.storagePath == "cvs/\(uid)/\(document.id)",
+              document.contentType == "application/pdf",
+              document.byteCount > 0, document.byteCount <= CVFile.maximumByteCount else {
+            throw failure("This CV reference is invalid. Upload your CV again.")
+        }
+    }
+
+    private func authorizedRequest(uid: String, id: String? = nil) async throws -> URLRequest {
+        guard FirebaseBootstrap.status == .ready,
+              let project = FirebaseApp.app()?.options.projectID else {
             throw FirebaseAccountService.ServiceError.notConfigured
         }
-        // Storage's default initializer requires a configured bucket.
-        guard let bucket = FirebaseApp.app()?.options.storageBucket, !bucket.isEmpty else {
-            throw NSError(domain: "CVStorage", code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "CV storage is not configured. Contact your coordinator."])
+        guard let user = Auth.auth().currentUser, user.uid == uid else {
+            throw failure("Sign in again to access your CV.")
         }
-        guard Auth.auth().currentUser?.uid == uid else {
-            throw NSError(domain: "CVUpload", code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "Sign in again to access your CV."])
+        // Must match the reviewed backend's region/function name; no secret or UID in configuration.
+        var components = URLComponents(string: "https://us-central1-\(project).cloudfunctions.net/cvFiles")!
+        if let id { components.queryItems = [URLQueryItem(name: "id", value: id)] }
+        var request = URLRequest(url: components.url!)
+        request.timeoutInterval = 120
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        let token = try await user.getIDToken()
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    private func perform(_ request: URLRequest) async throws -> Data {
+        // Ephemeral sessions avoid persisting private PDF responses on disk.
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(for: request)
+        guard let response = response as? HTTPURLResponse else {
+            throw failure("The CV service returned an invalid response.")
         }
+        guard (200..<300).contains(response.statusCode) else {
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: String]
+            throw failure(json?["error"] ?? (response.statusCode == 404
+                ? "The private CV backend is not deployed for this Firebase project."
+                : "The CV service failed (HTTP \(response.statusCode))."))
+        }
+        guard data.count <= CVFile.maximumByteCount else { throw CVFile.ValidationError.tooLarge }
+        return data
+    }
+
+    private func failure(_ message: String) -> NSError {
+        NSError(domain: "CVService", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 }

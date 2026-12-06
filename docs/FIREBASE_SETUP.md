@@ -93,3 +93,10 @@ against existing application data, reconcile duplicates and migrate older auto-I
 applications and their dependent references with a trusted migration. Test sign-in with
 two provisioned student accounts, save/relaunch/resume, required-CV submission, offline
 errors and denied cross-account access. Local emulator tests use synthetic accounts.
+
+
+### CV Storage setup
+
+CV uploads now use the Firebase-authenticated private Cloudinary backend. Follow
+[Cloudinary CV setup](CLOUDINARY_CV_SETUP.md) for secrets, deployment and live checks.
+The previous Firebase Storage bucket is needed only for legacy CV downloads.

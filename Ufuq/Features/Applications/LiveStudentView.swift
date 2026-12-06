@@ -74,7 +74,9 @@ struct LiveApplicationForm: View {
     @State private var cvError: String?
     @State private var cvPreview: CVPreviewSource?
 
-    private var cvFileName: String? { store.profile?.cv?.fileName }
+    private var cvFileName: String? {
+        return store.profile?.cv?.fileName
+    }
     private var editable: Bool { original == nil || original?.status == .draft }
     private var wordCount: Int { motivation.split(whereSeparator: { $0.isWhitespace }).count }
     private var canReview: Bool {
@@ -317,15 +319,12 @@ struct LiveApplicationForm: View {
         guard !processingCV else { return }
         processingCV = true
         cvError = nil
-        let previousPendingID = store.pendingCV?.id
         defer { processingCV = false }
         do {
             let file = try await CVFile.read(at: url)
             try await store.uploadCV(file)
         } catch {
-            cvError = store.pendingCV?.id != previousPendingID
-                ? "Your PDF uploaded, but saving it to your profile failed. Retry saving the CV. \(error.localizedDescription)"
-                : error.localizedDescription
+            cvError = error.localizedDescription
         }
     }
 

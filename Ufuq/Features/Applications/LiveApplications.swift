@@ -1,3 +1,4 @@
+import FirebaseAuth
 import FirebaseFirestore
 import Foundation
 import Observation
@@ -65,7 +66,12 @@ final class LiveApplications {
 
     func uploadCV(_ file: CVFile) async throws {
         guard profile != nil else { throw failure("Complete your student profile before uploading a CV.") }
-        pendingCV = try await FirebaseCVService().upload(file, uid: account.id)
+        do {
+            // Await Storage acknowledgement before retaining any reference for Firestore.
+            pendingCV = try await FirebaseCVService().upload(file, uid: account.id)
+        } catch {
+            throw failure("CV upload failed; your profile was not changed. \(error.localizedDescription)")
+        }
         try await savePendingCV()
     }
 
@@ -74,8 +80,17 @@ final class LiveApplications {
         let metadata = try Firestore.Encoder().encode(uploaded)
         // Retain pending metadata on failure so Retry saves the same immutable upload.
         // Updating only these fields preserves unrelated profile edits.
-        try await Firestore.firestore().collection("studentProfiles").document(account.id)
-            .updateData(["cv": metadata, "updatedAt": FieldValue.serverTimestamp()])
+        guard profile?.id == account.id else { throw failure("Reload your student profile before saving the CV.") }
+        guard Auth.auth().currentUser?.uid == account.id else {
+            throw failure("Sign in again before saving the uploaded CV to your profile.")
+        }
+        do {
+            try await Firestore.firestore().collection("studentProfiles").document(account.id)
+                .updateData(["cv": metadata, "updatedAt": FieldValue.serverTimestamp()])
+        } catch {
+            // Keep pendingCV for metadata-only retry; never advertise it as the saved profile CV.
+            throw failure("Your PDF uploaded, but saving it to your profile failed. Retry saving the CV. \(error.localizedDescription)")
+        }
         profile?.cv = uploaded
         pendingCV = nil
     }
