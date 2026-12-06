@@ -14,9 +14,9 @@ struct AppTabs: View {
                 Tab("Explore", systemImage: "safari", value: 1) { destination("Explore") { DiscoveryView() } }
                 Tab("Journey", systemImage: "point.topleft.down.to.point.bottomright.curvepath", value: 2) { destination("Journey") { ProjectsView() } }
             case .supervisor:
-                Tab("Overview", systemImage: "house", value: 0) { destination("Overview") { StaffHomeView(role: .supervisor) } }
-                Tab("Students", systemImage: "person.2", value: 1) { destination("Students") { SupervisionView() } }
-                Tab("Reviews", systemImage: "checkmark.bubble", value: 2) { destination("Reviews") { ReviewsView() } }
+                Tab("Overview", systemImage: "house", value: 0) { destination("Overview") { SupervisorOverviewView(isDemo: false) } }
+                Tab("Students", systemImage: "person.2", value: 1) { destination("Students") { SupervisionView(isDemo: false) } }
+                Tab("Reviews", systemImage: "checkmark.bubble", value: 2) { destination("Reviews") { ReviewsView(isDemo: false) } }
             case .industryPartner:
                 Tab("Overview", systemImage: "house", value: 0) { destination("Overview") { StaffHomeView(role: .industryPartner) } }
                 Tab("Postings", systemImage: "list.bullet.rectangle", value: 1) { destination("Postings") { PublishingView() } }
@@ -37,10 +37,16 @@ struct AppTabs: View {
     @ViewBuilder
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         WorkspaceNavigation(onHome: { selectedTab = 0 }) {
-            if title == "Home" || title == "Explore" {
+            if authentication.role == .supervisor && (title == "Overview" || title == "Students" || title == "Reviews") {
+                content()
+            } else if title == "Home" || title == "Explore" {
                 content()
             } else if title == "Profile" {
-                ProfileView()
+                if authentication.role == .supervisor {
+                    SupervisorProfileView(onSelectTab: { selectedTab = $0 })
+                } else {
+                    ProfileView()
+                }
             } else if title == "Journey" || (title == "Overview" && authentication.role != .coordinator) {
                 ProjectsView()
             } else {
