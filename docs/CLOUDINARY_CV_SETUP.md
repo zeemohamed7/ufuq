@@ -23,7 +23,12 @@ Existing Firebase Storage versions remain readable through the backend's legacy
 fallback when their old bucket exists. Reviewer access is not implemented here;
 it must verify access to a submitted application snapshot separately.
 
-## Configure and deploy
+## Hosting
+
+Use [temporary Render hosting](RENDER_CV_SETUP.md) while Firebase remains on Spark.
+The Firebase Functions adapter below is retained for a later move.
+
+## Configure and deploy on Firebase
 
 These commands require Firebase project access. Deployment is a separate,
 explicitly authorized step. Cloud Functions requires suitable billing; Cloudinary
@@ -42,8 +47,8 @@ account settings must permit private PDF delivery.
 
        firebase deploy --only functions:cvFiles --project <project-id>
 
-The app targets the us-central1 cvFiles endpoint for its configured Firebase
-project. No Cloudinary configuration or secret is needed in the iOS bundle.
+Set the deployed HTTPS endpoint in the ignored Ufuq/CVServiceConfig.plist.
+No Cloudinary configuration or secret is needed in the iOS bundle.
 The function uses its deployment service account to verify Firebase tokens and
 access Firestore. Review its project IAM access during deployment.
 

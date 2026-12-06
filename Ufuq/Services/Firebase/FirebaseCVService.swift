@@ -55,15 +55,24 @@ final class FirebaseCVService {
     }
 
     private func authorizedRequest(uid: String, id: String? = nil) async throws -> URLRequest {
-        guard FirebaseBootstrap.status == .ready,
-              let project = FirebaseApp.app()?.options.projectID else {
+        guard FirebaseBootstrap.status == .ready else {
             throw FirebaseAccountService.ServiceError.notConfigured
         }
         guard let user = Auth.auth().currentUser, user.uid == uid else {
             throw failure("Sign in again to access your CV.")
         }
-        // Must match the reviewed backend's region/function name; no secret or UID in configuration.
-        var components = URLComponents(string: "https://us-central1-\(project).cloudfunctions.net/cvFiles")!
+        // Local bundle configuration selects the host without changing the CV contract.
+        // Require HTTPS before attaching a Firebase ID token to any request.
+        guard let path = Bundle.main.path(forResource: "CVServiceConfig", ofType: "plist"),
+              let configuration = NSDictionary(contentsOfFile: path),
+              let endpoint = configuration["CVServiceURL"] as? String,
+              var components = URLComponents(string: endpoint),
+              components.scheme == "https", let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil,
+              !endpoint.contains("YOUR-SERVICE") else {
+            throw failure("The private CV backend is not configured. Add the deployed HTTPS endpoint to CVServiceConfig.plist.")
+        }
         if let id { components.queryItems = [URLQueryItem(name: "id", value: id)] }
         var request = URLRequest(url: components.url!)
         request.timeoutInterval = 120
@@ -84,7 +93,7 @@ final class FirebaseCVService {
         guard (200..<300).contains(response.statusCode) else {
             let json = try? JSONSerialization.jsonObject(with: data) as? [String: String]
             throw failure(json?["error"] ?? (response.statusCode == 404
-                ? "The private CV backend is not deployed for this Firebase project."
+                ? "The configured private CV endpoint was not found."
                 : "The CV service failed (HTTP \(response.statusCode))."))
         }
         guard data.count <= CVFile.maximumByteCount else { throw CVFile.ValidationError.tooLarge }
