@@ -1,8 +1,14 @@
 import SwiftUI
 
 struct ApplicationsView: View {
+    @Environment(AuthenticatedSession.self) private var authentication
+
     var body: some View {
-        FeaturePlaceholder(title: "Applications", symbol: "doc.text",
-                           message: "Applications and review decisions will appear here.")
+        if let account = authentication.account, authentication.role == .student {
+            LiveStudentView(account: account, explore: false).id(account.id)
+        } else {
+            FeaturePlaceholder(title: "Applications", symbol: "doc.text",
+                message: "Application review is not available yet.")
+        }
     }
 }

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 
 let environment;
 before(async () => {
@@ -62,4 +62,24 @@ test('other collections remain inaccessible, even with a claimed staff role', as
   const db = environment.authenticatedContext('bob', { role: 'coordinator' }).firestore();
   await assertFails(getDoc(doc(db, 'opportunities/example')));
   await assertFails(setDoc(doc(db, 'projects/example'), { studentIDs: ['alice'] }));
+});
+
+
+test('missing application can be read before transactional draft creation', async () => {
+  await assertSucceeds(getDoc(doc(alice(), 'applications/alice_missing')));
+});
+test('application submission cannot be granted by client-supplied consent', async () => {
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'opportunities/listing'), { status: 'published', publisherID: 'publisher' });
+    await setDoc(doc(db, 'applications/alice_listing'), {
+      id: 'alice_listing', studentID: 'alice', opportunityID: 'listing',
+      status: 'draft', motivation: 'Build experience', relevantExperience: '',
+      createdAt: Timestamp.fromMillis(1), updatedAt: Timestamp.fromMillis(1)
+    });
+  });
+  await assertFails(updateDoc(doc(alice(), 'applications/alice_listing'), {
+    status: 'submitted', consentedAt: serverTimestamp(), submittedAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
 });

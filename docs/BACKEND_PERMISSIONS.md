@@ -12,8 +12,8 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 | studentProfiles | Owner; coordinator with trusted cohort grant | Owner student create; editable fields only afterward; no delete |
 | coordinatorAccess | Own coordinator grant | None |
 | opportunities | Published listings; own listings | Authorized publisher draft create/edit/delete only |
-| applications | Owner; opportunity publisher after submission | Student draft create/edit/delete only |
-| applicationEvents | Application owner/publisher | None |
+| applications | Owner; opportunity publisher after submission | Student draft create/edit/delete; owner withdrawal with an atomic event only |
+| applicationEvents | Application owner/publisher | Atomic owner withdrawal event only |
 | applicationReviews | Opportunity publisher only, never student | None |
 | projects | Assigned students, supervisors, partners, coordinators; cohort-scoped coordinators | None |
 | projectMemberships, milestones, progressSubmissions | Own student records in assigned project; assigned staff | None |
@@ -37,14 +37,14 @@ Coordinators receive trusted `coordinatorAccess/{uid}` documents containing `coh
 
 ## CV storage setup and upload contract
 
-FirebaseStorage is linked to the Xcode app and imported by FirebaseBootstrap. The upload service can use `import FirebaseStorage` and `Storage.storage()` after FirebaseBootstrap is ready; the local GoogleService-Info.plist must specify the intended STORAGE_BUCKET. firebase.json now declares storage.rules and the local Storage emulator. The Firebase project must have a Storage bucket provisioned; adding the SDK does not create one. Deployment may require the Firebase-managed cross-service permission for Storage rules to read the default Firestore database.
+The new CV service uses the Firebase-authenticated cvFiles HTTP function and private Cloudinary raw assets. Configure its secrets and deployment using [Cloudinary CV setup](CLOUDINARY_CV_SETUP.md). The shared DocumentReference schema remains unchanged; storagePath is a logical identifier resolved by a server-only cvAssets record. This registry is covered by the default deny rule. Legacy Firebase Storage objects remain supported for owner downloads through the backend; their bucket and existing rules are unchanged.
 
 - Upload a new PDF, maximum 10 MiB, to `cvs/{Auth UID}/{new UUID}`. Versions are immutable: no overwrites or client deletes, so a submitted CV cannot change underneath an application.
 - Save profile `cv` metadata only after upload succeeds: `id` = UUID, `storagePath` = exact path above, `fileName`, `contentType` = application/pdf, `byteCount`, `uploadedBy` = UID, `uploadedAt` = completed upload timestamp. Then update profile updatedAt with a server timestamp.
-- Use authenticated Storage SDK reads; never persist a public download URL or a phone-local file URL as storagePath. Do not expose Firebase download tokens.
+- Use authenticated backend reads; the function checks active student ownership and proxies private PDF bytes. Never persist a signed delivery URL, public download URL or phone-local file URL as storagePath.
 - If upload fails, keep the old cv metadata and show retry. If metadata save fails after upload, retry that save rather than reporting success or uploading repeatedly. Replacing a CV leaves the old immutable object for existing application references; cleanup needs a trusted reference-aware retention process.
 - The owner can read their files. Reviewer delivery still requires a trusted endpoint verifying access to the exact submitted application snapshot, not permission to read every current/private student CV.
-- Rules check MIME metadata and size, not actual PDF contents or malware. Client file checks and a trusted file validation/scanning process are still needed before reviewer distribution. Firestore rules cannot prove a referenced Storage object exists; the upload flow must enforce ordering.
+- The new backend validates PDF structure and size before uploading; malware scanning is not implemented. Legacy Storage rules check MIME metadata and size only. Firestore rules cannot prove an external asset exists; the backend registers the asset only after Cloudinary acknowledgement.
 
 Sara can own a small `feature/profile-cv-upload` PR for file selection, uploading, retry/error state and metadata save. No local-only upload success and no sample content are needed while that is built.
 

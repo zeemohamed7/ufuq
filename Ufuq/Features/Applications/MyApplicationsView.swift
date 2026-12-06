@@ -1,0 +1,215 @@
+import SwiftUI
+import UfuqModels
+
+struct MyApplicationsView: View {
+    @Bindable var store: LiveApplications
+    @State private var section: ApplicationSection = .active
+    @State private var showingWithdrawalSuccess = false
+
+    private var records: [Application] {
+        store.applications.filter { $0.status.section == section }
+            .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    var body: some View {
+        WorkspacePage(title: "My applications") {
+            Picker("Application section", selection: $section) {
+                ForEach(ApplicationSection.allCases, id: \.self) { section in
+                    Text("\(section.title) \(store.applications.filter { $0.status.section == section }.count)")
+                        .tag(section)
+                }
+            }.pickerStyle(.segmented)
+
+            if store.busy { ProgressView("Loading applications…") }
+            if let error = store.error {
+                UfuqCard {
+                    Label("Unable to load applications", systemImage: "exclamationmark.triangle").font(.headline)
+                    Text(error).font(.subheadline)
+                    Button("Retry") { Task { await store.load() } }
+                }
+            } else if !store.busy && records.isEmpty {
+                ContentUnavailableView {
+                    Label(emptyTitle, systemImage: section == .drafts ? "square.and.pencil" : "doc.text")
+                } description: {
+                    Text(emptyMessage)
+                }
+            }
+            ForEach(records) { application in
+                let opportunity = store.opportunities.first { $0.id == application.opportunityID }
+                UfuqCard {
+                    Text(application.status.applicationTitle).font(.caption.weight(.semibold))
+                        .foregroundStyle(UfuqTheme.action)
+                    Text(opportunity?.title ?? "Opportunity unavailable").font(.headline)
+                    if let opportunity {
+                        Text(opportunity.organizationName).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    ApplicationDates(application: application, compact: true)
+                    NavigationLink {
+                        if application.status == .draft, let opportunity {
+                            LiveApplicationForm(store: store, opportunity: opportunity)
+                        } else {
+                            ApplicationStatusView(store: store, applicationID: application.id)
+                        }
+                    } label: {
+                        Text(application.status.nextActionTitle)
+                    }.buttonStyle(WorkspaceActionStyle(primary: application.status == .draft))
+                    if application.status.canWithdraw {
+                        WithdrawApplicationButton(store: store, application: application) {
+                            showingWithdrawalSuccess = true
+                        }
+                    }
+                }
+            }
+            NavigationLink {
+                LiveStudentView(store: store, explore: true)
+            } label: {
+                Label("Explore opportunities", systemImage: "safari")
+            }.buttonStyle(WorkspaceActionStyle())
+        }
+        .refreshable { await store.load() }
+        .alert("Application withdrawn", isPresented: $showingWithdrawalSuccess) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("You can find this application in History.")
+        }
+    }
+
+    private var emptyTitle: String {
+        switch section {
+        case .active: "No active applications"
+        case .drafts: "No saved drafts"
+        case .history: "No application history"
+        }
+    }
+
+    private var emptyMessage: String {
+        switch section {
+        case .active: "Submitted applications and offers will appear here."
+        case .drafts: "Start an application from Explore and save it to continue later."
+        case .history: "Accepted, declined, unsuccessful and withdrawn applications will appear here."
+        }
+    }
+}
+
+private struct ApplicationStatusView: View {
+    @Bindable var store: LiveApplications
+    let applicationID: String
+    @State private var cvPreview: CVPreviewSource?
+    @State private var showingWithdrawalSuccess = false
+
+    var body: some View {
+        WorkspacePage(title: "Application status") {
+            if let application = store.applications.first(where: { $0.id == applicationID }) {
+                let opportunity = store.opportunities.first { $0.id == application.opportunityID }
+                UfuqCard {
+                    Text(application.status.applicationTitle).font(.caption.weight(.semibold))
+                        .foregroundStyle(UfuqTheme.action)
+                    Text(opportunity?.title ?? "Opportunity unavailable").font(.headline)
+                    Text(application.status.studentGuidance).font(.subheadline)
+                    if opportunity == nil {
+                        Text("This listing is no longer available to view. Your application record is retained.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ApplicationDates(application: application, compact: false)
+                }
+                UfuqCard {
+                    Text("Your application").font(.headline)
+                    Text(application.motivation.isEmpty ? "No motivation saved." : application.motivation)
+                    if !application.relevantExperience.isEmpty {
+                        Text("Relevant experience").font(.subheadline.weight(.semibold))
+                        Text(application.relevantExperience)
+                    }
+                    if let snapshot = application.snapshot {
+                        Text(snapshot.displayName).font(.subheadline)
+                        Text(snapshot.programme).font(.subheadline).foregroundStyle(.secondary)
+                        if let cv = snapshot.cv {
+                            Button { cvPreview = CVPreviewSource(document: cv) } label: {
+                                Label("Preview \(cv.fileName)", systemImage: "eye")
+                            }.frame(minHeight: 44)
+                        }
+                    }
+                }
+                if application.status.canWithdraw {
+                    WithdrawApplicationButton(store: store, application: application) {
+                        showingWithdrawalSuccess = true
+                    }
+                }
+            } else {
+                ContentUnavailableView("Application unavailable", systemImage: "doc.text",
+                    description: Text("Return to My applications and refresh your records."))
+            }
+        }
+        .sheet(item: $cvPreview) { source in
+            CVPreviewSheet(source: source, uid: store.account.id)
+        }
+        .alert("Application withdrawn", isPresented: $showingWithdrawalSuccess) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("You can find this application in History.")
+        }
+    }
+}
+
+private struct ApplicationDates: View {
+    let application: Application
+    let compact: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            if application.status == .draft {
+                Text("Saved \(application.updatedAt.formatted(date: .abbreviated, time: .omitted))")
+            } else {
+                if let submitted = application.submittedAt {
+                    Text("Submitted \(submitted.formatted(date: .abbreviated, time: .omitted))")
+                } else {
+                    Text("Created \(application.createdAt.formatted(date: .abbreviated, time: .omitted))")
+                }
+                if !compact || application.status == .reviewing || application.status.section == .history {
+                    Text("Updated \(application.updatedAt.formatted(date: .abbreviated, time: .omitted))")
+                }
+            }
+        }.font(.caption).foregroundStyle(.secondary)
+    }
+}
+
+private struct WithdrawApplicationButton: View {
+    @Bindable var store: LiveApplications
+    let application: Application
+    let onSuccess: () -> Void
+    @State private var confirming = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        Button(role: .destructive) { confirming = true } label: {
+            if store.withdrawingIDs.contains(application.id) {
+                ProgressView("Withdrawing…").tint(UfuqTheme.destructive)
+            } else {
+                Text("Withdraw application")
+            }
+        }
+        .buttonStyle(UfuqDestructiveButtonStyle())
+        .disabled(store.busy || store.withdrawingIDs.contains(application.id))
+        .confirmationDialog("Withdraw this application?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Withdraw application", role: .destructive) {
+                Task {
+                    guard !store.withdrawingIDs.contains(application.id) else { return }
+                    do {
+                        try await store.withdraw(applicationID: application.id)
+                        // The parent owns success presentation because this button disappears after withdrawal.
+                        onSuccess()
+                    } catch { errorMessage = error.localizedDescription }
+                }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("You will no longer be considered for this opportunity.")
+        }
+        .alert("Unable to withdraw", isPresented: Binding(
+            get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+}

@@ -131,13 +131,13 @@ struct ProgrammePickerSheet: View {
 
 #Preview("Light") {
     @Previewable @State var programme = "All"
-    return ProgrammePickerSheet(selectedProgramme: $programme)
-        .background(UfuqAtmosphereBackground())
+    ProgrammePickerSheet(selectedProgramme: $programme)
+        .background(UfuqTheme.background)
 }
 
 #Preview("Dark") {
     @Previewable @State var programme = "ICT"
-    return ProgrammePickerSheet(selectedProgramme: $programme)
-        .background(UfuqAtmosphereBackground())
+    ProgrammePickerSheet(selectedProgramme: $programme)
+        .background(UfuqTheme.background)
         .preferredColorScheme(.dark)
 }

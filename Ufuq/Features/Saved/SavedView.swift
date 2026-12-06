@@ -25,7 +25,7 @@ struct SavedView: View {
             .padding(UfuqTheme.spacing)
 
             if section == .notifications {
-                NotificationsContentView()
+                AlertsView()
             } else if opportunities.isEmpty {
                 ContentUnavailableView {
                     Label("No saved opportunities", systemImage: "bookmark")

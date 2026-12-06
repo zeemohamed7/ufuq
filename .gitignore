@@ -13,4 +13,6 @@ firestore-debug.log*
 
 node_modules/
 ui-debug.log*
+seedUsers.js
 scripts/
+functions/.secret.local
