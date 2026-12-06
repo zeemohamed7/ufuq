@@ -24,6 +24,22 @@ private extension Opportunity {
 
 // MARK: - 1. Main Explore Screen
 struct DiscoveryView: View {
+    @Environment(AuthenticatedSession.self) private var authentication
+
+    var body: some View {
+        if let account = authentication.account {
+            LiveDiscoveryContent(account: account).id(account.id)
+        }
+    }
+}
+
+private struct LiveDiscoveryContent: View {
+    @State private var store: LiveApplications
+
+    init(account: UserAccount) {
+        _store = State(initialValue: LiveApplications(account: account))
+    }
+
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var searchText = ""
     @State private var selectedLocation = "All"
@@ -51,8 +67,9 @@ struct DiscoveryView: View {
         selectedProgramme = "All"
     }
 
-    // No live discovery repository is connected yet. Never substitute demo records.
-    private let opportunities: [Opportunity] = []
+    private var opportunities: [Opportunity] {
+        store.opportunities.filter { $0.status == .published }
+    }
 
     private var filteredOpportunities: [Opportunity] {
         let matches = opportunities.filter { opp in
@@ -76,7 +93,13 @@ struct DiscoveryView: View {
     }
     var body: some View {
         ScrollView {
+
             VStack(spacing: UfuqTheme.spacing) {
+                if store.busy { ProgressView("Loading opportunities…") }
+                if let error = store.error {
+                    Text(error).font(.footnote).foregroundStyle(.secondary)
+                    Button("Retry") { Task { await store.load() } }
+                }
                 // 1. AI Orbit Radar Card
                 AIOrbitRadarCard()
 
@@ -220,7 +243,7 @@ struct DiscoveryView: View {
                     ContentUnavailableView {
                         Label(opportunities.isEmpty ? "No opportunities to show yet" : "No matching opportunities", systemImage: "line.3.horizontal.decrease.circle")
                     } description: {
-                        Text(opportunities.isEmpty ? "Opportunity browsing is not connected yet." : "Try clearing your filters or searching with different keywords.")
+                        Text(opportunities.isEmpty ? "Published opportunities will appear here." : "Try clearing your filters or searching with different keywords.")
                     } actions: {
                         if hasActiveFilters {
                             Button("Reset filters") {
@@ -271,6 +294,8 @@ struct DiscoveryView: View {
             .padding(.bottom, 32)
         }
         .background(UfuqAtmosphereBackground())
+        .task { await store.load() }
+        .refreshable { await store.load() }
         .fullScreenCover(isPresented: $showProgrammePicker) {
             ProgrammePickerSheet(selectedProgramme: $selectedProgramme)
                 .presentationBackground(.clear)
@@ -575,6 +600,7 @@ private struct OpportunityPhotoBanner: View {
 
 // MARK: - 4. Figma Opportunity Detail View
 struct OpportunityDetailView: View {
+    @Environment(AuthenticatedSession.self) private var authentication
     let opportunity: Opportunity
 
     // Saving is disabled until a persistent saved-opportunity service is connected.
@@ -720,7 +746,9 @@ struct OpportunityDetailView: View {
                 .accessibilityLabel("Saving opportunities is not available yet")
 
                 NavigationLink {
-                    ApplicationsView()
+                    if let account = authentication.account {
+                        OpportunityApplicationDestination(account: account, opportunity: opportunity)
+                    }
                 } label: {
                     HStack(spacing: 6) {
                         Text(applyButtonLabel)
@@ -734,5 +762,42 @@ struct OpportunityDetailView: View {
             .padding(.vertical, UfuqTheme.contentSpacing)
             .background(.ultraThinMaterial)
         }
+    }
+}
+
+
+/// Load the saved profile and draft before initializing the application editor.
+private struct OpportunityApplicationDestination: View {
+    @State private var store: LiveApplications
+    @State private var loaded = false
+    let opportunity: Opportunity
+
+    init(account: UserAccount, opportunity: Opportunity) {
+        _store = State(initialValue: LiveApplications(account: account))
+        self.opportunity = opportunity
+    }
+
+    var body: some View {
+        Group {
+            if loaded {
+                LiveApplicationForm(store: store, opportunity: opportunity)
+            } else if let error = store.error {
+                ContentUnavailableView {
+                    Label("Unable to load application", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Retry") { Task { await load() } }
+                }
+            } else {
+                ProgressView("Loading application…")
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        await store.load()
+        loaded = store.error == nil
     }
 }

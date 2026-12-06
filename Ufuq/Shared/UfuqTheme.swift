@@ -8,6 +8,7 @@ enum UfuqTheme {
     static let accent = adaptive(light: 0xB69CFF, dark: 0x8B5CF6)
     // Functional purple is darker on light surfaces than the decorative brand accent.
     static let action = adaptive(light: 0x6635B5, dark: 0xC4ADFF)
+    static let destructive = adaptive(light: 0xB42318, dark: 0xFF8A80)
     static let onAction = adaptive(light: 0xFFFFFF, dark: 0x172442)
     static let border = ink.opacity(0.12)
     static let compactSpacing: CGFloat = 8
@@ -99,5 +100,27 @@ struct WorkspaceRow: View {
         .padding(.vertical, UfuqTheme.contentSpacing)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+
+/// A consistent outlined destructive action for application lists and details.
+struct UfuqDestructiveButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, UfuqTheme.spacing)
+            .padding(.vertical, UfuqTheme.contentSpacing)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .foregroundStyle(UfuqTheme.destructive.opacity(isEnabled ? 1 : 0.5))
+            .background {
+                Capsule().fill(UfuqTheme.destructive.opacity(configuration.isPressed ? 0.08 : 0))
+            }
+            .overlay {
+                Capsule().strokeBorder(UfuqTheme.destructive.opacity(isEnabled ? 1 : 0.5), lineWidth: 1)
+            }
+            .contentShape(Capsule())
     }
 }

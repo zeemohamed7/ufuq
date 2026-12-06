@@ -39,7 +39,7 @@ struct AppTabs: View {
         WorkspaceNavigation(onHome: { selectedTab = 0 }) {
             if authentication.role == .supervisor && (title == "Overview" || title == "Students" || title == "Reviews") {
                 content()
-            } else if title == "Home" {
+            } else if title == "Home" || title == "Explore" {
                 content()
             } else if title == "Profile" {
                 if authentication.role == .supervisor {
