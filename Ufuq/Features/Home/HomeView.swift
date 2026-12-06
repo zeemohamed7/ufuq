@@ -80,6 +80,7 @@ struct HomeView: View {
                         Text("ACTIVE PROJECT").font(.caption.weight(.bold)).foregroundStyle(UfuqTheme.gold)
                         Text(project.title)
                             .font(JourneyAppearance.font(23, weight: .semibold, relativeTo: .title2))
+                        ProjectSupervisorsView(project: project)
                         actionLabel("Open project workspace")
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain)
@@ -170,6 +171,7 @@ struct HomeView: View {
             UfuqCard {
                 dashboardIcon("video", tint: .cyan)
                 Text("Supervision call").font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.gold)
+                if let project { ProjectSupervisorsView(project: project) }
                 Text("No meeting scheduled").font(.headline)
                 Text("Your next supervision call will appear here.")
                     .font(.subheadline).foregroundStyle(.secondary)

@@ -61,3 +61,17 @@ CVs and evidence documents use DocumentReference with a private object path. Pro
 Sara owns profile/CV; Shahad owns discovery/saved/notifications; Dana owns applications/milestones; Widad owns reviews/coordinator structures; Zainab owns posting/projects/achievements. Sara and Zainab share recommendations. Models remain shared: propose field changes in a small PR and merge before dependent screen work.
 
 The initial structures cover the main feature contracts. Meetings, discussion messages, course plans, blocker escalation and provider AI-ranking records need their own agreed contracts when those flows are implemented. No live AI service, credentials, network clients or sample personal records are included.
+
+## Assigned supervisor display names
+
+`projects/{id}.supervisorNames` is an optional map from assigned supervisor UID to
+`users/{uid}.displayName`. This display-only snapshot is written by trusted admin
+provisioning; students still cannot read other users' account documents or write
+project records. Legacy projects decode without it. The app only displays entries
+whose UID is still in `supervisorIDs`.
+
+Populate this snapshot through trusted admin tooling using Firebase Application
+Default Credentials. Validate each assigned user's ID, active status and supervisor
+role, and copy only `displayName`. Replace the map when assignments or names change;
+this is a snapshot, not an automatic synchronization. Pull to refresh the app afterward.
+No security-rule deployment or supervisor assignment change is required.

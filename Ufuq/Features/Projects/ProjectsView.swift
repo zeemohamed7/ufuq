@@ -226,6 +226,7 @@ struct ProjectWorkspaceView: View {
                 emptyCard("Updates & feedback", icon: "bubble.left.and.bubble.right", message: "No updates yet")
                 UfuqCard {
                     cardHeading("Team", icon: "person.3")
+                    ProjectSupervisorsView(project: project)
                     Text("\(project.studentIDs.count) students · \(project.supervisorIDs.count) supervisors")
                         .font(.subheadline)
                     if let account = authentication.account,
