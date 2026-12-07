@@ -68,7 +68,7 @@ final class FirebaseCVService {
 
     func download(_ document: UfuqModels.DocumentReference, uid: String) async throws -> CVFile {
         try requireSession(uid)
-        guard document.uploadedBy == uid, document.storagePath == "cvs/\(uid)/\(document.id)",
+        guard document.storagePath == "cvs/\(document.uploadedBy)/\(document.id)",
               document.contentType == "application/pdf",
               document.byteCount > 0, document.byteCount <= CVFile.maximumByteCount else {
             throw failure("This CV reference is invalid. Upload your CV again.")
@@ -81,7 +81,11 @@ final class FirebaseCVService {
             }
             data = try await perform(URLRequest(url: url))
         } else {
-            // Legacy records remain readable if their original Firebase bucket exists.
+            // Public submitted links may be previewed by their authenticated recipient.
+            // Legacy private objects still require owner access.
+            guard document.uploadedBy == uid else {
+                throw failure("This older private CV is only available to its owner. Ask the applicant to upload a current CV.")
+            }
             data = try await Storage.storage().reference(withPath: document.storagePath)
                 .data(maxSize: Int64(CVFile.maximumByteCount))
         }
@@ -113,6 +117,12 @@ final class FirebaseCVService {
         let (data, response) = try await session.data(for: request)
         guard let response = response as? HTTPURLResponse else { throw failure("Invalid CV service response.") }
         guard (200..<300).contains(response.statusCode) else {
+            if request.httpMethod != "POST",
+               response.url?.host == "res.cloudinary.com",
+               [401, 403].contains(response.statusCode),
+               response.value(forHTTPHeaderField: "X-Cld-Error")?.localizedCaseInsensitiveContains("ACL") == true {
+                throw failure("Cloudinary blocked PDF delivery. In Cloudinary Settings → Security, enable Allow delivery of PDF and ZIP files, then retry. An earlier blocked response may remain cached briefly.")
+            }
             let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             let details = (json?["error"] as? [String: Any])?["message"] as? String
             throw failure(details ?? "CV request failed (HTTP \(response.statusCode)). Check that PDF delivery is enabled in Cloudinary.")
