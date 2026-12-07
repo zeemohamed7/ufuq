@@ -155,7 +155,16 @@ service cloud.firestore {
     match /applicationReviews/{id} {
       allow read: if active() && publisher(get(/databases/$(database)/documents/applications/$(resource.data.applicationID)).data.opportunityID);
     }
-    match /projects/{id} { allow read: if projectReader(resource.data); }
+    match /projects/{id} {
+      allow read: if projectReader(resource.data);
+      match /studentDisplay/{studentID} {
+        // Name-only trusted projection. Recheck both sides of the live assignment on every read.
+        allow get: if role('supervisor') &&
+          request.auth.uid in get(/databases/$(database)/documents/projects/$(id)).data.supervisorIDs &&
+          studentID in get(/databases/$(database)/documents/projects/$(id)).data.studentIDs;
+        allow list, write: if false;
+      }
+    }
     match /projectMemberships/{id} { allow read: if active() && studentRecord(resource.data); }
     match /milestones/{id} { allow read: if active() && studentRecord(resource.data); }
     match /progressSubmissions/{id} { allow read: if active() && studentRecord(resource.data); }

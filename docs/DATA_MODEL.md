@@ -64,16 +64,37 @@ Sara owns profile/CV; Shahad owns discovery/saved/notifications; Dana owns appli
 
 The initial structures cover the main feature contracts. Meetings, discussion messages, course plans, blocker escalation and provider AI-ranking records need their own agreed contracts when those flows are implemented. No live AI service, credentials, network clients or sample personal records are included.
 
-## Assigned supervisor display names
+## Supervisor student display access
 
-`projects/{id}.supervisorNames` is an optional map from assigned supervisor UID to
-`users/{uid}.displayName`. This display-only snapshot is written by trusted admin
-provisioning; students still cannot read other users' account documents or write
-project records. Legacy projects decode without it. The app only displays entries
-whose UID is still in `supervisorIDs`.
+`projects/{projectID}/studentDisplay/{studentUID}` contains **only** `displayName`.
+Trusted Functions project/user-write triggers maintain it from `users/{uid}` for
+currently assigned active student accounts. Transactions reread current assignments
+and account data, so delayed events do not restore stale names or memberships.
+Supervisors cannot write these projections or read other users' private accounts or
+student profiles. A direct get requires an active supervisor whose UID is currently
+in that project's `supervisorIDs`, and a target UID currently in `studentIDs`.
+Collection listing is denied. The app gets only the student IDs supplied by its
+existing authorized project query.
 
-Populate this snapshot through trusted admin tooling using Firebase Application
-Default Credentials. Validate each assigned user's ID, active status and supervisor
-role, and copy only `displayName`. Replace the map when assignments or names change;
-this is a snapshot, not an automatic synchronization. Pull to refresh the app afterward.
-No security-rule deployment or supervisor assignment change is required.
+Deployment prerequisites (not automatically performed by the app): deploy the new
+Firestore rules and `syncProjectStudentDisplay` / `syncStudentDisplayName` Functions.
+For existing projects, use admin Application Default Credentials to preview the
+one-time backfill, then explicitly apply it:
+
+```sh
+node functions/backfill-student-display.js FIREBASE_PROJECT_ID
+node functions/backfill-student-display.js FIREBASE_PROJECT_ID --apply
+```
+
+The backfill reads current user records and writes only name projections; it never
+changes assignments. Subsequent account name/status/role and project assignment
+changes are synchronized by the triggers. No CV, email, student number or profile
+fields are copied. Until rules, functions and backfill are deployed/run, missing
+names remain identified by UID with a visible warning rather than fabricated names.
+
+The supervisor dashboard publishes project assignments first. Name, milestone and
+submission reads cannot remove those rows. A milestone failure marks that project's
+progress unavailable; other projects remain usable. A submission failure retains
+milestone states while warning that submission details are missing. Missing names
+preserve the assignment. Displayed progress/action totals are explicitly marked
+potentially incomplete when any ancillary read fails.
