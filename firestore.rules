@@ -210,15 +210,13 @@ service cloud.firestore {
     }
     match /projects/{id} {
       allow read: if projectReader(resource.data);
-  match /studentDisplay/{studentID} {
-    allow get: if role('supervisor')
-      && request.auth.uid in
-        get(/databases/$(database)/documents/projects/$(id)).data.supervisorIDs
-      && studentID in
-        get(/databases/$(database)/documents/projects/$(id)).data.studentIDs;
-
-    allow list, write: if false;
-  }
+      match /studentDisplay/{studentID} {
+        // Name-only trusted projection. Recheck both sides of the live assignment on every read.
+        allow get: if role('supervisor') &&
+          request.auth.uid in get(/databases/$(database)/documents/projects/$(id)).data.supervisorIDs &&
+          studentID in get(/databases/$(database)/documents/projects/$(id)).data.studentIDs;
+        allow list, write: if false;
+      }
     }
     match /projectMemberships/{id} { allow read: if active() && studentRecord(resource.data); }
     match /milestones/{id} { allow read: if active() && studentRecord(resource.data); }

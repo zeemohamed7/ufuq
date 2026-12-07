@@ -15,6 +15,8 @@ public struct Project: Codable, Identifiable, Sendable {
     public var title: String
     public var studentIDs: [String]
     public var supervisorIDs: [String]
+    /// Trusted display-only snapshot of assigned supervisors; private user accounts remain private.
+    public var supervisorNames: [String: String]?
     public var industryPartnerIDs: [String]
     public var coordinatorIDs: [String]
     public var cohortID: String
@@ -34,13 +36,15 @@ public struct Project: Codable, Identifiable, Sendable {
         journeyTemplateID: String,
         status: ProjectStatus,
         createdAt: Date,
-        completedAt: Date?
+        completedAt: Date?,
+        supervisorNames: [String: String]? = nil
     ) {
         self.id = id
         self.opportunityID = opportunityID
         self.title = title
         self.studentIDs = studentIDs
         self.supervisorIDs = supervisorIDs
+        self.supervisorNames = supervisorNames
         self.industryPartnerIDs = industryPartnerIDs
         self.coordinatorIDs = coordinatorIDs
         self.cohortID = cohortID
@@ -48,6 +52,13 @@ public struct Project: Codable, Identifiable, Sendable {
         self.status = status
         self.createdAt = createdAt
         self.completedAt = completedAt
+    }
+
+    public func supervisorDisplayName(for uid: String) -> String? {
+        guard supervisorIDs.contains(uid),
+              let name = supervisorNames?[uid]?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else { return nil }
+        return name
     }
 }
 

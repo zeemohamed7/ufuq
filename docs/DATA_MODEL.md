@@ -63,3 +63,38 @@ CVs use DocumentReference with a logical cvs/{uid}/{id} path and optional downlo
 Sara owns profile/CV; Shahad owns discovery/saved/notifications; Dana owns applications/milestones; Widad owns reviews/coordinator structures; Zainab owns posting/projects/achievements. Sara and Zainab share recommendations. Models remain shared: propose field changes in a small PR and merge before dependent screen work.
 
 The initial structures cover the main feature contracts. Meetings, discussion messages, course plans, blocker escalation and provider AI-ranking records need their own agreed contracts when those flows are implemented. No live AI service, credentials, network clients or sample personal records are included.
+
+## Supervisor student display access
+
+`projects/{projectID}/studentDisplay/{studentUID}` contains **only** `displayName`.
+Trusted Functions project/user-write triggers maintain it from `users/{uid}` for
+currently assigned active student accounts. Transactions reread current assignments
+and account data, so delayed events do not restore stale names or memberships.
+Supervisors cannot write these projections or read other users' private accounts or
+student profiles. A direct get requires an active supervisor whose UID is currently
+in that project's `supervisorIDs`, and a target UID currently in `studentIDs`.
+Collection listing is denied. The app gets only the student IDs supplied by its
+existing authorized project query.
+
+Deployment prerequisites (not automatically performed by the app): deploy the new
+Firestore rules and `syncProjectStudentDisplay` / `syncStudentDisplayName` Functions.
+For existing projects, use admin Application Default Credentials to preview the
+one-time backfill, then explicitly apply it:
+
+```sh
+node functions/backfill-student-display.js FIREBASE_PROJECT_ID
+node functions/backfill-student-display.js FIREBASE_PROJECT_ID --apply
+```
+
+The backfill reads current user records and writes only name projections; it never
+changes assignments. Subsequent account name/status/role and project assignment
+changes are synchronized by the triggers. No CV, email, student number or profile
+fields are copied. Until rules, functions and backfill are deployed/run, missing
+names remain identified by UID with a visible warning rather than fabricated names.
+
+The supervisor dashboard publishes project assignments first. Name, milestone and
+submission reads cannot remove those rows. A milestone failure marks that project's
+progress unavailable; other projects remain usable. A submission failure retains
+milestone states while warning that submission details are missing. Missing names
+preserve the assignment. Displayed progress/action totals are explicitly marked
+potentially incomplete when any ancillary read fails.
