@@ -1,100 +1,121 @@
 import FirebaseAuth
 import FirebaseCore
+import FirebaseStorage
 import Foundation
 import UfuqModels
 
-/// Firebase authenticates requests; the backend resolves private Cloudinary assets.
-/// DocumentReference keeps its existing logical cvs/{uid}/{id} path and schema.
+/// Direct unsigned Cloudinary PDF upload. Firestore metadata is saved separately
+/// after acknowledgement; a downloadURL is accessible to anyone holding the link.
 @MainActor
 final class FirebaseCVService {
+    private struct Configuration {
+        let cloudName: String
+        let preset: String
+    }
+    private struct UploadResponse: Decodable {
+        let publicID: String
+        let secureURL: URL
+        let bytes: Int
+        let resourceType: String
+        let type: String
+        let createdAt: String
+        enum CodingKeys: String, CodingKey {
+            case publicID = "public_id", secureURL = "secure_url", bytes
+            case resourceType = "resource_type", type, createdAt = "created_at"
+        }
+    }
+
     func upload(_ file: CVFile, uid: String) async throws -> UfuqModels.DocumentReference {
-        var request = try await authorizedRequest(uid: uid)
+        try requireSession(uid)
+        let config = try configuration()
+        let id = UUID().uuidString
+        let path = "cvs/\(uid)/\(id)"
+        let boundary = UUID().uuidString
+        var body = Data()
+        for (name, value) in [("upload_preset", config.preset), ("public_id", path + ".pdf")] {
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
+        }
+        // A generated transport filename avoids placing unescaped user input in multipart headers.
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(id).pdf\"\r\nContent-Type: application/pdf\r\n\r\n".utf8))
+        body.append(file.data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        var request = URLRequest(url: URL(string: "https://api.cloudinary.com/v1_1/\(config.cloudName)/raw/upload")!)
         request.httpMethod = "POST"
-        request.setValue("application/pdf", forHTTPHeaderField: "Content-Type")
-        let filename = file.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-        request.setValue(filename, forHTTPHeaderField: "X-CV-Filename")
-        request.httpBody = file.data
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        request.timeoutInterval = 120
+        // Unsigned upload requires no API secret. Never send Firebase tokens to Cloudinary.
         let data = try await perform(request)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .custom { decoder in
-            let text = try decoder.singleValueContainer().decode(String.self)
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            guard let date = formatter.date(from: text) else {
-                throw DecodingError.dataCorruptedError(in: try decoder.singleValueContainer(),
-                    debugDescription: "Invalid CV upload timestamp.")
-            }
-            return date
+        let response = try JSONDecoder().decode(UploadResponse.self, from: data)
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let fractionalDate = formatter.date(from: response.createdAt)
+        formatter.formatOptions = [.withInternetDateTime]
+        guard response.publicID == path + ".pdf", response.resourceType == "raw",
+              response.type == "upload", response.bytes == file.data.count,
+              let timestamp = fractionalDate ?? formatter.date(from: response.createdAt) else {
+            throw failure("The PDF upload response does not match this CV. Check the preset's public ID settings.")
         }
-        let uploaded = try decoder.decode(UfuqModels.DocumentReference.self, from: data)
-        try validate(uploaded, uid: uid)
-        guard uploaded.fileName == file.name, uploaded.byteCount == file.data.count else {
-            throw failure("The uploaded CV metadata could not be verified.")
+        let reference = UfuqModels.DocumentReference(id: id, storagePath: path,
+            fileName: file.name, contentType: "application/pdf", byteCount: response.bytes,
+            uploadedBy: uid, uploadedAt: timestamp, downloadURL: response.secureURL)
+        guard reference.isValidCloudinaryCV(cloudName: config.cloudName) else {
+            throw failure("Cloudinary returned an invalid PDF link.")
         }
-        return uploaded
+        try requireSession(uid)
+        return reference
     }
 
     func download(_ document: UfuqModels.DocumentReference, uid: String) async throws -> CVFile {
-        try validate(document, uid: uid)
-        var request = try await authorizedRequest(uid: uid, id: document.id)
-        request.httpMethod = "GET"
-        let data = try await perform(request)
+        try requireSession(uid)
+        guard document.uploadedBy == uid, document.storagePath == "cvs/\(uid)/\(document.id)",
+              document.contentType == "application/pdf",
+              document.byteCount > 0, document.byteCount <= CVFile.maximumByteCount else {
+            throw failure("This CV reference is invalid. Upload your CV again.")
+        }
+        let data: Data
+        if let url = document.downloadURL {
+            let config = try configuration()
+            guard document.isValidCloudinaryCV(cloudName: config.cloudName) else {
+                throw failure("This Cloudinary CV link is invalid.")
+            }
+            data = try await perform(URLRequest(url: url))
+        } else {
+            // Legacy records remain readable if their original Firebase bucket exists.
+            data = try await Storage.storage().reference(withPath: document.storagePath)
+                .data(maxSize: Int64(CVFile.maximumByteCount))
+        }
         return try await Task.detached(priority: .userInitiated) {
             try CVFile.validate(data: data, name: document.fileName)
         }.value
     }
 
-    private func validate(_ document: UfuqModels.DocumentReference, uid: String) throws {
-        guard document.uploadedBy == uid,
-              document.id.range(of: "^[A-Za-z0-9_-]{1,128}$", options: .regularExpression) != nil,
-              document.storagePath == "cvs/\(uid)/\(document.id)",
-              document.contentType == "application/pdf",
-              document.byteCount > 0, document.byteCount <= CVFile.maximumByteCount else {
-            throw failure("This CV reference is invalid. Upload your CV again.")
-        }
+    private func requireSession(_ uid: String) throws {
+        guard FirebaseBootstrap.status == .ready else { throw FirebaseAccountService.ServiceError.notConfigured }
+        guard Auth.auth().currentUser?.uid == uid else { throw failure("Sign in again to access your CV.") }
     }
 
-    private func authorizedRequest(uid: String, id: String? = nil) async throws -> URLRequest {
-        guard FirebaseBootstrap.status == .ready else {
-            throw FirebaseAccountService.ServiceError.notConfigured
-        }
-        guard let user = Auth.auth().currentUser, user.uid == uid else {
-            throw failure("Sign in again to access your CV.")
-        }
-        // Local bundle configuration selects the host without changing the CV contract.
-        // Require HTTPS before attaching a Firebase ID token to any request.
+    private func configuration() throws -> Configuration {
         guard let path = Bundle.main.path(forResource: "CVServiceConfig", ofType: "plist"),
-              let configuration = NSDictionary(contentsOfFile: path),
-              let endpoint = configuration["CVServiceURL"] as? String,
-              var components = URLComponents(string: endpoint),
-              components.scheme == "https", let host = components.host, !host.isEmpty,
-              components.user == nil, components.password == nil,
-              components.query == nil, components.fragment == nil,
-              !endpoint.contains("YOUR-SERVICE") else {
-            throw failure("The private CV backend is not configured. Add the deployed HTTPS endpoint to CVServiceConfig.plist.")
+              let values = NSDictionary(contentsOfFile: path),
+              let cloud = values["CloudinaryCloudName"] as? String,
+              cloud.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil,
+              let preset = values["CloudinaryUploadPreset"] as? String, !preset.isEmpty,
+              preset.rangeOfCharacter(from: .newlines) == nil else {
+            throw failure("Configure the Cloudinary cloud name and unsigned PDF preset in CVServiceConfig.plist.")
         }
-        if let id { components.queryItems = [URLQueryItem(name: "id", value: id)] }
-        var request = URLRequest(url: components.url!)
-        request.timeoutInterval = 120
-        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        let token = try await user.getIDToken()
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        return request
+        return Configuration(cloudName: cloud, preset: preset)
     }
 
     private func perform(_ request: URLRequest) async throws -> Data {
-        // Ephemeral sessions avoid persisting private PDF responses on disk.
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
         let (data, response) = try await session.data(for: request)
-        guard let response = response as? HTTPURLResponse else {
-            throw failure("The CV service returned an invalid response.")
-        }
+        guard let response = response as? HTTPURLResponse else { throw failure("Invalid CV service response.") }
         guard (200..<300).contains(response.statusCode) else {
-            let json = try? JSONSerialization.jsonObject(with: data) as? [String: String]
-            throw failure(json?["error"] ?? (response.statusCode == 404
-                ? "The configured private CV endpoint was not found."
-                : "The CV service failed (HTTP \(response.statusCode))."))
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let details = (json?["error"] as? [String: Any])?["message"] as? String
+            throw failure(details ?? "CV request failed (HTTP \(response.statusCode)). Check that PDF delivery is enabled in Cloudinary.")
         }
         guard data.count <= CVFile.maximumByteCount else { throw CVFile.ValidationError.tooLarge }
         return data

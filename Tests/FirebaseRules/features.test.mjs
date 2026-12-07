@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {before,after,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeTestEnvironment,assertSucceeds as ok,assertFails as no} from '@firebase/rules-unit-testing';
-import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,query,where,serverTimestamp,Timestamp,writeBatch} from 'firebase/firestore';
+import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,query,where,serverTimestamp,Timestamp,writeBatch,runTransaction} from 'firebase/firestore';
 import {ref,uploadBytes,getBytes,deleteObject,updateMetadata} from 'firebase/storage';
 let env;
 const stamp=Timestamp.fromMillis(1700000000000);
@@ -13,7 +13,7 @@ const seed=records=>env.withSecurityRulesDisabled(async ctx=>{for(const [path,da
 before(async()=>{
  const [host,port]=(process.env.FIRESTORE_EMULATOR_HOST||'').split(':');
  assert.ok(['127.0.0.1','localhost'].includes(host));
- env=await initializeTestEnvironment({projectId:'demo-ufuq',firestore:{host,port:Number(port),rules:await readFile('../../firestore.rules','utf8')},storage:{host:'127.0.0.1',port:9199,rules:await readFile('../../storage.rules','utf8')}});
+ env=await initializeTestEnvironment({projectId:'demo-ufuq',firestore:{host,port:Number(port),rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules','utf8')},storage:{host:'127.0.0.1',port:9199,rules:await readFile('../../storage.rules','utf8')}});
  await seed({
   'users/s':{status:'active',roles:['student']},'users/other':{status:'active',roles:['student']},
   'users/t':{status:'active',roles:['supervisor']},'users/ip':{status:'active',roles:['industryPartner']},
@@ -64,6 +64,15 @@ test('students create their own profile once without staff profile provisioning'
 test('CV metadata validates owner path, type and size',async()=>{
  const cv={id:'v1',storagePath:'cvs/s/v1',fileName:'cv.pdf',contentType:'application/pdf',byteCount:100,uploadedBy:'s',uploadedAt:stamp};
  await ok(edit('s','studentProfiles/s',{cv,updatedAt:serverTimestamp()}));
+ const downloadURL='https://res.cloudinary.com/hkzrvbvf/raw/upload/v1/cvs/s/v1.pdf';
+ await ok(edit('s','studentProfiles/s',{cv:{...cv,downloadURL},updatedAt:serverTimestamp()}));
+ for(const bad of ['http://res.cloudinary.com/hkzrvbvf/raw/upload/v1/cvs/s/v1.pdf',
+   'https://evil.example/cv.pdf','https://res.cloudinary.com/other/raw/upload/v1/cvs/s/v1.pdf',
+   'https://res.cloudinary.com/hkzrvbvf/raw/upload/v1/cvs/other/v1.pdf',
+   downloadURL+'?download=1']) {
+   await no(edit('s','studentProfiles/s',{cv:{...cv,downloadURL:bad},updatedAt:serverTimestamp()}));
+ }
+
  for(const patch of [{storagePath:'cvs/other/v1'},{uploadedBy:'other'},{byteCount:20000000},{contentType:'text/html'},{downloadURL:'public'}]) await no(edit('s','studentProfiles/s',{cv:{...cv,...patch},updatedAt:serverTimestamp()}));
 });
 test('project participants and matching queries only',async()=>{
@@ -171,4 +180,38 @@ test('withdrawal requires an eligible owned application and its atomic event',as
  const saved=await ok(read('s','applications/withdraw-submitted'));
  assert.equal(saved.data().status,'withdrawn');
  assert.equal(saved.data().motivation,'Original');
+});
+
+test('first draft transaction can read absence and then save only for its owner',async()=>{
+ const client=db('s');
+ const reference=doc(client,'applications/s_transaction-listing');
+ await seed({'opportunities/transaction-listing':{status:'published',publisherID:'ip'}});
+ await ok(runTransaction(client,async transaction=>{
+  const current=await transaction.get(reference);
+  assert.equal(current.exists(),false);
+  transaction.set(reference,{
+   id:'s_transaction-listing',studentID:'s',opportunityID:'transaction-listing',
+   motivation:'First draft',relevantExperience:'',status:'draft',
+   createdAt:serverTimestamp(),updatedAt:serverTimestamp()
+  });
+ }));
+ await ok(runTransaction(client,async transaction=>{
+  const current=await transaction.get(reference);
+  assert.equal(current.data().status,'draft');
+  transaction.update(reference,{motivation:'Saved again',updatedAt:serverTimestamp()});
+ }));
+ await no(read('other','applications/s_transaction-listing'));
+ await no(edit('other','applications/s_transaction-listing',{motivation:'Overwrite',updatedAt:serverTimestamp()}));
+ await no(edit('s','applications/s_transaction-listing',{status:'submitted',updatedAt:serverTimestamp()}));
+});
+
+test('application permission deployment preserves assigned supervisor display access',async()=>{
+ await seed({'projects/p/studentDisplay/s':{displayName:'Test student'}});
+ await ok(read('t','projects/p/studentDisplay/s'));
+ await no(read('s','projects/p/studentDisplay/s'));
+ await no(read('other','projects/p/studentDisplay/s'));
+ await no(read('blocked','projects/p/studentDisplay/s'));
+ await no(read('ip','projects/p/studentDisplay/s'));
+ await no(getDocs(collection(db('t'),'projects/p/studentDisplay')));
+ await no(edit('t','projects/p/studentDisplay/s',{displayName:'Changed'}));
 });

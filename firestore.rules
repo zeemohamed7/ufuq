@@ -40,9 +40,11 @@ service cloud.firestore {
         'learning','initiativeAndEnterprise','selfManagement','technology']);
     }
     function cv(c, uid) {
-      return c == null || (c is map && c.keys().hasOnly(['id','storagePath','fileName','contentType','byteCount','uploadedBy','uploadedAt']) &&
+      return c == null || (c is map && c.keys().hasOnly(['id','storagePath','fileName','contentType','byteCount','uploadedBy','uploadedAt','downloadURL']) &&
         c.id is string && c.id.matches('[A-Za-z0-9_-]{1,128}') &&
         c.storagePath == 'cvs/' + uid + '/' + c.id && c.uploadedBy == uid &&
+        (c.get('downloadURL', null) == null || (c.downloadURL is string &&
+          c.downloadURL.matches('https://res[.]cloudinary[.]com/hkzrvbvf/raw/upload/v[0-9]+/cvs/' + uid + '/' + c.id + '[.]pdf'))) &&
         c.fileName is string && c.fileName.size() <= 255 && c.contentType == 'application/pdf' &&
         c.byteCount is int && c.byteCount > 0 && c.byteCount <= 10 * 1024 * 1024 && c.uploadedAt is timestamp && c.uploadedAt <= request.time);
     }
@@ -155,7 +157,18 @@ service cloud.firestore {
     match /applicationReviews/{id} {
       allow read: if active() && publisher(get(/databases/$(database)/documents/applications/$(resource.data.applicationID)).data.opportunityID);
     }
-    match /projects/{id} { allow read: if projectReader(resource.data); }
+    match /projects/{id} {
+      allow read: if projectReader(resource.data);
+  match /studentDisplay/{studentID} {
+    allow get: if role('supervisor')
+      && request.auth.uid in
+        get(/databases/$(database)/documents/projects/$(id)).data.supervisorIDs
+      && studentID in
+        get(/databases/$(database)/documents/projects/$(id)).data.studentIDs;
+
+    allow list, write: if false;
+  }
+    }
     match /projectMemberships/{id} { allow read: if active() && studentRecord(resource.data); }
     match /milestones/{id} { allow read: if active() && studentRecord(resource.data); }
     match /progressSubmissions/{id} { allow read: if active() && studentRecord(resource.data); }
