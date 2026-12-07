@@ -16,6 +16,7 @@ struct ReviewsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var selectedFilter: ReviewFilter = .all
+    @State private var requestID = UUID()
     @State private var snapshot: SupervisionSnapshot?
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -60,6 +61,7 @@ struct ReviewsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 headerSection
+                if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
                 reviewQueueSection
                 upcomingCheckInsCard
             }
@@ -443,9 +445,12 @@ struct ReviewsView: View {
             return
         }
 
+        let request = UUID()
+        requestID = request
+        snapshot = nil
         errorMessage = nil
         isLoading = true
-        defer { isLoading = false }
+        defer { if requestID == request { isLoading = false } }
 
         guard let account = authentication.account,
               authentication.role == .supervisor else {
@@ -455,12 +460,17 @@ struct ReviewsView: View {
         }
 
         do {
-            let loaded = try await SupervisorDashboardService().fetchSnapshot(uid: account.id)
-            guard authentication.account?.id == account.id,
+            let loaded = try await SupervisorDashboardService().fetchSnapshot(uid: account.id) { partial in
+                guard !Task.isCancelled, requestID == request,
+                      authentication.account?.id == account.id, authentication.role == .supervisor else { return }
+                snapshot = partial
+            }
+            guard !Task.isCancelled, requestID == request, authentication.account?.id == account.id,
                   authentication.role == .supervisor else { return }
             snapshot = loaded
         } catch {
-            snapshot = nil
+            guard !Task.isCancelled, requestID == request,
+                  authentication.account?.id == account.id, authentication.role == .supervisor else { return }
             errorMessage = error.localizedDescription
         }
     }

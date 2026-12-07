@@ -103,3 +103,5 @@ export const cvFiles = onRequest({
     res.status(status).json({error: status === 500 ? 'CV storage failed. Try again or contact the project owner.' : error.message});
   }
 });
+
+export {syncProjectStudentDisplay, syncStudentDisplayName} from './student-display-triggers.js';

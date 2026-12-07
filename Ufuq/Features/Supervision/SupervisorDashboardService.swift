@@ -138,6 +138,8 @@ struct SupervisionSnapshot {
     let nextCheckpointDate: Date?
     let queueItems: [SupervisorQueueItem]
     let assignedStudents: [AssignedStudentRecord]
+    var warnings: [String] = []
+    var isLoadingDetails = false
 }
 
 // MARK: - Shared Moodle Detail Payload
@@ -195,45 +197,54 @@ final class SupervisorDashboardService {
         return name.isEmpty ? "Academic supervisor" : name
     }
 
-    func fetchSnapshot(uid: String) async throws -> SupervisionSnapshot {
+    func fetchSnapshot(uid: String, publish: (SupervisionSnapshot) -> Void = { _ in }) async throws -> SupervisionSnapshot {
         let projects = try await projectService.projects(uid: uid, role: .supervisor)
-        let assignedStudentCount = Set(projects.flatMap(\.studentIDs)).count
+        let data = try await SupervisorDataLoader.load(
+            projects: projects,
+            names: { try await self.fetchStudentNames(project: $0) },
+            milestones: { try await self.projectService.milestones(projectID: $0.id, uid: uid, role: .supervisor) },
+            submissions: { try await self.fetchSubmittedRevisions(projectID: $0.id) },
+            publish: { publish(self.snapshot(from: $0)) }
+        )
+        return snapshot(from: data)
+    }
 
-        var allMilestones: [Milestone] = []
-        var projectByID: [String: Project] = [:]
-        var latestSubmissionByMilestone: [String: ProgressSubmission] = [:]
-
-        for project in projects {
-            projectByID[project.id] = project
-
-            async let milestonesTask = projectService.milestones(
-                projectID: project.id,
-                uid: uid,
-                role: .supervisor
-            )
-            async let submissionsTask = fetchSubmittedRevisions(projectID: project.id)
-
-            let (projectMilestones, projectSubmissions) = try await (milestonesTask, submissionsTask)
-            allMilestones.append(contentsOf: projectMilestones)
-
-            for submission in projectSubmissions {
-                if let existing = latestSubmissionByMilestone[submission.milestoneID] {
-                    if submission.version > existing.version {
-                        latestSubmissionByMilestone[submission.milestoneID] = submission
-                    }
-                } else {
-                    latestSubmissionByMilestone[submission.milestoneID] = submission
+    private func fetchStudentNames(project: Project) async throws -> [String: String] {
+        // The scoped collection contains only trusted displayName projections.
+        var names: [String: String] = [:]
+        for studentID in Set(project.studentIDs) {
+            do {
+                let document = try await Firestore.firestore().collection("projects").document(project.id)
+                    .collection("studentDisplay").document(studentID).getDocument(source: .server)
+                if let display = try? document.data(as: StudentDisplay.self) {
+                    names[studentID] = display.displayName
                 }
+            } catch {
+                try Task.checkCancellation()
+                // Missing/unreadable names do not discard other resolved students.
             }
         }
+        return names
+    }
 
-        return buildSnapshot(
-            assignedStudentCount: assignedStudentCount,
-            projects: projects,
-            projectsByID: projectByID,
-            milestones: allMilestones,
-            latestSubmissions: latestSubmissionByMilestone
+    private func snapshot(from data: SupervisorDataSnapshot) -> SupervisionSnapshot {
+        var latest: [String: ProgressSubmission] = [:]
+        for submission in data.submissions {
+            if submission.version > (latest[submission.milestoneID]?.version ?? -1) {
+                latest[submission.milestoneID] = submission
+            }
+        }
+        var result = buildSnapshot(
+            assignedStudentCount: Set(data.projects.flatMap(\.studentIDs)).count,
+            projects: data.projects,
+            projectsByID: Dictionary(uniqueKeysWithValues: data.projects.map { ($0.id, $0) }),
+            milestones: data.milestones, latestSubmissions: latest,
+            names: data.names, loadingProjects: data.loadingProjectIDs,
+            unavailableProjects: data.unavailableProjectIDs
         )
+        result.warnings = Array(Set(data.warnings)).sorted()
+        result.isLoadingDetails = !data.loadingProjectIDs.isEmpty || !data.loadingSubmissionProjectIDs.isEmpty
+        return result
     }
 
     private func fetchSubmittedRevisions(projectID: String) async throws -> [ProgressSubmission] {
@@ -243,6 +254,8 @@ final class SupervisorDashboardService {
             .getDocuments(source: .server)
 
         return try result.documents.compactMap { document in
+            // Ignore drafts before decoding fields that may intentionally be incomplete.
+            guard let submittedAt = document.data()["submittedAt"], !(submittedAt is NSNull) else { return nil }
             let submission = try document.data(as: ProgressSubmission.self)
             guard submission.id == document.documentID,
                   submission.projectID == projectID else {
@@ -259,7 +272,8 @@ final class SupervisorDashboardService {
         projects: [Project],
         projectsByID: [String: Project],
         milestones: [Milestone],
-        latestSubmissions: [String: ProgressSubmission]
+        latestSubmissions: [String: ProgressSubmission],
+        names: [String: String], loadingProjects: Set<String>, unavailableProjects: Set<String>
     ) -> SupervisionSnapshot {
         let now = Date()
         let pendingReviewCount = milestones.filter { $0.status == .pendingReview }.count
@@ -335,7 +349,7 @@ final class SupervisorDashboardService {
             return SupervisorQueueItem(
                 id: milestone.id,
                 studentID: milestone.studentID,
-                studentLabel: Self.studentIdentifierLabel(for: milestone.studentID),
+                studentLabel: names[studentKey] ?? Self.studentIdentifierLabel(for: milestone.studentID),
                 projectID: milestone.projectID,
                 projectTitle: projectTitle,
                 milestoneTitle: milestone.stage.workspaceTitle,
@@ -372,7 +386,8 @@ final class SupervisorDashboardService {
         let assignedStudents = buildAssignedStudents(
             projects: projects,
             milestonesByProjectAndStudent: milestonesByProjectAndStudent,
-            latestSubmissions: latestSubmissions
+            latestSubmissions: latestSubmissions, names: names,
+            loadingProjects: loadingProjects, unavailableProjects: unavailableProjects
         )
 
         return SupervisionSnapshot(
@@ -389,7 +404,8 @@ final class SupervisorDashboardService {
     private func buildAssignedStudents(
         projects: [Project],
         milestonesByProjectAndStudent: [String: [Milestone]],
-        latestSubmissions: [String: ProgressSubmission]
+        latestSubmissions: [String: ProgressSubmission],
+        names: [String: String], loadingProjects: Set<String>, unavailableProjects: Set<String>
     ) -> [AssignedStudentRecord] {
         let now = Date()
         var seenKeys: Set<String> = []
@@ -428,14 +444,14 @@ final class SupervisorDashboardService {
                     AssignedStudentRecord(
                         id: key,
                         studentID: studentID,
-                        studentLabel: Self.studentIdentifierLabel(for: studentID),
+                        studentLabel: names[key] ?? Self.studentIdentifierLabel(for: studentID),
                         projectID: project.id,
                         projectTitle: project.title,
-                        statusLabel: focus.statusLabel,
-                        statusTone: focus.tone,
-                        supportingText: focus.supportingText,
+                        statusLabel: loadingProjects.contains(project.id) ? "Loading progress" : unavailableProjects.contains(project.id) ? "Progress unavailable" : focus.statusLabel,
+                        statusTone: unavailableProjects.contains(project.id) ? .attention : focus.tone,
+                        supportingText: loadingProjects.contains(project.id) ? "Loading milestone details…" : unavailableProjects.contains(project.id) ? "Your student assignment is available. Pull to refresh to retry progress." : focus.supportingText,
                         actionKind: focus.actionKind,
-                        currentMilestoneTitle: focus.milestone?.stage.workspaceTitle ?? "No milestones assigned",
+                        currentMilestoneTitle: focus.milestone?.stage.workspaceTitle ?? (loadingProjects.contains(project.id) ? "Loading progress" : unavailableProjects.contains(project.id) ? "Progress unavailable" : "No milestones assigned"),
                         currentStageName: focus.milestone?.stage.workspaceName ?? "Project",
                         currentInstructions: focus.milestone?.instructions ?? "",
                         currentDueAt: focus.milestone?.dueAt,
