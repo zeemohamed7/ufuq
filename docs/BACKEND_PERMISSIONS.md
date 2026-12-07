@@ -25,7 +25,7 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 | users/{uid}/achievements | Owner | None |
 | Any unmodelled collection | Denied | Denied |
 
-Acceptance/capacity, project and milestone provisioning, application submission snapshots, opportunity publication validation, submission/review transactions, awards and notifications require authenticated trusted backend actions. Admin SDK bypasses rules: those actions must independently validate roles, assignment, allowed transitions, consent, uniqueness and capacity. Do not solve a denied transition by granting generic client writes.
+Acceptance/capacity, project and milestone provisioning, opportunity publication validation, submission/review transactions, awards and notifications require authenticated trusted backend actions. Admin SDK bypasses rules: those actions must independently validate roles, assignment, allowed transitions, consent, uniqueness and capacity. Do not solve a denied transition by granting generic client writes.
 
 ## Sara: profile saves
 
@@ -37,16 +37,20 @@ Coordinators receive trusted `coordinatorAccess/{uid}` documents containing `coh
 
 ## CV storage setup and upload contract
 
-The new CV service uses the Firebase-authenticated cvFiles HTTP function and private Cloudinary raw assets. Configure its secrets and deployment using [Cloudinary CV setup](CLOUDINARY_CV_SETUP.md). The shared DocumentReference schema remains unchanged; storagePath is a logical identifier resolved by a server-only cvAssets record. This registry is covered by the default deny rule. Legacy Firebase Storage objects remain supported for owner downloads through the backend; their bucket and existing rules are unchanged.
+CVs upload directly to Cloudinary with the configured unsigned PDF preset. No
+Render or Firebase Functions backend is involved. See [Cloudinary CV setup](CLOUDINARY_CV_SETUP.md).
+The app validates PDF bytes, generates a new immutable path, awaits Cloudinary,
+and only then saves profile metadata with a versioned HTTPS downloadURL.
 
-- Upload a new PDF, maximum 10 MiB, to `cvs/{Auth UID}/{new UUID}`. Versions are immutable: no overwrites or client deletes, so a submitted CV cannot change underneath an application.
-- Save profile `cv` metadata only after upload succeeds: `id` = UUID, `storagePath` = exact path above, `fileName`, `contentType` = application/pdf, `byteCount`, `uploadedBy` = UID, `uploadedAt` = completed upload timestamp. Then update profile updatedAt with a server timestamp.
-- Use authenticated backend reads; the function checks active student ownership and proxies private PDF bytes. Never persist a signed delivery URL, public download URL or phone-local file URL as storagePath.
-- If upload fails, keep the old cv metadata and show retry. If metadata save fails after upload, retry that save rather than reporting success or uploading repeatedly. Replacing a CV leaves the old immutable object for existing application references; cleanup needs a trusted reference-aware retention process.
-- The owner can read their files. Reviewer delivery still requires a trusted endpoint verifying access to the exact submitted application snapshot, not permission to read every current/private student CV.
-- The new backend validates PDF structure and size before uploading; malware scanning is not implemented. Legacy Storage rules check MIME metadata and size only. Firestore rules cannot prove an external asset exists; the backend registers the asset only after Cloudinary acknowledgement.
+CV links are accessible outside the app to anyone holding them. Owner-only
+Firestore permissions protect profile records, not the Cloudinary PDF. The
+checked-in rules constrain links to the configured cloud and exact owner/ID path;
+they do not prove external file ownership or content. Preset limits must enforce
+PDF format and 10 MiB maximum uploads. No API secret is embedded in the app.
 
-Sara can own a small `feature/profile-cv-upload` PR for file selection, uploading, retry/error state and metadata save. No local-only upload success and no sample content are needed while that is built.
+If profile save fails, retain the uploaded metadata for retry. Replacements preserve
+earlier versions referenced by submitted applications. Legacy private Firebase
+Storage reads continue to use existing rules and require the old bucket to exist.
 
 ## Required query shapes
 
@@ -78,3 +82,31 @@ npx --prefix Tests/FirebaseRules firebase deploy --only firestore:rules,storage 
 ```
 
 This command changes deployed permissions; it has not been run. Keep firebase.json and both rules files together. Existing account/profile/project records must conform to docs/DATA_MODEL.md; no production records are seeded by these tests.
+
+## CV link deployment on 7 December 2026
+
+The CV downloadURL validation was deployed to ufuq-afa76 as a scoped patch to the
+then-current live rules. Existing live permissions, including projects/{id}/studentDisplay,
+were preserved. The exact candidate passed the local CV permission tests.
+The repository also contains application withdrawal and draft-read changes that
+were not included in this deployment. Reconcile a full rules deployment with the
+current live release before publishing those changes; the supervisor studentDisplay grant has now been reconciled into the local source.
+
+## Application permission deployment on 7 December 2026
+
+The missing-document get needed by first-draft transactions and the owner-only
+atomic withdrawal/applicationEvents rules were deployed as an application-only
+patch to the current live release. CV link validation and the existing supervisor
+studentDisplay read permission were preserved. All 27 rules tests passed against
+the exact candidate, including transaction creation, cross-account denial, forbidden
+status changes and immutable withdrawal events. Final submission remains a trusted
+backend operation; no general client status-update permission was added.
+
+## Rule-enforced application submission
+
+See [Application submissions](APPLICATION_SUBMISSIONS.md). A narrow new-or-draft
+to submitted transaction is validated by Firestore rules with a matching immutable
+event, current snapshot, CV, eligibility declaration, consent and server deadline.
+The submission rules were deployed and verified on 8 December 2026 after all
+32 candidate permission tests passed. The publisher inbox index was created separately and verified READY. Existing staff decisions and other protected transitions remain closed
+to clients. Publisher Applicants displays only non-draft snapshots for owned listings.
