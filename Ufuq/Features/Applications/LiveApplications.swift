@@ -11,6 +11,7 @@ final class LiveApplications {
     private(set) var applications: [Application] = []
     private(set) var profile: StudentProfile?
     private(set) var withdrawingIDs: Set<String> = []
+    private(set) var submittingIDs: Set<String> = []
     private(set) var pendingCV: UfuqModels.DocumentReference?
     var busy = false
     var error: String?
@@ -19,7 +20,7 @@ final class LiveApplications {
     init(account: UserAccount) { self.account = account }
 
     func load() async {
-        guard !busy, withdrawingIDs.isEmpty else { return }
+        guard !busy, withdrawingIDs.isEmpty, submittingIDs.isEmpty else { return }
         busy = true
         error = nil
         defer { busy = false }
@@ -139,6 +140,113 @@ final class LiveApplications {
         applications.removeAll { $0.id == saved.id }
         applications.insert(saved, at: 0)
         return saved
+    }
+
+    func submit(opportunity: Opportunity, original: Application?, motivation: String,
+                experience: String, eligibility: Bool, consent: Bool) async throws -> Application {
+        if let message = ApplicationSubmissionValidation.message(
+            motivation: motivation, experience: experience, consent: consent,
+            eligibility: eligibility, hasCV: profile?.cv != nil,
+            status: opportunity.status, deadline: opportunity.applicationDeadline) {
+            throw failure(message)
+        }
+        guard !busy else { throw failure("Wait for the application refresh to finish, then try again.") }
+        guard pendingCV == nil else { throw failure("Finish saving your selected CV before submitting.") }
+        guard let reviewedProfile = profile, reviewedProfile.id == account.id,
+              reviewedProfile.cv != nil else { throw failure("Complete your student profile and save a CV first.") }
+        let id = "\(account.id)_\(opportunity.id)"
+        guard original == nil || original?.id == id else {
+            throw failure("This older draft needs migration before it can be submitted.")
+        }
+        guard !submittingIDs.contains(id) else { throw failure("Your application is already being submitted.") }
+        submittingIDs.insert(id)
+        defer { submittingIDs.remove(id) }
+        let uid = account.id
+        let displayName = account.displayName
+        let trimmed = motivation.trimmingCharacters(in: .whitespacesAndNewlines)
+        let db = Firestore.firestore()
+        let reference = db.collection("applications").document(id)
+        let listing = db.collection("opportunities").document(opportunity.id)
+        let profileReference = db.collection("studentProfiles").document(uid)
+        let userReference = db.collection("users").document(uid)
+        let event = db.collection("applicationEvents").document(id + "_submitted")
+        // Read every authoritative source before writing; retries recheck deadline,
+        // profile version and status. Rules independently enforce the same transition.
+        _ = try await db.runTransaction { @Sendable transaction, errorPointer in
+            do {
+                let currentDocument = try transaction.getDocument(reference)
+                let current = currentDocument.exists ? try currentDocument.data(as: Application.self) : nil
+                if let current {
+                    guard current.id == id, current.studentID == uid else {
+                        throw Self.submissionError("This application does not belong to your account.")
+                    }
+                    // An acknowledged retry must not duplicate an application or event.
+                    if current.status == .submitted { return nil }
+                    guard let original, current.status == .draft, current.updatedAt == original.updatedAt else {
+                        throw Self.submissionError("This application changed. Reopen it before submitting.")
+                    }
+                } else if original != nil {
+                    throw Self.submissionError("This draft is no longer available.")
+                }
+                let latestOpportunity = try transaction.getDocument(listing).data(as: Opportunity.self)
+                let latestProfile = try transaction.getDocument(profileReference).data(as: StudentProfile.self)
+                let latestAccount = try transaction.getDocument(userReference).data(as: UserAccount.self)
+                guard latestAccount.id == uid, latestAccount.status == .active,
+                      latestAccount.roles.contains(.student) else {
+                    throw Self.submissionError("An active student account is required.")
+                }
+                let comparisonEncoder = JSONEncoder()
+                comparisonEncoder.outputFormatting = .sortedKeys
+                let cvUnchanged = try comparisonEncoder.encode(latestProfile.cv) == comparisonEncoder.encode(reviewedProfile.cv)
+                guard latestProfile.id == uid, latestProfile.programme == reviewedProfile.programme,
+                      latestProfile.skills == reviewedProfile.skills, cvUnchanged,
+                      latestAccount.displayName == displayName else {
+                    throw Self.submissionError("Your profile changed. Reopen the application to review your latest profile and CV.")
+                }
+                guard latestOpportunity.id == opportunity.id,
+                      latestOpportunity.status == .published,
+                      latestOpportunity.applicationDeadline.map({ $0 > Date() }) ?? true else {
+                    throw Self.submissionError("This opportunity is no longer accepting applications.")
+                }
+                guard let cv = latestProfile.cv, !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      !latestProfile.programme.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw Self.submissionError("Complete your student profile and save a CV first.")
+                }
+                let now = Date()
+                let value = Application(id: id, opportunityID: opportunity.id, studentID: uid,
+                    snapshot: ApplicantSnapshot(displayName: displayName, programme: latestProfile.programme,
+                        skills: latestProfile.skills, cv: cv),
+                    motivation: trimmed, relevantExperience: experience, consentedAt: now,
+                    status: .submitted, submittedAt: now, createdAt: current?.createdAt ?? now, updatedAt: now,
+                    eligibilityConfirmed: true)
+                var fields = try Firestore.Encoder().encode(value)
+                for key in ["submittedAt", "consentedAt", "updatedAt"] { fields[key] = FieldValue.serverTimestamp() }
+                if current == nil { fields["createdAt"] = FieldValue.serverTimestamp() }
+                transaction.setData(fields, forDocument: reference)
+                transaction.setData([
+                    "id": event.documentID, "applicationID": id, "actorID": uid,
+                    "status": "submitted", "studentVisibleMessage": "You submitted this application.",
+                    "createdAt": FieldValue.serverTimestamp()
+                ], forDocument: event)
+                return nil
+            } catch {
+                errorPointer?.pointee = error as NSError
+                return nil
+            }
+        }
+        // Only display success after acknowledgement and an authoritative status read.
+        do {
+            let saved = try await reference.getDocument(source: .server).data(as: Application.self)
+            applications.removeAll { $0.id == saved.id }
+            applications.insert(saved, at: 0)
+            return saved
+        } catch {
+            throw failure("Your submission was acknowledged, but its status could not be refreshed. Retry or refresh My applications to confirm it.")
+        }
+    }
+
+    nonisolated private static func submissionError(_ message: String) -> NSError {
+        NSError(domain: "Applications", code: 5, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
     func withdraw(applicationID: String) async throws {

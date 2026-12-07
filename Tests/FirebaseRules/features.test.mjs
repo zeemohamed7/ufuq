@@ -215,3 +215,111 @@ test('application permission deployment preserves assigned supervisor display ac
  await no(getDocs(collection(db('t'),'projects/p/studentDisplay')));
  await no(edit('t','projects/p/studentDisplay/s',{displayName:'Changed'}));
 });
+
+const submissionUID='submitter';
+const submissionCV={id:'cv-1',storagePath:'cvs/submitter/cv-1',fileName:'cv.pdf',
+ contentType:'application/pdf',byteCount:100,uploadedBy:submissionUID,uploadedAt:stamp,
+ downloadURL:'https://res.cloudinary.com/hkzrvbvf/raw/upload/v1/cvs/submitter/cv-1.pdf'};
+const submissionSnapshot={displayName:'Test applicant',programme:'Computing',skills:['technology'],cv:submissionCV};
+async function submissionFixture(opportunity='submit-op',listing={}) {
+ await seed({
+  ['users/'+submissionUID]:{id:submissionUID,status:'active',roles:['student'],displayName:'Test applicant'},
+  ['studentProfiles/'+submissionUID]:{id:submissionUID,programme:'Computing',skills:['technology'],cv:submissionCV},
+  ['opportunities/'+opportunity]:{id:opportunity,publisherID:'ip',status:'published',cvRequired:false,...listing}
+ });
+}
+function submissionFields(opportunity='submit-op',patch={}) {
+ const id=submissionUID+'_'+opportunity;
+ return {id,studentID:submissionUID,opportunityID:opportunity,snapshot:submissionSnapshot,
+  motivation:'I would like to apply.',relevantExperience:'',status:'submitted',eligibilityConfirmed:true,
+  consentedAt:serverTimestamp(),submittedAt:serverTimestamp(),
+  createdAt:serverTimestamp(),updatedAt:serverTimestamp(),...patch};
+}
+async function sendApplication({opportunity='submit-op',uid=submissionUID,patch={},eventPatch={},withEvent=true}={}) {
+ const client=db(uid), batch=writeBatch(client), fields=submissionFields(opportunity,patch);
+ const id=submissionUID+'_'+opportunity;
+ batch.set(doc(client,'applications/'+id),fields);
+ if(withEvent) batch.set(doc(client,'applicationEvents/'+id+'_submitted'),{
+  id:id+'_submitted',applicationID:id,actorID:uid,status:'submitted',
+  studentVisibleMessage:'You submitted this application.',createdAt:serverTimestamp(),...eventPatch
+ });
+ return batch.commit();
+}
+test('submission rejects missing CV, consent, invalid content and forged profile snapshots',async()=>{
+ await submissionFixture();
+ for(const patch of [
+  {snapshot:{...submissionSnapshot,cv:null}},
+  {snapshot:{...submissionSnapshot,displayName:'Someone else'}},
+  {snapshot:{...submissionSnapshot,programme:'Other'}},
+  {snapshot:{...submissionSnapshot,skills:['teamwork']}},
+  {snapshot:{...submissionSnapshot,cv:{...submissionCV,id:'different'}}},
+  {snapshot:{...submissionSnapshot,privateField:'extra'}},
+  {eligibilityConfirmed:false},{eligibilityConfirmed:null},
+  {consentedAt:null},{consentedAt:stamp},{submittedAt:stamp},
+  {motivation:'   '},{motivation:Array(251).fill('word').join(' ')},
+  {motivation:'a'.repeat(10001)},{relevantExperience:'a'.repeat(10001)},
+  {studentID:'other'},{id:'arbitrary-id'},{status:'accepted'},
+  {publisherDecision:'offered'}
+ ]) await no(sendApplication({patch}));
+ await no(sendApplication({uid:'other'}));
+ await no(sendApplication({uid:'blocked'}));
+ await no(sendApplication({uid:'ip'}));
+});
+test('submission requires an atomic matching immutable event',async()=>{
+ await submissionFixture('atomic-submit');
+ await no(sendApplication({opportunity:'atomic-submit',withEvent:false}));
+ for(const eventPatch of [{actorID:'other'},{status:'accepted'},{studentVisibleMessage:'Forged message'},{createdAt:stamp}]) {
+  await no(sendApplication({opportunity:'atomic-submit',eventPatch}));
+ }
+ const id=submissionUID+'_atomic-submit';
+ await no(setDoc(doc(db(submissionUID),'applicationEvents/'+id+'_submitted'),{
+  id:id+'_submitted',applicationID:id,actorID:submissionUID,status:'submitted',
+  studentVisibleMessage:'You submitted this application.',createdAt:serverTimestamp()
+ }));
+ await ok(sendApplication({opportunity:'atomic-submit'}));
+ const record=await ok(read(submissionUID,'applications/'+id));
+ assert.equal(record.data().status,'submitted');
+ assert.deepEqual(record.data().snapshot,submissionSnapshot);
+ await no(sendApplication({opportunity:'atomic-submit'}));
+ await no(edit(submissionUID,'applicationEvents/'+id+'_submitted',{studentVisibleMessage:'Changed'}));
+ await no(deleteDoc(doc(db(submissionUID),'applicationEvents/'+id+'_submitted')));
+ await no(edit(submissionUID,'applications/'+id,{snapshot:{...submissionSnapshot,programme:'Changed'}}));
+});
+test('submission enforces current publication and server-side deadline',async()=>{
+ for(const [id,listing] of [
+  ['closed-submit',{status:'closed'}],['draft-submit',{status:'draft'}],
+  ['expired-submit',{applicationDeadline:Timestamp.fromMillis(1)}]
+ ]) {
+  await submissionFixture(id,listing);
+  await no(sendApplication({opportunity:id}));
+ }
+ await submissionFixture('future-submit',{applicationDeadline:Timestamp.fromMillis(Date.now()+3600000)});
+ await ok(sendApplication({opportunity:'future-submit'}));
+});
+test('draft submission preserves identity and creation date and captures current profile CV',async()=>{
+ const opportunity='draft-submit-valid',id=submissionUID+'_'+opportunity;
+ await submissionFixture(opportunity);
+ await seed({['applications/'+id]:{
+  id,studentID:submissionUID,opportunityID:opportunity,motivation:'Draft',
+  relevantExperience:'',status:'draft',createdAt:stamp,updatedAt:stamp
+ }});
+ await no(sendApplication({opportunity})); // Cannot rewrite original createdAt.
+ await ok(sendApplication({opportunity,patch:{createdAt:stamp}}));
+ await ok(read('ip','applications/'+id));
+ await no(read('t','applications/'+id));
+ await no(read('other','applications/'+id));
+ await no(read('ip','studentProfiles/'+submissionUID));
+ const oldSnapshot=(await read(submissionUID,'applications/'+id)).data().snapshot;
+ await seed({['studentProfiles/'+submissionUID]:{
+  id:submissionUID,programme:'New programme',skills:[],cv:null
+ }});
+ assert.deepEqual((await read('ip','applications/'+id)).data().snapshot,oldSnapshot);
+});
+test('submission accepts exactly 250 words and rejects a stale profile snapshot',async()=>{
+ await submissionFixture('word-limit-submit');
+ await ok(sendApplication({opportunity:'word-limit-submit',
+  patch:{motivation:Array(250).fill('word').join('\n')}}));
+ await submissionFixture('stale-submit');
+ await seed({['studentProfiles/'+submissionUID]:{id:submissionUID,programme:'Changed',skills:[],cv:null}});
+ await no(sendApplication({opportunity:'stale-submit'}));
+});

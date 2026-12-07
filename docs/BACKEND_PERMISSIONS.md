@@ -25,7 +25,7 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 | users/{uid}/achievements | Owner | None |
 | Any unmodelled collection | Denied | Denied |
 
-Acceptance/capacity, project and milestone provisioning, application submission snapshots, opportunity publication validation, submission/review transactions, awards and notifications require authenticated trusted backend actions. Admin SDK bypasses rules: those actions must independently validate roles, assignment, allowed transitions, consent, uniqueness and capacity. Do not solve a denied transition by granting generic client writes.
+Acceptance/capacity, project and milestone provisioning, opportunity publication validation, submission/review transactions, awards and notifications require authenticated trusted backend actions. Admin SDK bypasses rules: those actions must independently validate roles, assignment, allowed transitions, consent, uniqueness and capacity. Do not solve a denied transition by granting generic client writes.
 
 ## Sara: profile saves
 
@@ -101,3 +101,12 @@ studentDisplay read permission were preserved. All 27 rules tests passed against
 the exact candidate, including transaction creation, cross-account denial, forbidden
 status changes and immutable withdrawal events. Final submission remains a trusted
 backend operation; no general client status-update permission was added.
+
+## Rule-enforced application submission
+
+See [Application submissions](APPLICATION_SUBMISSIONS.md). A narrow new-or-draft
+to submitted transaction is validated by Firestore rules with a matching immutable
+event, current snapshot, CV, eligibility declaration, consent and server deadline.
+The submission rules were deployed and verified on 8 December 2026 after all
+32 candidate permission tests passed. The publisher inbox index was created separately and verified READY. Existing staff decisions and other protected transitions remain closed
+to clients. Publisher Applicants displays only non-draft snapshots for owned listings.

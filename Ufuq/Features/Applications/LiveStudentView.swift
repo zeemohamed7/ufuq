@@ -67,6 +67,10 @@ struct LiveApplicationForm: View {
     @State private var eligibilityConfirmed = false
     @State private var reviewing = false
     @State private var saving = false
+    @State private var submitting = false
+    @State private var sharingConsent = false
+    @State private var submissionSucceeded = false
+    @State private var showingApplications = false
     @State private var message: String?
     @State private var initialized = false
     @State private var showingCVPicker = false
@@ -80,9 +84,11 @@ struct LiveApplicationForm: View {
     private var editable: Bool { original == nil || original?.status == .draft }
     private var wordCount: Int { motivation.split(whereSeparator: { $0.isWhitespace }).count }
     private var canReview: Bool {
-        store.profile != nil && wordCount > 0 && wordCount <= 250 && eligibilityConfirmed &&
-        cvFileName != nil &&
-        opportunity.status == .published && (opportunity.applicationDeadline.map { $0 > Date() } ?? true)
+        store.pendingCV == nil && store.profile != nil &&
+        ApplicationSubmissionValidation.message(
+            motivation: motivation, experience: experience, consent: true,
+            eligibility: eligibilityConfirmed, hasCV: cvFileName != nil,
+            status: opportunity.status, deadline: opportunity.applicationDeadline) == nil
     }
 
     var body: some View {
@@ -95,6 +101,9 @@ struct LiveApplicationForm: View {
                     applicantSummary
                     if reviewing {
                         reviewDetails
+                        Toggle("I agree to share this application, my profile and selected CV with \(opportunity.organizationName).",
+                               isOn: $sharingConsent)
+                            .font(.subheadline).tint(UfuqTheme.action)
                     } else {
                         motivationField
                         DisclosureGroup("Relevant experience (optional)") {
@@ -125,15 +134,17 @@ struct LiveApplicationForm: View {
                     }
                 }
                 if saving { ProgressView("Saving draft…").accessibilityLabel("Saving application draft") }
+                if submitting { ProgressView("Submitting application…") }
             }
             .onChange(of: reviewing) { _, _ in
+                sharingConsent = false
                 scroll.scrollTo("application-top", anchor: .top)
             }
         }
         // The prototype presents Apply as a focused flow; the four role tabs remain on its parent screens.
         .toolbar(.hidden, for: .tabBar)
         .scrollDismissesKeyboard(.interactively)
-        .disabled(saving || processingCV)
+        .disabled(saving || processingCV || submitting)
         .sheet(item: $cvPreview) { source in
             CVPreviewSheet(source: source, uid: store.account.id)
         }
@@ -155,7 +166,13 @@ struct LiveApplicationForm: View {
             motivation = original?.motivation ?? ""
             experience = original?.relevantExperience ?? ""
         }
-        .alert("Application", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+        .navigationDestination(isPresented: $showingApplications) {
+            MyApplicationsView(store: store)
+        }
+        .alert(submissionSucceeded ? "Application submitted" : "Application", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            if submissionSucceeded {
+                Button("View applications") { showingApplications = true }
+            }
             Button("OK", role: .cancel) { }
         } message: { Text(message ?? "") }
     }
@@ -299,11 +316,11 @@ struct LiveApplicationForm: View {
     private var actions: some View {
         VStack(spacing: UfuqTheme.contentSpacing) {
             if reviewing {
-                // Submission stays with the trusted backend. A review must never imply it was sent.
-                Text("Submission is being connected. You can save your draft and return later.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                Button("Save draft") { saveDraft() }
+                Button("Submit application") { submitApplication() }
                     .buttonStyle(WorkspaceActionStyle(primary: true))
+                    .disabled(!canReview || !sharingConsent)
+                Button("Save draft") { saveDraft() }
+                    .buttonStyle(WorkspaceActionStyle())
                 Button("Edit application") { reviewing = false }
                     .buttonStyle(WorkspaceActionStyle())
             } else {
@@ -337,6 +354,24 @@ struct LiveApplicationForm: View {
             try await store.savePendingCV()
         } catch {
             cvError = "Your profile could not be updated. You can retry saving this CV. \(error.localizedDescription)"
+        }
+    }
+
+    private func submitApplication() {
+        guard !saving, !submitting, !processingCV else { return }
+        submitting = true
+        Task {
+            defer { submitting = false }
+            do {
+                original = try await store.submit(opportunity: opportunity, original: original,
+                    motivation: motivation, experience: experience,
+                    eligibility: eligibilityConfirmed, consent: sharingConsent)
+                submissionSucceeded = true
+                message = "Your application has been sent to \(opportunity.organizationName). Track it in Active."
+            } catch {
+                submissionSucceeded = false
+                message = error.localizedDescription
+            }
         }
     }
 
