@@ -80,7 +80,7 @@ struct StudentProfileView: View {
     private var profileMenu: some View {
         UfuqCard {
             menuRow("Edit profile & CV", symbol: "person") {
-                comingSoon("Edit profile", symbol: "person.crop.circle")
+                EditProfileView(viewModel: viewModel)
             }
             Divider()
             menuRow("CV document", symbol: "doc.text") {
