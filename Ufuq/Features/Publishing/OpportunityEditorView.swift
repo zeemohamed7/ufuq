@@ -1,0 +1,328 @@
+import SwiftUI
+import UfuqModels
+
+struct OpportunityEditorView: View {
+    let readOnly: Bool
+    let onSaved: () -> Void
+    @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(OpportunityExitGuard.self) private var exitGuard
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @State private var editor: OpportunityEditorState
+    @State private var showSkills = false
+    @State private var skillSearch = ""
+    @State private var preview = false
+    @State private var publishing = false
+    @FocusState private var focused: String?
+
+    init(original: Opportunity?, readOnly: Bool = false, onSaved: @escaping () -> Void) {
+        self.readOnly = readOnly
+        self.onSaved = onSaved
+        _editor = State(initialValue: OpportunityEditorState(original: original))
+    }
+    private var editable: Bool { editor.editable && !readOnly }
+    private var authorized: Bool {
+        (authentication.role == .supervisor || authentication.role == .industryPartner) &&
+        (editor.record == nil || editor.record?.publisherID == authentication.account?.id)
+    }
+    private var muted: Color { scheme == .dark ? Color(red: 0.72, green: 0.74, blue: 0.83) : Color(red: 0.30, green: 0.33, blue: 0.41) }
+    private var completion: [Bool] { editor.draft.sectionCompletion() }
+    private var places: Binding<Int> {
+        Binding(get: { max(1, Int(editor.draft.capacityText) ?? 1) }, set: { editor.draft.capacityText = String(max(1, $0)) })
+    }
+
+    var body: some View {
+        @Bindable var editor = editor
+        ScrollView {
+            VStack(alignment: .leading, spacing: 32) {
+                header
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(editable ? "Draft · Not visible to students" : "\(editor.record?.status.rawValue.capitalized ?? "") · Read only").font(.headline)
+                    Text(editable ? "Publish when you're ready to share this opportunity with students." : "Existing applications are kept.")
+                        .foregroundStyle(muted)
+                }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay { RoundedRectangle(cornerRadius: 14).stroke(UfuqTheme.action.opacity(0.4)) }
+                progress
+                VStack(alignment: .leading, spacing: 22) {
+                    heading("The opportunity")
+                    field("Title", text: $editor.draft.title, limit: 200)
+                    field("Organization name", text: $editor.draft.organizationName, limit: 200)
+                    field("Summary", text: $editor.draft.description, multiline: true, limit: 20000)
+                    skills
+                }
+                .disabled(!editable || !authorized || publishing)
+                VStack(alignment: .leading, spacing: 22) {
+                    heading("Location & commitment")
+                    field("Location", text: $editor.draft.location, limit: 500)
+                    workMode
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 12) {
+                            dateField("Start date", value: $editor.draft.startDate)
+                            dateField("End date", value: $editor.draft.endDate)
+                        }
+                        VStack(alignment: .leading, spacing: 16) {
+                            dateField("Start date", value: $editor.draft.startDate)
+                            dateField("End date", value: $editor.draft.endDate)
+                        }
+                    }
+                    if let message = editor.draft.endDateError { validation(message) }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Duration (calculated)").font(.subheadline.weight(.semibold))
+                        Text(editor.draft.durationWeeks().map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) weeks" } ?? "Choose valid start and end dates")
+                            .foregroundStyle(muted).frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                            .padding(14).background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    dateField("Application deadline", value: $editor.draft.applicationDeadline)
+                    if let message = editor.draft.deadlineError { validation(message) }
+                    if let deadline = editor.draft.applicationDeadline, deadline <= Date() {
+                        validation("Choose a future deadline before publishing.")
+                    }
+                    Stepper(value: places, in: 1...Int.max) {
+                        Text("Available places: \(places.wrappedValue)").font(.subheadline.weight(.semibold))
+                    }.frame(minHeight: 48)
+                }.disabled(!editable || !authorized || publishing)
+                VStack(alignment: .leading, spacing: 22) {
+                    heading("Participation requirements")
+                    field("Eligibility / requirements", text: $editor.draft.eligibility, multiline: true, limit: 5000)
+                    Toggle("CV required", isOn: $editor.draft.cvRequired).frame(minHeight: 44)
+                }.disabled(!editable || !authorized || publishing)
+                if let error = editor.error { validation(error) }
+            }
+            .padding(20).padding(.bottom, 24)
+            .frame(maxWidth: 650).frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(UfuqTheme.background)
+        .foregroundStyle(UfuqTheme.ink).tint(UfuqTheme.action)
+        .safeAreaInset(edge: .bottom, spacing: 0) { if editable { footer } }
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.visible, for: .tabBar)
+        .onAppear { updateExitGuard() }
+        .onChange(of: editor.draft) { _, _ in
+            updateExitGuard()
+            if editable, authorized, let uid = authentication.account?.id { editor.schedule(uid: uid, onSaved: onSaved) }
+        }
+        .onChange(of: editor.saving) { _, _ in updateExitGuard() }
+        .onChange(of: editor.dirty) { _, _ in updateExitGuard() }
+        .onDisappear { exitGuard.needsWarning = false; exitGuard.saving = false; exitGuard.discard = nil }
+        .sheet(isPresented: $showSkills) { skillPicker }
+        .sheet(isPresented: $preview) { previewSheet }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Button { exitGuard.request { dismiss() } } label: {
+                Image(systemName: "xmark").font(.title3).frame(width: 44, height: 44)
+            }.accessibilityLabel("Close opportunity editor")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(editable ? "Edit opportunity" : "Opportunity listing").font(.title3.bold())
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    Text(saveStatus(now: context.date)).font(.caption).foregroundStyle(muted)
+                }
+            }
+            Spacer(minLength: 0)
+            Button("Preview") { focused = nil; preview = true }.frame(minHeight: 44)
+                .padding(.horizontal, 12).overlay { Capsule().stroke(UfuqTheme.border) }
+        }
+    }
+    private var progress: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("\(completion.filter { $0 }.count) of \(completion.count) sections complete").foregroundStyle(muted)
+            HStack(spacing: 4) {
+                ForEach(completion.indices, id: \.self) { index in
+                    Capsule().fill(completion[index] ? UfuqTheme.action : UfuqTheme.border).frame(height: 4)
+                }
+            }.accessibilityLabel("Form completion").accessibilityValue("\(completion.filter { $0 }.count) of \(completion.count) sections")
+            Text("All fields are required to publish unless marked optional.").font(.subheadline).foregroundStyle(muted)
+        }
+    }
+    private var footer: some View {
+        VStack(spacing: 4) {
+            Button("Preview & publish →") { focused = nil; preview = true }.buttonStyle(UfuqPrimaryButtonStyle())
+            Button(editor.saving ? "Saving…" : "Save draft") { Task { await save() } }
+                .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                .disabled(editor.saving || publishing || !authorized)
+        }.padding(.horizontal, 20).padding(.vertical, 12)
+            .background(UfuqTheme.background)
+            .overlay(alignment: .top) { Divider() }
+    }
+    private func heading(_ title: String) -> some View {
+        Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader).padding(.top, 8)
+    }
+    private func field(_ title: String, text: Binding<String>, multiline: Bool = false, limit: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.subheadline.weight(.semibold))
+            TextField(title, text: text, axis: multiline ? .vertical : .horizontal)
+                .lineLimit(multiline ? 3...Int.max : 1...1)
+                .focused($focused, equals: title)
+                .padding(14).frame(minHeight: 48)
+                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                .overlay { RoundedRectangle(cornerRadius: 12).stroke(focused == title ? UfuqTheme.action : UfuqTheme.border, lineWidth: focused == title ? 2 : 1) }
+                .accessibilityLabel(title)
+            if text.wrappedValue.unicodeScalars.count > limit { validation("Use at most \(limit) characters.") }
+        }
+    }
+    private func dateField(_ title: String, value: Binding<Date?>) -> some View {
+        OpportunityDateInput(title: title, value: value)
+    }
+    private var workMode: some View {
+        HStack(spacing: 4) {
+            mode("On-site", .onsite)
+            mode("Hybrid", .hybrid)
+            mode("Remote", .remote)
+        }.padding(4).background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+            .accessibilityElement(children: .contain).accessibilityLabel("Work mode")
+    }
+    private func mode(_ title: String, _ value: WorkingArrangement) -> some View {
+        let selected = editor.draft.arrangement == value
+        return Button { editor.draft.arrangement = value } label: {
+            Text(title).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(selected ? UfuqTheme.onAction : UfuqTheme.ink)
+                .background(selected ? UfuqTheme.action : .clear, in: RoundedRectangle(cornerRadius: 10))
+        }.accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityValue(selected ? "Selected" : "Not selected")
+    }
+    private var skills: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Skills (optional)").font(.subheadline.weight(.semibold))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 145))], alignment: .leading, spacing: 8) {
+                ForEach(editor.draft.skillClusters, id: \.self) { skill in
+                    Button { editor.draft.skillClusters.removeAll { $0 == skill } } label: {
+                        HStack { Text(skill.postingTitle); Image(systemName: "xmark") }
+                            .font(.subheadline).padding(.horizontal, 12).frame(minHeight: 44)
+                            .background(UfuqTheme.surface, in: Capsule())
+                    }.accessibilityLabel("Remove \(skill.postingTitle)")
+                }
+                Button("+ Add skill") { skillSearch = ""; showSkills = true }.frame(minHeight: 44)
+            }
+        }
+    }
+    private var skillPicker: some View {
+        NavigationStack {
+            List {
+                ForEach(SkillCluster.allCases.filter { !editor.draft.skillClusters.contains($0) &&
+                    (skillSearch.isEmpty || $0.postingTitle.localizedCaseInsensitiveContains(skillSearch)) }, id: \.self) { skill in
+                    Button(skill.postingTitle) { editor.draft.skillClusters.append(skill); showSkills = false }.frame(minHeight: 44)
+                }
+                Text("Choose an existing skill cluster.").foregroundStyle(muted)
+            }.searchable(text: $skillSearch, prompt: "Find a skill cluster")
+                .navigationTitle("Add skill").toolbar { Button("Done") { showSkills = false } }
+        }.tint(UfuqTheme.action)
+    }
+    private var previewSheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text(editor.draft.title.isEmpty ? "Untitled draft" : editor.draft.title).font(.title.bold())
+                    Text(editor.draft.organizationName)
+                    Text(editor.draft.description)
+                    Label(editor.draft.location, systemImage: "mappin.and.ellipse")
+                    Text(editor.draft.arrangement.rawValue.capitalized)
+                    ForEach([("Start date", editor.draft.startDate), ("End date", editor.draft.endDate), ("Deadline", editor.draft.applicationDeadline)], id: \.0) { item in
+                        Text("\(item.0): \(item.1?.formatted(.dateTime.day().month().year()) ?? "Not set")")
+                    }
+                    Text("Places: \(editor.draft.capacityText)")
+                    Text(editor.draft.eligibility)
+                    Text(editor.draft.cvRequired ? "CV required" : "CV optional")
+                    Text(editor.draft.skillClusters.map(\.postingTitle).joined(separator: " · "))
+                    if let error = editor.error { validation(error) }
+                    if editable {
+                        if !completion.allSatisfy({ $0 }) { validation("Complete the required fields and correct any date errors before publishing.") }
+                        Button(publishing ? "Publishing…" : "Publish opportunity") { Task { await publish() } }
+                            .buttonStyle(UfuqPrimaryButtonStyle())
+                            .disabled(publishing || editor.saving || !authorized || !completion.allSatisfy { $0 })
+                    }
+                }.padding(20)
+            }.background(UfuqTheme.background).foregroundStyle(UfuqTheme.ink)
+                .navigationTitle("Preview").navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { preview = false }.disabled(publishing) }
+        }.interactiveDismissDisabled(publishing)
+    }
+    private func validation(_ message: String) -> some View {
+        Label(message, systemImage: "exclamationmark.circle.fill").font(.subheadline)
+            .foregroundStyle(UfuqTheme.destructive).fixedSize(horizontal: false, vertical: true)
+    }
+    private func saveStatus(now: Date) -> String {
+        if editor.saving { return "Saving…" }
+        if editor.dirty { return editor.error == nil ? "Unsaved changes" : "Not saved · Retry below" }
+        guard let saved = editor.savedAt else { return "Not saved yet" }
+        let minutes = max(0, Int(now.timeIntervalSince(saved) / 60))
+        return minutes == 0 ? "Saved just now" : "Saved \(minutes) min ago"
+    }
+    private func updateExitGuard() {
+        exitGuard.needsWarning = editor.dirty
+        exitGuard.saving = editor.saving || publishing
+        exitGuard.discard = { editor.discard() }
+    }
+    private func save() async {
+        guard authorized, let uid = authentication.account?.id else { return }
+        focused = nil
+        if await editor.save(uid: uid) { onSaved() }
+        updateExitGuard()
+    }
+    private func publish() async {
+        guard authorized, let uid = authentication.account?.id, !publishing else { return }
+        publishing = true; updateExitGuard()
+        defer { publishing = false; updateExitGuard() }
+        guard await editor.save(uid: uid), !editor.dirty, let record = editor.record else { return }
+        do {
+            try await OpportunityPostingService().transition(record, action: "publish", uid: uid)
+            editor.record?.status = .published
+            onSaved()
+            preview = false
+        } catch { editor.error = error.localizedDescription }
+    }
+}
+
+private extension SkillCluster {
+    var postingTitle: String {
+        switch self {
+        case .communication: "Communication"
+        case .teamwork: "Teamwork"
+        case .problemSolving: "Problem solving"
+        case .planningAndOrganization: "Planning and organization"
+        case .learning: "Learning"
+        case .initiativeAndEnterprise: "Initiative and enterprise"
+        case .selfManagement: "Self-management"
+        case .technology: "Technology"
+        }
+    }
+}
+
+private struct OpportunityDateInput: View {
+    let title: String
+    @Binding var value: Date?
+    @State private var choosing = false
+    @State private var selection = Date()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Button {
+                selection = value ?? Date()
+                choosing = true
+            } label: {
+                Text(value?.formatted(.dateTime.day().month(.abbreviated).year()) ?? "Choose date")
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(choosing ? UfuqTheme.action : UfuqTheme.border, lineWidth: choosing ? 2 : 1) }
+            }.accessibilityLabel(title)
+                .accessibilityValue(value?.formatted(.dateTime.day().month(.wide).year()) ?? "Not set")
+        }.frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: $choosing) {
+            NavigationStack {
+                DatePicker(title, selection: $selection, displayedComponents: .date)
+                    .datePickerStyle(.graphical).padding()
+                    .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosing = false } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Set date") { value = Calendar.current.startOfDay(for: selection); choosing = false }
+                        }
+                    }
+            }.tint(UfuqTheme.action).presentationDetents([.medium, .large])
+        }
+    }
+}

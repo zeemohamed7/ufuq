@@ -57,6 +57,22 @@ service cloud.firestore {
         (d.get('endDate', null) == null || d.endDate is timestamp) &&
         (d.get('applicationDeadline', null) == null || d.applicationDeadline is timestamp);
     }
+    function publicationReady(d) {
+      return validOpportunity(d) &&
+        d.title.matches('[\\s\\S]*\\S[\\s\\S]*') &&
+        d.organizationName.matches('[\\s\\S]*\\S[\\s\\S]*') &&
+        d.description.matches('[\\s\\S]*\\S[\\s\\S]*') &&
+        d.location.matches('[\\s\\S]*\\S[\\s\\S]*') &&
+        d.eligibility.matches('[\\s\\S]*\\S[\\s\\S]*') &&
+        d.capacity is int && d.capacity > 0 && d.capacity <= 9007199254740991 &&
+        d.applicationDeadline is timestamp && d.startDate is timestamp && d.endDate is timestamp &&
+        request.time < d.applicationDeadline && d.applicationDeadline < d.startDate && d.startDate < d.endDate &&
+        (d.get('supervisorID', null) == null ||
+          (d.supervisorID is string &&
+           get(/databases/$(database)/documents/users/$(d.supervisorID)).data.id == d.supervisorID &&
+           get(/databases/$(database)/documents/users/$(d.supervisorID)).data.status == 'active' &&
+           'supervisor' in get(/databases/$(database)/documents/users/$(d.supervisorID)).data.roles));
+    }
     match /users/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
       // Role/status, identity and account provisioning remain trusted-server operations.
@@ -103,7 +119,7 @@ service cloud.firestore {
     match /coordinatorAccess/{uid} { allow get: if owner(uid) && role('coordinator'); }
     match /opportunities/{id} {
       allow read: if active() && (resource.data.status == 'published' || resource.data.publisherID == request.auth.uid);
-      // Publishing/closing and assignment validation are trusted-server operations.
+      // Spark-compatible lifecycle: the rules validate every status write.
       allow create: if (role('supervisor') || role('industryPartner')) && request.resource.data.id == id &&
         request.resource.data.publisherID == request.auth.uid && request.resource.data.status == 'draft' && validOpportunity(request.resource.data) &&
         request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
@@ -111,6 +127,12 @@ service cloud.firestore {
         request.resource.data.get('supervisorID', null) == null && request.resource.data.get('coverImage', null) == null;
       allow update: if publisher(id) && resource.data.status == 'draft' && validOpportunity(request.resource.data) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','organizationName','description','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','skillClusters','updatedAt']) && request.resource.data.updatedAt == request.time;
+      allow update: if publisher(id) && resource.data.id == id &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']) &&
+        request.resource.data.updatedAt == request.time &&
+        ((resource.data.status == 'draft' && request.resource.data.status == 'published' && publicationReady(request.resource.data)) ||
+         (resource.data.status == 'published' && request.resource.data.status == 'closed'));
+      // Closed listings cannot reopen: rules cannot safely count accepted applications.
       allow delete: if publisher(id) && resource.data.status == 'draft';
     }
     match /applications/{id} {

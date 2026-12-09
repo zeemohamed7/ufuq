@@ -5,9 +5,13 @@ struct AppTabs: View {
     @Environment(AuthenticatedSession.self) private var authentication
 
     @State private var selectedTab = 0
+    @State private var postingExit = OpportunityExitGuard()
 
     var body: some View {
-        TabView(selection: $selectedTab) {
+        TabView(selection: Binding(get: { selectedTab }, set: { tab in
+            guard tab != selectedTab else { return }
+            postingExit.request { selectedTab = tab }
+        })) {
             switch authentication.role {
             case .student:
                 Tab("Home", systemImage: "house", value: 0) { destination("Home") { HomeView() } }
@@ -32,14 +36,23 @@ struct AppTabs: View {
                 Tab("Profile", systemImage: "person.crop.circle", value: 3) { destination("Profile") { ProfileView() } }
             }
         }
+        .environment(postingExit)
+        .confirmationDialog("Unsaved changes", isPresented: Binding(
+            get: { postingExit.pending != nil }, set: { if !$0 { postingExit.pending = nil } }), titleVisibility: .visible) {
+            Button("Discard unsaved changes and leave", role: .destructive) { postingExit.leave() }
+                .disabled(postingExit.saving)
+            Button("Keep editing", role: .cancel) { postingExit.pending = nil }
+        } message: {
+            Text(postingExit.saving ? "Your draft is saving. Wait for it to finish before leaving." : "Your latest changes have not been saved. Stay to save or retry.")
+        }
     }
 
     @ViewBuilder
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        WorkspaceNavigation(onHome: { selectedTab = 0 }) {
+        WorkspaceNavigation(onHome: { postingExit.request { selectedTab = 0 } }) {
             if authentication.role == .supervisor && (title == "Overview" || title == "Students" || title == "Reviews") {
                 content()
-            } else if title == "Home" || title == "Explore" {
+            } else if title == "Home" || title == "Explore" || (title == "Postings" && authentication.role == .industryPartner) {
                 content()
             } else if title == "Profile" {
                 if authentication.role == .supervisor {
