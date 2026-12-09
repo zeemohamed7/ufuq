@@ -41,7 +41,7 @@ final class ProfileViewModel {
         }
     }
 
-    // "Sara Alsobah" -> "SA", for the round avatar
+    //Initials for round avatar
     var initials: String {
         account.displayName.split(separator: " ").prefix(2)
             .compactMap { $0.first }.map(String.init).joined().uppercased()
@@ -51,5 +51,89 @@ final class ProfileViewModel {
     var studentLine: String? {
         guard let profile else { return nil }
         return "\(profile.studentNumber) · \(profile.programme)"
+    }
+    
+    // MARK: - Editing (for the Edit profile & CV screen)
+
+    static let introductionLimit = 300
+
+    var draftEmail = ""
+    var draftIntroduction = ""
+    var draftInterests = ""            // typed like "Mobile apps, Accessibility"
+    var draftSkills: Set<SkillCluster> = []
+    var draftGoal: SkillCluster?
+    var draftConsent = false
+    private(set) var saving = false
+    private(set) var saveError: String?
+
+    private var parsedInterests: [String] {
+        draftInterests.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    private var trimmedEmail: String {
+        draftEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var canSave: Bool {
+        !saving && profile != nil
+            && draftIntroduction.count <= Self.introductionLimit
+            && trimmedEmail.contains("@") && trimmedEmail.count <= 254
+            && parsedInterests.count <= 30
+    }
+
+    // Copy the saved profile into the form fields.
+    func startEditing() {
+        guard let profile else { return }
+        draftEmail = profile.contactEmail
+        draftIntroduction = profile.introduction
+        draftInterests = profile.interests.joined(separator: ", ")
+        draftSkills = Set(profile.skills)
+        draftGoal = profile.developmentGoal
+        draftConsent = profile.recommendationConsent
+        saveError = nil
+    }
+
+    // Save only the fields students may edit (matches firestore.rules).
+    func save() async -> Bool {
+        guard canSave else { return false }
+        saving = true
+        saveError = nil
+        defer { saving = false }
+
+        let email = trimmedEmail
+        let interests = parsedInterests
+        let skills = SkillCluster.allCases.filter { draftSkills.contains($0) }
+        var fields: [String: Any] = [
+            "contactEmail": email,
+            "introduction": draftIntroduction,
+            "interests": interests,
+            "skills": skills.map(\.rawValue),
+            "recommendationConsent": draftConsent,
+            "updatedAt": FieldValue.serverTimestamp()
+        ]
+        if let goal = draftGoal {
+            fields["developmentGoal"] = goal.rawValue
+        } else {
+            fields["developmentGoal"] = FieldValue.delete()
+        }
+
+        do {
+            try await Firestore.firestore().collection("studentProfiles")
+                .document(account.id).updateData(fields)
+            // Show what was saved without reloading.
+            profile?.contactEmail = email
+            profile?.introduction = draftIntroduction
+            profile?.interests = interests
+            profile?.skills = skills
+            profile?.developmentGoal = draftGoal
+            profile?.recommendationConsent = draftConsent
+            profile?.updatedAt = Date()
+            return true
+        } catch {
+            saveError = error.localizedDescription
+            return false
+        }
     }
 }
