@@ -97,6 +97,8 @@ errors and denied cross-account access. Local emulator tests use synthetic accou
 
 ### CV Storage setup
 
-CV uploads now use the Firebase-authenticated private Cloudinary backend. Follow
-[Cloudinary CV setup](CLOUDINARY_CV_SETUP.md) for secrets, deployment and live checks.
-The previous Firebase Storage bucket is needed only for legacy CV downloads.
+CVs now upload directly to Cloudinary REST with an unsigned PDF preset. Follow
+[Cloudinary CV setup](CLOUDINARY_CV_SETUP.md). No hosted backend or Firebase billing
+upgrade is required for this flow. Review and deploy the profile rules that allow
+downloadURL before live metadata saves. CV files are link-accessible; metadata
+records retain owner-only Firestore access.

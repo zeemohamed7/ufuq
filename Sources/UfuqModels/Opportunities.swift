@@ -96,6 +96,7 @@ public struct Application: Codable, Identifiable, Sendable {
     public var motivation: String
     public var relevantExperience: String
     public var consentedAt: Date?
+    public var eligibilityConfirmed: Bool?
     public var status: ApplicationStatus
     public var submittedAt: Date?
     public var createdAt: Date
@@ -111,7 +112,8 @@ public struct Application: Codable, Identifiable, Sendable {
         status: ApplicationStatus,
         submittedAt: Date?,
         createdAt: Date,
-        updatedAt: Date
+        updatedAt: Date,
+        eligibilityConfirmed: Bool? = nil
     ) {
         self.id = id
         self.opportunityID = opportunityID
@@ -120,6 +122,7 @@ public struct Application: Codable, Identifiable, Sendable {
         self.motivation = motivation
         self.relevantExperience = relevantExperience
         self.consentedAt = consentedAt
+        self.eligibilityConfirmed = eligibilityConfirmed
         self.status = status
         self.submittedAt = submittedAt
         self.createdAt = createdAt

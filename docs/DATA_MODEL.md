@@ -34,7 +34,7 @@ Cohort IDs are stable programme/cohort keys initially configured by the team; no
 - Applications: draft → submitted → reviewing → offered → accepted or declined. Submitted/reviewing applications may be rejected; students may withdraw submitted, reviewing or offered applications before acceptance. Offer acceptance means the student has accepted the provider's offer, not simply that the provider selected them.
 - Student list sections group submitted/reviewing/offered applications under Active, draft applications under Drafts, and accepted/rejected/declined/withdrawn applications under History. Accepted applications have completed their application lifecycle; their project work continues in Journey.
 - Withdrawal updates status and server updatedAt together with an immutable applicationEvents record whose ID is `{applicationID}_withdrawn`. Rules enforce the owner, source status, fixed event payload and atomic write. Accepted and terminal applications cannot be withdrawn. Retried withdrawals are idempotent.
-- A CV is required for every application. Incomplete drafts may omit it. On submit, require a CV and consent, and snapshot the shared profile and exact CV version. Enforce the CV requirement in the trusted submission action even for older opportunities whose cvRequired field is false. Do not expose the whole private profile to publishers. New student applications use the deterministic document ID `{studentUID}_{opportunityID}`, enforced by Firestore rules. The app saves through a transaction and rejects stale draft edits. Before enabling these rules on an existing dataset, trusted staff must reconcile duplicates and migrate any older auto-ID applications to the deterministic ID, updating dependent references atomically. The app can read existing IDs during that migration.
+- A CV is required for every application. Incomplete drafts may omit it. On submit, require a CV and consent, and snapshot the shared profile and exact CV version. Enforce the CV requirement in the server-side submission rules even for older opportunities whose cvRequired field is false. Submission records eligibilityConfirmed true and consentedAt/submittedAt server timestamps; rules require a current profile/CV snapshot and an atomic submitted event. Older application records may omit eligibilityConfirmed. Do not expose the whole private profile to publishers. New student applications use the deterministic document ID `{studentUID}_{opportunityID}`, enforced by Firestore rules. The app saves through a transaction and rejects stale draft edits. Before enabling these rules on an existing dataset, trusted staff must reconcile duplicates and migrate any older auto-ID applications to the deterministic ID, updating dependent references atomically. The app can read existing IDs during that migration.
 - On acceptance, create membership exactly once in a trusted transaction, enforce opportunity capacity, and assign a project plus a seven-stage milestone set. Group members may share a project but have individual milestones and submissions.
 - Milestones: upcoming → inProgress → pendingReview → approved or changesRequested. Revisions return to pendingReview. Only assigned reviewers approve. Exempt stages require an exemption reason and are excluded from progress.
 - Each submitted revision preserves its prior version and feedback. Draft submissions have nil submittedAt. Reviews are separate append-only records. A review approval and milestone update must be atomic and must refer to the current submission.
@@ -56,10 +56,45 @@ Keep applicationReviews separate: a student-readable document must never contain
 
 Cloudinary stores pictures; Firestore stores CloudinaryImage metadata (publicID, secureURL, version, dimensions). publicID is needed to replace/delete assets. Perform signed uploads/deletion through a trusted service; never bundle the Cloudinary API secret in the app. A URL is not an access-control mechanism: private evidence pictures require an authenticated delivery strategy before use.
 
-CVs use DocumentReference with a logical cvs/{uid}/{id} path. The private CV backend resolves server-only cvAssets records to immutable Cloudinary raw/private files; the shared metadata schema is unchanged. Existing Firebase Storage CV versions use a legacy backend fallback. Evidence document storage is unchanged. Do not upload private CVs into public Cloudinary picture storage. Resolve authorized temporary access in the storage service. Submitted CV/evidence objects must remain immutable while referenced; replacement creates a new object. Validate content type and file size in both client and backend.
+CVs use DocumentReference with a logical cvs/{uid}/{id} path and optional downloadURL. New uploads go directly to Cloudinary raw/upload using an unsigned PDF preset; downloadURL is the returned versioned HTTPS secure_url and is accessible to anyone holding the link. The raw public ID equals storagePath plus .pdf. Older records without downloadURL remain readable through their existing Firebase Storage references. Replacement creates a new immutable ID, preserving exact CV versions used in application snapshots. The app saves profile metadata only after upload acknowledgement; Firestore rules validate link shape/owner and size metadata but cannot verify external asset ownership or contents. Evidence document storage is unchanged.
 
 ## Feature boundaries
 
 Sara owns profile/CV; Shahad owns discovery/saved/notifications; Dana owns applications/milestones; Widad owns reviews/coordinator structures; Zainab owns posting/projects/achievements. Sara and Zainab share recommendations. Models remain shared: propose field changes in a small PR and merge before dependent screen work.
 
 The initial structures cover the main feature contracts. Meetings, discussion messages, course plans, blocker escalation and provider AI-ranking records need their own agreed contracts when those flows are implemented. No live AI service, credentials, network clients or sample personal records are included.
+
+## Supervisor student display access
+
+`projects/{projectID}/studentDisplay/{studentUID}` contains **only** `displayName`.
+Trusted Functions project/user-write triggers maintain it from `users/{uid}` for
+currently assigned active student accounts. Transactions reread current assignments
+and account data, so delayed events do not restore stale names or memberships.
+Supervisors cannot write these projections or read other users' private accounts or
+student profiles. A direct get requires an active supervisor whose UID is currently
+in that project's `supervisorIDs`, and a target UID currently in `studentIDs`.
+Collection listing is denied. The app gets only the student IDs supplied by its
+existing authorized project query.
+
+Deployment prerequisites (not automatically performed by the app): deploy the new
+Firestore rules and `syncProjectStudentDisplay` / `syncStudentDisplayName` Functions.
+For existing projects, use admin Application Default Credentials to preview the
+one-time backfill, then explicitly apply it:
+
+```sh
+node functions/backfill-student-display.js FIREBASE_PROJECT_ID
+node functions/backfill-student-display.js FIREBASE_PROJECT_ID --apply
+```
+
+The backfill reads current user records and writes only name projections; it never
+changes assignments. Subsequent account name/status/role and project assignment
+changes are synchronized by the triggers. No CV, email, student number or profile
+fields are copied. Until rules, functions and backfill are deployed/run, missing
+names remain identified by UID with a visible warning rather than fabricated names.
+
+The supervisor dashboard publishes project assignments first. Name, milestone and
+submission reads cannot remove those rows. A milestone failure marks that project's
+progress unavailable; other projects remain usable. A submission failure retains
+milestone states while warning that submission details are missing. Missing names
+preserve the assignment. Displayed progress/action totals are explicitly marked
+potentially incomplete when any ancillary read fails.
