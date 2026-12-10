@@ -108,7 +108,7 @@ struct StudentProfileView: View {
     private var skillsMenu: some View {
         UfuqCard {
             menuRow("Skills", symbol: "sparkles") {
-                comingSoon("Skills", symbol: "sparkles")
+                SkillsView(viewModel: viewModel)
             }
         }
     }
