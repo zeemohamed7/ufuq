@@ -4,6 +4,7 @@ import SwiftUI
 struct UfuqApp: App {
     @State private var authentication = AuthenticatedSession()
     @State private var showingSplash = true
+    @AppStorage(AppearancePreference.storageKey) private var appearanceRawValue = AppearancePreference.system.rawValue
 
     init() {
         FirebaseBootstrap.configure()
@@ -22,6 +23,7 @@ struct UfuqApp: App {
             }
             .environment(authentication)
             .tint(UfuqTheme.action)
+            .preferredColorScheme(AppearancePreference(rawValue: appearanceRawValue)?.colorScheme)
         }
     }
 }
