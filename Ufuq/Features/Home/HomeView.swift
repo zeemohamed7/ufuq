@@ -33,14 +33,12 @@ struct HomeView: View {
                 Label("View all notifications", systemImage: "bell")
             }.buttonStyle(WorkspaceActionStyle())
         }
-        .preferredColorScheme(.dark)
         .toolbar(.visible, for: .tabBar)
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await load() }
         .refreshable { await load() }
         .sheet(item: $selectedMilestone) { milestone in
             if let project {
                 WorkspaceMilestonesPreview(project: project, milestones: [milestone])
-                    .preferredColorScheme(.dark)
             }
         }
     }
