@@ -98,6 +98,10 @@ struct StudentProfileView: View {
             menuRow("My applications", symbol: "doc.text.magnifyingglass") {
                 ApplicationsView()
             }
+            Divider()
+            menuRow("Recommendations", symbol: "sparkle.magnifyingglass") {
+                RecommendationsView(account: viewModel.account, profile: viewModel.profile)
+            }
         }
     }
 
