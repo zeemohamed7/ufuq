@@ -5,6 +5,9 @@ struct StudentProfileView: View {
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
     @State private var viewModel: ProfileViewModel
+    @AppStorage(AppearancePreference.storageKey)
+    private var appearanceRawValue = AppearancePreference.system.rawValue
+    @State private var showingAppearance = false
 
     init(account: UserAccount) {
         _viewModel = State(initialValue: ProfileViewModel(account: account))
@@ -16,11 +19,13 @@ struct StudentProfileView: View {
             statusCard
             profileMenu
             skillsMenu
+            appearanceMenu
             if assignedRoles.count > 1 { rolesCard }
             if let error = authentication.errorMessage { errorCard(error) }
             signOutCard
         }
         .task { await viewModel.load() }
+        .sheet(isPresented: $showingAppearance) { AppearancePickerSheet() }
     }
 
     // MARK: - Header (avatar, name, email, "ID · Programme")
@@ -112,6 +117,34 @@ struct StudentProfileView: View {
             }
         }
     }
+    
+    private var appearance: AppearancePreference {
+        AppearancePreference(rawValue: appearanceRawValue) ?? .system
+    }
+
+    private var appearanceMenu: some View {
+        UfuqCard {
+            Button {
+                showingAppearance = true
+            } label: {
+                HStack(spacing: UfuqTheme.contentSpacing) {
+                    Image(systemName: colorScheme == .light ? "sun.max" : "moon")
+                        .frame(width: 24)
+                        .accessibilityHidden(true)
+                    Text("Appearance · \(appearance.summaryLabel(systemScheme: colorScheme))")
+                        .font(.subheadline.weight(.medium))
+                    Spacer(minLength: UfuqTheme.compactSpacing)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
 
     private func menuRow<Destination: View>(
         _ title: String,
@@ -136,12 +169,6 @@ struct StudentProfileView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    // Honest placeholder for screens that are not built yet.
-    private func comingSoon(_ title: String, symbol: String) -> some View {
-        FeaturePlaceholder(title: title, symbol: symbol,
-                           message: "This screen is not available yet.")
     }
 
     // MARK: - Preserved account features (roles, errors, sign out)
