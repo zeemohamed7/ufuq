@@ -136,4 +136,44 @@ final class ProfileViewModel {
             return false
         }
     }
+    // MARK: - CV upload 
+
+    private(set) var pendingCV: UfuqModels.DocumentReference?
+    private(set) var uploadingCV = false
+    private(set) var cvError: String?
+
+    func uploadCV(_ file: CVFile) async {
+        guard profile != nil else {
+            cvError = "Your student profile isn't set up yet."
+            return
+        }
+        uploadingCV = true
+        cvError = nil
+        defer { uploadingCV = false }
+        do {
+            pendingCV = try await FirebaseCVService().upload(file, uid: account.id)
+        } catch {
+            cvError = "CV upload failed; your profile was not changed. \(error.localizedDescription)"
+            return
+        }
+        await savePendingCV()
+    }
+
+    // Also used for "Retry" when the upload worked but the profile save failed.
+    func savePendingCV() async {
+        guard let uploaded = pendingCV else { return }
+        uploadingCV = true
+        defer { uploadingCV = false }
+        do {
+            let metadata = try Firestore.Encoder().encode(uploaded)
+            try await Firestore.firestore().collection("studentProfiles")
+                .document(account.id)
+                .updateData(["cv": metadata, "updatedAt": FieldValue.serverTimestamp()])
+            profile?.cv = uploaded
+            pendingCV = nil
+            cvError = nil
+        } catch {
+            cvError = "Your PDF uploaded, but saving it to your profile failed. Retry saving. \(error.localizedDescription)"
+        }
+    }
 }

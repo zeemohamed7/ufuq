@@ -84,7 +84,7 @@ struct StudentProfileView: View {
             }
             Divider()
             menuRow("CV document", symbol: "doc.text") {
-                comingSoon("CV document", symbol: "doc.text")
+                CVDocumentView(viewModel: viewModel)
             }
             Divider()
             menuRow("CV preparation checklist", symbol: "checklist") {
