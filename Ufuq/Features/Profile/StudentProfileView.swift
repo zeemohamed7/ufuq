@@ -88,7 +88,7 @@ struct StudentProfileView: View {
             }
             Divider()
             menuRow("CV preparation checklist", symbol: "checklist") {
-                comingSoon("CV preparation checklist", symbol: "checklist")
+                CVChecklistView(viewModel: viewModel)
             }
             Divider()
             menuRow("Launch checklist", symbol: "checklist.checked") {
