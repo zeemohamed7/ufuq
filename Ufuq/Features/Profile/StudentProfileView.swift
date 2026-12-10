@@ -92,7 +92,7 @@ struct StudentProfileView: View {
             }
             Divider()
             menuRow("Launch checklist", symbol: "checklist.checked") {
-                comingSoon("Launch checklist", symbol: "checklist.checked")
+                LaunchChecklistView(viewModel: viewModel)
             }
             Divider()
             menuRow("My applications", symbol: "doc.text.magnifyingglass") {
