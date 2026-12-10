@@ -29,6 +29,12 @@ public enum RecommendationMatcher {
     public static let goalPoints = 4
     public static let interestPoints = 2
     public static let maximumInterestMatches = 2
+    
+    /// "mobile" -> "Mobile"; anything with its own capitals ("iOS", "UI design") stays as typed.
+    public static func displayInterest(_ text: String) -> String {
+        guard text == text.lowercased() else { return text }
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
 
     public static func recommend(
         profile: StudentProfile,
@@ -69,7 +75,7 @@ public enum RecommendationMatcher {
                       searchable.localizedCaseInsensitiveContains(term) else { continue }
                 interestMatches += 1
                 score += interestPoints
-                reasons.append("Related to your interest in \(term)")
+                reasons.append("Related to your interest in \(displayInterest(term))")
             }
 
             guard score > 0 else { continue }

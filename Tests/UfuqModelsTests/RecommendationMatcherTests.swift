@@ -61,5 +61,11 @@ private func makeOpportunity(_ id: String, title: String = "Placement",
     let result = RecommendationMatcher.recommend(
         profile: makeProfile(interests: ["mobile"]),
         opportunities: [makeOpportunity("m", title: "Mobile app internship")])
-    #expect(result.first?.reasons == ["Related to your interest in mobile"])
+    #expect(result.first?.reasons == ["Related to your interest in Mobile"])
+}
+
+@Test func displayInterestOnlyCapitalisesPlainLowercase() {
+    #expect(RecommendationMatcher.displayInterest("mobile") == "Mobile")
+    #expect(RecommendationMatcher.displayInterest("iOS") == "iOS")
+    #expect(RecommendationMatcher.displayInterest("UI design") == "UI design")
 }
