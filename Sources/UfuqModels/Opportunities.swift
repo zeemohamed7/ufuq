@@ -132,23 +132,27 @@ public struct Application: Codable, Identifiable, Sendable {
 
 /// Private reviewer data belongs in a separate protected document, not the student-readable application.
 public struct ApplicationReview: Codable, Identifiable, Sendable {
+    public static let maximumNoteLength = 5_000
     public var id: String
     public var applicationID: String
     public var reviewerID: String
     public var internalNote: String
     public var createdAt: Date
+    public var updatedAt: Date?
     public init(
         id: String,
         applicationID: String,
         reviewerID: String,
         internalNote: String,
-        createdAt: Date
+        createdAt: Date,
+        updatedAt: Date? = nil
     ) {
         self.id = id
         self.applicationID = applicationID
         self.reviewerID = reviewerID
         self.internalNote = internalNote
         self.createdAt = createdAt
+        self.updatedAt = updatedAt
     }
 }
 
