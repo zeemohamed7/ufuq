@@ -82,7 +82,7 @@ public struct StudentProfile: Codable, Identifiable, Sendable {
 }
 
 /// Store media metadata only, never image bytes or Cloudinary secrets.
-public struct CloudinaryImage: Codable, Sendable {
+public struct CloudinaryImage: Codable, Sendable, Equatable {
     public var publicID: String
     public var secureURL: URL
     public var version: Int

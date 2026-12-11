@@ -50,3 +50,21 @@ import UfuqModels
     draft.endDate = calendar.date(from: DateComponents(year: 2026, month: 3, day: 14))
     #expect(draft.durationWeeks(calendar: calendar) == 1)
 }
+
+@Test func coverPolicyRejectsUntrustedURLsAndPrivateAssets() {
+    let image = CloudinaryImage(publicID: "opportunity-covers/photo", secureURL: URL(string: "https://res.cloudinary.com/hkzrvbvf/image/upload/v1/opportunity-covers/photo.jpg")!, version: 1, width: 1600, height: 900)
+    #expect(OpportunityCoverPolicy.isValid(image))
+    var draft = OpportunityDraft()
+    draft.coverImage = image
+    #expect(draft.validationMessage == nil)
+    draft.coverImage?.secureURL = URL(string: "https://example.com/photo.jpg")!
+    #expect(draft.validationMessage != nil)
+    draft.coverImage = image
+    draft.coverImage?.publicID = "cvs/private"
+    #expect(draft.validationMessage != nil)
+    draft.coverImage = image
+    draft.coverImage?.height = 1601
+    #expect(draft.validationMessage != nil)
+    draft.coverImage = nil
+    #expect(draft.validationMessage == nil)
+}

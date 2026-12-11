@@ -13,6 +13,7 @@ public struct OpportunityDraft: Sendable, Equatable {
     public var capacityText = ""
     public var eligibility = ""
     public var cvRequired = true
+    public var coverImage: CloudinaryImage?
     public var skillClusters: [SkillCluster] = []
 
     public init(opportunity: Opportunity? = nil) {
@@ -29,6 +30,7 @@ public struct OpportunityDraft: Sendable, Equatable {
         eligibility = opportunity.eligibility
         cvRequired = opportunity.cvRequired
         skillClusters = opportunity.skillClusters
+        coverImage = opportunity.coverImage
     }
 
     public var endDateError: String? {
@@ -67,6 +69,7 @@ public struct OpportunityDraft: Sendable, Equatable {
         }
         let capacity = capacityText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !capacity.isEmpty, Int(capacity).map({ $0 > 0 }) != true { return "Capacity must be a positive whole number." }
+        if let coverImage, !OpportunityCoverPolicy.isValid(coverImage) { return "Choose a valid opportunity cover image." }
         if skillClusters.count > 8 { return "Select at most eight skill clusters." }
         return nil
     }
