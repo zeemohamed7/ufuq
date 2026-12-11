@@ -3,7 +3,7 @@ import Foundation
 public enum WorkingArrangement: String, Codable, Sendable { case onsite, hybrid, remote }
 public enum OpportunityStatus: String, Codable, Sendable { case draft, published, closed }
 public enum ApplicationStatus: String, Codable, Sendable {
-    case draft, submitted, reviewing, offered, accepted, rejected, declined, withdrawn
+    case draft, submitted, reviewing, shortlisted, offered, accepted, rejected, declined, withdrawn
 }
 
 public struct Opportunity: Codable, Identifiable, Sendable {
