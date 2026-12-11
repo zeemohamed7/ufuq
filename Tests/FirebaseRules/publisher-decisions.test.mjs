@@ -14,11 +14,12 @@ const seed=records=>env.withSecurityRulesDisabled(async ctx=>{
 const title='Product placement';
 const eventMessage=status=>({
  reviewing:'The opportunity team is reviewing your application.',
+ shortlisted:'Your application has been shortlisted.',
  offered:'You received an offer for this opportunity.',
  rejected:'Your application was not selected.'
 }[status] || 'Invalid transition');
-const noteTitle=status=>status==='reviewing'?'Application under review':status==='offered'?'You received an offer':'Application update';
-const noteMessage=status=>status==='reviewing'?'Your application for '+title+' is under review.':
+const noteTitle=status=>status==='shortlisted'?'Application shortlisted':status==='reviewing'?'Application under review':status==='offered'?'You received an offer':'Application update';
+const noteMessage=status=>status==='shortlisted'?'Your application for '+title+' has been shortlisted.':status==='reviewing'?'Your application for '+title+' is under review.':
  status==='offered'?title+': you have received an offer.':title+': your application was not selected.';
 function cv(uid) {return {
  id:'cv',storagePath:'cvs/'+uid+'/cv',fileName:'CV.pdf',contentType:'application/pdf',byteCount:100,
@@ -74,7 +75,7 @@ before(async()=>{
 after(async()=>{await env?.cleanup()});
 
 test('owner publisher reviews, offers or rejects with atomic event and unread student notification',async()=>{
- for(const [from,to] of [['submitted','reviewing'],['submitted','offered'],['submitted','rejected'],['reviewing','offered'],['reviewing','rejected']]) {
+ for(const [from,to] of [['submitted','reviewing'],['submitted','offered'],['submitted','rejected'],['reviewing','offered'],['reviewing','rejected'],['submitted','shortlisted'],['reviewing','shortlisted'],['shortlisted','offered'],['shortlisted','rejected']]) {
   const id='valid-'+from+'-'+to;
   await application(id,from);
   await ok(decide(id,to));
@@ -93,7 +94,7 @@ test('owner publisher reviews, offers or rejects with atomic event and unread st
 });
 test('drafts and final states cannot receive publisher decisions or student acceptance',async()=>{
  for(const status of ['draft','offered','accepted','rejected','declined','withdrawn']) {
-  for(const next of ['reviewing','offered','rejected']) {
+  for(const next of ['reviewing','shortlisted','offered','rejected']) {
    const id='blocked-'+status+'-'+next;
    await application(id,status);
    await no(decide(id,next));
@@ -181,9 +182,21 @@ test('publisher lists submitted applications for its own listing but never draft
  await application('private-draft','draft');
  await application('other-listing','submitted',{opportunityID:'other'});
  const own=query(collection(db('publisher'),'applications'),where('opportunityID','==','listing'),
-  where('status','in',['submitted','reviewing','offered','accepted','rejected','declined','withdrawn']));
+  where('status','in',['submitted','reviewing','shortlisted','offered','accepted','rejected','declined','withdrawn']));
  await ok(getDocs(own));
  await no(read('publisher','applications/private-draft'));
  await no(read('publisher','applications/other-listing'));
  await no(getDocs(collection(db('publisher'),'applications')));
+});
+
+test('shortlisting requires the atomic audit and notification and cannot move backward',async()=>{
+ const id='shortlist-atomic';
+ await application(id,'reviewing');
+ await no(decide(id,'shortlisted',{event:false}));
+ await no(decide(id,'shortlisted',{note:false}));
+ await no(decide(id,'shortlisted',{notePatch:{message:'Forged shortlist'}}));
+ await ok(decide(id,'shortlisted'));
+ await no(decide(id,'reviewing'));
+ await no(decide(id,'shortlisted'));
+ await no(decide(id,'accepted'));
 });

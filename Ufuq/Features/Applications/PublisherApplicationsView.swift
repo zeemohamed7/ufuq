@@ -3,13 +3,14 @@ import UfuqModels
 
 private enum ApplicantFilter: String, CaseIterable {
     case all = "All", toReview = "To review", reviewing = "Under review"
-    case offered = "Offers", history = "History"
+    case shortlisted = "Shortlisted", offered = "Offers", history = "History"
 
     func includes(_ status: ApplicationStatus) -> Bool {
         switch self {
         case .all: status != .draft
         case .toReview: status == .submitted
         case .reviewing: status == .reviewing
+        case .shortlisted: status == .shortlisted
         case .offered: status == .offered
         case .history: status.section == .history
         }

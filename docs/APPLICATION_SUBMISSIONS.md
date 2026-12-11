@@ -31,8 +31,11 @@ The industry partner Applicants tab queries submitted/non-draft records only
 for listings that account owns. It shows the immutable applicant snapshot,
 motivation, experience, submission date and CV preview. Status and opportunity
 menu filters plus search narrow the inbox. Publishers can mark submitted records
-under review, and offer or reject submitted/under-review applications. The
-publisher cannot read private student profiles or drafts.
+under review, shortlist submitted/under-review applicants, and offer or reject submitted/under-review/shortlisted applications. The
+publisher cannot read student drafts. “View applicant profile” loads the current
+account and student profile through an application-scoped, rules-validated reference.
+It shows name, programme, bio, interests, skills, development goal, contact email
+and current CV. The originally submitted snapshot/CV metadata remains unchanged.
 New Cloudinary CV links are publicly retrievable by link holders as previously
 agreed. Legacy Firebase CV objects remain owner-only until a separate authorized
 delivery mechanism is provided.
@@ -84,3 +87,13 @@ The publisher-decision and notification rules were deployed to `ufuq-afa76` on
 validated application submission permissions. The combined rules passed all 44
 emulator tests. Rebuild the app before testing the new screens against the live
 database. Emulator fixtures never create running-app demonstration records.
+
+## Shortlisting
+
+`shortlisted` is an active, withdrawable application status. Publishers can shortlist
+submitted or reviewing applications, then offer or reject them. Shortlisting saves
+status, an immutable event and a student notification atomically. The applicant
+filter includes Shortlisted. The shortlist permissions were deployed to
+`ufuq-afa76` on 12 December 2026, with all 60 rules tests passing. Existing live
+permissions were preserved; unrelated cover-image changes were not deployed.
+Clients must support the new status before reading shortlisted applications.

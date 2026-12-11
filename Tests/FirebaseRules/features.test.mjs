@@ -118,7 +118,7 @@ test('application drafts private; submission and decisions remain server-only',a
  await no(edit('s','applications/s_pub',{status:'accepted',updatedAt:serverTimestamp()}));
  await no(read('ip','applications/draft'));await no(read('other','applications/a'));await ok(read('ip','applications/a'));
  await ok(getDocs(query(collection(db('s'),'applications'),where('studentID','==','s'))));
- await ok(getDocs(query(collection(db('ip'),'applications'),where('opportunityID','==','pub'),where('status','in',['submitted','reviewing','offered','accepted','rejected','declined','withdrawn']))));
+ await ok(getDocs(query(collection(db('ip'),'applications'),where('opportunityID','==','pub'),where('status','in',['submitted','reviewing','shortlisted','offered','accepted','rejected','declined','withdrawn']))));
  await no(read('s','applicationReviews/r'));await ok(read('ip','applicationReviews/r'));await ok(read('s','applicationEvents/e'));
 });
 test('submission feedback reads and server-only review writes',async()=>{
@@ -158,7 +158,7 @@ test('withdrawal requires an eligible owned application and its atomic event',as
   });
   return batch.commit();
  };
- for(const status of ['submitted','reviewing','offered','accepted','rejected','declined','withdrawn','draft']){
+ for(const status of ['submitted','reviewing','shortlisted','offered','accepted','rejected','declined','withdrawn','draft']){
   await seed({['applications/withdraw-'+status]:{
    id:'withdraw-'+status,studentID:'s',opportunityID:'pub',status,motivation:'Original',updatedAt:stamp
   }});
@@ -173,7 +173,7 @@ test('withdrawal requires an eligible owned application and its atomic event',as
  await no(withdraw('ip','withdraw-submitted'));
  await no(withdraw('s','withdraw-submitted',{motivation:'Changed during withdrawal'}));
  for(const status of ['accepted','rejected','declined','withdrawn','draft']) await no(withdraw('s','withdraw-'+status));
- for(const status of ['submitted','reviewing','offered']) await ok(withdraw('s','withdraw-'+status));
+ for(const status of ['submitted','reviewing','shortlisted','offered']) await ok(withdraw('s','withdraw-'+status));
  await no(withdraw('s','withdraw-submitted'));
  await no(edit('s','applicationEvents/withdraw-submitted_withdrawn',{studentVisibleMessage:'Changed'}));
  await no(deleteDoc(doc(db('s'),'applicationEvents/withdraw-submitted_withdrawn')));

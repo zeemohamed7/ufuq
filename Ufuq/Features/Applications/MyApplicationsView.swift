@@ -164,7 +164,7 @@ private struct ApplicationDates: View {
                 } else {
                     Text("Created \(application.createdAt.formatted(date: .abbreviated, time: .omitted))")
                 }
-                if !compact || application.status == .reviewing || application.status.section == .history {
+                if !compact || application.status == .reviewing || application.status == .shortlisted || application.status.section == .history {
                     Text("Updated \(application.updatedAt.formatted(date: .abbreviated, time: .omitted))")
                 }
             }
@@ -189,7 +189,7 @@ private struct WithdrawApplicationButton: View {
         }
         .buttonStyle(UfuqDestructiveButtonStyle())
         .disabled(store.busy || store.withdrawingIDs.contains(application.id))
-        .confirmationDialog("Withdraw this application?", isPresented: $confirming, titleVisibility: .visible) {
+        .alert("Withdraw this application?", isPresented: $confirming) {
             Button("Withdraw application", role: .destructive) {
                 Task {
                     guard !store.withdrawingIDs.contains(application.id) else { return }

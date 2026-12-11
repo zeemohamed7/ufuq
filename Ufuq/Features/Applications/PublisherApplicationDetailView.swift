@@ -8,6 +8,7 @@ struct PublisherApplicationDetailView: View {
     @State private var pendingAction: PublisherApplicationAction?
     @State private var feedback: String?
     @State private var feedbackTitle = "Application"
+    @State private var activeAction: PublisherApplicationAction?
 
     private var application: Application? { store.applications.first { $0.id == applicationID } }
 
@@ -26,34 +27,16 @@ struct PublisherApplicationDetailView: View {
                     }
                     Text("Updated \(application.updatedAt.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption).foregroundStyle(.secondary)
-                }
-                if let snapshot = application.snapshot {
-                    UfuqCard {
-                        Text("Submitted profile").font(.headline)
-                        Text(snapshot.programme).font(.subheadline)
-                        if !snapshot.skills.isEmpty {
-                            Text(snapshot.skills.map(\.applicationTitle).joined(separator: ", "))
-                                .font(.subheadline).foregroundStyle(.secondary)
+                    if [.submitted, .reviewing, .shortlisted, .offered, .accepted, .rejected, .declined].contains(application.status) {
+                        NavigationLink {
+                            PublisherApplicantProfileView(store: store, applicationID: applicationID)
+                        } label: {
+                            Label("View applicant profile", systemImage: "person.crop.circle")
                         }
-                        if let cv = snapshot.cv {
-                            HStack {
-                                Label(cv.fileName, systemImage: "doc.text").font(.subheadline)
-                                Spacer(minLength: 0)
-                                if cv.downloadURL != nil || cv.uploadedBy == store.account.id {
-                                    Button { cvPreview = CVPreviewSource(document: cv) } label: {
-                                        Image(systemName: "eye").frame(width: 44, height: 44)
-                                    }.accessibilityLabel("Preview submitted CV, \(cv.fileName)")
-                                }
-                            }
-                            if cv.downloadURL == nil && cv.uploadedBy != store.account.id {
-                                Text("This older private CV needs to be uploaded again before it can be shared.")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                        } else {
-                            Text("No submitted CV is available.").font(.subheadline).foregroundStyle(.secondary)
-                        }
+                        .buttonStyle(WorkspaceActionStyle())
                     }
-                } else {
+                }
+                if application.snapshot == nil {
                     Text("The submitted profile snapshot is unavailable. An offer requires a submitted CV.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -68,7 +51,6 @@ struct PublisherApplicationDetailView: View {
                         Label("Applicant confirmed eligibility", systemImage: "checkmark.circle").font(.subheadline)
                     }
                 }
-                if store.decidingIDs.contains(applicationID) { ProgressView("Saving application update…") }
                 if let error = store.errorMessage {
                     Text("Refresh failed: \(error)").font(.footnote).foregroundStyle(.secondary)
                 }
@@ -90,9 +72,9 @@ struct PublisherApplicationDetailView: View {
         .sheet(item: $cvPreview) { source in
             CVPreviewSheet(source: source, uid: store.account.id)
         }
-        .confirmationDialog(pendingAction?.title ?? "Update application", isPresented: Binding(
+        .alert(pendingAction?.title ?? "Update application", isPresented: Binding(
             get: { pendingAction != nil }, set: { if !$0 { pendingAction = nil } }
-        ), titleVisibility: .visible) {
+        )) {
             if let action = pendingAction, let application {
                 Button(action.title, role: action == .reject ? .destructive : nil) {
                     Task { await apply(action, to: application) }
@@ -113,22 +95,45 @@ struct PublisherApplicationDetailView: View {
 
     @ViewBuilder
     private func decisionActions(_ application: Application) -> some View {
-        if PublisherApplicationAction.startReview.canApply(to: application.status) {
-            Button("Mark under review") { Task { await apply(.startReview, to: application) } }
-                .buttonStyle(WorkspaceActionStyle())
-                .disabled(store.loading || store.decidingIDs.contains(applicationID))
+        VStack(spacing: UfuqTheme.contentSpacing) {
+            if PublisherApplicationAction.startReview.canApply(to: application.status) {
+                Button(actionLabel(.startReview)) { Task { await apply(.startReview, to: application) } }
+                    .buttonStyle(WorkspaceActionStyle(pill: true))
+                    .disabled(store.loading || store.decidingIDs.contains(applicationID))
+            }
+            if PublisherApplicationAction.offer.canApply(to: application.status) {
+                Button(actionLabel(.offer)) { pendingAction = .offer }
+                    .buttonStyle(WorkspaceActionStyle(primary: true))
+                    .disabled(application.snapshot?.cv == nil || store.loading || store.decidingIDs.contains(applicationID))
+            }
+            if PublisherApplicationAction.shortlist.canApply(to: application.status) {
+                Button(actionLabel(.shortlist)) { Task { await apply(.shortlist, to: application) } }
+                    .buttonStyle(WorkspaceActionStyle(pill: true))
+                    .disabled(store.loading || store.decidingIDs.contains(applicationID))
+            }
+            if PublisherApplicationAction.reject.canApply(to: application.status) {
+                Button(actionLabel(.reject), role: .destructive) { pendingAction = .reject }
+                    .buttonStyle(UfuqDestructiveButtonStyle())
+                    .disabled(store.loading || store.decidingIDs.contains(applicationID))
+                    .padding(.top, UfuqTheme.spacing)
+            }
         }
-        if PublisherApplicationAction.offer.canApply(to: application.status) {
-            Button("Offer placement") { pendingAction = .offer }
-                .buttonStyle(WorkspaceActionStyle(primary: true))
-                .disabled(application.snapshot?.cv == nil || store.loading || store.decidingIDs.contains(applicationID))
-            Button("Reject application", role: .destructive) { pendingAction = .reject }
-                .buttonStyle(UfuqDestructiveButtonStyle())
-                .disabled(store.loading || store.decidingIDs.contains(applicationID))
+    }
+
+    private func actionLabel(_ action: PublisherApplicationAction) -> String {
+        guard activeAction == action else { return action.title }
+        switch action {
+        case .startReview: return "Updating…"
+        case .offer: return "Offering…"
+        case .shortlist: return "Shortlisting…"
+        case .reject: return "Rejecting…"
         }
     }
 
     private func apply(_ action: PublisherApplicationAction, to application: Application) async {
+        guard activeAction == nil else { return }
+        activeAction = action
+        defer { activeAction = nil }
         do {
             try await store.update(application, action: action)
             feedbackTitle = action.successTitle

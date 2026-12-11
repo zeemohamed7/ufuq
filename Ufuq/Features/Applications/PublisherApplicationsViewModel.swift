@@ -36,7 +36,7 @@ final class PublisherApplicationsViewModel {
             for listing in owned {
                 let records = try await db.collection("applications")
                     .whereField("opportunityID", isEqualTo: listing.id)
-                    .whereField("status", in: ["submitted", "reviewing", "offered", "accepted", "rejected", "declined", "withdrawn"])
+                    .whereField("status", in: ["submitted", "reviewing", "shortlisted", "offered", "accepted", "rejected", "declined", "withdrawn"])
                     .getDocuments(source: .server)
                 for document in records.documents {
                     let application = try document.data(as: Application.self)

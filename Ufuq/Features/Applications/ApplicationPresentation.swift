@@ -7,6 +7,7 @@ extension ApplicationStatus {
         case .draft: "Draft"
         case .submitted: "Submitted"
         case .reviewing: "Under review"
+        case .shortlisted: "Shortlisted"
         case .offered: "Offer received"
         case .accepted: "Accepted"
         case .rejected: "Not selected"
@@ -47,7 +48,7 @@ extension ApplicationStatus {
         switch self {
         case .draft: "Continue draft"
         case .offered: "View offer status"
-        case .submitted, .reviewing: "View status"
+        case .submitted, .reviewing, .shortlisted: "View status"
         case .accepted, .rejected, .declined, .withdrawn: "View details"
         }
     }
@@ -57,6 +58,7 @@ extension ApplicationStatus {
         case .draft: "Finish your application and review it when you are ready."
         case .submitted: "Your application has been submitted. Check here for a review update."
         case .reviewing: "The opportunity team is reviewing your application."
+        case .shortlisted: "You have been shortlisted. Check here for the team's decision."
         case .offered: "You have received an offer. Offer response actions are not available yet."
         case .accepted: "You accepted the offer. Check Journey for your assigned project."
         case .rejected: "You were not selected for this opportunity."
@@ -70,6 +72,7 @@ extension PublisherApplicationAction {
     var title: String {
         switch self {
         case .startReview: "Mark under review"
+        case .shortlist: "Shortlist applicant"
         case .offer: "Offer placement"
         case .reject: "Reject application"
         }
@@ -78,6 +81,7 @@ extension PublisherApplicationAction {
     var successTitle: String {
         switch self {
         case .startReview: "Application under review"
+        case .shortlist: "Applicant shortlisted"
         case .offer: "Offer sent"
         case .reject: "Application rejected"
         }
@@ -90,6 +94,7 @@ extension ApplicationStatus {
         case .draft, .declined, .withdrawn: .secondary
         case .submitted: .blue
         case .reviewing: .orange
+        case .shortlisted: UfuqTheme.action
         case .offered, .accepted: .green
         case .rejected: UfuqTheme.destructive
         }
