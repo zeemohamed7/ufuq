@@ -142,11 +142,7 @@ struct HomeView: View {
                     if let current = timeline.current {
                         Button { selectedMilestone = current } label: {
                             Text("View \(current.stage.summaryTitle.lowercased())")
-                                .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
-                                .padding(.horizontal, 16)
-                                .foregroundStyle(UfuqTheme.onAction)
-                                .background(UfuqTheme.action, in: Capsule())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
                     }
                 }
                 ViewThatFits(in: .horizontal) {
@@ -171,7 +167,7 @@ struct HomeView: View {
                 NavigationLink { ProjectsView() } label: { actionLabel("View projects") }.buttonStyle(.plain)
             }
         }
-        .padding(22).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(UfuqTheme.spacing).frame(maxWidth: .infinity, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: 24).fill(UfuqTheme.surface)
                 .overlay { RoundedRectangle(cornerRadius: 24).fill(UfuqTheme.action.opacity(0.07)) }
@@ -332,7 +328,7 @@ struct HomeView: View {
                 .font(.subheadline).foregroundStyle(supportingText)
             NavigationLink { ProfileView() } label: {
                 Text("Review my profile")
-            }.buttonStyle(UfuqPrimaryButtonStyle())
+            }.buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
         }
     }
 
