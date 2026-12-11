@@ -37,8 +37,8 @@ struct AppTabs: View {
             }
         }
         .environment(postingExit)
-        .confirmationDialog("Unsaved changes", isPresented: Binding(
-            get: { postingExit.pending != nil }, set: { if !$0 { postingExit.pending = nil } }), titleVisibility: .visible) {
+        .alert("Unsaved changes", isPresented: Binding(
+            get: { postingExit.pending != nil }, set: { if !$0 { postingExit.pending = nil } })) {
             Button("Discard unsaved changes and leave", role: .destructive) { postingExit.leave() }
                 .disabled(postingExit.saving)
             Button("Keep editing", role: .cancel) { postingExit.pending = nil }

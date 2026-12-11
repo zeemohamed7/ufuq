@@ -69,8 +69,8 @@ struct PublishingView: View {
         .navigationDestination(isPresented: $showApplicants) {
             if let reviewing { OpportunityApplicantsView(listing: reviewing) }
         }
-        .confirmationDialog(pending?.title ?? "Confirm action", isPresented: Binding(
-            get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
+        .alert(pending?.title ?? "Confirm action", isPresented: Binding(
+            get: { pending != nil }, set: { if !$0 { pending = nil } })) {
             if let action = pending {
                 Button(action.title, role: action.kind == .delete ? .destructive : nil) {
                     pending = nil
