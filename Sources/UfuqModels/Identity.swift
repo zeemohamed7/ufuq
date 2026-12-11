@@ -103,11 +103,11 @@ public struct CloudinaryImage: Codable, Sendable, Equatable {
     }
 }
 
-/// Private CV/evidence storage is separate from public picture storage.
-/// storagePath is an object key, not a permanent public download URL.
+/// CV metadata supports legacy private objects and link-accessible Cloudinary PDFs.
 public struct DocumentReference: Codable, Sendable {
     public var id: String
     public var storagePath: String
+    public var downloadURL: URL?
     public var fileName: String
     public var contentType: String
     public var byteCount: Int
@@ -120,10 +120,12 @@ public struct DocumentReference: Codable, Sendable {
         contentType: String,
         byteCount: Int,
         uploadedBy: String,
-        uploadedAt: Date
+        uploadedAt: Date,
+        downloadURL: URL? = nil
     ) {
         self.id = id
         self.storagePath = storagePath
+        self.downloadURL = downloadURL
         self.fileName = fileName
         self.contentType = contentType
         self.byteCount = byteCount

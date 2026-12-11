@@ -16,3 +16,5 @@ ui-debug.log*
 seedUsers.js
 scripts/
 functions/.secret.local
+
+CVServiceConfig.plist

@@ -40,9 +40,11 @@ service cloud.firestore {
         'learning','initiativeAndEnterprise','selfManagement','technology']);
     }
     function cv(c, uid) {
-      return c == null || (c is map && c.keys().hasOnly(['id','storagePath','fileName','contentType','byteCount','uploadedBy','uploadedAt']) &&
+      return c == null || (c is map && c.keys().hasOnly(['id','storagePath','fileName','contentType','byteCount','uploadedBy','uploadedAt','downloadURL']) &&
         c.id is string && c.id.matches('[A-Za-z0-9_-]{1,128}') &&
         c.storagePath == 'cvs/' + uid + '/' + c.id && c.uploadedBy == uid &&
+        (c.get('downloadURL', null) == null || (c.downloadURL is string &&
+          c.downloadURL.matches('https://res[.]cloudinary[.]com/hkzrvbvf/raw/upload/v[0-9]+/cvs/' + uid + '/' + c.id + '[.]pdf'))) &&
         c.fileName is string && c.fileName.size() <= 255 && c.contentType == 'application/pdf' &&
         c.byteCount is int && c.byteCount > 0 && c.byteCount <= 10 * 1024 * 1024 && c.uploadedAt is timestamp && c.uploadedAt <= request.time);
     }
@@ -142,6 +144,37 @@ service cloud.firestore {
       // Closed listings cannot reopen: rules cannot safely count accepted applications.
       allow delete: if publisher(id) && resource.data.status == 'draft';
     }
+    // Submission is an owner-requested transition validated on the Firestore server.
+    // It cannot grant a publisher decision, membership, role or achievement.
+    function validSubmission(d, id) {
+      let uid = request.auth.uid;
+      let profile = get(/databases/$(database)/documents/studentProfiles/$(uid)).data;
+      let account = get(/databases/$(database)/documents/users/$(uid)).data;
+      let listing = get(/databases/$(database)/documents/opportunities/$(d.opportunityID)).data;
+      return role('student') && d.keys().hasOnly(['id','opportunityID','studentID','snapshot','motivation','relevantExperience','consentedAt','eligibilityConfirmed','status','submittedAt','createdAt','updatedAt']) &&
+        d.id == id && d.studentID == uid && id == uid + '_' + d.opportunityID &&
+        d.status == 'submitted' && listing.status == 'published' &&
+        (listing.get('applicationDeadline', null) == null || listing.applicationDeadline > request.time) &&
+        d.motivation is string && d.motivation == d.motivation.trim() &&
+        d.motivation.size() > 0 && d.motivation.size() <= 10000 &&
+        d.motivation.split('\\s+').size() <= 250 &&
+        d.relevantExperience is string && d.relevantExperience.size() <= 10000 &&
+        d.snapshot is map && d.snapshot.keys().hasOnly(['displayName','programme','skills','cv']) &&
+        d.snapshot.displayName == account.displayName && d.snapshot.displayName is string &&
+        d.snapshot.displayName.trim().size() > 0 &&
+        profile.id == uid && d.snapshot.programme == profile.programme &&
+        d.snapshot.programme is string && d.snapshot.programme.trim().size() > 0 &&
+        d.snapshot.skills == profile.skills && skills(d.snapshot.skills) &&
+        d.snapshot.cv is map && d.snapshot.cv == profile.cv && cv(d.snapshot.cv, uid) &&
+        d.eligibilityConfirmed == true && d.consentedAt == request.time && d.submittedAt == request.time && d.updatedAt == request.time;
+    }
+    function submissionRecorded(id) {
+      let event = getAfter(/databases/$(database)/documents/applicationEvents/$(id + '_submitted')).data;
+      return !exists(/databases/$(database)/documents/applicationEvents/$(id + '_submitted')) &&
+        event.id == id + '_submitted' && event.applicationID == id &&
+        event.actorID == request.auth.uid && event.status == 'submitted' &&
+        event.studentVisibleMessage == 'You submitted this application.' && event.createdAt == request.time;
+    }
     match /applications/{id} {
       allow get: if active() && (!exists(/databases/$(database)/documents/applications/$(id)) || applicationReader(resource.data));
       allow list: if active() && applicationReader(resource.data);
@@ -154,6 +187,11 @@ service cloud.firestore {
       allow update: if owner(resource.data.studentID) && role('student') && resource.data.status == 'draft' &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['motivation','relevantExperience','updatedAt']) &&
         request.resource.data.motivation is string && request.resource.data.relevantExperience is string && request.resource.data.updatedAt == request.time;
+      allow create: if validSubmission(request.resource.data, id) &&
+        request.resource.data.createdAt == request.time && submissionRecorded(id);
+      allow update: if owner(resource.data.studentID) && resource.data.status == 'draft' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['snapshot','motivation','relevantExperience','consentedAt','eligibilityConfirmed','status','submittedAt','updatedAt']) &&
+        validSubmission(request.resource.data, id) && submissionRecorded(id);
       function withdrawalRecorded() {
         let event = getAfter(/databases/$(database)/documents/applicationEvents/$(id + '_withdrawn')).data;
         return event.applicationID == id && event.actorID == request.auth.uid &&
@@ -168,7 +206,22 @@ service cloud.firestore {
       allow delete: if owner(resource.data.studentID) && resource.data.status == 'draft';
     }
     match /applicationEvents/{id} {
-      // The sole client-created event is the owner's atomic withdrawal record.
+      // Submission and withdrawal events must accompany their matching state transition.
+      function submissionEvent() {
+        let applicationID = request.resource.data.applicationID;
+        let after = getAfter(/databases/$(database)/documents/applications/$(applicationID)).data;
+        return role('student') &&
+          request.resource.data.keys().hasOnly(['id','applicationID','actorID','status','studentVisibleMessage','createdAt']) &&
+          request.resource.data.id == id && id == applicationID + '_submitted' &&
+          request.resource.data.actorID == request.auth.uid && request.resource.data.status == 'submitted' &&
+          request.resource.data.studentVisibleMessage == 'You submitted this application.' &&
+          request.resource.data.createdAt == request.time &&
+          (!exists(/databases/$(database)/documents/applications/$(applicationID)) ||
+            get(/databases/$(database)/documents/applications/$(applicationID)).data.status == 'draft') &&
+          after.studentID == request.auth.uid && after.status == 'submitted' &&
+          after.submittedAt == request.time && after.updatedAt == request.time;
+      }
+      allow create: if submissionEvent();
       allow create: if role('student') &&
         request.resource.data.keys().hasOnly(['id','applicationID','actorID','status','studentVisibleMessage','createdAt']) &&
         request.resource.data.id == id && id == request.resource.data.applicationID + '_withdrawn' &&

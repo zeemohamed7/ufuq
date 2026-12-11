@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {before,after,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeTestEnvironment,assertSucceeds as ok,assertFails as no} from '@firebase/rules-unit-testing';
-import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,query,where,serverTimestamp,Timestamp,writeBatch} from 'firebase/firestore';
+import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,query,where,serverTimestamp,Timestamp,writeBatch,runTransaction} from 'firebase/firestore';
 import {ref,uploadBytes,getBytes,deleteObject,updateMetadata} from 'firebase/storage';
 let env;
 const stamp=Timestamp.fromMillis(1700000000000);
@@ -13,7 +13,7 @@ const seed=records=>env.withSecurityRulesDisabled(async ctx=>{for(const [path,da
 before(async()=>{
  const [host,port]=(process.env.FIRESTORE_EMULATOR_HOST||'').split(':');
  assert.ok(['127.0.0.1','localhost'].includes(host));
- env=await initializeTestEnvironment({projectId:'demo-ufuq',firestore:{host,port:Number(port),rules:await readFile('../../firestore.rules','utf8')},storage:{host:'127.0.0.1',port:9199,rules:await readFile('../../storage.rules','utf8')}});
+ env=await initializeTestEnvironment({projectId:'demo-ufuq',firestore:{host,port:Number(port),rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules','utf8')},storage:{host:'127.0.0.1',port:9199,rules:await readFile('../../storage.rules','utf8')}});
  await seed({
   'users/s':{status:'active',roles:['student']},'users/other':{status:'active',roles:['student']},
   'users/t':{status:'active',roles:['supervisor']},'users/ip':{status:'active',roles:['industryPartner']},
@@ -64,6 +64,15 @@ test('students create their own profile once without staff profile provisioning'
 test('CV metadata validates owner path, type and size',async()=>{
  const cv={id:'v1',storagePath:'cvs/s/v1',fileName:'cv.pdf',contentType:'application/pdf',byteCount:100,uploadedBy:'s',uploadedAt:stamp};
  await ok(edit('s','studentProfiles/s',{cv,updatedAt:serverTimestamp()}));
+ const downloadURL='https://res.cloudinary.com/hkzrvbvf/raw/upload/v1/cvs/s/v1.pdf';
+ await ok(edit('s','studentProfiles/s',{cv:{...cv,downloadURL},updatedAt:serverTimestamp()}));
+ for(const bad of ['http://res.cloudinary.com/hkzrvbvf/raw/upload/v1/cvs/s/v1.pdf',
+   'https://evil.example/cv.pdf','https://res.cloudinary.com/other/raw/upload/v1/cvs/s/v1.pdf',
+   'https://res.cloudinary.com/hkzrvbvf/raw/upload/v1/cvs/other/v1.pdf',
+   downloadURL+'?download=1']) {
+   await no(edit('s','studentProfiles/s',{cv:{...cv,downloadURL:bad},updatedAt:serverTimestamp()}));
+ }
+
  for(const patch of [{storagePath:'cvs/other/v1'},{uploadedBy:'other'},{byteCount:20000000},{contentType:'text/html'},{downloadURL:'public'}]) await no(edit('s','studentProfiles/s',{cv:{...cv,...patch},updatedAt:serverTimestamp()}));
 });
 test('project participants and matching queries only',async()=>{
@@ -171,4 +180,146 @@ test('withdrawal requires an eligible owned application and its atomic event',as
  const saved=await ok(read('s','applications/withdraw-submitted'));
  assert.equal(saved.data().status,'withdrawn');
  assert.equal(saved.data().motivation,'Original');
+});
+
+test('first draft transaction can read absence and then save only for its owner',async()=>{
+ const client=db('s');
+ const reference=doc(client,'applications/s_transaction-listing');
+ await seed({'opportunities/transaction-listing':{status:'published',publisherID:'ip'}});
+ await ok(runTransaction(client,async transaction=>{
+  const current=await transaction.get(reference);
+  assert.equal(current.exists(),false);
+  transaction.set(reference,{
+   id:'s_transaction-listing',studentID:'s',opportunityID:'transaction-listing',
+   motivation:'First draft',relevantExperience:'',status:'draft',
+   createdAt:serverTimestamp(),updatedAt:serverTimestamp()
+  });
+ }));
+ await ok(runTransaction(client,async transaction=>{
+  const current=await transaction.get(reference);
+  assert.equal(current.data().status,'draft');
+  transaction.update(reference,{motivation:'Saved again',updatedAt:serverTimestamp()});
+ }));
+ await no(read('other','applications/s_transaction-listing'));
+ await no(edit('other','applications/s_transaction-listing',{motivation:'Overwrite',updatedAt:serverTimestamp()}));
+ await no(edit('s','applications/s_transaction-listing',{status:'submitted',updatedAt:serverTimestamp()}));
+});
+
+test('application permission deployment preserves assigned supervisor display access',async()=>{
+ await seed({'projects/p/studentDisplay/s':{displayName:'Test student'}});
+ await ok(read('t','projects/p/studentDisplay/s'));
+ await no(read('s','projects/p/studentDisplay/s'));
+ await no(read('other','projects/p/studentDisplay/s'));
+ await no(read('blocked','projects/p/studentDisplay/s'));
+ await no(read('ip','projects/p/studentDisplay/s'));
+ await no(getDocs(collection(db('t'),'projects/p/studentDisplay')));
+ await no(edit('t','projects/p/studentDisplay/s',{displayName:'Changed'}));
+});
+
+const submissionUID='submitter';
+const submissionCV={id:'cv-1',storagePath:'cvs/submitter/cv-1',fileName:'cv.pdf',
+ contentType:'application/pdf',byteCount:100,uploadedBy:submissionUID,uploadedAt:stamp,
+ downloadURL:'https://res.cloudinary.com/hkzrvbvf/raw/upload/v1/cvs/submitter/cv-1.pdf'};
+const submissionSnapshot={displayName:'Test applicant',programme:'Computing',skills:['technology'],cv:submissionCV};
+async function submissionFixture(opportunity='submit-op',listing={}) {
+ await seed({
+  ['users/'+submissionUID]:{id:submissionUID,status:'active',roles:['student'],displayName:'Test applicant'},
+  ['studentProfiles/'+submissionUID]:{id:submissionUID,programme:'Computing',skills:['technology'],cv:submissionCV},
+  ['opportunities/'+opportunity]:{id:opportunity,publisherID:'ip',status:'published',cvRequired:false,...listing}
+ });
+}
+function submissionFields(opportunity='submit-op',patch={}) {
+ const id=submissionUID+'_'+opportunity;
+ return {id,studentID:submissionUID,opportunityID:opportunity,snapshot:submissionSnapshot,
+  motivation:'I would like to apply.',relevantExperience:'',status:'submitted',eligibilityConfirmed:true,
+  consentedAt:serverTimestamp(),submittedAt:serverTimestamp(),
+  createdAt:serverTimestamp(),updatedAt:serverTimestamp(),...patch};
+}
+async function sendApplication({opportunity='submit-op',uid=submissionUID,patch={},eventPatch={},withEvent=true}={}) {
+ const client=db(uid), batch=writeBatch(client), fields=submissionFields(opportunity,patch);
+ const id=submissionUID+'_'+opportunity;
+ batch.set(doc(client,'applications/'+id),fields);
+ if(withEvent) batch.set(doc(client,'applicationEvents/'+id+'_submitted'),{
+  id:id+'_submitted',applicationID:id,actorID:uid,status:'submitted',
+  studentVisibleMessage:'You submitted this application.',createdAt:serverTimestamp(),...eventPatch
+ });
+ return batch.commit();
+}
+test('submission rejects missing CV, consent, invalid content and forged profile snapshots',async()=>{
+ await submissionFixture();
+ for(const patch of [
+  {snapshot:{...submissionSnapshot,cv:null}},
+  {snapshot:{...submissionSnapshot,displayName:'Someone else'}},
+  {snapshot:{...submissionSnapshot,programme:'Other'}},
+  {snapshot:{...submissionSnapshot,skills:['teamwork']}},
+  {snapshot:{...submissionSnapshot,cv:{...submissionCV,id:'different'}}},
+  {snapshot:{...submissionSnapshot,privateField:'extra'}},
+  {eligibilityConfirmed:false},{eligibilityConfirmed:null},
+  {consentedAt:null},{consentedAt:stamp},{submittedAt:stamp},
+  {motivation:'   '},{motivation:Array(251).fill('word').join(' ')},
+  {motivation:'a'.repeat(10001)},{relevantExperience:'a'.repeat(10001)},
+  {studentID:'other'},{id:'arbitrary-id'},{status:'accepted'},
+  {publisherDecision:'offered'}
+ ]) await no(sendApplication({patch}));
+ await no(sendApplication({uid:'other'}));
+ await no(sendApplication({uid:'blocked'}));
+ await no(sendApplication({uid:'ip'}));
+});
+test('submission requires an atomic matching immutable event',async()=>{
+ await submissionFixture('atomic-submit');
+ await no(sendApplication({opportunity:'atomic-submit',withEvent:false}));
+ for(const eventPatch of [{actorID:'other'},{status:'accepted'},{studentVisibleMessage:'Forged message'},{createdAt:stamp}]) {
+  await no(sendApplication({opportunity:'atomic-submit',eventPatch}));
+ }
+ const id=submissionUID+'_atomic-submit';
+ await no(setDoc(doc(db(submissionUID),'applicationEvents/'+id+'_submitted'),{
+  id:id+'_submitted',applicationID:id,actorID:submissionUID,status:'submitted',
+  studentVisibleMessage:'You submitted this application.',createdAt:serverTimestamp()
+ }));
+ await ok(sendApplication({opportunity:'atomic-submit'}));
+ const record=await ok(read(submissionUID,'applications/'+id));
+ assert.equal(record.data().status,'submitted');
+ assert.deepEqual(record.data().snapshot,submissionSnapshot);
+ await no(sendApplication({opportunity:'atomic-submit'}));
+ await no(edit(submissionUID,'applicationEvents/'+id+'_submitted',{studentVisibleMessage:'Changed'}));
+ await no(deleteDoc(doc(db(submissionUID),'applicationEvents/'+id+'_submitted')));
+ await no(edit(submissionUID,'applications/'+id,{snapshot:{...submissionSnapshot,programme:'Changed'}}));
+});
+test('submission enforces current publication and server-side deadline',async()=>{
+ for(const [id,listing] of [
+  ['closed-submit',{status:'closed'}],['draft-submit',{status:'draft'}],
+  ['expired-submit',{applicationDeadline:Timestamp.fromMillis(1)}]
+ ]) {
+  await submissionFixture(id,listing);
+  await no(sendApplication({opportunity:id}));
+ }
+ await submissionFixture('future-submit',{applicationDeadline:Timestamp.fromMillis(Date.now()+3600000)});
+ await ok(sendApplication({opportunity:'future-submit'}));
+});
+test('draft submission preserves identity and creation date and captures current profile CV',async()=>{
+ const opportunity='draft-submit-valid',id=submissionUID+'_'+opportunity;
+ await submissionFixture(opportunity);
+ await seed({['applications/'+id]:{
+  id,studentID:submissionUID,opportunityID:opportunity,motivation:'Draft',
+  relevantExperience:'',status:'draft',createdAt:stamp,updatedAt:stamp
+ }});
+ await no(sendApplication({opportunity})); // Cannot rewrite original createdAt.
+ await ok(sendApplication({opportunity,patch:{createdAt:stamp}}));
+ await ok(read('ip','applications/'+id));
+ await no(read('t','applications/'+id));
+ await no(read('other','applications/'+id));
+ await no(read('ip','studentProfiles/'+submissionUID));
+ const oldSnapshot=(await read(submissionUID,'applications/'+id)).data().snapshot;
+ await seed({['studentProfiles/'+submissionUID]:{
+  id:submissionUID,programme:'New programme',skills:[],cv:null
+ }});
+ assert.deepEqual((await read('ip','applications/'+id)).data().snapshot,oldSnapshot);
+});
+test('submission accepts exactly 250 words and rejects a stale profile snapshot',async()=>{
+ await submissionFixture('word-limit-submit');
+ await ok(sendApplication({opportunity:'word-limit-submit',
+  patch:{motivation:Array(250).fill('word').join('\n')}}));
+ await submissionFixture('stale-submit');
+ await seed({['studentProfiles/'+submissionUID]:{id:submissionUID,programme:'Changed',skills:[],cv:null}});
+ await no(sendApplication({opportunity:'stale-submit'}));
 });

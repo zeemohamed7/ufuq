@@ -53,7 +53,8 @@ struct AppTabs: View {
                             showNotifications: !(authentication.role == .student && title == "Home")) {
             if authentication.role == .supervisor && (title == "Overview" || title == "Students" || title == "Reviews") {
                 content()
-            } else if title == "Home" || title == "Explore" || (title == "Postings" && authentication.role == .industryPartner) {
+            } else if title == "Home" || title == "Explore" ||
+                        ((title == "Postings" || title == "Applicants") && authentication.role == .industryPartner) {
                 content()
             } else if title == "Profile" {
                 if authentication.role == .supervisor {
