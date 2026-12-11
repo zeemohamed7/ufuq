@@ -315,6 +315,20 @@ test('draft submission preserves identity and creation date and captures current
  }});
  assert.deepEqual((await read('ip','applications/'+id)).data().snapshot,oldSnapshot);
 });
+test('submission preserves saved CV timestamp precision instead of a Date round trip',async()=>{
+ const opportunity='precise-cv-submit';
+ await submissionFixture(opportunity);
+ const preciseCV={...submissionCV,uploadedAt:new Timestamp(1700000000,123456789)};
+ await seed({['studentProfiles/'+submissionUID]:{
+  id:submissionUID,programme:'Computing',skills:['technology'],cv:preciseCV
+ }});
+ const roundedCV={...preciseCV,uploadedAt:Timestamp.fromDate(preciseCV.uploadedAt.toDate())};
+ await no(sendApplication({opportunity,patch:{snapshot:{...submissionSnapshot,cv:roundedCV}}}));
+ const saved=(await read(submissionUID,'studentProfiles/'+submissionUID)).data().cv;
+ await ok(sendApplication({opportunity,patch:{snapshot:{...submissionSnapshot,cv:saved}}}));
+ const submitted=(await read(submissionUID,'applications/'+submissionUID+'_'+opportunity)).data();
+ assert.ok(submitted.snapshot.cv.uploadedAt.isEqual(saved.uploadedAt));
+});
 test('submission accepts exactly 250 words and rejects a stale profile snapshot',async()=>{
  await submissionFixture('word-limit-submit');
  await ok(sendApplication({opportunity:'word-limit-submit',
