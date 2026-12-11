@@ -1,9 +1,11 @@
 import SwiftUI
+import FirebaseFirestore
 import UfuqModels
 
 struct HomeView: View {
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.dynamicTypeSize) private var textSize
+    @State private var programme = ""
     @State private var project: Project?
     @State private var activeProjectCount = 0
     @State private var milestones: [Milestone] = []
@@ -15,6 +17,7 @@ struct HomeView: View {
 
     private var timeline: JourneyTimeline { JourneyTimeline(milestones: milestones) }
     private var studentName: String { authentication.account?.displayName ?? "" }
+    private let supportingText = Color(red: 0.76, green: 0.79, blue: 0.86)
     private var initials: String {
         studentName.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
     }
@@ -23,11 +26,10 @@ struct HomeView: View {
         WorkspacePage(title: "") {
             greeting
             currentProject
-            nextStep
+            launchChecklist
             supportCards
             applicationShortcuts
             horizon
-            launchChecklist
             emptyCard("Course plan", symbol: "calendar", message: "No course plan updates")
             NavigationLink { AlertsView() } label: {
                 Label("View all notifications", systemImage: "bell")
@@ -35,8 +37,13 @@ struct HomeView: View {
         }
         .preferredColorScheme(.dark)
         .toolbar(.visible, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { greetingActions }
+                .sharedBackgroundVisibility(.hidden)
+        }
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await load() }
-        .refreshable { await load() }
+        .task(id: authentication.account?.id) { await loadProgramme() }
+        .refreshable { await load(); await loadProgramme() }
         .sheet(item: $selectedMilestone) { milestone in
             if let project {
                 WorkspaceMilestonesPreview(project: project, milestones: [milestone])
@@ -46,173 +53,256 @@ struct HomeView: View {
     }
 
     private var greeting: some View {
-        HStack(spacing: UfuqTheme.contentSpacing) {
-            Group {
-                if initials.isEmpty { Image(systemName: "person") }
-                else { Text(initials).font(.subheadline.weight(.bold)) }
+        greetingText
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 12)
+    }
+
+    private var greetingText: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            let firstName = studentName.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? ""
+            Text(firstName.isEmpty ? "Welcome back" : "Hi, \(firstName)")
+                .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                Text((programme.isEmpty ? "" : programme + " · ") + context.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+                    .font(.subheadline).foregroundStyle(supportingText)
             }
-            .frame(width: 44, height: 44)
-            .background(UfuqTheme.accent.opacity(0.25), in: Circle())
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(studentName.isEmpty ? "Welcome back" : "Hello, \(studentName)")
-                    .font(JourneyAppearance.font(20, weight: .semibold, relativeTo: .title2))
-                    .accessibilityAddTraits(.isHeader)
-                Text("Your student dashboard").font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
         }
-        .padding(16)
-        .background(UfuqTheme.surface.opacity(0.92), in: RoundedRectangle(cornerRadius: 32))
+    }
+
+    private var greetingActions: some View {
+        HStack(spacing: 12) {
+            NavigationLink { AlertsView() } label: {
+                Image(systemName: "bell").font(.title2)
+                    .frame(width: 48, height: 48)
+                    .overlay { Circle().stroke(UfuqTheme.action.opacity(0.3), lineWidth: 1.5) }
+            }.accessibilityLabel("Notifications")
+            NavigationLink { ProfileView() } label: {
+                Group {
+                    if initials.isEmpty { Image(systemName: "person.fill") }
+                    else { Text(initials.uppercased()).font(.headline.bold()) }
+                }
+                .foregroundStyle(.white).frame(width: 48, height: 48)
+                .background(Color(red: 0.40, green: 0.29, blue: 0.78), in: Circle())
+            }.accessibilityLabel("Your profile")
+        }.buttonStyle(.plain)
+    }
+
+    private func loadProgramme() async {
+        programme = ""
+        guard FirebaseBootstrap.status == .ready, authentication.role == .student,
+              let uid = authentication.account?.id else { return }
+        do {
+            let document = try await Firestore.firestore().collection("studentProfiles").document(uid).getDocument(source: .server)
+            guard !Task.isCancelled, authentication.account?.id == uid, authentication.role == .student else { return }
+            programme = (document.data()?["programme"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch {
+            // The greeting/date remains usable when optional programme data cannot load.
+        }
     }
 
     private var currentProject: some View {
-        UfuqCard {
+        VStack(alignment: .leading, spacing: 20) {
             if loading && project == nil {
                 cardHeading("Current project", symbol: "folder")
                 ProgressView("Loading your project…")
             } else if let projectError {
-                cardHeading("Current project", symbol: "folder")
                 errorState("Unable to load your project", message: projectError)
             } else if let project {
-                NavigationLink { ProjectWorkspaceView(project: project) } label: {
-                    VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                        Text("ACTIVE PROJECT").font(.caption.weight(.bold)).foregroundStyle(UfuqTheme.gold)
-                        Text(project.title)
-                            .font(JourneyAppearance.font(23, weight: .semibold, relativeTo: .title2))
-                        ProjectSupervisorsView(project: project)
-                        actionLabel("Open project workspace")
-                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-
-                Divider()
                 if loading {
-                    ProgressView("Loading journey…")
+                    Text(project.title).font(.title2.bold())
+                    ProgressView("Loading your next milestone…")
                 } else if let milestoneError {
+                    Text(project.title).font(.title2.bold())
                     errorState("Unable to load journey", message: milestoneError)
                 } else {
+                    if let current = timeline.current {
+                        milestoneHeading(current)
+                        Text(current.stage.workspaceTitle)
+                            .font(.title.bold()).accessibilityAddTraits(.isHeader)
+                        Text(project.title + milestonePosition(current))
+                            .font(.headline).foregroundStyle(supportingText)
+                    } else {
+                        Text("ACTIVE PROJECT").font(.subheadline.bold()).foregroundStyle(UfuqTheme.gold)
+                        Text(project.title).font(.title.bold())
+                        Text(milestones.isEmpty ? "No milestones assigned yet" :
+                             timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
+                            .font(.subheadline).foregroundStyle(supportingText)
+                    }
                     NavigationLink { JourneyMilestonesView(project: project) } label: {
-                        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                            Text("Journey progress").font(.headline)
-                            if let progress = timeline.progress {
-                                JourneyPlanetarySummary(timeline: timeline)
-                                    .accessibilityHidden(true)
-                                ProgressView(value: progress).tint(UfuqTheme.action)
-                                    .accessibilityLabel("Journey progress")
-                                    .accessibilityValue(progressDescription)
-                                Text(progressDescription).font(.subheadline).foregroundStyle(.secondary)
-                            } else {
-                                Text(milestones.isEmpty ? "No milestones assigned yet" : "No applicable stages")
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }
-                            actionLabel("Open full journey")
+                        VStack(alignment: .leading, spacing: 8) {
+                            JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
+                            HStack {
+                                Text(progressDescription)
+                                Spacer(minLength: 8)
+                                Image(systemName: "arrow.up.right").accessibilityHidden(true)
+                            }.font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.action)
                         }.contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).accessibilityHint("Open full journey")
+                    if let current = timeline.current {
+                        Button { selectedMilestone = current } label: {
+                            Text("View \(current.stage.summaryTitle.lowercased())")
+                                .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                                .padding(.horizontal, 16)
+                                .foregroundStyle(UfuqTheme.onAction)
+                                .background(UfuqTheme.action, in: Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 16) {
+                        workspaceLink(project)
+                        Spacer(minLength: 0)
+                        advisorLabel(project)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        workspaceLink(project)
+                        advisorLabel(project)
+                    }
                 }
                 if activeProjectCount > 1 {
-                    NavigationLink { ProjectsView() } label: {
-                        actionLabel("View all projects")
-                    }.buttonStyle(.plain)
+                    NavigationLink { ProjectsView() } label: { actionLabel("View all projects") }.buttonStyle(.plain)
                 }
             } else {
                 cardHeading("Current project", symbol: "folder")
                 Text("No active project yet").font(.headline)
                 Text("Your project and journey will appear here once you are assigned.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                NavigationLink { ProjectsView() } label: { actionLabel("View projects") }
-                    .buttonStyle(.plain)
+                    .font(.subheadline).foregroundStyle(supportingText)
+                NavigationLink { ProjectsView() } label: { actionLabel("View projects") }.buttonStyle(.plain)
             }
         }
+        .padding(22).frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 24).fill(UfuqTheme.surface)
+                .overlay { RoundedRectangle(cornerRadius: 24).fill(UfuqTheme.action.opacity(0.07)) }
+        }
+        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(UfuqTheme.action.opacity(0.3), lineWidth: 1.5).allowsHitTesting(false) }
     }
 
-    private var nextStep: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            Text("Your next step").font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.gold)
-                .accessibilityAddTraits(.isHeader)
-            if loading {
-                ProgressView("Finding your next step…")
-            } else if projectError != nil || milestoneError != nil {
-                Text("Your next step couldn't be loaded.").font(.headline)
-                Button("Try again") { Task { await load() } }.buttonStyle(WorkspaceActionStyle())
-            } else if let current = timeline.current, project != nil {
-                Text(current.stage.workspaceTitle)
-                    .font(JourneyAppearance.font(20, weight: .semibold, relativeTo: .title3))
-                Text("\(current.stage.workspaceName) · \(current.status.workspaceTitle)")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                if let due = current.dueAt {
-                    Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
-                        .font(.subheadline).foregroundStyle(.secondary)
+    private func milestoneHeading(_ milestone: Milestone) -> some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let heading = milestone.status == .pendingReview ? "IN REVIEW" : "NEXT UP"
+            let due = milestone.dueAt.map { " · DUE " + $0.formatted(.dateTime.day().month(.abbreviated)).uppercased() } ?? ""
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    Text(heading + due)
+                    Spacer(minLength: 0)
+                    Text(deadlineDescription(milestone, now: context.date))
                 }
-                Button { selectedMilestone = current } label: {
-                    Text("View \(current.stage.summaryTitle.lowercased())")
-                }.buttonStyle(UfuqPrimaryButtonStyle())
-            } else {
-                Text(project == nil ? "Your next step starts with a project" :
-                     milestones.isEmpty ? "Your milestones will appear here" :
-                     timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
-                    .font(.headline)
-                Text(project == nil ? "Explore opportunities while you wait for a project assignment." : "No next step to show right now.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(heading + due)
+                    Text(deadlineDescription(milestone, now: context.date))
+                }
+            }.font(.subheadline.bold()).foregroundStyle(UfuqTheme.gold)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(UfuqTheme.spacing)
-        .glassEffect(.regular.tint(UfuqTheme.action.opacity(0.12)), in: .rect(cornerRadius: UfuqTheme.radius))
-        .overlay { RoundedRectangle(cornerRadius: UfuqTheme.radius).strokeBorder(UfuqTheme.border).allowsHitTesting(false) }
     }
 
-    private var dashboardColumns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: UfuqTheme.contentSpacing),
-              count: textSize.isAccessibilitySize ? 1 : 2)
+    private func deadlineDescription(_ milestone: Milestone, now: Date) -> String {
+        guard milestone.status != .pendingReview else { return "Awaiting review" }
+        guard let due = milestone.dueAt else { return "No due date" }
+        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: now),
+                                                   to: Calendar.current.startOfDay(for: due)).day ?? 0
+        if days < 0 { return "\(-days) \(days == -1 ? "day" : "days") overdue" }
+        if days == 0 { return "Due today" }
+        return "\(days) \(days == 1 ? "day" : "days") left"
+    }
+
+    private func milestonePosition(_ milestone: Milestone) -> String {
+        let applicable = timeline.milestones.filter { $0.status != .notApplicable }
+        guard let index = applicable.firstIndex(where: { $0.id == milestone.id }) else { return "" }
+        return " · Milestone \(index + 1) of \(applicable.count)"
+    }
+
+    private func workspaceLink(_ project: Project) -> some View {
+        NavigationLink { ProjectWorkspaceView(project: project) } label: {
+            actionLabel("Open project workspace")
+        }.buttonStyle(.plain)
+    }
+
+    private func advisorLabel(_ project: Project) -> some View {
+        let names = Array(Set(project.supervisorIDs)).sorted().compactMap { project.supervisorDisplayName(for: $0) }
+        let label = names.isEmpty ? (project.supervisorIDs.isEmpty ? "No supervisor assigned" : "Supervisor assigned") : "Supervisor: " + names.joined(separator: ", ")
+        return Text(label).font(.subheadline).foregroundStyle(supportingText)
+    }
+
+    @ViewBuilder private func tilePair<Left: View, Right: View>(
+        @ViewBuilder left: () -> Left, @ViewBuilder right: () -> Right
+    ) -> some View {
+        if textSize.isAccessibilitySize {
+            VStack(spacing: UfuqTheme.contentSpacing) { left(); right() }
+        } else {
+            HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) { left(); right() }
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func dashboardTile<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) { content() }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(16)
+            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
+            .overlay { RoundedRectangle(cornerRadius: UfuqTheme.radius).stroke(UfuqTheme.border).allowsHitTesting(false) }
     }
 
     private var supportCards: some View {
-        LazyVGrid(columns: dashboardColumns, alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            UfuqCard {
+        tilePair {
+            dashboardTile {
                 dashboardIcon("video", tint: .cyan)
-                Text("Supervision call").font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.gold)
+                Text("Meetings").font(.subheadline.weight(.semibold)).foregroundStyle(.cyan)
                 if let project { ProjectSupervisorsView(project: project) }
-                Text("No meeting scheduled").font(.headline)
-                Text("Your next supervision call will appear here.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+
+                Spacer(minLength: 0)
                 NavigationLink { MeetingsView() } label: {
-                    Label("View meetings", systemImage: "calendar")
-                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    actionLabel("View meetings").frame(minHeight: 44)
                 }.buttonStyle(.plain)
             }
-            UfuqCard {
+        } right: {
+            dashboardTile {
                 dashboardIcon("bubble.left", tint: UfuqTheme.gold)
-                Text("New feedback").font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.gold)
+                Text("Feedback").font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.gold)
                 Text("No new feedback").font(.headline)
-                Text("Feedback and review notes will appear here.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+
+                Spacer(minLength: 0)
                 NavigationLink { AlertsView() } label: {
-                    Label("View notifications", systemImage: "envelope")
-                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    actionLabel("View feedback").frame(minHeight: 44)
                 }.buttonStyle(.plain)
             }
         }
     }
 
     private var applicationShortcuts: some View {
-        LazyVGrid(columns: dashboardColumns, alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            NavigationLink { ApplicationsView() } label: {
-                shortcutCard("Applications", subtitle: "View applications", symbol: "doc.text", tint: UfuqTheme.action)
-            }.buttonStyle(.plain)
-            NavigationLink { SavedView() } label: {
-                shortcutCard("Saved tracks", subtitle: "View saved tracks", symbol: "bookmark", tint: UfuqTheme.gold)
-            }.buttonStyle(.plain)
+        VStack(spacing: 10) {
+            NavigationLink {
+                ApplicationsView()
+            } label: {
+                shortcutCard(
+                    "Applications",
+                    subtitle: "View",
+                    symbol: "doc.text",
+                    tint: UfuqTheme.action
+                )
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                SavedView()
+            } label: {
+                shortcutCard(
+                    "Saved tracks",
+                    subtitle: "View",
+                    symbol: "bookmark",
+                    tint: UfuqTheme.action
+                )
+            }
+            .buttonStyle(.plain)
         }
     }
-
     private var horizon: some View {
         UfuqCard {
             NavigationLink { AchievementsView() } label: {
                 VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                     Label("Horizon competencies", systemImage: "sparkles")
                         .font(.title3.weight(.semibold))
-                    Text("Validated skills · Your growing constellation")
-                        .font(.subheadline).foregroundStyle(.secondary)
                     Text("No validated skills to show yet")
                         .font(.subheadline.weight(.medium)).foregroundStyle(UfuqTheme.action)
                 }
@@ -222,9 +312,9 @@ struct HomeView: View {
             NavigationLink { DiscoveryView() } label: {
                 VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                     Text("Explore your next opportunity")
-                        .font(.caption.weight(.bold)).foregroundStyle(UfuqTheme.action)
+                        .font(.subheadline.weight(.bold)).foregroundStyle(UfuqTheme.action)
                     Text("No recommendations yet").font(.headline)
-                    Text("Browse opportunities").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Browse opportunities").font(.subheadline).foregroundStyle(supportingText)
                     Image(systemName: "arrow.up.right").accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -236,17 +326,14 @@ struct HomeView: View {
     }
 
     private var launchChecklist: some View {
-        NavigationLink { ProfileView() } label: {
-            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                Text("Launch checklist").font(.title3.weight(.semibold))
-                actionLabel("Review your profile before your next application")
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(UfuqTheme.spacing)
-            .glassEffect(.regular.tint(UfuqTheme.surface.opacity(0.92)).interactive(),
-                         in: .rect(cornerRadius: UfuqTheme.radius))
-            .overlay { RoundedRectangle(cornerRadius: UfuqTheme.radius).strokeBorder(UfuqTheme.border).allowsHitTesting(false) }
-        }.buttonStyle(.plain)
+        UfuqCard {
+            Label("Launch checklist", systemImage: "checklist").font(.title3.weight(.semibold))
+            Text("Review your profile before your next application.")
+                .font(.subheadline).foregroundStyle(supportingText)
+            NavigationLink { ProfileView() } label: {
+                Text("Review my profile")
+            }.buttonStyle(UfuqPrimaryButtonStyle())
+        }
     }
 
     private func dashboardIcon(_ symbol: String, tint: Color) -> some View {
@@ -256,27 +343,54 @@ struct HomeView: View {
             .accessibilityHidden(true)
     }
 
-    private func shortcutCard(_ title: String, subtitle: String, symbol: String, tint: Color) -> some View {
-        UfuqCard {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: UfuqTheme.contentSpacing) {
-                    dashboardIcon(symbol, tint: tint)
-                    shortcutText(title, subtitle: subtitle)
-                }
-                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                    dashboardIcon(symbol, tint: tint)
-                    shortcutText(title, subtitle: subtitle)
-                }
-            }.frame(minHeight: 60)
+    private func shortcutCard(
+        _ title: String,
+        subtitle: String,
+        symbol: String,
+        tint: Color
+    ) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 44, height: 44)
+                .background(
+                    tint.opacity(0.12),
+                    in: RoundedRectangle(cornerRadius: 12)
+                )
+                .accessibilityHidden(true)
+
+            Text(title)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.primary)
+
+            Spacer(minLength: 8)
+
+            Text(subtitle)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(supportingText)
+                .multilineTextAlignment(.trailing)
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(supportingText)
+                .accessibilityHidden(true)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 72)
+        .background(
+            UfuqTheme.surface,
+            in: RoundedRectangle(cornerRadius: 22)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 22)
+                .strokeBorder(UfuqTheme.border, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 22))
     }
 
-    private func shortcutText(_ title: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(subtitle).font(.subheadline.weight(.semibold))
-        }
-    }
 
     private var progressDescription: String {
         "\(timeline.approvedCount) of \(timeline.applicableCount) milestones approved"
@@ -295,7 +409,7 @@ struct HomeView: View {
     private func emptyCard(_ title: String, symbol: String, message: String) -> some View {
         UfuqCard {
             cardHeading(title, symbol: symbol)
-            Text(message).font(.subheadline).foregroundStyle(.secondary)
+            Text(message).font(.subheadline).foregroundStyle(supportingText)
         }.frame(maxHeight: .infinity, alignment: .top)
     }
 
@@ -311,7 +425,7 @@ struct HomeView: View {
     private func errorState(_ title: String, message: String) -> some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
             Text(title).font(.headline)
-            Text(message).font(.subheadline).foregroundStyle(.secondary)
+            Text(message).font(.subheadline).foregroundStyle(supportingText)
             Button("Try again") { Task { await load() } }.buttonStyle(WorkspaceActionStyle())
         }
     }

@@ -7,11 +7,12 @@ extension EnvironmentValues {
 /// Shared workspace header; the same tab-selection action is available to pushed destinations.
 struct WorkspaceNavigation<Content: View>: View {
     var onHome: () -> Void
+    var showNotifications = true
     @ViewBuilder var content: Content
 
     var body: some View {
         NavigationStack {
-            content.toolbar { WorkspaceToolbar(onHome: onHome) }
+            content.toolbar { WorkspaceToolbar(onHome: onHome, showNotifications: showNotifications) }
         }
         .environment(\.workspaceHomeAction, onHome)
     }
@@ -19,6 +20,7 @@ struct WorkspaceNavigation<Content: View>: View {
 
 struct WorkspaceToolbar: ToolbarContent {
     var onHome: () -> Void
+    var showNotifications = true
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
@@ -34,9 +36,10 @@ struct WorkspaceToolbar: ToolbarContent {
             .accessibilityLabel("Ufuq, Home")
         }
         .sharedBackgroundVisibility(.hidden)
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            NotificationBellLink()
-
+        if showNotifications {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                NotificationBellLink()
+            }
         }
     }
 }
