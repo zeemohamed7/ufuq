@@ -18,7 +18,7 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 | opportunities | Published listings; own listings | Authorized publisher draft create/edit/delete only |
 | applications | Owner; opportunity publisher after submission | Student draft create/edit/delete and validated submission; owner withdrawal with an atomic event; owned-listing publisher review/shortlist/offer/reject with matching atomic event and notification |
 | applicationEvents | Application owner/publisher | Atomic matching submission, withdrawal or publisher decision event only |
-| applicationReviews | Opportunity publisher only, never student | None |
+| applicationReviews | Note author with industryPartner role and current listing ownership only | Author create/edit note text only; immutable identity/createdAt; server updatedAt; no delete |
 | projects | Assigned students, supervisors, partners, coordinators; cohort-scoped coordinators | None |
 | projectMemberships, milestones, progressSubmissions | Own student records in assigned project; assigned staff | None |
 | submissionReviews | Same access as referenced submission | None |

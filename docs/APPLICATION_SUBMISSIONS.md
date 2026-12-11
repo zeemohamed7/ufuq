@@ -97,3 +97,27 @@ filter includes Shortlisted. The shortlist permissions were deployed to
 `ufuq-afa76` on 12 December 2026, with all 60 rules tests passing. Existing live
 permissions were preserved; unrelated cover-image changes were not deployed.
 Clients must support the new status before reading shortlisted applications.
+
+## Private reviewer notes
+
+The review screen saves an editable private note in `applicationReviews`, separate
+from student-readable application snapshots, events and notifications. Only the
+industry partner author with current listing ownership can read or write it.
+Student applicants, unrelated partners and staff roles alone cannot read it.
+Draft/self applications and draft listings are excluded; closed listings and
+application history remain supported. Changing ownership or revoking the author's
+role immediately denies subsequent access. No student notification is sent.
+
+New note IDs are `{applicationID}_{reviewerID}`. Text is limited to 5,000 characters
+and can be cleared; deletion and identity/creation-date changes are denied. Saves
+use server updatedAt timestamps and acknowledge success only after the server
+responds. Existing-note transactions detect competing edits. A single legacy note
+with the same author/application can be updated while retaining its original ID
+and createdAt. Duplicate legacy notes require reconciliation; records lacking a
+reviewerID require a trusted author backfill and are not exposed by the new rules.
+
+Private-note rules were deployed to `ufuq-afa76` on 12 December 2026 and verified
+against the active release. All 77 combined rules tests passed, including the live
+onboarding/edit tests. Existing live permissions were
+preserved. Future scoped deployments must continue preserving the IP-onboarding
+and pending-registration editing rules, now merged from main into this branch.

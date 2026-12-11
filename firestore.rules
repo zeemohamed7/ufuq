@@ -421,7 +421,24 @@ service cloud.firestore {
       allow read: if active() && applicationReader(get(/databases/$(database)/documents/applications/$(resource.data.applicationID)).data);
     }
     match /applicationReviews/{id} {
-      allow read: if active() && publisher(get(/databases/$(database)/documents/applications/$(resource.data.applicationID)).data.opportunityID);
+      function noteOwner(d) {
+        let application = get(/databases/$(database)/documents/applications/$(d.applicationID)).data;
+        let listing = get(/databases/$(database)/documents/opportunities/$(application.opportunityID)).data;
+        return role('industryPartner') && d.reviewerID == request.auth.uid &&
+          application.studentID != request.auth.uid && application.status != 'draft' &&
+          listing.publisherID == request.auth.uid && listing.status in ['published','closed'];
+      }
+      function validNote(d) {
+        return d.keys().hasOnly(['id','applicationID','reviewerID','internalNote','createdAt','updatedAt']) &&
+          d.id == id && d.internalNote is string && d.internalNote.size() <= 5000 &&
+          d.createdAt is timestamp && d.updatedAt == request.time;
+      }
+      allow read: if noteOwner(resource.data);
+      allow create: if noteOwner(request.resource.data) && validNote(request.resource.data) &&
+        id == request.resource.data.applicationID + '_' + request.auth.uid &&
+        request.resource.data.createdAt == request.time;
+      allow update: if noteOwner(resource.data) && validNote(request.resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['internalNote','updatedAt']);
     }
     match /projects/{id} {
       allow read: if projectReader(resource.data);
