@@ -91,7 +91,7 @@ struct MyApplicationsView: View {
     }
 }
 
-private struct ApplicationStatusView: View {
+struct ApplicationStatusView: View {
     @Bindable var store: LiveApplications
     let applicationID: String
     @State private var cvPreview: CVPreviewSource?
@@ -211,5 +211,42 @@ private struct WithdrawApplicationButton: View {
         } message: {
             Text(errorMessage ?? "")
         }
+    }
+}
+
+
+/// Notification links resolve the current owner's application from Firestore.
+struct StudentApplicationStatusDestination: View {
+    @State private var store: LiveApplications
+    @State private var loaded = false
+    let applicationID: String
+
+    init(account: UserAccount, applicationID: String) {
+        _store = State(initialValue: LiveApplications(account: account))
+        self.applicationID = applicationID
+    }
+
+    var body: some View {
+        Group {
+            if loaded {
+                ApplicationStatusView(store: store, applicationID: applicationID)
+            } else if let error = store.error {
+                ContentUnavailableView {
+                    Label("Unable to load application", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Retry") { Task { await load() } }
+                }
+            } else {
+                ProgressView("Loading application…")
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        await store.load()
+        loaded = store.error == nil
     }
 }

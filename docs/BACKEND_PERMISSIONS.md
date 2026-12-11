@@ -12,20 +12,20 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 | studentProfiles | Owner; coordinator with trusted cohort grant | Owner student create; editable fields only afterward; no delete |
 | coordinatorAccess | Own coordinator grant | None |
 | opportunities | Published listings; own listings | Authorized publisher draft create/edit/delete only |
-| applications | Owner; opportunity publisher after submission | Student draft create/edit/delete; owner withdrawal with an atomic event only |
-| applicationEvents | Application owner/publisher | Atomic owner withdrawal event only |
+| applications | Owner; opportunity publisher after submission | Student draft create/edit/delete and validated submission; owner withdrawal with an atomic event; owned-listing publisher review/offer/reject with matching atomic event and notification |
+| applicationEvents | Application owner/publisher | Atomic matching submission, withdrawal or publisher decision event only |
 | applicationReviews | Opportunity publisher only, never student | None |
 | projects | Assigned students, supervisors, partners, coordinators; cohort-scoped coordinators | None |
 | projectMemberships, milestones, progressSubmissions | Own student records in assigned project; assigned staff | None |
 | submissionReviews | Same access as referenced submission | None |
 | journeyTemplates | Published templates | None |
 | users/{uid}/savedOpportunities | Owner | Owner student create/delete |
-| users/{uid}/notifications | Owner | readAt only |
+| users/{uid}/notifications | Owner | Matching atomic publisher-decision notification create; recipient readAt only |
 | users/{uid}/recommendations | Owner | dismissedAt only |
 | users/{uid}/achievements | Owner | None |
 | Any unmodelled collection | Denied | Denied |
 
-Acceptance/capacity, project and milestone provisioning, opportunity publication validation, submission/review transactions, awards and notifications require authenticated trusted backend actions. Admin SDK bypasses rules: those actions must independently validate roles, assignment, allowed transitions, consent, uniqueness and capacity. Do not solve a denied transition by granting generic client writes.
+Acceptance/capacity, project and milestone provisioning, opportunity publication validation, milestone submission/review transactions, awards and other notifications require authenticated trusted backend actions. Application submission and publisher decisions use narrowly validated Firestore transactions; publisher decisions must atomically include the immutable event and fixed-content student notification. Admin SDK bypasses rules: those actions must independently validate roles, assignment, allowed transitions, consent, uniqueness and capacity. Do not solve a denied transition by granting generic client writes.
 
 ## Sara: profile saves
 

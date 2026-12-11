@@ -50,7 +50,7 @@ Use Firebase Authentication for identity and Firestore for app records. Enforce 
 
 Students can edit their own profile and drafts and view their own applications/project records. Verified publishers manage their own opportunities and review applications to those listings. Supervisors and partners access only assigned projects. Coordinators access only their assigned cohorts; this scope must be represented in trusted claims or a protected access collection before deployment.
 
-Keep applicationReviews separate: a student-readable document must never contain private reviewer notes. A publisher reads the submitted snapshot, not arbitrary student profiles. Protect role changes, offer acceptance/capacity, review approvals, template publishing and achievement awards. Notifications are created by trusted event handling; recipients update readAt only. No rules are deployed by this package.
+Keep applicationReviews separate: a student-readable document must never contain private reviewer notes. A publisher reads the submitted snapshot, not arbitrary student profiles. Protect role changes, offer acceptance/capacity, review approvals, template publishing and achievement awards. Publisher status changes atomically create a fixed-content notification and immutable application event, validated by Firestore rules. Allowed publisher transitions are submitted → reviewing and submitted/reviewing → offered/rejected; the actor must own a published/closed listing and cannot be the applicant. Other notification creation remains trusted-backend work; recipients update readAt only. No rules are deployed by this package.
 
 ## Cloudinary and documents
 

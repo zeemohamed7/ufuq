@@ -10,7 +10,7 @@ Bahrain Polytechnic opportunity and CLP app. This foundation includes a SwiftUI 
 
 For a physical device, select your own development team in Signing & Capabilities and use a unique bundle identifier if required. No team or provisioning profile is committed.
 
-Signed-in students can browse published placements, save and resume application drafts, and review their profile/CV selection. My applications groups records into Active, Drafts and History with dates, status details and owner withdrawal before acceptance. Other unfinished features show explicit placeholders. Demo entry and sample records have been removed.
+Signed-in students can browse published placements, save and resume application drafts, and review their profile/CV selection. My applications groups records into Active, Drafts and History with dates, status details and owner withdrawal before acceptance. Industry partners can filter received applications, inspect the submitted CV, mark applications under review and offer or reject applicants. Students receive in-app notifications with application-status links. Publisher decisions require deployment of the matching Firestore rules. Other unfinished features show explicit placeholders. Demo entry and sample records have been removed.
 
 ## Project structure
 

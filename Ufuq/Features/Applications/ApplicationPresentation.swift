@@ -1,3 +1,4 @@
+import SwiftUI
 import UfuqModels
 
 extension ApplicationStatus {
@@ -61,6 +62,45 @@ extension ApplicationStatus {
         case .rejected: "You were not selected for this opportunity."
         case .declined: "You declined this offer."
         case .withdrawn: "You withdrew this application and are no longer being considered."
+        }
+    }
+}
+
+extension PublisherApplicationAction {
+    var title: String {
+        switch self {
+        case .startReview: "Mark under review"
+        case .offer: "Offer placement"
+        case .reject: "Reject application"
+        }
+    }
+
+    var successTitle: String {
+        switch self {
+        case .startReview: "Application under review"
+        case .offer: "Offer sent"
+        case .reject: "Application rejected"
+        }
+    }
+}
+
+extension ApplicationStatus {
+    var indicatorColor: Color {
+        switch self {
+        case .draft, .declined, .withdrawn: .secondary
+        case .submitted: .blue
+        case .reviewing: .orange
+        case .offered, .accepted: .green
+        case .rejected: UfuqTheme.destructive
+        }
+    }
+
+    var publisherTitle: String {
+        switch self {
+        case .offered: "Offer sent"
+        case .rejected: "Rejected"
+        case .accepted: "Offer accepted"
+        default: applicationTitle
         }
     }
 }
