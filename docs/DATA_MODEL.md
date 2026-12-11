@@ -98,3 +98,64 @@ progress unavailable; other projects remain usable. A submission failure retains
 milestone states while warning that submission details are missing. Missing names
 preserve the assignment. Displayed progress/action totals are explicitly marked
 potentially incomplete when any ancillary read fails.
+
+## Publisher opportunity management
+
+Manage opportunities queries `opportunities` with `publisherID == authenticated UID`;
+it includes that owner's draft, published and closed records. Industry partners use
+Postings; supervisors use the existing Overview → Manage opportunities shortcut.
+There is no opportunity `type`. Students retain the existing published-only query.
+
+Draft creation, editing and deletion use the existing owner/active-publisher rules.
+Incomplete drafts may omit dates and capacity. The editor never supplies ownership,
+status or timestamp fields; the service sets the authenticated publisher ID and
+server timestamps. Draft edits use a transaction to reject a changed/published draft.
+Published and closed listings are read-only. Closing preserves existing applications.
+
+Opportunity posting works on Firebase Spark without Cloud Functions. The app uses
+Firestore transactions for draft → published and published → closed. Rules enforce
+active publisher role, ownership, document identity, server timestamps and changes
+limited to status/updatedAt. Publication requires non-whitespace text within schema
+limits, positive integer capacity, valid arrangement/skills/CV flag, future deadline
+strictly before start, and end after start. Existing supervisor assignments must
+reference an active supervisor. Published and closed content cannot be edited.
+Closed → published/draft is denied; Reopen remains disabled because rules cannot
+count accepted applications safely. Duplicate starts a separate draft with no copied
+applications. Existing unrelated functions are unchanged.
+
+Deploy the rules and application query index before live use (no Blaze upgrade):
+
+```sh
+./Tests/FirebaseRules/node_modules/.bin/firebase deploy --project ufuq-afa76 --only firestore:rules,firestore:indexes
+```
+
+The revised native posting form retains the existing schema (no type, free-text
+skills, responsibilities, supervision or deliverable fields). Its three completion
+segments correspond to opportunity, location/commitment and participation fields.
+Skill chips select existing SkillCluster values. Date-only controls store full
+Firestore timestamps at local start of day, including the year; duration is a
+calendar-day difference divided by seven, calculated only in the UI. Equal deadline
+and start dates are rejected for publishing. Incomplete/invalid-date drafts may
+still autosave; publishing enforces the full validation policy.
+
+Draft edits debounce for 1.2 seconds and serialize writes; Saved is shown only after
+server readback. Lost responses are reconciled against the exact attempted contents,
+and changed drafts are rejected rather than overwritten. Close, tab and Home actions
+warn about unsaved work. iOS process termination cannot present an exit prompt.
+
+Publisher cards derive tab counts from owned listings and application totals from
+`applications` filtered by opportunityID and status != draft. New means submitted
+(awaiting review), not unread notifications. A failed applicant read does not hide
+listings or imply zero applications. Review applicants opens submitted snapshots
+read-only; review decisions remain outside this feature. The applications
+opportunityID/status composite index must be deployed for these queries.
+
+Duplicate copies editable fields into a new owned draft, without application records or supervisor assignments. The public cover image reference is retained. Reopen is visibly disabled with guidance to
+duplicate instead. Company tiles use organization-name initials because no company-logo
+field exists; coverImage is not a company logo.
+
+
+Opportunity covers now use the existing optional coverImage metadata. Draft owners
+may attach only validated public JPEG assets in the configured Cloudinary cover
+folder; published/closed images remain immutable. See [Opportunity images](OPPORTUNITY_IMAGES.md)
+for the Spark-compatible public preset, limitations and deployment instructions.
