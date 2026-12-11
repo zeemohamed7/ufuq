@@ -24,7 +24,7 @@ before(async()=>{
   'milestones/m':{projectID:'p',studentID:'s',status:'inProgress'},'milestones/other':{projectID:'p',studentID:'other',status:'approved'},
   'opportunities/pub':{publisherID:'ip',status:'published'},'opportunities/draft':{publisherID:'ip',status:'draft'},
   'applications/a':{studentID:'s',opportunityID:'pub',status:'submitted'},'applications/draft':{studentID:'s',opportunityID:'pub',status:'draft'},
-  'applicationReviews/r':{applicationID:'a'},'applicationEvents/e':{applicationID:'a'},
+  'applicationReviews/r':{id:'r',applicationID:'a',reviewerID:'ip',internalNote:'Private',createdAt:stamp},'applicationEvents/e':{applicationID:'a'},
   'progressSubmissions/sub':{projectID:'p',studentID:'s'},'submissionReviews/r':{submissionID:'sub'},
   'journeyTemplates/public':{publishedAt:stamp},'journeyTemplates/draft':{publishedAt:null},
   'users/s/notifications/n':{title:'Notice',readAt:null},'users/s/recommendations/r':{dismissedAt:null},'users/s/achievements/a':{studentID:'s'}

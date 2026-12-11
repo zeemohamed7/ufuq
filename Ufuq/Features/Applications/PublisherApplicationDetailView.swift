@@ -57,6 +57,8 @@ struct PublisherApplicationDetailView: View {
                 if application.studentID == store.account.id {
                     Text("You cannot review your own application.").font(.subheadline).foregroundStyle(.secondary)
                 } else if let listing, listing.status != .draft {
+                    PrivateApplicationNoteView(applicationID: applicationID, reviewerID: store.account.id)
+                        .id(applicationID + ":" + store.account.id)
                     decisionActions(application)
                 }
                 if application.status == .offered {
