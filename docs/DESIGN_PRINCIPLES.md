@@ -56,6 +56,7 @@ Derived from videos V1, V3 and V6; the examples below are Ufuq implementation gu
 - Group related information with spacing before adding containers. Remove nested cards, filler badges, redundant labels and flourishes that do not explain state or support a task. Keep badges that communicate meaningful status.
 - Use the shared spacing system consistently. Larger gaps separate sections; smaller gaps connect labels, values and actions. Extend shared tokens deliberately instead of introducing arbitrary per-screen values.
 - Write concrete headings and actions: “Review 3 applications” conveys more than “Unlock your potential”. Do not invent counts or show demo content as live records.
+- Keep routine screens concise. Do not add explanatory paragraphs about snapshots, storage or implementation details unless they help the user make a decision.
 - Emphasize the primary action without making every action equally prominent. Secondary and destructive actions need distinct, consistent treatment.
 - Avoid arbitrary italic words and monospace decoration. Keep native semantic typography; use monospaced digits for changing counts or numeric columns when alignment helps.
 - Wrap headings at sensible phrase boundaries without fixed line breaks that break localization or larger text. Check optical alignment of icons and labels, not only their bounding boxes.
@@ -83,6 +84,7 @@ Derived from V4 and V5. Values are starting points, not mandatory settings for e
 - Prefer animation of visual transforms over unnecessary repeated layout work. Scope SwiftUI animations to the changing value; profile complex transitions rather than assuming CSS performance claims apply directly.
 - Use native scroll and gesture physics. Custom draggable elements should preserve velocity, use appropriate springs and provide resistance at limits. Do not add a second rubber-band effect over native scrolling.
 - Keep frequent interactions fast and restrained. The reel suggests sub-300 ms UI motion and acknowledgement within 400 ms; treat these as heuristics, not guarantees or artificial delays. Show pending state promptly while real work continues, and show success only after confirmation.
+- For pending actions, update the pressed button's label in place and disable duplicate actions. Do not insert a standalone spinner and “Saving…” text row above the buttons; the user rejected that loading presentation.
 - Do not trigger a cascade of unrelated animations on theme changes. Icon swaps may use a brief transition; blur is optional and must not obscure essential state.
 - Errors need readable text and a recovery path. Colour or a shake alone is insufficient. Any shake is optional, brief and disabled with Reduce Motion; never reveal sensitive account details in authentication errors.
 - Respect `accessibilityReduceMotion`: remove unnecessary scaling, bouncing, shaking and travel, using immediate state changes or restrained fades. Keep VoiceOver labels and announcements meaningful. Check large text and adequate touch targets independently of visual icon size.
@@ -94,6 +96,7 @@ Derived from V4 and V5. Values are starting points, not mandatory settings for e
 - Design loading, empty, failure and success alongside the populated screen. Explain what happened and the available next action; distinguish “no applications yet” from a failed fetch.
 - Use grouping and progressive disclosure to reduce decision burden. The UX laws named in V5 are design heuristics, not universal numerical limits; do not impose a seven-item rule or treat accepting invalid data as good usability.
 - Prefer familiar platform navigation and controls. Make small visible controls comfortably tappable without overlapping other targets. Keep accessible names and focus order consistent with the visual hierarchy.
+- Use a standard alert for action confirmations. Do not use anchored confirmation popovers or `confirmationDialog` action sheets; the user rejected that presentation.
 - Web advice about `100dvh`, favicons, domains and 404 pages is conditional. In this native app, inspect safe areas, keyboard avoidance, device sizes, app identity and unavailable-content recovery instead of adding CSS or a domain requirement.
 - Keep this guide and shared theme aligned as approved design decisions change. A generated screen still needs a human-readable brief and visual review.
 

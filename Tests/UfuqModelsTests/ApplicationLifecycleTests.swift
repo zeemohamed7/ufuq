@@ -3,7 +3,7 @@ import UfuqModels
 
 @Test func applicationSectionsCoverTheEntireLifecycle() {
     #expect(ApplicationStatus.draft.section == .drafts)
-    for status in [ApplicationStatus.submitted, .reviewing, .offered] {
+    for status in [ApplicationStatus.submitted, .reviewing, .shortlisted, .offered] {
         #expect(status.section == .active)
         #expect(status.canWithdraw)
     }

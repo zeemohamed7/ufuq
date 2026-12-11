@@ -11,7 +11,7 @@ struct OpportunityApplicantsView: View {
     var body: some View {
         WorkspacePage(title: "Review applicants") {
             Text(listing.title).font(.title2.bold())
-            Text("New applications have not entered review yet.").font(.subheadline)
+
             if loading { ProgressView("Loading applicants…") }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")

@@ -8,24 +8,25 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 
 | Collection | Reads | Client writes |
 | --- | --- | --- |
-| users | Own account only | Own displayName and server updatedAt only |
-| studentProfiles | Owner; coordinator with trusted cohort grant | Owner student create; editable fields only afterward; no delete |
+| users | Own account; application-linked industry partner get only | Own displayName and server updatedAt only |
+| studentProfiles | Owner; coordinator with trusted cohort grant; application-linked industry partner get only | Owner student create; editable fields only afterward; no delete |
+| publisherApplicantAccess/{partnerID}/students | Active owning partner get only | Partner writes an application reference validated against its current ownership, student, status and consent |
 | coordinatorAccess | Own coordinator grant | None |
 | opportunities | Published listings; own listings | Authorized publisher draft create/edit/delete only |
-| applications | Owner; opportunity publisher after submission | Student draft create/edit/delete; owner withdrawal with an atomic event only |
-| applicationEvents | Application owner/publisher | Atomic owner withdrawal event only |
+| applications | Owner; opportunity publisher after submission | Student draft create/edit/delete and validated submission; owner withdrawal with an atomic event; owned-listing publisher review/shortlist/offer/reject with matching atomic event and notification |
+| applicationEvents | Application owner/publisher | Atomic matching submission, withdrawal or publisher decision event only |
 | applicationReviews | Opportunity publisher only, never student | None |
 | projects | Assigned students, supervisors, partners, coordinators; cohort-scoped coordinators | None |
 | projectMemberships, milestones, progressSubmissions | Own student records in assigned project; assigned staff | None |
 | submissionReviews | Same access as referenced submission | None |
 | journeyTemplates | Published templates | None |
 | users/{uid}/savedOpportunities | Owner | Owner student create/delete |
-| users/{uid}/notifications | Owner | readAt only |
+| users/{uid}/notifications | Owner | Matching atomic publisher-decision notification create; recipient readAt only |
 | users/{uid}/recommendations | Owner | dismissedAt only |
 | users/{uid}/achievements | Owner | None |
 | Any unmodelled collection | Denied | Denied |
 
-Acceptance/capacity, project and milestone provisioning, opportunity publication validation, submission/review transactions, awards and notifications require authenticated trusted backend actions. Admin SDK bypasses rules: those actions must independently validate roles, assignment, allowed transitions, consent, uniqueness and capacity. Do not solve a denied transition by granting generic client writes.
+Acceptance/capacity, project and milestone provisioning, opportunity publication validation, milestone submission/review transactions, awards and other notifications require authenticated trusted backend actions. Application submission and publisher decisions use narrowly validated Firestore transactions; publisher decisions must atomically include the immutable event and fixed-content student notification. Admin SDK bypasses rules: those actions must independently validate roles, assignment, allowed transitions, consent, uniqueness and capacity. Do not solve a denied transition by granting generic client writes.
 
 ## Sara: profile saves
 
@@ -59,7 +60,7 @@ Rules are not filters: callers must constrain their queries.
 - Projects: `whereField(<role participant array>, arrayContains: uid)`; coordinator cohort lists: `whereField("cohortID", isEqualTo: assignedCohort)`.
 - Student milestones/submissions/memberships: projectID == selected project AND studentID == uid. Assigned staff: projectID == assigned project. Do not load another student's milestones as a student.
 - Discovery: status == published. Publisher dashboard: publisherID == uid.
-- Applications: studentID == uid; publisher: opportunityID == own opportunity AND status in submitted/reviewing/offered/accepted/rejected/declined/withdrawn.
+- Applications: studentID == uid; publisher: opportunityID == own opportunity AND status in submitted/reviewing/shortlisted/offered/accepted/rejected/declined/withdrawn.
 - Profile: direct document get by UID; coordinators filter cohortID to one granted cohort.
 - Events/reviews: query by the authorized applicationID/submissionID. Journey templates: query publishedAt != null.
 - Own saved/notifications/recommendations/achievements: query the user-scoped subcollection.
@@ -110,3 +111,26 @@ event, current snapshot, CV, eligibility declaration, consent and server deadlin
 The submission rules were deployed and verified on 8 December 2026 after all
 32 candidate permission tests passed. The publisher inbox index was created separately and verified READY. Existing staff decisions and other protected transitions remain closed
 to clients. Publisher Applicants displays only non-draft snapshots for owned listings.
+
+## Current applicant profiles
+
+Industry partners may get the current `studentProfiles/{studentID}` and
+`users/{studentID}` documents only through a validated
+`publisherApplicantAccess/{partnerID}/students/{studentID}` application reference.
+The reference cannot grant authority itself: every read revalidates the partner's
+active role, listing ownership, submitted consent, and a non-draft/non-withdrawn
+application. Unrelated profiles, collection lists and partner profile/account
+writes remain denied. Ownership changes, withdrawal or removing consent revoke
+access even if the reference remains. Published and closed listings are supported.
+
+Firestore reads expose whole documents, not selected fields. Linked partners can
+therefore read the account/profile fields, including academic identity fields,
+although the UI displays only name, programme, introduction, interests, skills,
+development goal, contact email and current CV. This is applicant-scoped access,
+not a public profile directory. Application snapshots and their submitted CVs
+remain immutable and independent of subsequent profile edits.
+
+The applicant profile permissions were deployed to `ufuq-afa76` on 11 December
+2026 as an addition to the existing live rules. Opportunity cover-image rules
+merged from main were not included in that deployment. The combined local suite
+passed 59 rules tests, including five applicant-profile access and revocation tests.

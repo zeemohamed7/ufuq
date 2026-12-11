@@ -39,6 +39,7 @@ struct WorkspacePage<Content: View>: View {
 
 struct WorkspaceActionStyle: ButtonStyle {
     var primary = false
+    var pill = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -51,8 +52,8 @@ struct WorkspaceActionStyle: ButtonStyle {
             .padding(.horizontal, 16).padding(.vertical, 14)
             .frame(maxWidth: .infinity, minHeight: 52)
             .foregroundStyle(primary ? (scheme == .dark ? UfuqTheme.background : UfuqTheme.surface) : UfuqTheme.ink)
-            .background(fill, in: RoundedRectangle(cornerRadius: primary ? 32 : 12))
-            .overlay { RoundedRectangle(cornerRadius: primary ? 32 : 12).strokeBorder(UfuqTheme.border) }
+            .background(fill, in: RoundedRectangle(cornerRadius: primary || pill ? 32 : UfuqTheme.controlRadius))
+            .overlay { RoundedRectangle(cornerRadius: primary || pill ? 32 : UfuqTheme.controlRadius).strokeBorder(UfuqTheme.border) }
             .opacity(enabled ? 1 : 0.5)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
