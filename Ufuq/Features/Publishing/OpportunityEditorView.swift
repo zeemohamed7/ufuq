@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import UfuqModels
 
 struct OpportunityEditorView: View {
@@ -10,9 +11,11 @@ struct OpportunityEditorView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var editor: OpportunityEditorState
     @State private var showSkills = false
-    @State private var skillSearch = ""
     @State private var preview = false
     @State private var publishing = false
+    @State private var selectedPhoto: PhotosPickerItem?
+    @State private var uploadingImage = false
+    @State private var imageError: String?
     @FocusState private var focused: String?
 
     init(original: Opportunity?, readOnly: Bool = false, onSaved: @escaping () -> Void) {
@@ -44,8 +47,8 @@ struct OpportunityEditorView: View {
                     .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 14))
                     .overlay { RoundedRectangle(cornerRadius: 14).stroke(UfuqTheme.action.opacity(0.4)) }
                 progress
+                coverImageSection
                 VStack(alignment: .leading, spacing: 22) {
-                    heading("The opportunity")
                     field("Title", text: $editor.draft.title, limit: 200)
                     field("Organization name", text: $editor.draft.organizationName, limit: 200)
                     field("Summary", text: $editor.draft.description, multiline: true, limit: 20000)
@@ -104,11 +107,61 @@ struct OpportunityEditorView: View {
             updateExitGuard()
             if editable, authorized, let uid = authentication.account?.id { editor.schedule(uid: uid, onSaved: onSaved) }
         }
+        .onChange(of: selectedPhoto) { _, item in
+            guard let item else { return }
+            Task { await uploadImage(item) }
+        }
+        .onChange(of: uploadingImage) { _, _ in updateExitGuard() }
         .onChange(of: editor.saving) { _, _ in updateExitGuard() }
         .onChange(of: editor.dirty) { _, _ in updateExitGuard() }
         .onDisappear { exitGuard.needsWarning = false; exitGuard.saving = false; exitGuard.discard = nil }
         .sheet(isPresented: $showSkills) { skillPicker }
         .sheet(isPresented: $preview) { previewSheet }
+    }
+
+    private var coverImageSection: some View {
+        let hasCover = editor.draft.coverImage != nil
+        return VStack(alignment: .leading, spacing: 12) {
+            Label("Cover image (optional)", systemImage: "photo")
+                .font(.headline).foregroundStyle(OpportunityPalette.cyan)
+            if let image = editor.draft.coverImage {
+                OpportunityCoverImage(image: image, height: 190)
+            }
+            if editable {
+                Text("Choose a photo of the opportunity or workplace.")
+                    .font(.subheadline).foregroundStyle(muted)
+                PhotosPicker(selection: $selectedPhoto, matching: .images, photoLibrary: .shared()) {
+                    Label(hasCover ? "Replace photo" : "Choose photo", systemImage: "photo.on.rectangle")
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(OpportunityPalette.cyan.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                }.disabled(uploadingImage || publishing || !authorized)
+                if editor.draft.coverImage != nil {
+                    Button("Remove image", role: .destructive) { editor.draft.coverImage = nil; imageError = nil }
+                        .frame(minHeight: 44).disabled(uploadingImage || publishing || !authorized)
+                }
+                if uploadingImage { ProgressView("Uploading image…") }
+                if let imageError { validation(imageError) }
+            } else if editor.draft.coverImage == nil {
+                Text("No image added").font(.subheadline).foregroundStyle(muted)
+            }
+        }
+    }
+
+    private func uploadImage(_ item: PhotosPickerItem) async {
+        guard editable, authorized, !uploadingImage, let uid = authentication.account?.id else { return }
+        uploadingImage = true; imageError = nil; updateExitGuard()
+        defer { uploadingImage = false; selectedPhoto = nil; updateExitGuard() }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self) else {
+                throw NSError(domain: "OpportunityImage", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "The selected photo could not be loaded."])
+            }
+            let image = try await OpportunityImageUploader().upload(data, uid: uid)
+            guard authentication.account?.id == uid, authorized, editable else { return }
+            editor.draft.coverImage = image
+            // The existing autosave observes this change; a successful upload alone
+            // never claims that the Firestore draft was saved.
+        } catch { imageError = error.localizedDescription }
     }
 
     private var header: some View {
@@ -123,7 +176,7 @@ struct OpportunityEditorView: View {
                 }
             }
             Spacer(minLength: 0)
-            Button("Preview") { focused = nil; preview = true }.frame(minHeight: 44)
+            Button("Preview") { focused = nil; preview = true }.disabled(uploadingImage).frame(minHeight: 44)
                 .padding(.horizontal, 12).overlay { Capsule().stroke(UfuqTheme.border) }
         }
     }
@@ -132,7 +185,7 @@ struct OpportunityEditorView: View {
             Text("\(completion.filter { $0 }.count) of \(completion.count) sections complete").foregroundStyle(muted)
             HStack(spacing: 4) {
                 ForEach(completion.indices, id: \.self) { index in
-                    Capsule().fill(completion[index] ? UfuqTheme.action : UfuqTheme.border).frame(height: 4)
+                    Capsule().fill(completion[index] ? sectionColor(index) : UfuqTheme.border).frame(height: 4)
                 }
             }.accessibilityLabel("Form completion").accessibilityValue("\(completion.filter { $0 }.count) of \(completion.count) sections")
             Text("All fields are required to publish unless marked optional.").font(.subheadline).foregroundStyle(muted)
@@ -140,16 +193,24 @@ struct OpportunityEditorView: View {
     }
     private var footer: some View {
         VStack(spacing: 4) {
-            Button("Preview & publish →") { focused = nil; preview = true }.buttonStyle(UfuqPrimaryButtonStyle())
+            Button("Preview & publish →") { focused = nil; preview = true }.buttonStyle(UfuqPrimaryButtonStyle()).disabled(uploadingImage)
             Button(editor.saving ? "Saving…" : "Save draft") { Task { await save() } }
                 .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-                .disabled(editor.saving || publishing || !authorized)
+                .disabled(editor.saving || publishing || uploadingImage || !authorized)
         }.padding(.horizontal, 20).padding(.vertical, 12)
             .background(UfuqTheme.background)
             .overlay(alignment: .top) { Divider() }
     }
+    private func sectionColor(_ index: Int) -> Color {
+        switch index { case 1: OpportunityPalette.cyan; case 2: OpportunityPalette.gold; default: UfuqTheme.action }
+    }
     private func heading(_ title: String) -> some View {
-        Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader).padding(.top, 8)
+        let index = title == "Location & commitment" ? 1 : title == "Participation requirements" ? 2 : 0
+        return HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 2).fill(sectionColor(index)).frame(width: 4, height: 26)
+                .accessibilityHidden(true)
+            Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        }.padding(.top, 8)
     }
     private func field(_ title: String, text: Binding<String>, multiline: Bool = false, limit: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -186,7 +247,7 @@ struct OpportunityEditorView: View {
     }
     private var skills: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Skills (optional)").font(.subheadline.weight(.semibold))
+            Text("Skill clusters (optional)").font(.subheadline.weight(.semibold))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 145))], alignment: .leading, spacing: 8) {
                 ForEach(editor.draft.skillClusters, id: \.self) { skill in
                     Button { editor.draft.skillClusters.removeAll { $0 == skill } } label: {
@@ -195,21 +256,13 @@ struct OpportunityEditorView: View {
                             .background(UfuqTheme.surface, in: Capsule())
                     }.accessibilityLabel("Remove \(skill.postingTitle)")
                 }
-                Button("+ Add skill") { skillSearch = ""; showSkills = true }.frame(minHeight: 44)
+                Button("+ Add skills") { showSkills = true }.frame(minHeight: 44)
             }
         }
     }
     private var skillPicker: some View {
-        NavigationStack {
-            List {
-                ForEach(SkillCluster.allCases.filter { !editor.draft.skillClusters.contains($0) &&
-                    (skillSearch.isEmpty || $0.postingTitle.localizedCaseInsensitiveContains(skillSearch)) }, id: \.self) { skill in
-                    Button(skill.postingTitle) { editor.draft.skillClusters.append(skill); showSkills = false }.frame(minHeight: 44)
-                }
-                Text("Choose an existing skill cluster.").foregroundStyle(muted)
-            }.searchable(text: $skillSearch, prompt: "Find a skill cluster")
-                .navigationTitle("Add skill").toolbar { Button("Done") { showSkills = false } }
-        }.tint(UfuqTheme.action)
+        OpportunitySkillsSheet(selected: $editor.draft.skillClusters,
+                               listingText: editor.draft.title + " " + editor.draft.description)
     }
     private var previewSheet: some View {
         NavigationStack {
@@ -217,6 +270,7 @@ struct OpportunityEditorView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     Text(editor.draft.title.isEmpty ? "Untitled draft" : editor.draft.title).font(.title.bold())
                     Text(editor.draft.organizationName)
+                    if let image = editor.draft.coverImage { OpportunityCoverImage(image: image, height: 190) }
                     Text(editor.draft.description)
                     Label(editor.draft.location, systemImage: "mappin.and.ellipse")
                     Text(editor.draft.arrangement.rawValue.capitalized)
@@ -245,6 +299,7 @@ struct OpportunityEditorView: View {
             .foregroundStyle(UfuqTheme.destructive).fixedSize(horizontal: false, vertical: true)
     }
     private func saveStatus(now: Date) -> String {
+        if uploadingImage { return "Uploading image…" }
         if editor.saving { return "Saving…" }
         if editor.dirty { return editor.error == nil ? "Unsaved changes" : "Not saved · Retry below" }
         guard let saved = editor.savedAt else { return "Not saved yet" }
@@ -253,7 +308,7 @@ struct OpportunityEditorView: View {
     }
     private func updateExitGuard() {
         exitGuard.needsWarning = editor.dirty
-        exitGuard.saving = editor.saving || publishing
+        exitGuard.saving = editor.saving || publishing || uploadingImage
         exitGuard.discard = { editor.discard() }
     }
     private func save() async {
@@ -263,7 +318,7 @@ struct OpportunityEditorView: View {
         updateExitGuard()
     }
     private func publish() async {
-        guard authorized, let uid = authentication.account?.id, !publishing else { return }
+        guard authorized, let uid = authentication.account?.id, !publishing, !uploadingImage else { return }
         publishing = true; updateExitGuard()
         defer { publishing = false; updateExitGuard() }
         guard await editor.save(uid: uid), !editor.dirty, let record = editor.record else { return }
@@ -276,7 +331,7 @@ struct OpportunityEditorView: View {
     }
 }
 
-private extension SkillCluster {
+extension SkillCluster {
     var postingTitle: String {
         switch self {
         case .communication: "Communication"

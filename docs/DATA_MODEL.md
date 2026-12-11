@@ -150,7 +150,12 @@ listings or imply zero applications. Review applicants opens submitted snapshots
 read-only; review decisions remain outside this feature. The applications
 opportunityID/status composite index must be deployed for these queries.
 
-Duplicate copies editable fields into a new owned draft, without application records,
-cover imagery or supervisor assignments. Reopen is visibly disabled with guidance to
+Duplicate copies editable fields into a new owned draft, without application records or supervisor assignments. The public cover image reference is retained. Reopen is visibly disabled with guidance to
 duplicate instead. Company tiles use organization-name initials because no company-logo
 field exists; coverImage is not a company logo.
+
+
+Opportunity covers now use the existing optional coverImage metadata. Draft owners
+may attach only validated public JPEG assets in the configured Cloudinary cover
+folder; published/closed images remain immutable. See [Opportunity images](OPPORTUNITY_IMAGES.md)
+for the Spark-compatible public preset, limitations and deployment instructions.

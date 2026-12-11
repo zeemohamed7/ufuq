@@ -122,3 +122,19 @@ test('existing supervisor assignments must refer to active supervisor accounts o
   if(supervisorID==='sup') await ok(write); else await no(write);
  }
 });
+
+test('public cover metadata is restricted to the configured cloud and draft owner',async()=>{
+ const image={publicID:'opportunity-covers/cover-1',secureURL:'https://res.cloudinary.com/hkzrvbvf/image/upload/v1/opportunity-covers/cover-1.jpg',version:1,width:1200,height:800};
+ const ref=doc(db('sup'),'opportunities','image-draft');
+ await ok(setDoc(ref,{...ready('image-draft','sup'),coverImage:image}));
+ for(const patch of [{secureURL:'https://example.com/photo.jpg'},{secureURL:image.secureURL+'?token=secret'},
+    {publicID:'cvs/private'},{width:0},{height:1601},{version:-1},{secret:'not-allowed'}])
+  await no(updateDoc(ref,{coverImage:{...image,...patch},updatedAt:serverTimestamp()}));
+ await no(updateDoc(doc(db('ip'),'opportunities','image-draft'),{coverImage:null,updatedAt:serverTimestamp()}));
+ await ok(updateDoc(ref,{coverImage:null,updatedAt:serverTimestamp()}));
+ await ok(updateDoc(ref,{coverImage:image,updatedAt:serverTimestamp()}));
+ await ok(change(ref,'published'));
+ await no(updateDoc(ref,{coverImage:null,updatedAt:serverTimestamp()}));
+ await ok(change(ref,'closed'));
+ await no(updateDoc(ref,{coverImage:image,updatedAt:serverTimestamp()}));
+});

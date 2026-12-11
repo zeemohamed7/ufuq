@@ -33,7 +33,7 @@ final class OpportunityPostingService {
         let ref = Firestore.firestore().collection("opportunities").document(original?.id ?? newID)
         func dateValue(_ date: Date?) -> Any { date.map { Timestamp(date: $0) } as Any? ?? NSNull() }
         let capacity = Int(draft.capacityText.trimmingCharacters(in: .whitespacesAndNewlines))
-        let fields: [String: Any] = [
+        var fields: [String: Any] = [
             "title": draft.title,
             "organizationName": draft.organizationName,
             "description": draft.description,
@@ -46,6 +46,10 @@ final class OpportunityPostingService {
             "cvRequired": draft.cvRequired, "skillClusters": draft.skillClusters.map(\.rawValue),
             "updatedAt": FieldValue.serverTimestamp()
         ]
+        if let image = draft.coverImage {
+            fields["coverImage"] = ["publicID": image.publicID, "secureURL": image.secureURL.absoluteString,
+                                    "version": image.version, "width": image.width, "height": image.height]
+        } else { fields["coverImage"] = NSNull() }
         if let original {
             // Rules reject writes after publication, even if this editor is still open.
             _ = try await Firestore.firestore().runTransaction { transaction, errorPointer in

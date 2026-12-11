@@ -95,16 +95,17 @@ struct PublishingView: View {
                     HStack(spacing: 12) {
                         Text(initials(listing.organizationName)).font(.subheadline.bold())
                             .frame(width: 48, height: 48)
-                            .background(UfuqTheme.action.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                            .background(OpportunityPalette.status(listing.status).opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
                             .accessibilityHidden(true)
                         Text(listing.organizationName.isEmpty ? "Organization not set" : listing.organizationName)
                             .font(.subheadline.weight(.semibold)).lineLimit(2)
                         Spacer(minLength: 0)
                         Text(listing.status.rawValue.capitalized).font(.caption.weight(.semibold))
                             .padding(.horizontal, 10).padding(.vertical, 5)
-                            .foregroundStyle(listing.status == .published ? UfuqTheme.onAction : UfuqTheme.ink)
-                            .background(listing.status == .published ? UfuqTheme.action : UfuqTheme.border, in: Capsule())
+                            .foregroundStyle(OpportunityPalette.status(listing.status))
+                            .background(OpportunityPalette.status(listing.status).opacity(0.14), in: Capsule())
                     }
+                    if let image = listing.coverImage { OpportunityCoverImage(image: image) }
                     Text(listing.title.isEmpty ? "Untitled draft" : listing.title).font(.headline)
                     Text("\(listing.location.isEmpty ? "Location not set" : listing.location) · \(listing.arrangement == .onsite ? "On-site" : listing.arrangement.rawValue.capitalized)")
                         .font(.subheadline)
@@ -158,9 +159,14 @@ struct PublishingView: View {
             .background {
                 Button { open(listing, editing: false) } label: {
                     RoundedRectangle(cornerRadius: 20).fill(UfuqTheme.surface)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 20).fill(LinearGradient(
+                                colors: [OpportunityPalette.status(listing.status).opacity(0.07), .clear],
+                                startPoint: .topLeading, endPoint: .bottomTrailing))
+                        }
                 }.buttonStyle(.plain).accessibilityHidden(true)
             }
-            .overlay { RoundedRectangle(cornerRadius: 20).stroke(UfuqTheme.border).allowsHitTesting(false) }
+            .overlay { RoundedRectangle(cornerRadius: 20).stroke(OpportunityPalette.status(listing.status).opacity(0.3)).allowsHitTesting(false) }
     }
 
     private func initials(_ name: String) -> String {

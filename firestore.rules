@@ -46,11 +46,18 @@ service cloud.firestore {
         c.fileName is string && c.fileName.size() <= 255 && c.contentType == 'application/pdf' &&
         c.byteCount is int && c.byteCount > 0 && c.byteCount <= 10 * 1024 * 1024 && c.uploadedAt is timestamp && c.uploadedAt <= request.time);
     }
+    function opportunityCover(c) {
+      return c == null || (c is map && c.keys().hasOnly(['publicID','secureURL','version','width','height']) &&
+        c.publicID is string && c.publicID.matches('opportunity-covers/[A-Za-z0-9_-]{1,128}') &&
+        c.version is int && c.version > 0 && c.width is int && c.width > 0 && c.width <= 1600 &&
+        c.height is int && c.height > 0 && c.height <= 1600 && c.secureURL is string &&
+        c.secureURL == 'https://res.cloudinary.com/hkzrvbvf/image/upload/v' + string(c.version) + '/' + c.publicID + '.jpg');
+    }
     function validOpportunity(d) {
       return d.title is string && d.title.size() <= 200 && d.organizationName is string && d.organizationName.size() <= 200 &&
         d.description is string && d.description.size() <= 20000 && d.location is string && d.location.size() <= 500 &&
         d.eligibility is string && d.eligibility.size() <= 5000 && d.cvRequired is bool && skills(d.skillClusters) &&
-        !d.keys().hasAny(['type']) &&
+        !d.keys().hasAny(['type']) && opportunityCover(d.get('coverImage', null)) &&
         d.arrangement in ['onsite','hybrid','remote'] &&
         (d.get('capacity', null) == null || (d.capacity is int && d.capacity > 0)) &&
         (d.get('startDate', null) == null || d.startDate is timestamp) &&
@@ -124,9 +131,9 @@ service cloud.firestore {
         request.resource.data.publisherID == request.auth.uid && request.resource.data.status == 'draft' && validOpportunity(request.resource.data) &&
         request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
         request.resource.data.keys().hasOnly(['id','publisherID','title','organizationName','description','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','supervisorID','skillClusters','coverImage','status','createdAt','updatedAt']) &&
-        request.resource.data.get('supervisorID', null) == null && request.resource.data.get('coverImage', null) == null;
+        request.resource.data.get('supervisorID', null) == null;
       allow update: if publisher(id) && resource.data.status == 'draft' && validOpportunity(request.resource.data) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','organizationName','description','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','skillClusters','updatedAt']) && request.resource.data.updatedAt == request.time;
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','organizationName','description','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','skillClusters','coverImage','updatedAt']) && request.resource.data.updatedAt == request.time;
       allow update: if publisher(id) && resource.data.id == id &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']) &&
         request.resource.data.updatedAt == request.time &&
