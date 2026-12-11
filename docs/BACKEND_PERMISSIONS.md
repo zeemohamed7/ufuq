@@ -8,9 +8,12 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 
 | Collection | Reads | Client writes |
 | --- | --- | --- |
-| users | Own account; application-linked industry partner get only | Own displayName and server updatedAt only |
+| users | Own account; application-linked industry partner get only | Own displayName and server updatedAt; scoped atomic coordinator IP onboarding create only |
 | studentProfiles | Owner; coordinator with trusted cohort grant; application-linked industry partner get only | Owner student create; editable fields only afterward; no delete |
 | publisherApplicantAccess/{partnerID}/students | Active owning partner get only | Partner writes an application reference validated against its current ownership, student, status and consent |
+| industryPartnerRegistrations | Applicant get own; active coordinator get/list | Auth owner create pending request, correct pending contact/company details, and record one-time verified-email proof; atomic coordinator review only |
+| industryPartnerProfiles | Own active partner or coordinator get | Matching atomic coordinator onboarding create only |
+| industryPartnerRegistrationReviews | Coordinator get | Matching atomic coordinator onboarding create only |
 | coordinatorAccess | Own coordinator grant | None |
 | opportunities | Published listings; own listings | Authorized publisher draft create/edit/delete only |
 | applications | Owner; opportunity publisher after submission | Student draft create/edit/delete and validated submission; owner withdrawal with an atomic event; owned-listing publisher review/shortlist/offer/reject with matching atomic event and notification |
@@ -134,3 +137,7 @@ The applicant profile permissions were deployed to `ufuq-afa76` on 11 December
 2026 as an addition to the existing live rules. Opportunity cover-image rules
 merged from main were not included in that deployment. The combined local suite
 passed 59 rules tests, including five applicant-profile access and revocation tests.
+
+Partner onboarding rules were deployed to `ufuq-afa76` on 12 December 2026; see [IP_ONBOARDING.md](IP_ONBOARDING.md).
+
+The user authorized a role-provisioning exception for IP onboarding only. Coordinator approval must create the matching account/profile/request/audit atomically; other client role writes remain denied. No Cloud Function is used for onboarding.

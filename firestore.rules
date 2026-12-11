@@ -169,7 +169,8 @@ service cloud.firestore {
     match /users/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
       allow get: if applicantProfileReader(uid);
-      // Role/status, identity and account provisioning remain trusted-server operations.
+      allow create: if approvedPartnerProvisioning(uid);
+      // Other role/status and account provisioning writes remain blocked to clients.
       allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','updatedAt']) &&
         request.resource.data.displayName is string && request.resource.data.displayName.size() > 0 &&
         request.resource.data.displayName.size() <= 120 && request.resource.data.updatedAt == request.time;
@@ -189,6 +190,90 @@ service cloud.firestore {
         allow read: if owner(uid);
         allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dismissedAt']) && request.resource.data.dismissedAt == request.time;
       }
+    }
+    // IP-onboarding-only exception: coordinators may provision one reviewed partner
+    // through a fully validated atomic transaction. Other role writes remain denied.
+    function validPartnerRegistrationDetails(d) {
+      return d.contactName is string && d.contactName.trim().size() > 0 && d.contactName.size() <= 120 &&
+        d.organizationName is string && d.organizationName.trim().size() > 0 && d.organizationName.size() <= 200 &&
+        d.jobTitle is string && d.jobTitle.trim().size() > 0 && d.jobTitle.size() <= 120 &&
+        d.phone is string && d.phone.size() <= 40 &&
+        d.website is string && d.website.size() <= 500 &&
+        (d.website == '' || d.website.matches('https://[^ /]+[^ ]*')) &&
+        d.organizationDescription is string && d.organizationDescription.trim().size() > 0 && d.organizationDescription.size() <= 2000;
+    }
+    function validPartnerReview(uid) {
+      let before = get(/databases/$(database)/documents/industryPartnerRegistrations/$(uid)).data;
+      let after = getAfter(/databases/$(database)/documents/industryPartnerRegistrations/$(uid)).data;
+      return role('coordinator') && request.auth.uid != uid && before.id == uid &&
+        before.status == 'pending' && after.status in ['approved','rejected'] &&
+        after.diff(before).affectedKeys().hasOnly(['status','reviewedBy','reviewedAt','rejectionReason','updatedAt']) &&
+        after.reviewedBy == request.auth.uid && after.reviewedAt == request.time && after.updatedAt == request.time &&
+        ((after.status == 'approved' && before.emailVerifiedAt is timestamp && before.emailVerifiedAt <= request.time &&
+          after.rejectionReason == null) ||
+         (after.status == 'rejected' && after.rejectionReason is string &&
+          after.rejectionReason.trim().size() > 0 && after.rejectionReason.size() <= 1000));
+    }
+    function partnerReviewRecorded(uid) {
+      let after = getAfter(/databases/$(database)/documents/industryPartnerRegistrations/$(uid)).data;
+      let review = getAfter(/databases/$(database)/documents/industryPartnerRegistrationReviews/$(uid)).data;
+      return !exists(/databases/$(database)/documents/industryPartnerRegistrationReviews/$(uid)) &&
+        review.keys().hasOnly(['id','registrationID','actorID','status','reason','createdAt']) &&
+        review.id == uid && review.registrationID == uid && review.actorID == request.auth.uid &&
+        review.status == after.status && review.reason == after.rejectionReason && review.createdAt == request.time;
+    }
+    function partnerProvisioned(uid) {
+      let registration = get(/databases/$(database)/documents/industryPartnerRegistrations/$(uid)).data;
+      let user = getAfter(/databases/$(database)/documents/users/$(uid)).data;
+      let profile = getAfter(/databases/$(database)/documents/industryPartnerProfiles/$(uid)).data;
+      return !exists(/databases/$(database)/documents/users/$(uid)) &&
+        !exists(/databases/$(database)/documents/industryPartnerProfiles/$(uid)) &&
+        user.keys().hasOnly(['id','displayName','email','roles','status','createdAt','updatedAt']) &&
+        user.id == uid && user.displayName == registration.contactName && user.email == registration.email &&
+        user.roles == ['industryPartner'] && user.status == 'active' &&
+        user.createdAt == request.time && user.updatedAt == request.time &&
+        profile.keys().hasOnly(['id','organizationName','jobTitle','phone','website','organizationDescription','createdAt','updatedAt']) &&
+        profile.id == uid && profile.organizationName == registration.organizationName &&
+        profile.jobTitle == registration.jobTitle && profile.phone == registration.phone &&
+        profile.website == registration.website && profile.organizationDescription == registration.organizationDescription &&
+        profile.createdAt == request.time && profile.updatedAt == request.time;
+    }
+    function approvedPartnerProvisioning(uid) {
+      return validPartnerReview(uid) &&
+        getAfter(/databases/$(database)/documents/industryPartnerRegistrations/$(uid)).data.status == 'approved' &&
+        partnerReviewRecorded(uid) && partnerProvisioned(uid);
+    }
+    match /industryPartnerRegistrations/{uid} {
+      allow get: if request.auth != null && (request.auth.uid == uid || role('coordinator'));
+      allow list: if role('coordinator');
+      allow create: if request.auth != null && request.auth.uid == uid &&
+        !exists(/databases/$(database)/documents/users/$(uid)) &&
+        request.resource.data.keys().hasOnly(['id','contactName','email','organizationName','jobTitle','phone','website','organizationDescription','status','createdAt','updatedAt']) &&
+        request.resource.data.id == uid && request.resource.data.status == 'pending' &&
+        request.resource.data.email == request.auth.token.email && request.resource.data.email is string &&
+        request.resource.data.email.size() <= 254 &&
+        validPartnerRegistrationDetails(request.resource.data) &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null && request.auth.uid == uid && resource.data.status == 'pending' &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contactName','organizationName','jobTitle','phone','website','organizationDescription','updatedAt']) &&
+        validPartnerRegistrationDetails(request.resource.data) && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null && request.auth.uid == uid && resource.data.status == 'pending' &&
+        resource.data.get('emailVerifiedAt', null) == null && request.auth.token.email_verified == true &&
+        request.auth.token.email == resource.data.email &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['emailVerifiedAt','updatedAt']) &&
+        request.resource.data.emailVerifiedAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if validPartnerReview(uid) && partnerReviewRecorded(uid) &&
+        (request.resource.data.status == 'rejected' || partnerProvisioned(uid));
+    }
+    match /industryPartnerProfiles/{uid} {
+      allow create: if approvedPartnerProvisioning(uid);
+      allow get: if (owner(uid) && role('industryPartner')) || role('coordinator');
+    }
+    match /industryPartnerRegistrationReviews/{uid} {
+      allow create: if validPartnerReview(uid) && partnerReviewRecorded(uid) &&
+        (getAfter(/databases/$(database)/documents/industryPartnerRegistrations/$(uid)).data.status == 'rejected' || partnerProvisioned(uid));
+      allow get: if role('coordinator');
     }
     match /studentProfiles/{uid} {
       allow read: if owner(uid) || cohort(resource.data.cohortID);

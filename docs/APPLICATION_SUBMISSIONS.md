@@ -118,6 +118,6 @@ reviewerID require a trusted author backfill and are not exposed by the new rule
 
 Private-note rules were deployed to `ufuq-afa76` on 12 December 2026 and verified
 against the active release. All 77 combined rules tests passed, including the live
-onboarding/edit tests from the other branch. Existing live permissions were
+onboarding/edit tests. Existing live permissions were
 preserved. Future scoped deployments must continue preserving the IP-onboarding
-and pending-registration editing rules, which are on a separate feature branch.
+and pending-registration editing rules, now merged from main into this branch.

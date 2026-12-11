@@ -12,6 +12,8 @@ For a physical device, select your own development team in Signing & Capabilitie
 
 Signed-in students can browse published placements, save and resume application drafts, and review their profile/CV selection. My applications groups records into Active, Drafts and History with dates, status details and owner withdrawal before acceptance. Industry partners can filter received applications, inspect the submitted CV, mark applications under review and offer or reject applicants. Students receive in-app notifications with application-status links. Publisher decisions require deployment of the matching Firestore rules. Other unfinished features show explicit placeholders. Demo entry and sample records have been removed.
 
+Industry partner signup and coordinator review are implemented on `feature/ip-onboarding`; onboarding rules were deployed on 12 December 2026. See [Partner onboarding](docs/IP_ONBOARDING.md).
+
 ## Project structure
 
 - `Ufuq/App`: app entry point, authenticated session and role-based tabs.
