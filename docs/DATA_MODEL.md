@@ -9,6 +9,9 @@ Use the collection names below verbatim. Each record's `id` equals its Firestore
 | Collection | Swift model | Ownership and relationship |
 | --- | --- | --- |
 | users | UserAccount | ID = Auth UID; roles/status assigned by trusted staff |
+| industryPartnerRegistrations | IndustryPartnerRegistration | ID = Auth UID; owner submits pending request, rules-validated coordinator transaction decides |
+| industryPartnerProfiles | Partner organisation metadata | ID = approved partner UID; provisioned by atomic coordinator approval |
+| industryPartnerRegistrationReviews | Registration review audit | ID = registration UID; immutable rules-validated review record |
 | studentProfiles | StudentProfile | ID = student UID; private editable profile |
 | opportunities | Opportunity | publisherID → users; supervisorID optional |
 | applications | Application | studentID → users; opportunityID → opportunities |
@@ -26,6 +29,20 @@ Use the collection names below verbatim. Each record's `id` equals its Firestore
 | users/{uid}/recommendations | OpportunityRecommendation | Private suggestions and reasons; optional consent |
 
 Cohort IDs are stable programme/cohort keys initially configured by the team; no coordinator cohort-management UI is assumed yet. Opportunity organizationName is display text, not an organization permission boundary.
+
+## Partner registration
+
+An Auth identity alone grants no workspace access. Applicants create their own
+pending registration without assigning roles. While pending, owners can correct
+contact/company details, with identity, email, creation timestamp, verification and
+review metadata locked. Completed reviews cannot be edited. A verified, matching email Auth token
+can record the one-time emailVerifiedAt proof. The user authorized a scoped exception
+to the no-client-role-grants rule for IP onboarding only: an active coordinator may
+approve a verified pending request through an atomic, rules-validated transaction.
+Approval creates the account with exactly the industryPartner role, matching partner
+profile, reviewed request and immutable audit together. Rejection updates only the
+request and audit. Other client role/status grants remain denied.
+See [Industry partner onboarding](IP_ONBOARDING.md) for fields, recovery and deployment.
 
 ## Lifecycle rules
 
