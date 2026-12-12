@@ -51,7 +51,8 @@ struct AppTabs: View {
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         WorkspaceNavigation(onHome: { postingExit.request { selectedTab = 0 } },
                             showNotifications: !(authentication.role == .student && title == "Home")) {
-            if authentication.role == .supervisor && (title == "Overview" || title == "Students" || title == "Reviews") {
+            if (authentication.role == .supervisor && (title == "Overview" || title == "Students" || title == "Reviews")) ||
+                (authentication.role == .coordinator && (title == "Overview" || title == "Cohort")) {
                 content()
             } else if title == "Home" || title == "Explore" ||
                         ((title == "Postings" || title == "Applicants") && authentication.role == .industryPartner) {
