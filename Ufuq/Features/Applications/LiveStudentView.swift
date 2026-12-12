@@ -106,7 +106,8 @@ struct LiveApplicationForm: View {
                             .font(.subheadline).tint(UfuqTheme.action)
                     } else {
                         motivationField
-                        DisclosureGroup("Relevant experience (optional)") {
+                        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                            Text("Relevant experience (optional)")
                             TextField("Describe relevant projects or skills", text: $experience, axis: .vertical)
                                 .lineLimit(3...6)
                                 .padding(UfuqTheme.contentSpacing)

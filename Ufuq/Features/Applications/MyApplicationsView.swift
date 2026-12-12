@@ -91,7 +91,7 @@ struct MyApplicationsView: View {
     }
 }
 
-private struct ApplicationStatusView: View {
+struct ApplicationStatusView: View {
     @Bindable var store: LiveApplications
     let applicationID: String
     @State private var cvPreview: CVPreviewSource?
@@ -164,7 +164,7 @@ private struct ApplicationDates: View {
                 } else {
                     Text("Created \(application.createdAt.formatted(date: .abbreviated, time: .omitted))")
                 }
-                if !compact || application.status == .reviewing || application.status.section == .history {
+                if !compact || application.status == .reviewing || application.status == .shortlisted || application.status.section == .history {
                     Text("Updated \(application.updatedAt.formatted(date: .abbreviated, time: .omitted))")
                 }
             }
@@ -189,7 +189,7 @@ private struct WithdrawApplicationButton: View {
         }
         .buttonStyle(UfuqDestructiveButtonStyle())
         .disabled(store.busy || store.withdrawingIDs.contains(application.id))
-        .confirmationDialog("Withdraw this application?", isPresented: $confirming, titleVisibility: .visible) {
+        .alert("Withdraw this application?", isPresented: $confirming) {
             Button("Withdraw application", role: .destructive) {
                 Task {
                     guard !store.withdrawingIDs.contains(application.id) else { return }
@@ -211,5 +211,42 @@ private struct WithdrawApplicationButton: View {
         } message: {
             Text(errorMessage ?? "")
         }
+    }
+}
+
+
+/// Notification links resolve the current owner's application from Firestore.
+struct StudentApplicationStatusDestination: View {
+    @State private var store: LiveApplications
+    @State private var loaded = false
+    let applicationID: String
+
+    init(account: UserAccount, applicationID: String) {
+        _store = State(initialValue: LiveApplications(account: account))
+        self.applicationID = applicationID
+    }
+
+    var body: some View {
+        Group {
+            if loaded {
+                ApplicationStatusView(store: store, applicationID: applicationID)
+            } else if let error = store.error {
+                ContentUnavailableView {
+                    Label("Unable to load application", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Retry") { Task { await load() } }
+                }
+            } else {
+                ProgressView("Loading application…")
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        await store.load()
+        loaded = store.error == nil
     }
 }

@@ -9,6 +9,9 @@ Use the collection names below verbatim. Each record's `id` equals its Firestore
 | Collection | Swift model | Ownership and relationship |
 | --- | --- | --- |
 | users | UserAccount | ID = Auth UID; roles/status assigned by trusted staff |
+| industryPartnerRegistrations | IndustryPartnerRegistration | ID = Auth UID; owner submits pending request, rules-validated coordinator transaction decides |
+| industryPartnerProfiles | Partner organisation metadata | ID = approved partner UID; provisioned by atomic coordinator approval |
+| industryPartnerRegistrationReviews | Registration review audit | ID = registration UID; immutable rules-validated review record |
 | studentProfiles | StudentProfile | ID = student UID; private editable profile |
 | opportunities | Opportunity | publisherID → users; supervisorID optional |
 | applications | Application | studentID → users; opportunityID → opportunities |
@@ -27,14 +30,28 @@ Use the collection names below verbatim. Each record's `id` equals its Firestore
 
 Cohort IDs are stable programme/cohort keys initially configured by the team; no coordinator cohort-management UI is assumed yet. Opportunity organizationName is display text, not an organization permission boundary.
 
+## Partner registration
+
+An Auth identity alone grants no workspace access. Applicants create their own
+pending registration without assigning roles. While pending, owners can correct
+contact/company details, with identity, email, creation timestamp, verification and
+review metadata locked. Completed reviews cannot be edited. A verified, matching email Auth token
+can record the one-time emailVerifiedAt proof. The user authorized a scoped exception
+to the no-client-role-grants rule for IP onboarding only: an active coordinator may
+approve a verified pending request through an atomic, rules-validated transaction.
+Approval creates the account with exactly the industryPartner role, matching partner
+profile, reviewed request and immutable audit together. Rejection updates only the
+request and audit. Other client role/status grants remain denied.
+See [Industry partner onboarding](IP_ONBOARDING.md) for fields, recovery and deployment.
+
 ## Lifecycle rules
 
 - All opportunities are placements/internships; there is no opportunity `type` field.
 - Opportunities: draft → published → closed. Drafts can have missing dates/capacity. Publishing requires nonempty title/description/eligibility/location, positive capacity, valid start/end/deadline ordering and an authorized publisher.
-- Applications: draft → submitted → reviewing → offered → accepted or declined. Submitted/reviewing applications may be rejected; students may withdraw submitted, reviewing or offered applications before acceptance. Offer acceptance means the student has accepted the provider's offer, not simply that the provider selected them.
-- Student list sections group submitted/reviewing/offered applications under Active, draft applications under Drafts, and accepted/rejected/declined/withdrawn applications under History. Accepted applications have completed their application lifecycle; their project work continues in Journey.
+- Applications: draft → submitted → reviewing → shortlisted → offered → accepted or declined. Review and shortlist are optional: publishers may offer or reject submitted, reviewing or shortlisted applications. Students may withdraw submitted, reviewing, shortlisted or offered applications before acceptance. Offer acceptance means the student has accepted the provider's offer, not simply that the provider selected them.
+- Student list sections group submitted/reviewing/shortlisted/offered applications under Active, draft applications under Drafts, and accepted/rejected/declined/withdrawn applications under History. Accepted applications have completed their application lifecycle; their project work continues in Journey.
 - Withdrawal updates status and server updatedAt together with an immutable applicationEvents record whose ID is `{applicationID}_withdrawn`. Rules enforce the owner, source status, fixed event payload and atomic write. Accepted and terminal applications cannot be withdrawn. Retried withdrawals are idempotent.
-- A CV is required for every application. Incomplete drafts may omit it. On submit, require a CV and consent, and snapshot the shared profile and exact CV version. Enforce the CV requirement in the server-side submission rules even for older opportunities whose cvRequired field is false. Submission records eligibilityConfirmed true and consentedAt/submittedAt server timestamps; rules require a current profile/CV snapshot and an atomic submitted event. Older application records may omit eligibilityConfirmed. Do not expose the whole private profile to publishers. New student applications use the deterministic document ID `{studentUID}_{opportunityID}`, enforced by Firestore rules. The app saves through a transaction and rejects stale draft edits. Before enabling these rules on an existing dataset, trusted staff must reconcile duplicates and migrate any older auto-ID applications to the deterministic ID, updating dependent references atomically. The app can read existing IDs during that migration.
+- A CV is required for every application. Incomplete drafts may omit it. On submit, require a CV and consent, and snapshot the shared profile and exact CV version. Enforce the CV requirement in the server-side submission rules even for older opportunities whose cvRequired field is false. Submission records eligibilityConfirmed true and consentedAt/submittedAt server timestamps; rules require a current profile/CV snapshot and an atomic submitted event. Older application records may omit eligibilityConfirmed. Current profile/account reads are restricted to industry partners with a rules-validated applicant relationship. New student applications use the deterministic document ID `{studentUID}_{opportunityID}`, enforced by Firestore rules. The app saves through a transaction and rejects stale draft edits. Before enabling these rules on an existing dataset, trusted staff must reconcile duplicates and migrate any older auto-ID applications to the deterministic ID, updating dependent references atomically. The app can read existing IDs during that migration.
 - On acceptance, create membership exactly once in a trusted transaction, enforce opportunity capacity, and assign a project plus a seven-stage milestone set. Group members may share a project but have individual milestones and submissions.
 - Milestones: upcoming → inProgress → pendingReview → approved or changesRequested. Revisions return to pendingReview. Only assigned reviewers approve. Exempt stages require an exemption reason and are excluded from progress.
 - Each submitted revision preserves its prior version and feedback. Draft submissions have nil submittedAt. Reviews are separate append-only records. A review approval and milestone update must be atomic and must refer to the current submission.
@@ -50,7 +67,7 @@ Use Firebase Authentication for identity and Firestore for app records. Enforce 
 
 Students can edit their own profile and drafts and view their own applications/project records. Verified publishers manage their own opportunities and review applications to those listings. Supervisors and partners access only assigned projects. Coordinators access only their assigned cohorts; this scope must be represented in trusted claims or a protected access collection before deployment.
 
-Keep applicationReviews separate: a student-readable document must never contain private reviewer notes. A publisher reads the submitted snapshot, not arbitrary student profiles. Protect role changes, offer acceptance/capacity, review approvals, template publishing and achievement awards. Notifications are created by trusted event handling; recipients update readAt only. No rules are deployed by this package.
+Keep applicationReviews separate: a student-readable document must never contain private reviewer notes. Notes are readable/writable only by their industryPartner reviewer while that account owns the listing; other roles/partners gain no access. New IDs are `{applicationID}_{reviewerID}`. Notes have a 5,000-character limit, immutable identity/createdAt, and a server updatedAt (optional for legacy records). A publisher reviews the immutable submitted snapshot. An industry partner may also get the current applicant account/profile through `publisherApplicantAccess/{partnerID}/students/{studentID}`, whose application reference is validated on every read against current ownership, submitted consent and non-draft/non-withdrawn status. Unrelated profiles and collection lists remain denied. Protect role changes, offer acceptance/capacity, review approvals, template publishing and achievement awards. Publisher status changes atomically create a fixed-content notification and immutable application event, validated by Firestore rules. Allowed publisher transitions are submitted → reviewing, submitted/reviewing → shortlisted, and submitted/reviewing/shortlisted → offered/rejected; the actor must own a published/closed listing and cannot be the applicant. Other notification creation remains trusted-backend work; recipients update readAt only. No rules are deployed by this package.
 
 ## Cloudinary and documents
 

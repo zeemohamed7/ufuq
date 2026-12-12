@@ -37,19 +37,9 @@ struct WorkspaceToolbar: ToolbarContent {
         }
         .sharedBackgroundVisibility(.hidden)
         if showNotifications {
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            NavigationLink {
-                AlertsView()
-            } label: {
-                Image(systemName: "bell")
-                    .font(.title3)
-                    .foregroundStyle(UfuqTheme.ink)
-                    .frame(width: 44, height: 44)
-                    .background(UfuqTheme.surface, in: Circle())
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                NotificationBellLink()
             }
-            .accessibilityLabel("Notifications")
-
-        }
         }
     }
 }

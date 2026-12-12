@@ -2,7 +2,12 @@ import SwiftUI
 
 struct CoordinatorView: View {
     var body: some View {
-        FeaturePlaceholder(title: "Coordinator overview", symbol: "chart.bar",
-                           message: "Monitor placements and manage journey templates here.")
+        WorkspacePage(title: "Coordinator overview") {
+            NavigationLink {
+                PartnerRegistrationReviewsView()
+            } label: {
+                WorkspaceRow(title: "Partner registrations", subtitle: "Review organisations requesting access", symbol: "building.2.crop.circle")
+            }.buttonStyle(.plain)
+        }
     }
 }

@@ -37,8 +37,8 @@ struct AppTabs: View {
             }
         }
         .environment(postingExit)
-        .confirmationDialog("Unsaved changes", isPresented: Binding(
-            get: { postingExit.pending != nil }, set: { if !$0 { postingExit.pending = nil } }), titleVisibility: .visible) {
+        .alert("Unsaved changes", isPresented: Binding(
+            get: { postingExit.pending != nil }, set: { if !$0 { postingExit.pending = nil } })) {
             Button("Discard unsaved changes and leave", role: .destructive) { postingExit.leave() }
                 .disabled(postingExit.saving)
             Button("Keep editing", role: .cancel) { postingExit.pending = nil }
@@ -55,6 +55,8 @@ struct AppTabs: View {
                 content()
             } else if title == "Home" || title == "Explore" ||
                         ((title == "Postings" || title == "Applicants") && authentication.role == .industryPartner) {
+                content()
+            } else if title == "Overview" && authentication.role == .coordinator {
                 content()
             } else if title == "Profile" {
                 if authentication.role == .supervisor {

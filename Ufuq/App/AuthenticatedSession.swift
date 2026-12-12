@@ -7,6 +7,9 @@ final class AuthenticatedSession {
     private(set) var account: UserAccount?
     private(set) var role: UserRole?
     private(set) var busy = false
+    private(set) var partnerOnboarding = false
+    private(set) var partnerRegistration: IndustryPartnerRegistration?
+    private let registrationService = FirebasePartnerRegistrationService()
     var errorMessage: String?
     private let service = FirebaseAccountService()
 
@@ -17,8 +20,7 @@ final class AuthenticatedSession {
         defer { busy = false }
         do {
             let verified = try await service.signIn(email: email, password: password)
-            account = verified
-            role = verified.roles.first
+            apply(verified)
         } catch {
             account = nil
             role = nil
@@ -26,26 +28,62 @@ final class AuthenticatedSession {
         }
     }
 
-    /// Restores the Firebase session and revalidates the trusted Ufuq account.
-    /// A cached Firebase user is not sufficient to enter the app: the account
-    /// document must still be active and contain an assigned role.
+    func registerPartner(_ draft: PartnerRegistrationDraft, password: String) async {
+        guard !busy else { return }
+        busy = true; errorMessage = nil
+        defer { busy = false }
+        do {
+            let request = try await registrationService.register(draft, password: password)
+            apply(.partner(request))
+            do { try await registrationService.sendVerification() }
+            catch { errorMessage = "Registration saved. Email verification could not be sent: " + error.localizedDescription }
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func refreshPartnerRegistration() async {
+        guard !busy else { return }
+        busy = true; errorMessage = nil
+        defer { busy = false }
+        do {
+            try await registrationService.refreshIdentity()
+            if let access = try await service.restoreAccess() { apply(access) }
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func updatePartnerRegistration(_ original: IndustryPartnerRegistration, draft: PartnerRegistrationDraft) async -> Bool {
+        guard !busy else { return false }
+        busy = true; errorMessage = nil
+        defer { busy = false }
+        do {
+            partnerRegistration = try await registrationService.updatePending(original, draft: draft)
+            return true
+        } catch { errorMessage = error.localizedDescription; return false }
+    }
+
+    func resendVerification() async -> Bool {
+        guard !busy else { return false }
+        busy = true; errorMessage = nil
+        defer { busy = false }
+        do { try await registrationService.sendVerification(); return true }
+        catch { errorMessage = error.localizedDescription; return false }
+    }
+
     func restore() async {
         guard !busy else { return }
         busy = true
-        errorMessage = nil
         defer { busy = false }
-        do {
-            guard let restored = try await service.restoreAccount() else {
-                account = nil
-                role = nil
-                return
-            }
-            account = restored
-            role = restored.roles.first
-        } catch {
-            account = nil
-            role = nil
-            errorMessage = error.localizedDescription
+        do { if let access = try await service.restoreAccess() { apply(access) } }
+        catch { errorMessage = error.localizedDescription }
+    }
+
+    private func apply(_ access: FirebaseAccountService.Access) {
+        switch access {
+        case .active(let verified):
+            account = verified; role = verified.roles.first
+            partnerOnboarding = false; partnerRegistration = nil
+        case .partner(let request):
+            account = nil; role = nil
+            partnerOnboarding = true; partnerRegistration = request
         }
     }
 
@@ -60,6 +98,8 @@ final class AuthenticatedSession {
             account = nil
             role = nil
             errorMessage = nil
+            partnerOnboarding = false
+            partnerRegistration = nil
         } catch { errorMessage = error.localizedDescription }
     }
 }
