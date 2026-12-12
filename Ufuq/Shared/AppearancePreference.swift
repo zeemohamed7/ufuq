@@ -5,6 +5,7 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     case system, light, dark
 
     static let storageKey = "ufuq.appearance"
+    static let defaultValue: AppearancePreference = .dark
 
     var id: String { rawValue }
 

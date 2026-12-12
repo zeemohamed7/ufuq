@@ -2,11 +2,11 @@ import SwiftUI
 
 struct AppearancePickerSheet: View {
     @AppStorage(AppearancePreference.storageKey)
-    private var rawValue = AppearancePreference.system.rawValue
+    private var rawValue = AppearancePreference.defaultValue.rawValue
     @Environment(\.dismiss) private var dismiss
 
     private var selected: AppearancePreference {
-        AppearancePreference(rawValue: rawValue) ?? .system
+        AppearancePreference(rawValue: rawValue) ?? .defaultValue
     }
 
     var body: some View {

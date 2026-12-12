@@ -6,7 +6,7 @@ struct StudentProfileView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var viewModel: ProfileViewModel
     @AppStorage(AppearancePreference.storageKey)
-    private var appearanceRawValue = AppearancePreference.system.rawValue
+    private var appearanceRawValue = AppearancePreference.defaultValue.rawValue
     @State private var showingAppearance = false
 
     init(account: UserAccount) {
@@ -119,7 +119,7 @@ struct StudentProfileView: View {
     }
     
     private var appearance: AppearancePreference {
-        AppearancePreference(rawValue: appearanceRawValue) ?? .system
+        AppearancePreference(rawValue: appearanceRawValue) ?? .defaultValue
     }
 
     private var appearanceMenu: some View {

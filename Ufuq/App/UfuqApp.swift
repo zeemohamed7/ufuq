@@ -4,8 +4,7 @@ import SwiftUI
 struct UfuqApp: App {
     @State private var authentication = AuthenticatedSession()
     @State private var showingSplash = true
-    @AppStorage(AppearancePreference.storageKey) private var appearanceRawValue = AppearancePreference.system.rawValue
-
+    @AppStorage(AppearancePreference.storageKey) private var appearanceRawValue = AppearancePreference.defaultValue.rawValue
     init() {
         FirebaseBootstrap.configure()
     }
