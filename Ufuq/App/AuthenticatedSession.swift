@@ -7,8 +7,11 @@ final class AuthenticatedSession {
     private(set) var account: UserAccount?
     private(set) var role: UserRole?
     private(set) var busy = false
+    private(set) var signingIn = false
+    private(set) var sendingPasswordReset = false
     private(set) var partnerOnboarding = false
     private(set) var partnerRegistration: IndustryPartnerRegistration?
+    private(set) var statusMessage: String?
     private let registrationService = FirebasePartnerRegistrationService()
     var errorMessage: String?
     private let service = FirebaseAccountService()
@@ -16,8 +19,13 @@ final class AuthenticatedSession {
     func signIn(email: String, password: String) async {
         guard !busy else { return }
         busy = true
+        signingIn = true
         errorMessage = nil
-        defer { busy = false }
+        statusMessage = nil
+        defer {
+            busy = false
+            signingIn = false
+        }
         do {
             let verified = try await service.signIn(email: email, password: password)
             apply(verified)
@@ -28,9 +36,27 @@ final class AuthenticatedSession {
         }
     }
 
+    func requestPasswordReset(email: String) async {
+        guard !busy else { return }
+        busy = true
+        sendingPasswordReset = true
+        errorMessage = nil
+        statusMessage = nil
+        defer {
+            busy = false
+            sendingPasswordReset = false
+        }
+        do {
+            try await service.sendPasswordReset(email: email)
+            statusMessage = "If an account exists for that email, password reset instructions have been sent."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func registerPartner(_ draft: PartnerRegistrationDraft, password: String) async {
         guard !busy else { return }
-        busy = true; errorMessage = nil
+        busy = true; errorMessage = nil; statusMessage = nil
         defer { busy = false }
         do {
             let request = try await registrationService.register(draft, password: password)
@@ -98,6 +124,7 @@ final class AuthenticatedSession {
             account = nil
             role = nil
             errorMessage = nil
+            statusMessage = nil
             partnerOnboarding = false
             partnerRegistration = nil
         } catch { errorMessage = error.localizedDescription }

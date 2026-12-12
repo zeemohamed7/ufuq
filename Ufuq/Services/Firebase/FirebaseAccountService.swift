@@ -37,6 +37,16 @@ final class FirebaseAccountService {
         }
     }
 
+    func sendPasswordReset(email: String) async throws {
+        try requireConfiguration()
+        do {
+            try await Auth.auth().sendPasswordReset(
+                withEmail: email.trimmingCharacters(in: .whitespacesAndNewlines))
+        } catch let error as NSError where error.code == AuthErrorCode.userNotFound.rawValue {
+            // Avoid revealing whether an email address has a Ufuq account.
+        }
+    }
+
     func restoreAccess() async throws -> Access? {
         try requireConfiguration()
         guard let user = Auth.auth().currentUser else { return nil }
