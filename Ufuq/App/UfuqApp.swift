@@ -22,6 +22,9 @@ struct UfuqApp: App {
             }
             .environment(authentication)
             .tint(UfuqTheme.action)
+            .task {
+                await authentication.restore()
+            }
         }
     }
 }

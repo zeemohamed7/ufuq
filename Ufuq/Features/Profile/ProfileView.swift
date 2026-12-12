@@ -22,7 +22,7 @@ struct ProfileView: View {
                     }.listRowBackground(UfuqTheme.surface)
                 }
                 if Set(account.roles).count > 1 {
-                    Section("Assigned roles") {
+                    Section("Switch workspace") {
                         ForEach(Array(Set(account.roles)).sorted { $0.rawValue < $1.rawValue }, id: \.self) { role in
                             Button {
                                 authentication.selectRole(role)
