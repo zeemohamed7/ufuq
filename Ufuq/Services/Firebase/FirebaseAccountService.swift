@@ -4,7 +4,7 @@ import Foundation
 import UfuqModels
 
 /// First backend slice: sign in and read the user's trusted role assignment.
-/// No client registration or role writes: staff provision users for this prototype.
+/// Partner registration requests do not grant active access or write roles.
 @MainActor
 final class FirebaseAccountService {
     enum ServiceError: LocalizedError {
@@ -19,12 +19,17 @@ final class FirebaseAccountService {
         }
     }
 
-    func signIn(email: String, password: String) async throws -> UserAccount {
+    enum Access {
+        case active(UserAccount)
+        case partner(IndustryPartnerRegistration?)
+    }
+
+    func signIn(email: String, password: String) async throws -> Access {
         try requireConfiguration()
         let result = try await Auth.auth().signIn(
             withEmail: email.trimmingCharacters(in: .whitespacesAndNewlines), password: password)
         do {
-            return try await loadAccount(uid: result.user.uid)
+            return try await loadAccess(uid: result.user.uid)
         } catch {
             // Do not retain an authenticated session that failed the Ufuq access check.
             try? Auth.auth().signOut()
@@ -32,10 +37,10 @@ final class FirebaseAccountService {
         }
     }
 
-    func restoreAccount() async throws -> UserAccount? {
+    func restoreAccess() async throws -> Access? {
         try requireConfiguration()
         guard let user = Auth.auth().currentUser else { return nil }
-        do { return try await loadAccount(uid: user.uid) }
+        do { return try await loadAccess(uid: user.uid) }
         catch {
             try? Auth.auth().signOut()
             throw error
@@ -47,11 +52,20 @@ final class FirebaseAccountService {
         try Auth.auth().signOut()
     }
 
-    private func loadAccount(uid: String) async throws -> UserAccount {
+    private func loadAccess(uid: String) async throws -> Access {
         // Server-only read prevents cached permissions from granting entry offline.
         let snapshot = try await Firestore.firestore().collection("users").document(uid)
             .getDocument(source: .server)
-        guard snapshot.exists else { throw ServiceError.accessNotProvisioned }
+        if !snapshot.exists {
+            let registration = try await Firestore.firestore().collection("industryPartnerRegistrations")
+                .document(uid).getDocument(source: .server)
+            if registration.exists {
+                let request = try registration.data(as: IndustryPartnerRegistration.self)
+                guard request.id == uid else { throw ServiceError.accessNotProvisioned }
+                return .partner(request)
+            }
+            return .partner(nil)
+        }
         let account: UserAccount
         do {
             account = try snapshot.data(as: UserAccount.self)
@@ -62,7 +76,7 @@ final class FirebaseAccountService {
         guard account.id == uid, account.status == .active, !account.roles.isEmpty else {
             throw ServiceError.accessNotProvisioned
         }
-        return account
+        return .active(account)
     }
 
     private func requireConfiguration() throws {

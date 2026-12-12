@@ -78,10 +78,15 @@ struct FirebaseCheckView: View {
         let service = FirebaseAccountService()
         defer { password = ""; checking = false }
         do {
-            let account = try await service.signIn(email: email, password: password)
+            let access = try await service.signIn(email: email, password: password)
             try service.signOut()
             succeeded = true
-            result = "Authentication succeeded. Firestore returned an active account for \(account.displayName). Assigned roles: \(account.roles.map(\.rawValue).joined(separator: ", ")). Signed out successfully."
+            switch access {
+            case .active(let account):
+                result = "Authentication succeeded. Firestore returned an active account for \(account.displayName). Assigned roles: \(account.roles.map(\.rawValue).joined(separator: ", ")). Signed out successfully."
+            case .partner(let registration):
+                result = "Authentication succeeded. Partner registration: \(registration?.status.rawValue ?? "incomplete"). No active role was granted. Signed out successfully."
+            }
         } catch {
             let nsError = error as NSError
             if nsError.domain == AuthErrorDomain {

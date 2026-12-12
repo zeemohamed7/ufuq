@@ -189,7 +189,8 @@ final class LiveApplications {
                     throw Self.submissionError("This draft is no longer available.")
                 }
                 let latestOpportunity = try transaction.getDocument(listing).data(as: Opportunity.self)
-                let latestProfile = try transaction.getDocument(profileReference).data(as: StudentProfile.self)
+                let profileDocument = try transaction.getDocument(profileReference)
+                let latestProfile = try profileDocument.data(as: StudentProfile.self)
                 let latestAccount = try transaction.getDocument(userReference).data(as: UserAccount.self)
                 guard latestAccount.id == uid, latestAccount.status == .active,
                       latestAccount.roles.contains(.student) else {
@@ -220,6 +221,14 @@ final class LiveApplications {
                     status: .submitted, submittedAt: now, createdAt: current?.createdAt ?? now, updatedAt: now,
                     eligibilityConfirmed: true)
                 var fields = try Firestore.Encoder().encode(value)
+                // Rules require the exact saved CV map. A Timestamp → Date → Timestamp
+                // round trip can lose nanoseconds and make an unchanged CV compare unequal.
+                guard let savedCV = profileDocument.data()?["cv"] as? [String: Any],
+                      var snapshot = fields["snapshot"] as? [String: Any] else {
+                    throw Self.submissionError("Your saved CV metadata is unavailable. Reload your profile before submitting.")
+                }
+                snapshot["cv"] = savedCV
+                fields["snapshot"] = snapshot
                 for key in ["submittedAt", "consentedAt", "updatedAt"] { fields[key] = FieldValue.serverTimestamp() }
                 if current == nil { fields["createdAt"] = FieldValue.serverTimestamp() }
                 transaction.setData(fields, forDocument: reference)

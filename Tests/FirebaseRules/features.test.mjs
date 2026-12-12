@@ -24,7 +24,7 @@ before(async()=>{
   'milestones/m':{projectID:'p',studentID:'s',status:'inProgress'},'milestones/other':{projectID:'p',studentID:'other',status:'approved'},
   'opportunities/pub':{publisherID:'ip',status:'published'},'opportunities/draft':{publisherID:'ip',status:'draft'},
   'applications/a':{studentID:'s',opportunityID:'pub',status:'submitted'},'applications/draft':{studentID:'s',opportunityID:'pub',status:'draft'},
-  'applicationReviews/r':{applicationID:'a'},'applicationEvents/e':{applicationID:'a'},
+  'applicationReviews/r':{id:'r',applicationID:'a',reviewerID:'ip',internalNote:'Private',createdAt:stamp},'applicationEvents/e':{applicationID:'a'},
   'progressSubmissions/sub':{projectID:'p',studentID:'s'},'submissionReviews/r':{submissionID:'sub'},
   'journeyTemplates/public':{publishedAt:stamp},'journeyTemplates/draft':{publishedAt:null},
   'users/s/notifications/n':{title:'Notice',readAt:null},'users/s/recommendations/r':{dismissedAt:null},'users/s/achievements/a':{studentID:'s'}
@@ -118,7 +118,7 @@ test('application drafts private; submission and decisions remain server-only',a
  await no(edit('s','applications/s_pub',{status:'accepted',updatedAt:serverTimestamp()}));
  await no(read('ip','applications/draft'));await no(read('other','applications/a'));await ok(read('ip','applications/a'));
  await ok(getDocs(query(collection(db('s'),'applications'),where('studentID','==','s'))));
- await ok(getDocs(query(collection(db('ip'),'applications'),where('opportunityID','==','pub'),where('status','in',['submitted','reviewing','offered','accepted','rejected','declined','withdrawn']))));
+ await ok(getDocs(query(collection(db('ip'),'applications'),where('opportunityID','==','pub'),where('status','in',['submitted','reviewing','shortlisted','offered','accepted','rejected','declined','withdrawn']))));
  await no(read('s','applicationReviews/r'));await ok(read('ip','applicationReviews/r'));await ok(read('s','applicationEvents/e'));
 });
 test('submission feedback reads and server-only review writes',async()=>{
@@ -158,7 +158,7 @@ test('withdrawal requires an eligible owned application and its atomic event',as
   });
   return batch.commit();
  };
- for(const status of ['submitted','reviewing','offered','accepted','rejected','declined','withdrawn','draft']){
+ for(const status of ['submitted','reviewing','shortlisted','offered','accepted','rejected','declined','withdrawn','draft']){
   await seed({['applications/withdraw-'+status]:{
    id:'withdraw-'+status,studentID:'s',opportunityID:'pub',status,motivation:'Original',updatedAt:stamp
   }});
@@ -173,7 +173,7 @@ test('withdrawal requires an eligible owned application and its atomic event',as
  await no(withdraw('ip','withdraw-submitted'));
  await no(withdraw('s','withdraw-submitted',{motivation:'Changed during withdrawal'}));
  for(const status of ['accepted','rejected','declined','withdrawn','draft']) await no(withdraw('s','withdraw-'+status));
- for(const status of ['submitted','reviewing','offered']) await ok(withdraw('s','withdraw-'+status));
+ for(const status of ['submitted','reviewing','shortlisted','offered']) await ok(withdraw('s','withdraw-'+status));
  await no(withdraw('s','withdraw-submitted'));
  await no(edit('s','applicationEvents/withdraw-submitted_withdrawn',{studentVisibleMessage:'Changed'}));
  await no(deleteDoc(doc(db('s'),'applicationEvents/withdraw-submitted_withdrawn')));
@@ -314,6 +314,20 @@ test('draft submission preserves identity and creation date and captures current
   id:submissionUID,programme:'New programme',skills:[],cv:null
  }});
  assert.deepEqual((await read('ip','applications/'+id)).data().snapshot,oldSnapshot);
+});
+test('submission preserves saved CV timestamp precision instead of a Date round trip',async()=>{
+ const opportunity='precise-cv-submit';
+ await submissionFixture(opportunity);
+ const preciseCV={...submissionCV,uploadedAt:new Timestamp(1700000000,123456789)};
+ await seed({['studentProfiles/'+submissionUID]:{
+  id:submissionUID,programme:'Computing',skills:['technology'],cv:preciseCV
+ }});
+ const roundedCV={...preciseCV,uploadedAt:Timestamp.fromDate(preciseCV.uploadedAt.toDate())};
+ await no(sendApplication({opportunity,patch:{snapshot:{...submissionSnapshot,cv:roundedCV}}}));
+ const saved=(await read(submissionUID,'studentProfiles/'+submissionUID)).data().cv;
+ await ok(sendApplication({opportunity,patch:{snapshot:{...submissionSnapshot,cv:saved}}}));
+ const submitted=(await read(submissionUID,'applications/'+submissionUID+'_'+opportunity)).data();
+ assert.ok(submitted.snapshot.cv.uploadedAt.isEqual(saved.uploadedAt));
 });
 test('submission accepts exactly 250 words and rejects a stale profile snapshot',async()=>{
  await submissionFixture('word-limit-submit');

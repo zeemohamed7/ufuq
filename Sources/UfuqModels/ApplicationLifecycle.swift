@@ -7,14 +7,14 @@ extension ApplicationStatus {
     public var section: ApplicationSection {
         switch self {
         case .draft: .drafts
-        case .submitted, .reviewing, .offered: .active
+        case .submitted, .reviewing, .shortlisted, .offered: .active
         case .accepted, .rejected, .declined, .withdrawn: .history
         }
     }
 
     public var canWithdraw: Bool {
         switch self {
-        case .submitted, .reviewing, .offered: true
+        case .submitted, .reviewing, .shortlisted, .offered: true
         case .draft, .accepted, .rejected, .declined, .withdrawn: false
         }
     }
