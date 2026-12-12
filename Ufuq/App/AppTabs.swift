@@ -56,7 +56,8 @@ struct AppTabs: View {
             } else if title == "Home" || title == "Explore" ||
                         ((title == "Postings" || title == "Applicants") && authentication.role == .industryPartner) {
                 content()
-            } else if title == "Overview" && authentication.role == .coordinator {
+            } else if authentication.role == .coordinator &&
+                        (title == "Overview" || title == "Cohort") {
                 content()
             } else if title == "Profile" {
                 if authentication.role == .supervisor {

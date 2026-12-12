@@ -17,9 +17,11 @@ public struct UserAccount: Codable, Identifiable, Sendable {
     public var avatar: CloudinaryImage?
     public var createdAt: Date
     public var updatedAt: Date
+    public var academicProvisioningOperationID: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, displayName, email, roles, status, avatar, createdAt, updatedAt
+        case academicProvisioningOperationID
     }
 
     public init(
@@ -30,7 +32,8 @@ public struct UserAccount: Codable, Identifiable, Sendable {
         status: AccountStatus,
         avatar: CloudinaryImage?,
         createdAt: Date,
-        updatedAt: Date
+        updatedAt: Date,
+        academicProvisioningOperationID: String? = nil
     ) {
         self.id = id
         let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -41,6 +44,7 @@ public struct UserAccount: Codable, Identifiable, Sendable {
         self.avatar = avatar
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.academicProvisioningOperationID = academicProvisioningOperationID
     }
 
     public init(from decoder: Decoder) throws {
@@ -55,6 +59,9 @@ public struct UserAccount: Codable, Identifiable, Sendable {
         avatar = try container.decodeIfPresent(CloudinaryImage.self, forKey: .avatar)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        academicProvisioningOperationID = try container.decodeIfPresent(
+            String.self, forKey: .academicProvisioningOperationID
+        )
     }
 }
 
@@ -158,6 +165,21 @@ public struct CoordinatorAccess: Codable, Identifiable, Sendable {
         self.id = id
         self.cohortIDs = cohortIDs
         self.programmeIDs = programmeIDs
+    }
+}
+
+/// Developer-maintained mapping from an existing university identity to its permitted Ufuq role.
+public struct AcademicAccountRegistryEntry: Codable, Identifiable, Sendable {
+    public var id: String
+    public var normalizedEmail: String
+    public var permittedRole: UserRole
+    public var isEnabled: Bool
+
+    public init(id: String, normalizedEmail: String, permittedRole: UserRole, isEnabled: Bool) {
+        self.id = id
+        self.normalizedEmail = normalizedEmail
+        self.permittedRole = permittedRole
+        self.isEnabled = isEnabled
     }
 }
 

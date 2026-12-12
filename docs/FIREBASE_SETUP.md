@@ -1,6 +1,6 @@
 # Firebase setup
 
-This branch uses FirebaseAuth, FirebaseFirestore and FirebaseFunctions, optional startup configuration and account/provisioning services. It does not yet add coordinator management screens or connect those screens to live data. Cloud project creation is a console setup step; no rules or Functions are deployed by the app or its builds.
+The iOS app uses Firebase Authentication and Cloud Firestore for sign-in, academic access management and catalogue data. Academic onboarding and cohort management use rules-validated Firestore transactions; they do not depend on Cloud Functions. Existing Functions remain for unrelated trusted triggers. Cloud project creation is a console setup step; no rules or Functions are deployed by the app or its builds.
 
 ## Create the shared development project
 
@@ -9,13 +9,13 @@ This branch uses FirebaseAuth, FirebaseFirestore and FirebaseFunctions, optional
 3. Download `GoogleService-Info.plist` and place it at `Ufuq/GoogleService-Info.plist`. The synchronized Xcode app folder includes it as a resource. Keep the filename unchanged. It is ignored by Git; share it with teammates privately.
 4. Enable Authentication → Email/Password.
 5. Create the default Cloud Firestore database in production mode. Choose the region deliberately with the team before creating it.
-6. Review `firestore.rules` and test with the Firebase emulator before deploying. The rules protect account roles and coordinator scope, allow only the documented owner/profile and partner-registration flows, and deny client writes to academic enrollment, participation and cohort records. These local rules are not deployed automatically.
+6. Review `firestore.rules` and test with the Firebase emulator before deploying. The rules keep the academic account registry developer-managed and read-only to clients, validate coordinator-scoped academic access and cohort transactions, and protect account roles, coordinator scope and partner registration. These local rules are not deployed automatically.
 
 The app remains in demo mode without the plist. A present configuration with a mismatched bundle identifier is rejected without initializing Firebase. This configuration check is local; it does not verify network connectivity.
 
-## Provision a development account
+## Prepare coordinator and academic demo accounts
 
-For a coordinator, create a test email/password user in Firebase Authentication. Copy its UID. Through the trusted Firebase Console, create `users/{UID}` with:
+For a coordinator, create a test email/password user in Firebase Authentication. Copy its UID. Through trusted developer administration, create `users/{UID}` with:
 
 | Field | Firestore type | Value |
 | --- | --- | --- |
@@ -27,17 +27,21 @@ For a coordinator, create a test email/password user in Firebase Authentication.
 | createdAt | timestamp | Creation date |
 | updatedAt | timestamp | Last update date |
 
-The optional avatar field may be omitted. Do not store passwords in Firestore. Clients cannot provision or change their own roles. A missing, inactive or malformed account must not enter the live workspace.
+The optional avatar field may be omitted. Do not store passwords in Firestore. Clients cannot assign roles except through the narrowly scoped, registry-validated academic access transaction. A missing, inactive or malformed account must not enter the live workspace.
 
-Student and academic supervisor accounts are provisioned only through the trusted callable. New emulator accounts receive the documented development password; new accounts in deployed environments receive a unique random password that is never returned or logged, and users set their password through the existing Forgot Password flow. Their email is marked verified under the academic institution's ownership assumption. Existing passwords and verification states are not changed. The callable does not send verification or invitation emails and does not change the coordinator's signed-in session.
+For each student or academic supervisor demonstration identity:
 
-Student numbers are optional during initial provisioning. Names are not inferred from email; the account model uses email as the temporary display fallback until the user sets a display name. Demo programme catalogue records and a coordinator with access to both programmes are seeded only in the non-live `demo-ufuq` emulator project. Sign in to the seeded coordinator as `coordinator@ufuq.test` with password `123456`. Newly provisioned student and supervisor accounts use that same development-only password in this emulator. The seeder creates the coordinator if absent and does not reset an existing Auth password. The default is used only when the Functions, Auth and Firestore emulators are all configured for `demo-ufuq`; deployed Functions continue using random initial passwords. Existing Auth credentials are never changed. Coordinators can create cohorts only for explicitly granted programmes or programmes represented by their existing authorized cohorts; cohort creation updates `coordinatorAccess.cohortIDs` atomically. The coordinator catalogue service reads programmes and cohorts dynamically from Firestore within that scope.
+1. Manually create the synthetic account in the hosted Firebase Authentication project using the agreed test password `123456`. Copy the Auth UID. Do not use a real student's personal data.
+2. Through trusted developer administration, create `academicAccountRegistry/{UID}` with `id` equal to the Auth UID, `normalizedEmail` as the lowercase/trimmed email, `permittedRole` set to exactly `student` or `supervisor`, and `isEnabled` set to `true`.
+3. Keep the registry document ID, `id`, normalized email and Auth UID synchronized. Coordinators can read the registry but cannot write it. Disable or correct stale entries through trusted developer administration.
+
+The app does not create Auth identities, reset passwords, change email verification, send invitations, sign students in, or interrupt the coordinator's authenticated session. It associates only a registered UID with the requested Ufuq role and academic records through an atomic transaction. Missing registry entries, disabled accounts, duplicate email mappings and role mismatches are reported as failed results; they are not reported as successfully onboarded. The registry cannot prove that the Auth UID still exists or is enabled, so developers must maintain it manually. Student numbers remain optional; names are not inferred from email.
+
+For the local `demo-ufuq` emulators, the seeder creates `coordinator@ufuq.test`, `student.alpha@ufuq.test` and `supervisor.alpha@ufuq.test` with password `123456` only when each Auth account is absent, and never resets an existing password. It seeds synthetic registry mappings, two demo programmes, a demo cohort and the coordinator's programme/cohort permissions. The Auth and Firestore emulators are required for seeding; the academic transaction and rules tests do not require the Functions emulator.
 
 ## App-side integration
 
-`FirebaseBootstrap.configure()` runs at app initialization. `FirebaseAccountService` provides signIn, restoreAccount and signOut. It reads account records from the server and decodes the existing `UserAccount` model. Failed account authorization signs the Firebase user out. The service is separate from DemoSession and is not yet invoked by the demo selector.
-
-Next implementation slice: create the real sign-in form and a separate authenticated session, handle loading/error states and trusted role selection, then inject live repositories into screens. Do not use arbitrary DemoSession role selection for live access or present sample records as backend results. Permissions must still be enforced by Firestore rules on every operation, even after the app has loaded a role.
+`FirebaseBootstrap.configure()` runs at app initialization. `FirebaseAccountService` handles sign-in, restoration and sign-out. The shared coordinator academic access service reads the Firestore-backed programme/cohort catalogue and developer-managed registry, then uses Firestore transactions for student/supervisor access grants and cohort create/update. Firestore rules remain authoritative on every read and write; client-side role and cohort selections are not authorization.
 
 Pictures will use Cloudinary through a separate upload service. No Cloudinary secrets belong in the app. Private CV/evidence storage remains a separate decision.
 
@@ -59,7 +63,7 @@ If Authentication succeeds but Firestore reports permission denied, production-m
 
 ## Run the local rules tests
 
-The test harness uses the official Auth, Firestore, Functions and Storage emulators under the non-live `demo-ufuq` project and requires Node 22, matching the Functions runtime. It seeds clearly identified demo programmes and a scoped test coordinator in the emulator and never points at the configured cloud project. Firebase CLI 14.27 is pinned here for the installed Java 17; the app's Apple SDK version is independent.
+The test harness uses the official Auth, Firestore and Storage emulators under the non-live `demo-ufuq` project and requires Node 22, matching the Functions runtime. It seeds clearly identified synthetic Auth accounts, registry entries, demo programmes and a scoped test coordinator, and never points at the configured cloud project. Firebase CLI 14.27 is pinned here for the installed Java 17; the app's Apple SDK version is independent.
 
 ```sh
 cd Tests/FirebaseRules
@@ -67,11 +71,11 @@ npm ci
 npm test
 ```
 
-Tests cover own-account reads, coordinator cohort scope, denied client writes, callable authorization, cohort creation, student/supervisor provisioning, sign-in with the emulator password, existing-password preservation and idempotent retries. Keep the dependency lockfile committed. No cloud credentials or login are needed.
+Tests cover own-account reads, coordinator cohort scope, registry immutability, academic role grants, denied role escalation, cross-cohort access, atomic writes, idempotent retries and cohort create/update transactions. The emulator seeder uses synthetic accounts and does not connect to hosted Firebase. Keep the dependency lockfile committed. No cloud credentials or login are needed.
 
-To run the iOS app against the local emulators, keep the Firebase plist needed for app configuration and add `--use-firebase-emulators` to the Debug scheme's launch arguments. The Debug app then connects Auth, Firestore, Functions and Storage to localhost. `UFUQ_FIREBASE_EMULATOR_HOST` may override the host for a device on the same development network. Without that explicit launch argument, app connections are unchanged.
+To run the iOS app against the local emulators, keep the Firebase plist needed for app configuration and add `--use-firebase-emulators` to the Debug scheme's launch arguments. The Debug app then connects Auth, Firestore and Storage to localhost. `UFUQ_FIREBASE_EMULATOR_HOST` may override the host for a device on the same development network. Without that explicit launch argument, app connections are unchanged.
 
-Validation on 17 November 2026: simulator Debug build passed with local configuration bundled; app launched; all 10 local Firestore rules tests passed. A live successful sign-in/account read still requires a provisioned test account and appropriate deployed rules.
+Validation on 12 December 2026: Ufuq built for the iPhone 17 / iOS 26.5 simulator, the local Firestore/Auth/Storage emulator suite passed all 86 tests, the UfuqModels package passed all 28 tests, and the retained Functions suite passed both tests. These checks do not deploy rules or verify hosted account setup. A hosted sign-in still requires a manually created Auth account, synchronized registry entry, and reviewed/deployed rules.
 
 ## Sign-in flow
 

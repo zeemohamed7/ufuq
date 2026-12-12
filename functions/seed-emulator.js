@@ -16,6 +16,7 @@ const programmes = [
   {id: 'demo-programme-alpha', name: 'Development demo programme Alpha'},
   {id: 'demo-programme-beta', name: 'Development demo programme Beta'}
 ];
+const demoCohortID = 'demo-cohort-alpha';
 const batch = db.batch();
 for (const programme of programmes) {
   batch.set(db.doc(`programmes/${programme.id}`), {
@@ -41,12 +42,41 @@ try {
   });
 }
 
+const academicAccounts = [
+  {email: 'student.alpha@ufuq.test', permittedRole: 'student'},
+  {email: 'supervisor.alpha@ufuq.test', permittedRole: 'supervisor'}
+];
+const registryBatch = db.batch();
+for (const academicAccount of academicAccounts) {
+  let authUser;
+  try {
+    authUser = await auth.getUserByEmail(academicAccount.email);
+  } catch (error) {
+    if (error.code !== 'auth/user-not-found') throw error;
+    authUser = await auth.createUser({
+      email: academicAccount.email,
+      password: '123456',
+      emailVerified: true
+    });
+  }
+  const normalizedEmail = academicAccount.email.trim().toLowerCase();
+  registryBatch.set(db.doc(`academicAccountRegistry/${authUser.uid}`), {
+    id: authUser.uid,
+    normalizedEmail,
+    permittedRole: academicAccount.permittedRole,
+    isEnabled: true
+  });
+}
+await registryBatch.commit();
+
 const accountRef = db.doc(`users/${coordinator.uid}`);
 const accessRef = db.doc(`coordinatorAccess/${coordinator.uid}`);
+const cohortRef = db.doc(`cohorts/${demoCohortID}`);
 await db.runTransaction(async transaction => {
-  const [accountSnapshot, accessSnapshot] = await Promise.all([
+  const [accountSnapshot, accessSnapshot, cohortSnapshot] = await Promise.all([
     transaction.get(accountRef),
-    transaction.get(accessRef)
+    transaction.get(accessRef),
+    transaction.get(cohortRef)
   ]);
   const account = accountSnapshot.data();
   const access = accessSnapshot.data();
@@ -62,12 +92,26 @@ await db.runTransaction(async transaction => {
     updatedAt: now
   }, {merge: true});
   transaction.set(accessRef, {
-    cohortIDs: Array.isArray(access?.cohortIDs) ? access.cohortIDs : [],
+    cohortIDs: [...new Set([
+      ...(Array.isArray(access?.cohortIDs) ? access.cohortIDs : []),
+      demoCohortID
+    ])],
     programmeIDs: [...new Set([
       ...(Array.isArray(access?.programmeIDs) ? access.programmeIDs : []),
       ...programmes.map(programme => programme.id)
     ])],
     updatedAt: now
   }, {merge: true});
+  transaction.set(cohortRef, {
+    id: demoCohortID,
+    programmeID: 'demo-programme-alpha',
+    name: 'Development demo cohort Alpha',
+    academicYear: '2026-2027',
+    isActive: true,
+    createdBy: coordinator.uid,
+    updatedBy: coordinator.uid,
+    ...(cohortSnapshot.exists ? {} : {createdAt: now}),
+    updatedAt: now
+  }, {merge: true});
 });
-console.log(`Seeded ${programmes.length} demo programmes and coordinator access in ${projectID}.`);
+console.log(`Seeded ${programmes.length} demo programmes, a demo cohort, coordinator access and ${academicAccounts.length} registry accounts in ${projectID}.`);

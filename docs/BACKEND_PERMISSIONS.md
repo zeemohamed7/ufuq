@@ -1,6 +1,6 @@
 # Backend permissions and teammate integration
 
-2 December 2026. These rules are tested locally, not deployed. They cover the current shared models; they do not implement trusted workflow functions or turn unfinished screens into working services.
+12 December 2026. These local rules are tested in the Firebase emulators and are not deployed by this change. They cover the current shared models; unfinished screens remain outside scope.
 
 ## Access matrix
 
@@ -8,13 +8,20 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 
 | Collection | Reads | Client writes |
 | --- | --- | --- |
-| users | Own account; application-linked industry partner get only | Own displayName and server updatedAt; scoped atomic coordinator IP onboarding create only |
-| studentProfiles | Owner; coordinator with trusted cohort grant; application-linked industry partner get only | Owner student create; editable fields only afterward; no delete |
+| users | Own account; application-linked industry partner get only; coordinator get for registered academic accounts | Own displayName; scoped academic role grant or approved IP account creation only |
+| studentProfiles | Owner; cohort-scoped coordinator; coordinator get for registered student; application-linked industry partner get only | Owner student create/edit; atomic coordinator student-access create or same-cohort programme metadata completion |
 | publisherApplicantAccess/{partnerID}/students | Active owning partner get only | Partner writes an application reference validated against its current ownership, student, status and consent |
 | industryPartnerRegistrations | Applicant get own; active coordinator get/list | Auth owner create pending request, correct pending contact/company details, and record one-time verified-email proof; atomic coordinator review only |
 | industryPartnerProfiles | Own active partner or coordinator get | Matching atomic coordinator onboarding create only |
 | industryPartnerRegistrationReviews | Coordinator get | Matching atomic coordinator onboarding create only |
-| coordinatorAccess | Own coordinator grant | None |
+| coordinatorAccess | Own coordinator grant | Atomic cohort creation may append only the newly created cohort ID |
+| academicAccountRegistry | Active coordinator get/list | None; developer-managed only |
+| academicAccessGrantOperations | Coordinator with access to the recorded cohort | Immutable create only with the matching atomic academic access transaction |
+| cohortCreationRequests | Creating coordinator get | Immutable create only with the matching cohort/access-scope transaction |
+| programmes | Active users | None |
+| cohorts | Active users within cohort/student/supervisor scope | Scoped atomic coordinator create/update only; programme and creator remain immutable |
+| studentEnrollments | Student owner; coordinator with cohort access | Matching student grant operation create only |
+| supervisorParticipations | Supervisor owner; coordinator with cohort access | Matching supervisor grant operation create only |
 | opportunities | Published listings; own listings | Authorized publisher draft create/edit/delete only |
 | applications | Owner; opportunity publisher after submission | Student draft create/edit/delete and validated submission; owner withdrawal with an atomic event; owned-listing publisher review/shortlist/offer/reject with matching atomic event and notification |
 | applicationEvents | Application owner/publisher | Atomic matching submission, withdrawal or publisher decision event only |
@@ -35,9 +42,9 @@ Acceptance/capacity, project and milestone provisioning, opportunity publication
 
 An active student with an existing trusted `users/{Auth UID}` account can create their own `studentProfiles/{Auth UID}` on first use; no separate staff profile-provisioning flow is required. Create with `setData`, all required StudentProfile fields, and `FieldValue.serverTimestamp()` for updatedAt. The id must equal the Auth UID. Student ID (`studentNumber`), programme and cohortID must be nonempty strings (maximum 120, 200 and 200 characters respectively). These initial values are student-supplied, not staff-verified. Unknown fields are rejected.
 
-After creation, id, studentNumber, programme and cohortID are immutable to the client; display the academic fields read-only in the UI. Profile deletion is denied, so students cannot reset this protection by deleting and recreating. Save later edits via `updateData`, changing only contactEmail, introduction, interests, skills, developmentGoal, cv, recommendationConsent and updatedAt. Use a server timestamp for updatedAt and the SkillCluster enum raw values. Required editable fields and CV metadata are validated on both create and update. Account roles/status still require existing trusted provisioning.
+After creation, id, studentNumber, programme and cohortID are immutable to the client; display the academic fields read-only in the UI. Profile deletion is denied, so students cannot reset this protection by deleting and recreating. Save later edits via `updateData`, changing only contactEmail, introduction, interests, skills, developmentGoal, cv, recommendationConsent and updatedAt. Use a server timestamp for updatedAt and the SkillCluster enum raw values. Required editable fields and CV metadata are validated on both create and update. Account roles/status are normally developer-managed. The only academic exception is an active coordinator's rules-validated transaction for a UID whose immutable registry entry permits that exact academic role; the transaction also validates cohort scope and matching records.
 
-Coordinators receive trusted `coordinatorAccess/{uid}` documents containing `cohortIDs: [String]`. A coordinator role alone gives no global access. Publishers see submitted applicant snapshots, not private profiles.
+Coordinators receive trusted `coordinatorAccess/{uid}` documents containing `cohortIDs: [String]` and optional `programmeIDs`. A coordinator role alone gives no global access. New cohort creation appends only the newly created cohort to that coordinator's access record in one transaction. Student enrollment and supervisor participation are distinct records; participation does not assign a supervisor to a project. Publishers see submitted applicant snapshots, not private profiles.
 
 ## CV storage setup and upload contract
 
@@ -140,4 +147,4 @@ passed 59 rules tests, including five applicant-profile access and revocation te
 
 Partner onboarding rules were deployed to `ufuq-afa76` on 12 December 2026; see [IP_ONBOARDING.md](IP_ONBOARDING.md).
 
-The user authorized a role-provisioning exception for IP onboarding only. Coordinator approval must create the matching account/profile/request/audit atomically; other client role writes remain denied. No Cloud Function is used for onboarding.
+Two narrow role-provisioning exceptions are rules-validated and transaction-bound: approved industry-partner registration and developer-registry-backed academic access. All other client role writes remain denied. Academic onboarding and cohort management use Firestore transactions; no Cloud Function is used for these workflows.

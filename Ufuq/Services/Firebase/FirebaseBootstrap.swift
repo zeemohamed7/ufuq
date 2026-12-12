@@ -1,7 +1,6 @@
 import FirebaseAuth
 import FirebaseCore
 import FirebaseFirestore
-import FirebaseFunctions
 import FirebaseStorage
 import Foundation
 
@@ -47,7 +46,6 @@ enum FirebaseBootstrap {
         let host = ProcessInfo.processInfo.environment["UFUQ_FIREBASE_EMULATOR_HOST"] ?? "127.0.0.1"
         Auth.auth().useEmulator(withHost: host, port: 9099)
         Firestore.firestore().useEmulator(withHost: host, port: 8080)
-        Functions.functions(region: "us-central1").useEmulator(withHost: host, port: 5001)
         Storage.storage().useEmulator(withHost: host, port: 9199)
         emulatorsConfigured = true
     }
