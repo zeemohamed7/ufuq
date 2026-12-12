@@ -52,6 +52,8 @@ public struct StudentProfile: Codable, Identifiable, Sendable {
     public var cv: DocumentReference?
     public var recommendationConsent: Bool
     public var updatedAt: Date
+    public var githubURL: String?
+    public var linkedInURL: String?
     public init(
         id: String,
         studentNumber: String,
@@ -64,7 +66,9 @@ public struct StudentProfile: Codable, Identifiable, Sendable {
         developmentGoal: SkillCluster?,
         cv: DocumentReference?,
         recommendationConsent: Bool,
-        updatedAt: Date
+        updatedAt: Date,
+        githubURL: String? = nil,
+        linkedInURL: String? = nil
     ) {
         self.id = id
         self.studentNumber = studentNumber
@@ -78,6 +82,8 @@ public struct StudentProfile: Codable, Identifiable, Sendable {
         self.cv = cv
         self.recommendationConsent = recommendationConsent
         self.updatedAt = updatedAt
+        self.githubURL = githubURL
+        self.linkedInURL = linkedInURL
     }
 }
 
