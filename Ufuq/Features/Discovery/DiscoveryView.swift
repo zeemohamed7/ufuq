@@ -35,9 +35,11 @@ struct DiscoveryView: View {
 
 private struct LiveDiscoveryContent: View {
     @State private var store: LiveApplications
+    @State private var savedStore: SavedOpportunitiesStore
 
     init(account: UserAccount) {
         _store = State(initialValue: LiveApplications(account: account))
+        _savedStore = State(initialValue: SavedOpportunitiesStore(userID: account.id))
     }
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -259,7 +261,7 @@ private struct LiveDiscoveryContent: View {
                 } else {
                     LazyVGrid(columns: gridColumns, spacing: 16) {
                         ForEach(filteredOpportunities) { opp in
-                            FigmaOpportunityCard(opportunity: opp)
+                            FigmaOpportunityCard(opportunity: opp, savedStore: savedStore)
                         }
                     }
                 }
@@ -301,7 +303,7 @@ private struct LiveDiscoveryContent: View {
                 .presentationBackground(.clear)
         }
         
-        .navigationTitle("Explore")
+        .task { await savedStore.load() }.navigationTitle("Explore")
         .toolbar(.visible, for: .tabBar)
     }
 }
@@ -433,9 +435,9 @@ struct RadarArcShape: Shape {
 }// MARK: - 3. Figma Opportunity Card
 struct FigmaOpportunityCard: View {
     let opportunity: Opportunity
+        let savedStore: SavedOpportunitiesStore
 
-    // Saving is disabled until a persistent saved-opportunity service is connected.
-    private var isSaved: Bool { false }
+        private var isSaved: Bool { savedStore.isSaved(opportunity.id) }
 
     private var requirementsText: String {
         [opportunity.eligibility, opportunity.cvRequired ? "CV required" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
@@ -456,7 +458,7 @@ struct FigmaOpportunityCard: View {
                 Spacer()
 
                 Button {
-                    // No local-only save: the persistent service is not connected.
+                    Task { await savedStore.toggle(opportunity.id) }
                 } label: {
                     Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
                         .font(.subheadline.weight(.semibold))
@@ -469,9 +471,8 @@ struct FigmaOpportunityCard: View {
                 }
                 .buttonStyle(.plain)
                 .frame(minWidth: 44, minHeight: 44)
-                .disabled(true)
-                .accessibilityLabel("Saving opportunities is not available yet")
-            }
+                .disabled(savedStore.busyIDs.contains(opportunity.id))
+                .accessibilityLabel(isSaved ? "Remove from saved" : "Save opportunity")            }
 
             HStack(spacing: UfuqTheme.compactSpacing) {
                 HStack(spacing: 4) {
