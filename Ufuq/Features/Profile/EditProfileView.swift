@@ -13,6 +13,7 @@ struct EditProfileView: View {
         WorkspacePage(title: "Edit profile") {
             academicCard
             contactCard
+            linksCard
             aboutCard
             interestsCard
             skillsCard
@@ -59,6 +60,27 @@ struct EditProfileView: View {
                 .keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+        }
+    }
+    
+    private var linksCard: some View {
+        UfuqCard {
+            Text("GitHub").font(.caption).foregroundStyle(.secondary)
+            TextField("github.com/username", text: $viewModel.draftGitHub)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if let error = viewModel.githubError {
+                Text(error).font(.footnote).foregroundStyle(UfuqTheme.destructive)
+            }
+            Text("LinkedIn").font(.caption).foregroundStyle(.secondary)
+            TextField("linkedin.com/in/username", text: $viewModel.draftLinkedIn)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if let error = viewModel.linkedInError {
+                Text(error).font(.footnote).foregroundStyle(UfuqTheme.destructive)
+            }
         }
     }
 

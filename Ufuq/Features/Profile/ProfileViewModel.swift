@@ -63,6 +63,18 @@ final class ProfileViewModel {
     var draftSkills: Set<SkillCluster> = []
     var draftGoal: SkillCluster?
     var draftConsent = false
+    var draftGitHub = ""
+    var draftLinkedIn = ""
+
+    var githubError: String? { linkError(draftGitHub, kind: .github, site: "GitHub") }
+    var linkedInError: String? { linkError(draftLinkedIn, kind: .linkedIn, site: "LinkedIn") }
+
+    private func linkError(_ text: String, kind: ProfileLinkKind, site: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return nil }
+        return ProfileLink.normalized(trimmed, kind: kind) == nil
+            ? "Enter a valid \(site) profile link." : nil
+    }
     private(set) var saving = false
     private(set) var saveError: String?
 
@@ -81,6 +93,8 @@ final class ProfileViewModel {
             && draftIntroduction.count <= Self.introductionLimit
             && trimmedEmail.contains("@") && trimmedEmail.count <= 254
             && parsedInterests.count <= 30
+            && githubError == nil && linkedInError == nil
+        
     }
 
     // Copy the saved profile into the form fields.
@@ -92,6 +106,8 @@ final class ProfileViewModel {
         draftSkills = Set(profile.skills)
         draftGoal = profile.developmentGoal
         draftConsent = profile.recommendationConsent
+        draftGitHub = profile.githubURL ?? ""
+        draftLinkedIn = profile.linkedInURL ?? ""
         saveError = nil
     }
 
@@ -118,6 +134,16 @@ final class ProfileViewModel {
         } else {
             fields["developmentGoal"] = FieldValue.delete()
         }
+        // Only touch the link fields when they changed, so saving other
+        // profile fields keeps working until the rules are deployed.
+        let github = ProfileLink.normalized(draftGitHub, kind: .github)
+        let linkedIn = ProfileLink.normalized(draftLinkedIn, kind: .linkedIn)
+        if github != profile?.githubURL {
+            if let github { fields["githubURL"] = github } else { fields["githubURL"] = FieldValue.delete() }
+        }
+        if linkedIn != profile?.linkedInURL {
+            if let linkedIn { fields["linkedInURL"] = linkedIn } else { fields["linkedInURL"] = FieldValue.delete() }
+        }
 
         do {
             try await Firestore.firestore().collection("studentProfiles")
@@ -130,6 +156,8 @@ final class ProfileViewModel {
             profile?.developmentGoal = draftGoal
             profile?.recommendationConsent = draftConsent
             profile?.updatedAt = Date()
+            profile?.githubURL = github
+            profile?.linkedInURL = linkedIn
             return true
         } catch {
             saveError = error.localizedDescription
