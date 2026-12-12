@@ -518,7 +518,7 @@ struct FigmaOpportunityCard: View {
                 Spacer()
 
                 NavigationLink {
-                    OpportunityDetailView(opportunity: opportunity)
+                    OpportunityDetailView(opportunity: opportunity, savedStore: savedStore)
                 } label: {
                     HStack(spacing: 4) {
                         Text("View details")
@@ -603,9 +603,9 @@ private struct OpportunityPhotoBanner: View {
 struct OpportunityDetailView: View {
     @Environment(AuthenticatedSession.self) private var authentication
     let opportunity: Opportunity
+    var savedStore: SavedOpportunitiesStore?
 
-    // Saving is disabled until a persistent saved-opportunity service is connected.
-    private var isSaved: Bool { false }
+    private var isSaved: Bool { savedStore?.isSaved(opportunity.id) ?? false }
 
     private var roleSummaryText: String { opportunity.description }
     private var focusAreas: [String] { opportunity.skillClusters.map(\.rawValue) }
@@ -726,7 +726,7 @@ struct OpportunityDetailView: View {
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: UfuqTheme.contentSpacing) {
                 Button {
-                    // No local-only save: the persistent service is not connected.
+                    Task { await savedStore?.toggle(opportunity.id) }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
@@ -743,8 +743,8 @@ struct OpportunityDetailView: View {
                     .foregroundStyle(isSaved ? UfuqTheme.action : UfuqTheme.ink)
                 }
                 .buttonStyle(.plain)
-                .disabled(true)
-                .accessibilityLabel("Saving opportunities is not available yet")
+                .disabled(savedStore == nil || (savedStore?.busyIDs.contains(opportunity.id) ?? false))
+                .accessibilityLabel(isSaved ? "Remove from saved" : "Save opportunity")
 
                 NavigationLink {
                     if let account = authentication.account {
