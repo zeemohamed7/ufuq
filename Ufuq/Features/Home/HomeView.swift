@@ -142,7 +142,7 @@ struct HomeView: View {
                     if let current = timeline.current {
                         Button { selectedMilestone = current } label: {
                             Text("View \(current.stage.summaryTitle.lowercased())")
-                        }.buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
+                        }.buttonStyle(HomeActionButtonStyle(emphasis: .primary))
                     }
                 }
                 ViewThatFits(in: .horizontal) {
@@ -328,7 +328,7 @@ struct HomeView: View {
                 .font(.subheadline).foregroundStyle(supportingText)
             NavigationLink { ProfileView() } label: {
                 Text("Review my profile")
-            }.buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
+            }.buttonStyle(HomeActionButtonStyle(emphasis: .secondary))
         }
     }
 
@@ -465,5 +465,25 @@ struct HomeView: View {
             guard isCurrentRequest() else { return }
             projectError = error.localizedDescription
         }
+    }
+}
+
+private struct HomeActionButtonStyle: ButtonStyle {
+    enum Emphasis { case primary, secondary }
+    let emphasis: Emphasis
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let primary = emphasis == .primary
+        configuration.label
+            .font(.headline)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .foregroundStyle(primary ? UfuqTheme.onAction : UfuqTheme.action)
+            .background(primary ? UfuqTheme.action : UfuqTheme.action.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.5)
     }
 }
