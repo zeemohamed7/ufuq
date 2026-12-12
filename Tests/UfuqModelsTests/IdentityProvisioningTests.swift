@@ -1,0 +1,39 @@
+import Foundation
+import XCTest
+@testable import UfuqModels
+
+final class IdentityProvisioningTests: XCTestCase {
+    func testMissingDisplayNameFallsBackToEmailWithoutChangingSavedName() throws {
+        let missingName = Data(#"{"id":"student-1","email":"student@example.test","roles":["student"],"status":"active","createdAt":0,"updatedAt":0}"#.utf8)
+        let account = try JSONDecoder().decode(UserAccount.self, from: missingName)
+        XCTAssertEqual(account.displayName, "student@example.test")
+
+        let savedName = Data(#"{"id":"student-2","email":"student@example.test","displayName":"  Student Name  ","roles":["student"],"status":"active","createdAt":0,"updatedAt":0}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(UserAccount.self, from: savedName).displayName, "Student Name")
+    }
+
+    func testStudentProfileCanDecodeWithoutStudentNumberOrProgrammeID() throws {
+        let data = Data(#"{"id":"student-1","programme":"Demo programme","cohortID":"cohort-1","contactEmail":"student@example.test","introduction":"","interests":[],"skills":[],"developmentGoal":null,"cv":null,"recommendationConsent":false,"updatedAt":0}"#.utf8)
+        let profile = try JSONDecoder().decode(StudentProfile.self, from: data)
+        XCTAssertNil(profile.studentNumber)
+        XCTAssertNil(profile.programmeID)
+        XCTAssertEqual(profile.cohortID, "cohort-1")
+    }
+
+    func testProvisioningModelsOmitUncollectedIdentityFields() throws {
+        let account = UserAccount(id: "student-1", email: "student@example.test",
+                                  roles: [.student], status: .active, avatar: nil,
+                                  createdAt: Date(), updatedAt: Date())
+        XCTAssertEqual(account.displayName, account.email)
+
+        let profile = StudentProfile(id: account.id, programme: "Demo programme",
+                                     cohortID: "cohort-1", contactEmail: account.email,
+                                     introduction: "", interests: [], skills: [],
+                                     developmentGoal: nil, cv: nil,
+                                     recommendationConsent: false, updatedAt: Date())
+        XCTAssertNil(profile.studentNumber)
+        let encoded = try JSONEncoder().encode(profile)
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertNil(record["studentNumber"])
+    }
+}

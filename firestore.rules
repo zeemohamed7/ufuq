@@ -9,6 +9,16 @@ service cloud.firestore {
     function cohort(id) {
       return role('coordinator') && id in get(/databases/$(database)/documents/coordinatorAccess/$(request.auth.uid)).data.cohortIDs;
     }
+    function activeStudentCohort(id) {
+      let enrollment = get(/databases/$(database)/documents/studentEnrollments/$(request.auth.uid + '_' + id)).data;
+      return role('student') && enrollment.studentID == request.auth.uid &&
+        enrollment.cohortID == id && enrollment.status == 'active';
+    }
+    function activeSupervisorCohort(id) {
+      let participation = get(/databases/$(database)/documents/supervisorParticipations/$(request.auth.uid + '_' + id)).data;
+      return role('supervisor') && participation.supervisorID == request.auth.uid &&
+        participation.cohortID == id && participation.status == 'active';
+    }
     function projectReader(p) {
       return active() && (
         (role('student') && request.auth.uid in p.studentIDs) ||
@@ -287,10 +297,14 @@ service cloud.firestore {
       }
       // Students initialize their own academic identity once; subsequent edits cannot change it.
       allow create: if owner(uid) && role('student') &&
-        request.resource.data.keys().hasOnly(['id','studentNumber','programme','cohortID','contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','updatedAt']) &&
+        request.resource.data.keys().hasOnly(['id','studentNumber','programme','programmeID','cohortID','contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','updatedAt']) &&
         request.resource.data.id == uid &&
-        request.resource.data.studentNumber is string && request.resource.data.studentNumber.size() > 0 && request.resource.data.studentNumber.size() <= 120 &&
+        (request.resource.data.get('studentNumber', null) == null ||
+          (request.resource.data.studentNumber is string && request.resource.data.studentNumber.size() > 0 &&
+           request.resource.data.studentNumber.size() <= 120)) &&
         request.resource.data.programme is string && request.resource.data.programme.size() > 0 && request.resource.data.programme.size() <= 200 &&
+        (request.resource.data.get('programmeID', null) == null ||
+          (request.resource.data.programmeID is string && request.resource.data.programmeID.matches('[A-Za-z0-9_-]{1,128}'))) &&
         request.resource.data.cohortID is string && request.resource.data.cohortID.size() > 0 && request.resource.data.cohortID.size() <= 200 &&
         validProfile(request.resource.data);
       allow update: if owner(uid) && role('student') &&
@@ -298,6 +312,19 @@ service cloud.firestore {
         validProfile(request.resource.data);
     }
     match /coordinatorAccess/{uid} { allow get: if owner(uid) && role('coordinator'); }
+    match /programmes/{id} { allow read: if active(); }
+    match /cohorts/{id} {
+      allow read: if active() &&
+        (cohort(id) || activeStudentCohort(id) || activeSupervisorCohort(id));
+    }
+    match /studentEnrollments/{id} {
+      allow read: if (role('student') && resource.data.studentID == request.auth.uid) ||
+        cohort(resource.data.cohortID);
+    }
+    match /supervisorParticipations/{id} {
+      allow read: if (role('supervisor') && resource.data.supervisorID == request.auth.uid) ||
+        cohort(resource.data.cohortID);
+    }
     match /opportunities/{id} {
       allow read: if active() && (resource.data.status == 'published' || resource.data.publisherID == request.auth.uid);
       // Spark-compatible lifecycle: the rules validate every status write.

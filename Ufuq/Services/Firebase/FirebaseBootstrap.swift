@@ -1,4 +1,7 @@
+import FirebaseAuth
 import FirebaseCore
+import FirebaseFirestore
+import FirebaseFunctions
 import FirebaseStorage
 import Foundation
 
@@ -12,21 +15,41 @@ enum FirebaseBootstrap {
     }
 
     static private(set) var status: Status = .notConfigured
+    private static var emulatorsConfigured = false
 
     static func configure() {
-        guard FirebaseApp.app() == nil else { status = .ready; return }
-        guard let path = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") else {
-            status = .notConfigured
-            return
+        if FirebaseApp.app() == nil {
+            guard let path = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") else {
+                status = .notConfigured
+                return
+            }
+            guard let options = FirebaseOptions(contentsOfFile: path),
+                  options.bundleID == Bundle.main.bundleIdentifier,
+                  let projectID = options.projectID, !projectID.isEmpty,
+                  let apiKey = options.apiKey, !apiKey.isEmpty else {
+                status = .invalidConfiguration
+                return
+            }
+            FirebaseApp.configure(options: options)
         }
-        guard let options = FirebaseOptions(contentsOfFile: path),
-              options.bundleID == Bundle.main.bundleIdentifier,
-              let projectID = options.projectID, !projectID.isEmpty,
-              let apiKey = options.apiKey, !apiKey.isEmpty else {
-            status = .invalidConfiguration
-            return
+
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--use-firebase-emulators") {
+            configureEmulators()
         }
-        FirebaseApp.configure(options: options)
+        #endif
         status = .ready
     }
+
+    #if DEBUG
+    private static func configureEmulators() {
+        guard !emulatorsConfigured else { return }
+        let host = ProcessInfo.processInfo.environment["UFUQ_FIREBASE_EMULATOR_HOST"] ?? "127.0.0.1"
+        Auth.auth().useEmulator(withHost: host, port: 9099)
+        Firestore.firestore().useEmulator(withHost: host, port: 8080)
+        Functions.functions(region: "us-central1").useEmulator(withHost: host, port: 5001)
+        Storage.storage().useEmulator(withHost: host, port: 9199)
+        emulatorsConfigured = true
+    }
+    #endif
 }

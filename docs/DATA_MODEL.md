@@ -1,6 +1,6 @@
 # Ufuq shared data contract
 
-This is the initial prototype contract, not a deployed backend. Cloud Firestore is assumed; confirm this before implementing persistence. The Swift models have no Firebase SDK dependency. They describe records shared by all feature branches. Database adapters, authentication, rules and uploads are separate future work.
+This is the shared prototype contract, not a deployed backend. The app uses Cloud Firestore; shared Swift models have no Firebase SDK dependency. Firebase service adapters, authentication, rules and trusted Functions implement the access boundaries described here. No cloud rules or Functions are deployed by this repository.
 
 ## Storage conventions
 
@@ -9,10 +9,15 @@ Use the collection names below verbatim. Each record's `id` equals its Firestore
 | Collection | Swift model | Ownership and relationship |
 | --- | --- | --- |
 | users | UserAccount | ID = Auth UID; roles/status assigned by trusted staff |
+| programmes | Programme | Admin-managed catalog; IDs are stable keys |
+| cohorts | Cohort | programmeID → programmes; created by a scoped trusted coordinator action |
+| coordinatorAccess | CoordinatorAccess | Protected coordinator cohortIDs and optional programmeIDs grants |
 | industryPartnerRegistrations | IndustryPartnerRegistration | ID = Auth UID; owner submits pending request, rules-validated coordinator transaction decides |
 | industryPartnerProfiles | Partner organisation metadata | ID = approved partner UID; provisioned by atomic coordinator approval |
 | industryPartnerRegistrationReviews | Registration review audit | ID = registration UID; immutable rules-validated review record |
 | studentProfiles | StudentProfile | ID = student UID; private editable profile |
+| studentEnrollments | StudentEnrollment | ID = `{studentUID}_{cohortID}`; CLP participation, separate from account status |
+| supervisorParticipations | SupervisorParticipation | ID = `{supervisorUID}_{cohortID}`; cohort participation, not project assignment |
 | opportunities | Opportunity | publisherID → users; supervisorID optional |
 | applications | Application | studentID → users; opportunityID → opportunities |
 | applicationReviews | ApplicationReview | Private reviewer notes; applicationID → applications |
@@ -28,7 +33,11 @@ Use the collection names below verbatim. Each record's `id` equals its Firestore
 | users/{uid}/achievements | EarnedAchievement | Server-awarded recognition with review evidence |
 | users/{uid}/recommendations | OpportunityRecommendation | Private suggestions and reasons; optional consent |
 
-Cohort IDs are stable programme/cohort keys initially configured by the team; no coordinator cohort-management UI is assumed yet. Opportunity organizationName is display text, not an organization permission boundary.
+Programme names are read from `programmes`; do not hardcode academic programme values in SwiftUI. Development emulator seeds are clearly marked demonstration data and do not claim to represent the university catalogue. A cohort has a programme ID, academic year and identifiable name. Its Firestore ID is the stable key referenced by profiles, enrollments, projects and coordinator access.
+
+`coordinatorAccess/{uid}.cohortIDs` remains the authoritative cohort scope. A coordinator may create a cohort only for an explicitly granted `programmeIDs` entry or a programme represented by one of their already authorized cohorts. The trusted operation creates the cohort and appends its ID to that coordinator's access record atomically. Coordinators cannot write access records directly or grant themselves arbitrary existing cohorts. Where a coordinator has no cohort for a programme, an administrator must grant that programme ID first.
+
+Student numbers are optional in `StudentProfile`. A missing `UserAccount.displayName` is decoded as the account email for the signed-in user's temporary display fallback; the email is not copied into the supervisor-only `studentDisplay` projection. Students can set their own display name after sign-in. Opportunity organizationName is display text, not an organization permission boundary.
 
 ## Partner registration
 
@@ -68,6 +77,14 @@ Use Firebase Authentication for identity and Firestore for app records. Enforce 
 Students can edit their own profile and drafts and view their own applications/project records. Verified publishers manage their own opportunities and review applications to those listings. Supervisors and partners access only assigned projects. Coordinators access only their assigned cohorts; this scope must be represented in trusted claims or a protected access collection before deployment.
 
 Keep applicationReviews separate: a student-readable document must never contain private reviewer notes. Notes are readable/writable only by their industryPartner reviewer while that account owns the listing; other roles/partners gain no access. New IDs are `{applicationID}_{reviewerID}`. Notes have a 5,000-character limit, immutable identity/createdAt, and a server updatedAt (optional for legacy records). A publisher reviews the immutable submitted snapshot. An industry partner may also get the current applicant account/profile through `publisherApplicantAccess/{partnerID}/students/{studentID}`, whose application reference is validated on every read against current ownership, submitted consent and non-draft/non-withdrawn status. Unrelated profiles and collection lists remain denied. Protect role changes, offer acceptance/capacity, review approvals, template publishing and achievement awards. Publisher status changes atomically create a fixed-content notification and immutable application event, validated by Firestore rules. Allowed publisher transitions are submitted → reviewing, submitted/reviewing → shortlisted, and submitted/reviewing/shortlisted → offered/rejected; the actor must own a published/closed listing and cannot be the applicant. Other notification creation remains trusted-backend work; recipients update readAt only. No rules are deployed by this package.
+
+### Academic account provisioning
+
+`provisionAcademicAccounts` is a Firebase callable that accepts only student or supervisor roles. It requires an active coordinator and an active cohort in that coordinator's `cohortIDs`. The trusted function creates missing Auth identities and trusted account/profile/participation records, or adds only the requested academic role to a compatible active Ufuq account while preserving existing roles and credentials. Industry-partner identities and suspended accounts are not converted. New student profiles omit `studentNumber` until it is supplied; names are not inferred from email. A missing display name falls back to email in the signed-in account model.
+
+New Auth accounts are marked email-verified based on the institution-verified-email assumption; no verification, registration or invitation-claim flow is added. Under the `demo-ufuq` Auth, Firestore and Functions emulators only, newly created accounts receive the shared development password `123456`. All other runtimes use a unique random initial password that is never returned or logged. The default password is gated by emulator mode, project ID and both emulator endpoints; existing Auth passwords and verification states are untouched. Callable requests have bounded input, scoped authorization, idempotency keys and deterministic relationship document IDs so retries do not duplicate enrollment or participation.
+
+`createCohort` and `updateCohort` are trusted. Creation checks the coordinator's authorized programme scope and atomically creates the cohort and extends only that coordinator's cohortIDs. Updates require existing cohort scope and can change only its name, academic year and active state; the programme relationship cannot be reassigned. Clients can read catalogue entries, scoped cohorts and their own enrollment/participation, but cannot create or edit catalogue, cohort, enrollment, participation or access records. Supervisor project assignment remains exclusively in `projects.supervisorIDs`; `supervisorParticipations` does not duplicate it.
 
 ## Cloudinary and documents
 
