@@ -52,7 +52,7 @@ struct AppTabs: View {
         WorkspaceNavigation(onHome: { postingExit.request { selectedTab = 0 } },
                             showNotifications: !(authentication.role == .student && title == "Home")) {
             if (authentication.role == .supervisor && (title == "Overview" || title == "Students" || title == "Reviews")) ||
-                (authentication.role == .coordinator && (title == "Overview" || title == "Cohort")) {
+                (authentication.role == .coordinator && (title == "Overview" || title == "Cohort" || title == "Structure")) {
                 content()
             } else if title == "Home" || title == "Explore" ||
                         ((title == "Postings" || title == "Applicants") && authentication.role == .industryPartner) {
