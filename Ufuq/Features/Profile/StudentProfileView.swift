@@ -49,8 +49,47 @@ struct StudentProfileView: View {
             if let line = viewModel.studentLine {
                 Text(line).font(.subheadline).foregroundStyle(.secondary)
             }
+            profileLinks
         }
         .frame(maxWidth: .infinity)
+    }
+    
+    private struct LinkItem: Identifiable {
+        let id: String        // also the button title
+        let symbol: String
+        let url: URL
+    }
+
+    private var linkItems: [LinkItem] {
+        var items: [LinkItem] = []
+        if let text = viewModel.profile?.githubURL, let url = URL(string: text), url.scheme == "https" {
+            items.append(LinkItem(id: "GitHub", symbol: "chevron.left.forwardslash.chevron.right", url: url))
+        }
+        if let text = viewModel.profile?.linkedInURL, let url = URL(string: text), url.scheme == "https" {
+            items.append(LinkItem(id: "LinkedIn", symbol: "link", url: url))
+        }
+        return items
+    }
+
+    @ViewBuilder
+    private var profileLinks: some View {
+        if !linkItems.isEmpty {
+            HStack(spacing: UfuqTheme.contentSpacing) {
+                ForEach(linkItems) { item in
+                    Link(destination: item.url) {
+                        Label(item.id, systemImage: item.symbol)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(UfuqTheme.ink)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(UfuqTheme.surface, in: Capsule())
+                            .overlay(Capsule().strokeBorder(UfuqTheme.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, UfuqTheme.compactSpacing)
+        }
     }
 
     // MARK: - Loading / error / "not set up yet" states
