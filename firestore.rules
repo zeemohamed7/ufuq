@@ -278,23 +278,32 @@ service cloud.firestore {
     match /studentProfiles/{uid} {
       allow read: if owner(uid) || cohort(resource.data.cohortID);
       allow get: if applicantProfileReader(uid);
+      function githubLink(v) {
+        return v == null || (v is string && v.size() <= 200 &&
+          v.matches('(?i)^https://(www\\.)?github\\.com/[^\\s/?#][^\\s?#]*$'));
+      }
+      function linkedInLink(v) {
+        return v == null || (v is string && v.size() <= 200 &&
+          v.matches('(?i)^https://(www\\.)?linkedin\\.com/[^\\s/?#][^\\s?#]*$'));
+      }
       function validProfile(d) {
         return d.contactEmail is string && d.contactEmail.size() <= 254 &&
           d.introduction is string && d.introduction.size() <= 5000 &&
           d.interests is list && d.interests.size() <= 30 && skills(d.skills) &&
           (d.get('developmentGoal', null) == null || skills([d.developmentGoal])) &&
-          cv(d.get('cv', null), uid) && d.recommendationConsent is bool && d.updatedAt == request.time;
+          cv(d.get('cv', null), uid) && d.recommendationConsent is bool && d.updatedAt == request.time &&
+          githubLink(d.get('githubURL', null)) && linkedInLink(d.get('linkedInURL', null));
       }
       // Students initialize their own academic identity once; subsequent edits cannot change it.
       allow create: if owner(uid) && role('student') &&
-        request.resource.data.keys().hasOnly(['id','studentNumber','programme','cohortID','contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','updatedAt']) &&
+        request.resource.data.keys().hasOnly(['id','studentNumber','programme','cohortID','contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','githubURL','linkedInURL','updatedAt']) &&
         request.resource.data.id == uid &&
         request.resource.data.studentNumber is string && request.resource.data.studentNumber.size() > 0 && request.resource.data.studentNumber.size() <= 120 &&
         request.resource.data.programme is string && request.resource.data.programme.size() > 0 && request.resource.data.programme.size() <= 200 &&
         request.resource.data.cohortID is string && request.resource.data.cohortID.size() > 0 && request.resource.data.cohortID.size() <= 200 &&
         validProfile(request.resource.data);
       allow update: if owner(uid) && role('student') &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','updatedAt']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','githubURL','linkedInURL','updatedAt']) &&
         validProfile(request.resource.data);
     }
     match /coordinatorAccess/{uid} { allow get: if owner(uid) && role('coordinator'); }

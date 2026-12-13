@@ -4,6 +4,14 @@ struct ProfileView: View {
     @Environment(AuthenticatedSession.self) private var authentication
 
     var body: some View {
+        if authentication.role == .student, let account = authentication.account {
+            StudentProfileView(account: account).id(account.id)
+        } else {
+            accountList
+        }
+    }
+
+    private var accountList: some View {
         List {
             if let account = authentication.account {
                 Section("Your account") {
