@@ -30,10 +30,10 @@ struct ProjectsView: View {
             if loading {
                 ProgressView("Loading projects…").frame(maxWidth: .infinity)
             } else if let error {
-                ContentUnavailableView("Unable to load projects", systemImage: "exclamationmark.triangle", description: Text(error))
+                ContentUnavailableView("Unable to Load Projects", systemImage: "exclamationmark.triangle", description: Text(error))
                 Button("Try again") { Task { await load() } }.buttonStyle(WorkspaceActionStyle())
             } else if projects.isEmpty {
-                ContentUnavailableView("No projects assigned", systemImage: "folder", description: Text("Your projects will appear here once you are assigned to them."))
+                ContentUnavailableView("No Projects Assigned", systemImage: "folder", description: Text("Your projects will appear here once you are assigned to them."))
             } else {
                 ForEach(projects) { project in
                     NavigationLink {
@@ -102,7 +102,7 @@ struct ProjectWorkspaceView: View {
     }
 
     private var staffWorkspace: some View {
-        WorkspacePage(title: "Project workspace") {
+        WorkspacePage(title: "Project Workspace") {
             Text(project.title).font(.headline)
             if authentication.role == .student && !loading && error == nil {
                 NavigationLink { JourneyMilestonesView(project: project) } label: {
@@ -149,7 +149,7 @@ struct ProjectWorkspaceView: View {
                     }
                 }
             }
-            WorkspaceSection(title: "Your team") {
+            WorkspaceSection(title: "Your Team") {
                 UfuqCard {
                     Text("Team details are not available yet.").foregroundStyle(.secondary)
                 }
@@ -157,7 +157,7 @@ struct ProjectWorkspaceView: View {
             WorkspaceSection(title: "Activity") {
                 Text("Activity history is not available yet.").font(.subheadline).foregroundStyle(.secondary)
             }.padding(.top, 16)
-            WorkspaceSection(title: "Quick actions") {
+            WorkspaceSection(title: "Quick Actions") {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
                     action("Microsoft Teams", icon: "person.3.fill", tint: UfuqTheme.action)
                     action("Project discussion", icon: "bubble.left.and.bubble.right", tint: .yellow)
@@ -179,11 +179,11 @@ struct ProjectWorkspaceView: View {
             }
 
             UfuqCard {
-                cardHeading("Journey progress", icon: "point.topleft.down.to.point.bottomright.curvepath")
+                cardHeading("Journey Progress", icon: "point.topleft.down.to.point.bottomright.curvepath")
                 if loading {
                     ProgressView("Loading journey…")
                 } else if let error {
-                    Text("Unable to load journey").font(.headline)
+                    Text("Unable to Load Journey").font(.headline)
                     Text(error).font(.subheadline).foregroundStyle(.secondary)
                     Button("Try again") { Task { await loadMilestones() } }
                         .buttonStyle(WorkspaceActionStyle())

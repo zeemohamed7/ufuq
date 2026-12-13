@@ -56,7 +56,7 @@ struct ProgrammePickerSheet: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            Text("Choose programme area")
+            Text("Choose Programme Area")
                 .font(.headline)
                 .foregroundStyle(UfuqTheme.ink)
                 .accessibilityAddTraits(.isHeader)

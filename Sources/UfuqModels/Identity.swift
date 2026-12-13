@@ -174,12 +174,56 @@ public struct AcademicAccountRegistryEntry: Codable, Identifiable, Sendable {
     public var normalizedEmail: String
     public var permittedRole: UserRole
     public var isEnabled: Bool
+    public var eligibleCohortIDs: [String]
 
-    public init(id: String, normalizedEmail: String, permittedRole: UserRole, isEnabled: Bool) {
+    public init(id: String, normalizedEmail: String, permittedRole: UserRole, isEnabled: Bool,
+                eligibleCohortIDs: [String]) {
         self.id = id
         self.normalizedEmail = normalizedEmail
         self.permittedRole = permittedRole
         self.isEnabled = isEnabled
+        self.eligibleCohortIDs = eligibleCohortIDs
+    }
+}
+
+public struct AcademicAccountLookupEntry: Codable, Identifiable, Sendable {
+    public var id: String
+    public var cohortID: String
+    public var normalizedEmail: String
+    public var permittedRole: UserRole
+    public var isEnabled: Bool
+
+    public init(id: String, cohortID: String, normalizedEmail: String,
+                permittedRole: UserRole, isEnabled: Bool) {
+        self.id = id
+        self.cohortID = cohortID
+        self.normalizedEmail = normalizedEmail
+        self.permittedRole = permittedRole
+        self.isEnabled = isEnabled
+    }
+}
+
+public struct AcademicDirectoryEntry: Codable, Identifiable, Sendable {
+    public var id: String
+    public var cohortID: String
+    public var role: UserRole
+    public var email: String
+    public var displayName: String
+    public var accountStatus: AccountStatus
+    public var programmeID: String
+    public var updatedAt: Date
+
+    public init(id: String, cohortID: String, role: UserRole, email: String,
+                displayName: String, accountStatus: AccountStatus,
+                programmeID: String, updatedAt: Date) {
+        self.id = id
+        self.cohortID = cohortID
+        self.role = role
+        self.email = email
+        self.displayName = displayName
+        self.accountStatus = accountStatus
+        self.programmeID = programmeID
+        self.updatedAt = updatedAt
     }
 }
 

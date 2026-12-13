@@ -47,7 +47,7 @@ struct SignInView: View {
                         OrbitHeroView(isPaused: focusedField != nil || scenePhase != .active)
 
                         VStack(alignment: .leading, spacing: 0) {
-                            Text("Welcome back")
+                            Text("Welcome Back")
                                 .font(.largeTitle.bold())
                                 .accessibilityAddTraits(.isHeader)
 

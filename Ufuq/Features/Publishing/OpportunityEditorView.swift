@@ -56,7 +56,7 @@ struct OpportunityEditorView: View {
                 }
                 .disabled(!editable || !authorized || publishing)
                 VStack(alignment: .leading, spacing: 22) {
-                    heading("Location & commitment")
+                    heading("Location & Commitment")
                     field("Location", text: $editor.draft.location, limit: 500)
                     workMode
                     ViewThatFits(in: .horizontal) {
@@ -86,7 +86,7 @@ struct OpportunityEditorView: View {
                     }.frame(minHeight: 48)
                 }.disabled(!editable || !authorized || publishing)
                 VStack(alignment: .leading, spacing: 22) {
-                    heading("Participation requirements")
+                    heading("Participation Requirements")
                     field("Eligibility / requirements", text: $editor.draft.eligibility, multiline: true, limit: 5000)
                     Toggle("CV required", isOn: $editor.draft.cvRequired).frame(minHeight: 44)
                 }.disabled(!editable || !authorized || publishing)
@@ -170,7 +170,7 @@ struct OpportunityEditorView: View {
                 Image(systemName: "xmark").font(.title3).frame(width: 44, height: 44)
             }.accessibilityLabel("Close opportunity editor")
             VStack(alignment: .leading, spacing: 4) {
-                Text(editable ? "Edit opportunity" : "Opportunity listing").font(.title3.bold())
+                Text(editable ? "Edit Opportunity" : "Opportunity Listing").font(.title3.bold())
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     Text(saveStatus(now: context.date)).font(.caption).foregroundStyle(muted)
                 }
@@ -370,7 +370,7 @@ private struct OpportunityDateInput: View {
             NavigationStack {
                 DatePicker(title, selection: $selection, displayedComponents: .date)
                     .datePickerStyle(.graphical).padding()
-                    .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+                    .navigationTitle(title.capitalized).navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosing = false } }
                         ToolbarItem(placement: .confirmationAction) {

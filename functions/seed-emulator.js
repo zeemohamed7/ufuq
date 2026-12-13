@@ -17,6 +17,10 @@ const programmes = [
   {id: 'demo-programme-beta', name: 'Development demo programme Beta'}
 ];
 const demoCohortID = 'demo-cohort-alpha';
+const demoCohortName = 'Development demo cohort Alpha';
+const demoAcademicYear = '2026-2027';
+const demoCohortReservationID =
+  `demo-programme-alpha|${demoAcademicYear}|${demoCohortName.toLowerCase()}`;
 const batch = db.batch();
 for (const programme of programmes) {
   batch.set(db.doc(`programmes/${programme.id}`), {
@@ -60,8 +64,48 @@ for (const academicAccount of academicAccounts) {
     });
   }
   const normalizedEmail = academicAccount.email.trim().toLowerCase();
+  const accountRef = db.doc(`users/${authUser.uid}`);
+  const accountSnapshot = await accountRef.get();
+  const account = accountSnapshot.data() ?? {};
+  const isProvisioned = accountSnapshot.exists;
+  const roles = isProvisioned ? account.roles : [];
+  const accountStatus = isProvisioned ? account.status : 'unprovisioned';
+  if (isProvisioned && (
+    account.id !== authUser.uid ||
+    typeof account.email !== 'string' ||
+    account.email.trim().toLowerCase() !== normalizedEmail ||
+    typeof account.status !== 'string' ||
+    !Array.isArray(roles)
+  )) {
+    throw new Error(`Existing academic account ${authUser.uid} needs manual review before seeding.`);
+  }
+  const displayName = typeof account.displayName === 'string' && account.displayName.trim()
+    ? account.displayName.trim()
+    : normalizedEmail;
   registryBatch.set(db.doc(`academicAccountRegistry/${authUser.uid}`), {
     id: authUser.uid,
+    normalizedEmail,
+    permittedRole: academicAccount.permittedRole,
+    isEnabled: true,
+    eligibleCohortIDs: [demoCohortID]
+  });
+  registryBatch.set(db.doc(
+    `academicAccountManagement/${demoCohortID}/accounts/${authUser.uid}`
+  ), {
+    id: authUser.uid,
+    cohortID: demoCohortID,
+    email: normalizedEmail,
+    displayName,
+    accountStatus,
+    isProvisioned,
+    roles,
+    updatedAt: now
+  });
+  registryBatch.set(db.doc(
+    `academicAccountLookup/${demoCohortID}/emails/${normalizedEmail}`
+  ), {
+    id: authUser.uid,
+    cohortID: demoCohortID,
     normalizedEmail,
     permittedRole: academicAccount.permittedRole,
     isEnabled: true
@@ -72,6 +116,7 @@ await registryBatch.commit();
 const accountRef = db.doc(`users/${coordinator.uid}`);
 const accessRef = db.doc(`coordinatorAccess/${coordinator.uid}`);
 const cohortRef = db.doc(`cohorts/${demoCohortID}`);
+const reservationRef = db.doc(`cohortNameReservations/${demoCohortReservationID}`);
 await db.runTransaction(async transaction => {
   const [accountSnapshot, accessSnapshot, cohortSnapshot] = await Promise.all([
     transaction.get(accountRef),
@@ -105,13 +150,20 @@ await db.runTransaction(async transaction => {
   transaction.set(cohortRef, {
     id: demoCohortID,
     programmeID: 'demo-programme-alpha',
-    name: 'Development demo cohort Alpha',
-    academicYear: '2026-2027',
+    name: demoCohortName,
+    academicYear: demoAcademicYear,
     isActive: true,
     createdBy: coordinator.uid,
     updatedBy: coordinator.uid,
     ...(cohortSnapshot.exists ? {} : {createdAt: now}),
     updatedAt: now
   }, {merge: true});
+  transaction.set(reservationRef, {
+    id: demoCohortReservationID,
+    cohortID: demoCohortID,
+    programmeID: 'demo-programme-alpha',
+    academicYear: demoAcademicYear,
+    normalizedName: demoCohortName.toLowerCase()
+  });
 });
 console.log(`Seeded ${programmes.length} demo programmes, a demo cohort, coordinator access and ${academicAccounts.length} registry accounts in ${projectID}.`);

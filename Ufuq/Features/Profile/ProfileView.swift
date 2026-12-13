@@ -6,7 +6,7 @@ struct ProfileView: View {
     var body: some View {
         List {
             if let account = authentication.account {
-                Section("Your account") {
+                Section("Your Account") {
                     Text(account.displayName).font(.headline)
                     Text(account.email)
                     Label(authentication.role?.title ?? "Account", systemImage: "person.crop.circle")
@@ -22,7 +22,7 @@ struct ProfileView: View {
                     }.listRowBackground(UfuqTheme.surface)
                 }
                 if Set(account.roles).count > 1 {
-                    Section("Switch workspace") {
+                    Section("Switch Workspace") {
                         ForEach(Array(Set(account.roles)).sorted { $0.rawValue < $1.rawValue }, id: \.self) { role in
                             Button {
                                 authentication.selectRole(role)
@@ -42,7 +42,7 @@ struct ProfileView: View {
                 }
                 if let error = authentication.errorMessage {
                     Section {
-                        Label("Unable to complete the account action", systemImage: "exclamationmark.triangle")
+                        Label("Unable to Complete the Account Action", systemImage: "exclamationmark.triangle")
                             .font(.headline)
                         Text(error).foregroundStyle(.secondary)
                         Text("Try the action again. Contact your coordinator if the problem continues.").font(.footnote).foregroundStyle(.secondary)

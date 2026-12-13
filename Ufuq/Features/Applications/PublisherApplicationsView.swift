@@ -61,12 +61,12 @@ struct PublisherApplicationsView: View {
             if store.loading { ProgressView("Loading applications…") }
             if let error = store.errorMessage {
                 UfuqCard {
-                    Label("Unable to refresh applicants", systemImage: "exclamationmark.triangle").font(.headline)
+                    Label("Unable to Refresh Applicants", systemImage: "exclamationmark.triangle").font(.headline)
                     Text(error).font(.subheadline)
                     Button("Retry") { Task { await store.load() } }.frame(minHeight: 44)
                 }
             } else if !store.loading && records.isEmpty {
-                ContentUnavailableView("No applications to show", systemImage: "doc.text",
+                ContentUnavailableView("No Applications to Show", systemImage: "doc.text",
                     description: Text(store.applications.isEmpty
                         ? "Submitted applications for your opportunities will appear here."
                         : "Try another status, opportunity or search."))

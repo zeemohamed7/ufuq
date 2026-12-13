@@ -658,7 +658,7 @@ struct OpportunityDetailView: View {
                 // Card 2: Role overview + Focus areas
                 UfuqCard {
                     Label {
-                        Text("Role overview")
+                        Text("Role Overview")
                             .font(.headline)
                             .foregroundStyle(UfuqTheme.ink)
                     } icon: {
@@ -670,7 +670,7 @@ struct OpportunityDetailView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
-                    Text("FOCUS AREAS")
+                    Text("Focus Areas")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(UfuqTheme.action)
                         .padding(.top, 4)
@@ -687,7 +687,7 @@ struct OpportunityDetailView: View {
                 // Card 3: Academic credit & supervision + Key deliverables
                 UfuqCard {
                     Label {
-                        Text("Academic credit & supervision")
+                        Text("Academic Credit & Supervision")
                             .font(.headline)
                             .foregroundStyle(UfuqTheme.ink)
                     } icon: {
@@ -703,7 +703,7 @@ struct OpportunityDetailView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
-                    Text("KEY DELIVERABLES")
+                    Text("Key Deliverables")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(UfuqTheme.action)
                         .padding(.top, 4)
@@ -719,7 +719,7 @@ struct OpportunityDetailView: View {
             }
             .padding(UfuqTheme.spacing)
         }
-        .background(UfuqAtmosphereBackground())        .navigationTitle("Opportunity details")
+        .background(UfuqAtmosphereBackground())        .navigationTitle("Opportunity Details")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .tabBar)
         .safeAreaInset(edge: .bottom) {
@@ -783,7 +783,7 @@ private struct OpportunityApplicationDestination: View {
                 LiveApplicationForm(store: store, opportunity: opportunity)
             } else if let error = store.error {
                 ContentUnavailableView {
-                    Label("Unable to load application", systemImage: "exclamationmark.triangle")
+                    Label("Unable to Load Application", systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(error)
                 } actions: {

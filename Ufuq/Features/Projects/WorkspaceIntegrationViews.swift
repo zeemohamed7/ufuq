@@ -45,13 +45,13 @@ extension JourneyStage {
     }
     var workspaceTitle: String {
         switch self {
-        case .launch: "Project proposal"
-        case .orbit: "Biweekly reflection 1"
-        case .firstContact: "Biweekly reflection 2"
-        case .checkpoint: "Biweekly reflection 3"
-        case .alignment: "Biweekly reflection 4"
-        case .finalOrbit: "Thesis & ES reflection"
-        case .landing: "Demo · Viva voce"
+        case .launch: "Project Proposal"
+        case .orbit: "Biweekly Reflection 1"
+        case .firstContact: "Biweekly Reflection 2"
+        case .checkpoint: "Biweekly Reflection 3"
+        case .alignment: "Biweekly Reflection 4"
+        case .finalOrbit: "Thesis & ES Reflection"
+        case .landing: "Demo · Viva Voce"
         }
     }
 }

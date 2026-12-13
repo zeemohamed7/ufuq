@@ -28,7 +28,7 @@ struct SavedView: View {
                 AlertsView()
             } else if opportunities.isEmpty {
                 ContentUnavailableView {
-                    Label("No saved opportunities", systemImage: "bookmark")
+                    Label("No Saved Opportunities", systemImage: "bookmark")
                 } description: {
                     Text("Saved opportunities are not connected yet.")
                 } actions: {
@@ -46,7 +46,7 @@ struct SavedView: View {
             }
         }
         .background(UfuqTheme.background.ignoresSafeArea())
-        .navigationTitle(section == .notifications ? "Notifications" : "Saved / alerts")
+        .navigationTitle(section == .notifications ? "Notifications" : "Saved / Alerts")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

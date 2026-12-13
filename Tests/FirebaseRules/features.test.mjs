@@ -19,6 +19,9 @@ before(async()=>{
   'users/t':{status:'active',roles:['supervisor']},'users/ip':{status:'active',roles:['industryPartner']},
   'users/c':{status:'active',roles:['coordinator']},'users/blocked':{status:'suspended',roles:['student']},
   'studentProfiles/s':{id:'s',studentNumber:'123',programme:'Computing',cohortID:'cohort1',contactEmail:'s@example.test',introduction:'',interests:[],skills:[],recommendationConsent:false,updatedAt:stamp},
+  'programmes/programme1':{id:'programme1',name:'Computing',isActive:true},
+  'cohorts/cohort1':{id:'cohort1',programmeID:'programme1',isActive:true},
+  'studentEnrollments/other_cohort1':{id:'other_cohort1',studentID:'other',programmeID:'programme1',cohortID:'cohort1',status:'active'},
   'projects/p':{studentIDs:['s','other'],supervisorIDs:['t'],industryPartnerIDs:['ip'],coordinatorIDs:[],cohortID:'cohort1'},
   'projects/private':{studentIDs:['other'],supervisorIDs:[],industryPartnerIDs:[],coordinatorIDs:[],cohortID:'cohort2'},
   'milestones/m':{projectID:'p',studentID:'s',status:'inProgress'},'milestones/other':{projectID:'p',studentID:'other',status:'approved'},
@@ -40,11 +43,11 @@ test('profile editable fields, timestamps and protected academic identity',async
  await no(setDoc(doc(db('other'),'studentProfiles/other'),{id:'other'}));
  await no(deleteDoc(doc(db('s'),'studentProfiles/s')));
 });
-test('students create their own profile once without staff profile provisioning',async()=>{
- const profile=uid=>({id:uid,studentNumber:'456',programme:'Computing',cohortID:'cohort1',contactEmail:'student@example.test',introduction:'Hello',interests:['Design'],skills:['technology'],developmentGoal:null,cv:null,recommendationConsent:false,updatedAt:serverTimestamp()});
+test('students create their own profile only with authoritative active enrollment identity',async()=>{
+ const profile=uid=>({id:uid,studentNumber:'456',programme:'Computing',programmeID:'programme1',cohortID:'cohort1',contactEmail:'student@example.test',introduction:'Hello',interests:['Design'],skills:['technology'],developmentGoal:null,cv:null,recommendationConsent:false,updatedAt:serverTimestamp()});
  const create=(uid,data)=>setDoc(doc(db(uid),'studentProfiles/'+uid),data);
  await ok(read('other','studentProfiles/other'));
- for(const patch of [{id:'s'},{studentNumber:''},{programme:123},{programmeID:'bad/id'},{cohortID:''},{roles:['coordinator']},{skills:['invented']},{updatedAt:stamp},{cv:{storagePath:'cvs/s/v1'}}])
+ for(const patch of [{id:'s'},{studentNumber:''},{programme:123},{programmeID:'bad/id'},{cohortID:''},{cohortID:'cohort2'},{programmeID:'programme2'},{roles:['coordinator']},{skills:['invented']},{updatedAt:stamp},{cv:{storagePath:'cvs/s/v1'}}])
   await no(create('other',{...profile('other'),...patch}));
  for(const field of ['programme','cohortID','contactEmail']){
   const data=profile('other');delete data[field];await no(create('other',data));
@@ -87,7 +90,7 @@ test('coordinators require trusted cohort grants',async()=>{
  await no(read('c','projects/p'));
  await no(setDoc(doc(db('c'),'coordinatorAccess/c'),{cohortIDs:['cohort1']}));
  await seed({'coordinatorAccess/c':{cohortIDs:['cohort1']}});
- await ok(read('c','projects/p'));await no(read('c','projects/private'));await ok(read('c','studentProfiles/s'));
+ await ok(read('c','projects/p'));await no(read('c','projects/private'));await no(read('c','studentProfiles/s'));
  await ok(getDocs(query(collection(db('c'),'projects'),where('cohortID','==','cohort1'))));
 });
 test('programme catalogue and cohort records are readable only within the intended scope',async()=>{

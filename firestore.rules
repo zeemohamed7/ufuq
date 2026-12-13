@@ -134,30 +134,141 @@ service cloud.firestore {
         status == 'reviewing' ? 'Your application for ' + title + ' is under review.' :
         (status == 'offered' ? title + ': you have received an offer.' : title + ': your application was not selected.');
     }
-    function academicRegisteredRole(uid, permittedRole) {
-      let registryPath = /databases/$(database)/documents/academicAccountRegistry/$(uid);
-      let entry = get(registryPath).data;
-      return role('coordinator') && entry.id == uid &&
-        entry.permittedRole == permittedRole && entry.isEnabled == true;
-    }
     function academicCoordinatorHasCohort(coordinatorID, cohortID) {
       return cohortID in get(/databases/$(database)/documents/coordinatorAccess/$(coordinatorID)).data.cohortIDs;
     }
-    function validAcademicGrantOperation(id, d) {
+    function activeAcademicCohort(cohortID) {
+      let cohortRecord = get(/databases/$(database)/documents/cohorts/$(cohortID)).data;
+      let programme = get(/databases/$(database)/documents/programmes/$(cohortRecord.programmeID)).data;
+      return cohortRecord.id == cohortID && cohortRecord.isActive == true &&
+        programme.id == cohortRecord.programmeID && programme.isActive == true;
+    }
+    function eligibleAcademicCandidate(uid) {
+      let registry = get(/databases/$(database)/documents/academicAccountRegistry/$(uid)).data;
+      let access = get(/databases/$(database)/documents/coordinatorAccess/$(request.auth.uid)).data;
+      return role('coordinator') && registry.id == uid && registry.isEnabled == true &&
+        registry.permittedRole in ['student','supervisor'] &&
+        registry.eligibleCohortIDs is list && access.cohortIDs is list &&
+        registry.eligibleCohortIDs.hasAny(access.cohortIDs);
+    }
+    function eligibleAcademicCandidateForCohort(uid, cohortID) {
+      let registry = get(/databases/$(database)/documents/academicAccountRegistry/$(uid)).data;
+      let access = get(/databases/$(database)/documents/coordinatorAccess/$(request.auth.uid)).data;
+      return role('coordinator') && registry.id == uid && registry.isEnabled == true &&
+        registry.permittedRole in ['student','supervisor'] &&
+        registry.eligibleCohortIDs is list && cohortID in registry.eligibleCohortIDs &&
+        access.cohortIDs is list && cohortID in access.cohortIDs;
+    }
+    function validAcademicLookup(cohortID, email, d) {
+      let registry = get(/databases/$(database)/documents/academicAccountRegistry/$(d.id)).data;
+      return d.keys().hasOnly(['id','cohortID','normalizedEmail','permittedRole','isEnabled']) &&
+        d.id is string && d.cohortID == cohortID && d.normalizedEmail == email &&
+        d.normalizedEmail is string && d.normalizedEmail.size() <= 254 &&
+        d.normalizedEmail.lower() == d.normalizedEmail &&
+        d.permittedRole in ['student','supervisor'] && d.isEnabled is bool &&
+        registry.id == d.id && registry.normalizedEmail == d.normalizedEmail &&
+        registry.permittedRole == d.permittedRole && registry.isEnabled == d.isEnabled &&
+        registry.eligibleCohortIDs is list && cohortID in registry.eligibleCohortIDs;
+    }
+    function validAcademicDirectory(cohortID, uid, d) {
+      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(cohortID)/accounts/$(uid)).data;
+      let account = getAfter(/databases/$(database)/documents/academicAccountManagement/$(cohortID)/accounts/$(uid)).data;
+      return d.keys().hasOnly(['id','cohortID','role','email','displayName','accountStatus','programmeID','updatedAt']) &&
+        d.id == uid && d.cohortID == cohortID && d.role in ['student','supervisor'] &&
+        d.email == account.email && d.displayName == account.displayName &&
+        d.accountStatus == account.accountStatus && d.programmeID == operation.programmeID &&
+        d.updatedAt == request.time && operation.targetUID == uid &&
+        operation.cohortID == cohortID && operation.role == d.role;
+    }
+    function validAcademicManagementProjection(cohortID, uid, d) {
+      return d.keys().hasOnly([
+          'id','cohortID','email','displayName','accountStatus','isProvisioned','roles','updatedAt'
+        ]) &&
+        d.id == uid && d.cohortID == cohortID &&
+        d.email is string && d.email.size() <= 254 && d.email == d.email.lower() &&
+        d.displayName is string && d.displayName.size() <= 120 &&
+        d.accountStatus is string && d.accountStatus.size() <= 32 &&
+        d.isProvisioned is bool && d.roles is list && d.roles.size() <= 4 &&
+        d.roles.toSet().size() == d.roles.size() &&
+        d.roles.hasOnly(['student','supervisor','industryPartner','coordinator']) &&
+        d.updatedAt is timestamp;
+    }
+    function academicManagementMatchesAccount(cohortID, uid, operation, account, registry) {
+      let management = getAfter(/databases/$(database)/documents/academicAccountManagement/$(cohortID)/accounts/$(uid)).data;
+      return validAcademicManagementProjection(cohortID, uid, management) &&
+        management.email == operation.normalizedEmail &&
+        management.accountStatus == account.status &&
+        management.isProvisioned == true && management.roles == account.roles &&
+        management.displayName == account.get('displayName', operation.normalizedEmail) &&
+        registry.normalizedEmail == management.email &&
+        registry.permittedRole == operation.role &&
+        registry.isEnabled == true && registry.eligibleCohortIDs is list &&
+        cohortID in registry.eligibleCohortIDs;
+    }
+    function validAcademicManagementProvisioning(cohortID, uid, d) {
+      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(cohortID)/accounts/$(uid)).data;
+      let account = getAfter(/databases/$(database)/documents/users/$(uid)).data;
+      let registry = get(/databases/$(database)/documents/academicAccountRegistry/$(uid)).data;
+      return role('coordinator') && validAcademicManagementProjection(cohortID, uid, d) &&
+        resource.data.id == uid && resource.data.cohortID == cohortID &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'accountStatus','isProvisioned','roles','updatedAt'
+        ]) &&
+        d.email == registry.normalizedEmail &&
+        d.displayName == account.get('displayName', d.email) &&
+        d.accountStatus == account.status && d.isProvisioned == true &&
+        d.roles == account.roles && d.updatedAt == request.time &&
+        operation.targetUID == uid && operation.cohortID == cohortID &&
+        operation.coordinatorID == request.auth.uid &&
+        operation.role in ['student','supervisor'] &&
+        operation.normalizedEmail == d.email &&
+        registry.id == uid && registry.normalizedEmail == d.email &&
+        registry.permittedRole == operation.role && registry.isEnabled == true &&
+        registry.eligibleCohortIDs is list && cohortID in registry.eligibleCohortIDs;
+    }
+    function validOwnerAcademicManagementDisplayName(cohortID, uid, d) {
+      return owner(uid) && validAcademicManagementProjection(cohortID, uid, d) &&
+        resource.data.id == uid && resource.data.cohortID == cohortID &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','updatedAt']) &&
+        d.displayName == getAfter(/databases/$(database)/documents/users/$(uid)).data.displayName &&
+        d.updatedAt == request.time;
+    }
+    function validDirectorySyncPointerCreate(uid, d) {
+      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(d.lastCohortID)/accounts/$(uid)).data;
+      return d.keys().hasOnly(['id','cohortIDs','lastCohortID']) &&
+        d.id == uid && d.cohortIDs is list && d.cohortIDs.size() == 1 &&
+        d.lastCohortID is string && d.cohortIDs[0] == d.lastCohortID &&
+        operation.targetUID == uid && operation.cohortID == d.lastCohortID &&
+        operation.coordinatorID == request.auth.uid && role('coordinator');
+    }
+    function validDirectorySyncPointerUpdate(uid, d) {
+      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(d.lastCohortID)/accounts/$(uid)).data;
+      return d.keys().hasOnly(['id','cohortIDs','lastCohortID']) &&
+        d.id == uid && d.cohortIDs is list && d.lastCohortID is string &&
+        d.lastCohortID == operation.cohortID && operation.targetUID == uid &&
+        operation.coordinatorID == request.auth.uid && role('coordinator') &&
+        resource.data.id == uid && resource.data.cohortIDs is list &&
+        d.cohortIDs.hasAll(resource.data.cohortIDs) &&
+        d.cohortIDs.size() == resource.data.cohortIDs.size() + 1 &&
+        !(d.lastCohortID in resource.data.cohortIDs);
+    }
+    function validAcademicGrantOperation(cohortID, uid, d) {
       let access = get(/databases/$(database)/documents/coordinatorAccess/$(d.coordinatorID)).data;
       let cohortRecord = get(/databases/$(database)/documents/cohorts/$(d.cohortID)).data;
       let programme = get(/databases/$(database)/documents/programmes/$(d.programmeID)).data;
       let account = getAfter(/databases/$(database)/documents/users/$(d.targetUID)).data;
       let registry = get(/databases/$(database)/documents/academicAccountRegistry/$(d.targetUID)).data;
-      let enrollmentID = d.targetUID + '_' + d.cohortID;
+      let directory = getAfter(/databases/$(database)/documents/academicDirectory/$(d.cohortID)/accounts/$(d.targetUID)).data;
+      let sync = getAfter(/databases/$(database)/documents/academicDirectorySync/$(d.targetUID)).data;
       let studentProfile = d.role == 'student'
         ? getAfter(/databases/$(database)/documents/studentProfiles/$(d.targetUID)).data : {};
       let enrollment = d.role == 'student'
-        ? getAfter(/databases/$(database)/documents/studentEnrollments/$(enrollmentID)).data : {};
+        ? getAfter(/databases/$(database)/documents/studentEnrollments/$(d.targetUID + '_' + d.cohortID)).data : {};
       let participation = d.role == 'supervisor'
-        ? getAfter(/databases/$(database)/documents/supervisorParticipations/$(enrollmentID)).data : {};
+        ? getAfter(/databases/$(database)/documents/supervisorParticipations/$(d.targetUID + '_' + d.cohortID)).data : {};
       return d.keys().hasOnly(['id','targetUID','normalizedEmail','role','cohortID','programmeID','coordinatorID','createdAt']) &&
-        id == d.targetUID + '_' + d.cohortID && d.id == id && d.targetUID != d.coordinatorID &&
+        uid == d.targetUID && cohortID == d.cohortID &&
+        d.id == d.targetUID + '_' + d.cohortID && d.targetUID != d.coordinatorID &&
         d.normalizedEmail is string && d.normalizedEmail.size() <= 254 &&
         d.role in ['student','supervisor'] && d.createdAt == request.time &&
         role('coordinator') && request.auth.uid == d.coordinatorID &&
@@ -166,34 +277,51 @@ service cloud.firestore {
         programme.id == d.programmeID && programme.isActive == true &&
         registry.id == d.targetUID && registry.normalizedEmail == d.normalizedEmail &&
         registry.permittedRole == d.role && registry.isEnabled == true &&
+        registry.eligibleCohortIDs is list && d.cohortID in registry.eligibleCohortIDs &&
         account.id == d.targetUID && account.email is string &&
         account.email.lower() == d.normalizedEmail && account.status == 'active' &&
         account.roles is list && d.role in account.roles && !('industryPartner' in account.roles) &&
         (d.role == 'student' ? !('supervisor' in account.roles) : !('student' in account.roles)) &&
+        academicManagementMatchesAccount(d.cohortID, d.targetUID, d, account, registry) &&
+        directory.id == d.targetUID && directory.cohortID == d.cohortID &&
+        directory.role == d.role && directory.email == d.normalizedEmail &&
+        directory.displayName == account.get('displayName', d.normalizedEmail) &&
+        directory.accountStatus == account.status && directory.programmeID == d.programmeID &&
+        directory.updatedAt == request.time &&
+        sync.id == d.targetUID && sync.cohortIDs is list &&
+        sync.lastCohortID == d.cohortID &&
+        d.cohortID in sync.cohortIDs &&
         ((d.role == 'student' &&
-          studentProfile.id == d.targetUID && studentProfile.programmeID == d.programmeID &&
+          studentProfile.id == d.targetUID &&
+          (studentProfile.get('programmeID', null) == d.programmeID ||
+           (studentProfile.get('programmeID', null) == null && studentProfile.programme == programme.name)) &&
           studentProfile.programme == programme.name &&
           studentProfile.cohortID == d.cohortID && studentProfile.contactEmail is string &&
           studentProfile.contactEmail.lower() == d.normalizedEmail &&
-          enrollment.id == enrollmentID && enrollment.studentID == d.targetUID &&
+          enrollment.id == d.targetUID + '_' + d.cohortID && enrollment.studentID == d.targetUID &&
           enrollment.programmeID == d.programmeID && enrollment.cohortID == d.cohortID &&
-          enrollment.status == 'active' && enrollment.createdBy == d.coordinatorID &&
-          enrollment.updatedBy == d.coordinatorID) ||
+          enrollment.status == 'active') ||
          (d.role == 'supervisor' &&
-          participation.id == enrollmentID && participation.supervisorID == d.targetUID &&
-          participation.cohortID == d.cohortID && participation.status == 'active' &&
-          participation.createdBy == d.coordinatorID && participation.updatedBy == d.coordinatorID));
+          participation.id == d.targetUID + '_' + d.cohortID && participation.supervisorID == d.targetUID &&
+          participation.cohortID == d.cohortID && participation.status == 'active'));
     }
     function academicStudentProfileProvisioned(uid, d) {
-      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(uid + '_' + d.cohortID)).data;
+      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(d.cohortID)/accounts/$(uid)).data;
+      let enrollment = getAfter(/databases/$(database)/documents/studentEnrollments/$(uid + '_' + d.cohortID)).data;
+      let cohortRecord = get(/databases/$(database)/documents/cohorts/$(d.cohortID)).data;
+      let programme = get(/databases/$(database)/documents/programmes/$(d.programmeID)).data;
       return role('coordinator') && d.id == uid &&
         operation.targetUID == uid && operation.coordinatorID == request.auth.uid &&
         operation.role == 'student' && operation.cohortID == d.cohortID &&
-        operation.programmeID == d.programmeID &&
-        d.contactEmail.lower() == operation.normalizedEmail;
+        operation.programmeID == d.programmeID && d.contactEmail.lower() == operation.normalizedEmail &&
+        enrollment.studentID == uid && enrollment.cohortID == d.cohortID &&
+        enrollment.programmeID == d.programmeID && enrollment.status == 'active' &&
+        cohortRecord.id == d.cohortID && cohortRecord.programmeID == d.programmeID &&
+        programme.id == d.programmeID && programme.name == d.programme &&
+        programme.isActive == true;
     }
     function academicEnrollmentProvisioned(id, d) {
-      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(id)).data;
+      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(d.cohortID)/accounts/$(d.studentID)).data;
       return id == d.studentID + '_' + d.cohortID && d.id == id &&
         d.keys().hasOnly(['id','studentID','programmeID','cohortID','status','createdBy','updatedBy','createdAt','updatedAt']) &&
         d.status == 'active' && d.createdBy == request.auth.uid && d.updatedBy == request.auth.uid &&
@@ -203,7 +331,7 @@ service cloud.firestore {
         operation.cohortID == d.cohortID && operation.programmeID == d.programmeID;
     }
     function academicParticipationProvisioned(id, d) {
-      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(id)).data;
+      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(d.cohortID)/accounts/$(d.supervisorID)).data;
       return id == d.supervisorID + '_' + d.cohortID && d.id == id &&
         d.keys().hasOnly(['id','supervisorID','cohortID','status','createdBy','updatedBy','createdAt','updatedAt']) &&
         d.status == 'active' && d.createdBy == request.auth.uid && d.updatedBy == request.auth.uid &&
@@ -214,18 +342,18 @@ service cloud.firestore {
     }
     function validAcademicAccountCreate(uid) {
       let d = request.resource.data;
-      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(d.academicProvisioningOperationID)).data;
+      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(d.academicProvisioningOperationID)/accounts/$(uid)).data;
       return role('coordinator') && d.keys().hasOnly(['id','email','roles','status','academicProvisioningOperationID','createdAt','updatedAt']) &&
         d.id == uid && d.email is string && d.email == operation.normalizedEmail &&
         d.roles == [operation.role] && d.status == 'active' &&
         d.createdAt == request.time && d.updatedAt == request.time &&
         operation.targetUID == uid && operation.coordinatorID == request.auth.uid &&
-        operation.id == d.academicProvisioningOperationID;
+        operation.cohortID == d.academicProvisioningOperationID;
     }
     function validAcademicAccountUpdate(uid) {
       let before = resource.data;
       let after = request.resource.data;
-      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(after.academicProvisioningOperationID)).data;
+      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(after.academicProvisioningOperationID)/accounts/$(uid)).data;
       return role('coordinator') && before.id == uid && before.status == 'active' &&
         before.email is string && before.email.lower() == operation.normalizedEmail &&
         before.roles is list && after.id == before.id && after.email == before.email &&
@@ -241,7 +369,29 @@ service cloud.firestore {
         after.diff(before).affectedKeys().hasOnly(['roles','updatedAt','academicProvisioningOperationID']) &&
         after.updatedAt == request.time && operation.targetUID == uid &&
         operation.coordinatorID == request.auth.uid &&
-        operation.id == after.academicProvisioningOperationID;
+        operation.cohortID == after.academicProvisioningOperationID;
+    }
+    function academicDisplayNameSynchronized(uid, displayName) {
+      let sync = get(/databases/$(database)/documents/academicDirectorySync/$(uid)).data;
+      let cohortID = sync.cohortIDs[0];
+      let directory = getAfter(/databases/$(database)/documents/academicDirectory/$(cohortID)/accounts/$(uid)).data;
+      let management = getAfter(/databases/$(database)/documents/academicAccountManagement/$(cohortID)/accounts/$(uid)).data;
+      return sync.id == uid && sync.cohortIDs is list &&
+        sync.cohortIDs.size() > 0 && sync.lastCohortID in sync.cohortIDs &&
+        cohortID is string &&
+        directory.id == uid && directory.displayName == displayName &&
+        directory.updatedAt == request.time &&
+        management.id == uid && management.displayName == displayName &&
+        management.updatedAt == request.time;
+    }
+    function validOwnerDisplayNameUpdate(uid) {
+      let after = request.resource.data;
+      return owner(uid) &&
+        after.diff(resource.data).affectedKeys().hasOnly(['displayName','updatedAt']) &&
+        after.displayName is string && after.displayName.size() > 0 &&
+        after.displayName.size() <= 120 && after.updatedAt == request.time &&
+        (!(resource.data.roles.hasAny(['student','supervisor'])) ||
+         academicDisplayNameSynchronized(uid, after.displayName));
     }
     function cohortProgrammeScope(programmeID, scopeCohortID) {
       let access = get(/databases/$(database)/documents/coordinatorAccess/$(request.auth.uid)).data;
@@ -250,24 +400,61 @@ service cloud.firestore {
          (scopeCohortID is string && scopeCohortID in access.cohortIDs &&
           get(/databases/$(database)/documents/cohorts/$(scopeCohortID)).data.programmeID == programmeID));
     }
+    function cohortNameReservationID(programmeID, academicYear, name) {
+      return programmeID + '|' + academicYear.trim() + '|' + name.trim().lower();
+    }
+    function validCohortNameReservation(id, d) {
+      let cohortRecord = getAfter(/databases/$(database)/documents/cohorts/$(d.cohortID)).data;
+      let creation = getAfter(/databases/$(database)/documents/cohortCreationRequests/$(d.cohortID)).data;
+      return d.keys().hasOnly(['id','cohortID','programmeID','academicYear','normalizedName']) &&
+        d.id == id && id == cohortNameReservationID(d.programmeID, d.academicYear, d.normalizedName) &&
+        d.cohortID is string && d.programmeID is string &&
+        d.academicYear is string && d.academicYear.size() > 0 && d.academicYear.size() <= 32 &&
+        d.academicYear.trim().matches('^[^/|]+$') &&
+        d.normalizedName is string && d.normalizedName.size() > 0 && d.normalizedName.size() <= 120 &&
+        d.normalizedName == d.normalizedName.trim().lower() &&
+        d.normalizedName.matches('^[^/|]+$') &&
+        role('coordinator') && cohortRecord.id == d.cohortID &&
+        cohortRecord.programmeID == d.programmeID && cohortRecord.academicYear == d.academicYear &&
+        cohortRecord.name.trim().lower() == d.normalizedName &&
+        cohortRecord.updatedBy == request.auth.uid &&
+        (cohort(d.cohortID) ||
+         (creation.actorID == request.auth.uid && creation.cohortID == d.cohortID));
+    }
+    function validCohortNameReservationDelete(id) {
+      let after = getAfter(/databases/$(database)/documents/cohorts/$(resource.data.cohortID)).data;
+      return role('coordinator') && resource.data.id == id &&
+        id == cohortNameReservationID(resource.data.programmeID, resource.data.academicYear,
+          resource.data.normalizedName) &&
+        cohort(resource.data.cohortID) && after.id == resource.data.cohortID &&
+        after.programmeID == resource.data.programmeID &&
+        after.updatedBy == request.auth.uid &&
+        (after.academicYear != resource.data.academicYear ||
+         after.name.trim().lower() != resource.data.normalizedName);
+    }
     function validCohortCreationRequest(id, d) {
       let programme = get(/databases/$(database)/documents/programmes/$(d.programmeID)).data;
       let cohortRecord = getAfter(/databases/$(database)/documents/cohorts/$(id)).data;
       let accessAfter = getAfter(/databases/$(database)/documents/coordinatorAccess/$(request.auth.uid)).data;
-      return d.keys().hasOnly(['id','requestID','cohortID','actorID','programmeID','scopeCohortID','name','academicYear','createdAt']) &&
+      let reservation = getAfter(/databases/$(database)/documents/cohortNameReservations/$(cohortNameReservationID(d.programmeID, d.academicYear, d.name))).data;
+      return d.keys().hasOnly(['id','requestID','cohortID','actorID','programmeID','scopeCohortID','name','academicYear','isActive','createdAt']) &&
         d.id == id && d.cohortID == id &&
         d.requestID is string && d.requestID.matches('[A-Za-z0-9_-]{1,128}') &&
         d.actorID == request.auth.uid && d.programmeID is string &&
         (d.scopeCohortID == null || d.scopeCohortID is string) &&
         d.name is string && d.name.trim().size() > 0 && d.name.size() <= 120 &&
-        d.academicYear is string && d.academicYear.trim().size() > 0 && d.academicYear.size() <= 32 &&
+        d.name.trim().matches('^[^/|]+$') &&
+        d.academicYear is string && d.academicYear.trim().size() > 0 &&
+        d.academicYear.size() <= 32 && d.academicYear.trim().matches('^[^/|]+$') &&
+        d.isActive is bool &&
         d.createdAt == request.time && role('coordinator') &&
         cohortProgrammeScope(d.programmeID, d.scopeCohortID) &&
         programme.id == d.programmeID && programme.isActive == true &&
         id in accessAfter.cohortIDs &&
         cohortRecord.id == id && cohortRecord.programmeID == d.programmeID &&
         cohortRecord.name == d.name && cohortRecord.academicYear == d.academicYear &&
-        cohortRecord.isActive == true && cohortRecord.createdBy == request.auth.uid &&
+        reservation.cohortID == id &&
+        cohortRecord.isActive == d.isActive && cohortRecord.createdBy == request.auth.uid &&
         cohortRecord.updatedBy == request.auth.uid &&
         cohortRecord.createdAt == request.time && cohortRecord.updatedAt == request.time;
     }
@@ -288,13 +475,16 @@ service cloud.firestore {
     }
     function validCohortUpdate(id) {
       let after = request.resource.data;
+      let reservation = getAfter(/databases/$(database)/documents/cohortNameReservations/$(cohortNameReservationID(after.programmeID, after.academicYear, after.name))).data;
       return role('coordinator') && academicCoordinatorHasCohort(request.auth.uid, id) &&
         after.id == resource.data.id && after.programmeID == resource.data.programmeID &&
         after.createdBy == resource.data.createdBy && after.createdAt == resource.data.createdAt &&
         after.diff(resource.data).affectedKeys().hasOnly(['name','academicYear','isActive','updatedBy','updatedAt']) &&
         after.name is string && after.name.trim().size() > 0 && after.name.size() <= 120 &&
+        after.name.trim().matches('^[^/|]+$') &&
         after.academicYear is string && after.academicYear.trim().size() > 0 &&
-        after.academicYear.size() <= 32 && after.isActive is bool &&
+        after.academicYear.size() <= 32 && after.academicYear.trim().matches('^[^/|]+$') &&
+        after.isActive is bool && reservation.cohortID == id &&
         after.updatedBy == request.auth.uid && after.updatedAt == request.time;
     }
     function validPublisherChange(before, after) {
@@ -340,13 +530,10 @@ service cloud.firestore {
         event.studentVisibleMessage == publisherEventMessage(after.status);
     }
     match /users/{uid} {
-      allow get: if (request.auth != null && request.auth.uid == uid) ||
-        academicRegisteredRole(uid, 'student') || academicRegisteredRole(uid, 'supervisor');
+      allow get: if request.auth != null && request.auth.uid == uid;
       allow get: if applicantProfileReader(uid);
       allow create: if approvedPartnerProvisioning(uid) || validAcademicAccountCreate(uid);
-      allow update: if (owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','updatedAt']) &&
-        request.resource.data.displayName is string && request.resource.data.displayName.size() > 0 &&
-        request.resource.data.displayName.size() <= 120 && request.resource.data.updatedAt == request.time) ||
+      allow update: if validOwnerDisplayNameUpdate(uid) ||
         validAcademicAccountUpdate(uid);
       match /savedOpportunities/{id} {
         allow read, delete: if owner(uid);
@@ -450,36 +637,53 @@ service cloud.firestore {
       allow get: if role('coordinator');
     }
     match /studentProfiles/{uid} {
-      allow list: if owner(uid) || cohort(resource.data.cohortID);
+      allow list: if false;
       allow get: if (role('coordinator') &&
-         !exists(/databases/$(database)/documents/studentProfiles/$(uid))) ||
-        academicRegisteredRole(uid, 'student') ||
-        owner(uid) || applicantProfileReader(uid) ||
-        (exists(/databases/$(database)/documents/studentProfiles/$(uid)) &&
-         cohort(resource.data.cohortID));
+         !exists(/databases/$(database)/documents/studentProfiles/$(uid)) &&
+         eligibleAcademicCandidate(uid)) ||
+        owner(uid) || applicantProfileReader(uid);
+      function validStudentProfileIdentity(d) {
+        let enrollment = get(/databases/$(database)/documents/studentEnrollments/$(uid + '_' + d.cohortID)).data;
+        let cohortRecord = get(/databases/$(database)/documents/cohorts/$(d.cohortID)).data;
+        let programme = get(/databases/$(database)/documents/programmes/$(d.programmeID)).data;
+        return owner(uid) && role('student') && enrollment.studentID == uid &&
+          enrollment.cohortID == d.cohortID && enrollment.status == 'active' &&
+          enrollment.programmeID == d.programmeID && cohortRecord.id == d.cohortID &&
+          cohortRecord.programmeID == d.programmeID && programme.id == d.programmeID &&
+          programme.name == d.programme && programme.isActive == true &&
+          cohortRecord.isActive == true;
+      }
+      function githubLink(v) {
+        return v == null || (v is string && v.size() <= 200 &&
+          v.matches('(?i)^https://(www\\.)?github\\.com/[^\\s/?#][^\\s?#]*$'));
+      }
+      function linkedInLink(v) {
+        return v == null || (v is string && v.size() <= 200 &&
+          v.matches('(?i)^https://(www\\.)?linkedin\\.com/[^\\s/?#][^\\s?#]*$'));
+      }
       function validProfile(d) {
         return d.contactEmail is string && d.contactEmail.size() <= 254 &&
           d.introduction is string && d.introduction.size() <= 5000 &&
           d.interests is list && d.interests.size() <= 30 && skills(d.skills) &&
           (d.get('developmentGoal', null) == null || skills([d.developmentGoal])) &&
-          cv(d.get('cv', null), uid) && d.recommendationConsent is bool && d.updatedAt == request.time;
+          cv(d.get('cv', null), uid) && d.recommendationConsent is bool && d.updatedAt == request.time &&
+          githubLink(d.get('githubURL', null)) && linkedInLink(d.get('linkedInURL', null));
       }
-      // Students initialize their own academic identity once; subsequent edits cannot change it.
-      allow create: if (owner(uid) && role('student') &&
-        request.resource.data.keys().hasOnly(['id','studentNumber','programme','programmeID','cohortID','contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','updatedAt']) &&
+      // Academic identity must match the student's authoritative active enrollment.
+      allow create: if (validStudentProfileIdentity(request.resource.data) &&
+        request.resource.data.keys().hasOnly(['id','studentNumber','programme','programmeID','cohortID','contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','githubURL','linkedInURL','updatedAt']) &&
         request.resource.data.id == uid &&
         (request.resource.data.get('studentNumber', null) == null ||
           (request.resource.data.studentNumber is string && request.resource.data.studentNumber.size() > 0 &&
            request.resource.data.studentNumber.size() <= 120)) &&
         request.resource.data.programme is string && request.resource.data.programme.size() > 0 && request.resource.data.programme.size() <= 200 &&
-        (request.resource.data.get('programmeID', null) == null ||
-          (request.resource.data.programmeID is string && request.resource.data.programmeID.matches('[A-Za-z0-9_-]{1,128}'))) &&
+        request.resource.data.programmeID.matches('[A-Za-z0-9_-]{1,128}') &&
         request.resource.data.cohortID is string && request.resource.data.cohortID.size() > 0 && request.resource.data.cohortID.size() <= 200 &&
         validProfile(request.resource.data)) ||
-        (request.resource.data.keys().hasOnly(['id','programme','programmeID','cohortID','contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','updatedAt']) &&
+        (request.resource.data.keys().hasOnly(['id','studentNumber','programme','programmeID','cohortID','contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','githubURL','linkedInURL','updatedAt']) &&
          validProfile(request.resource.data) && academicStudentProfileProvisioned(uid, request.resource.data));
       allow update: if (owner(uid) && role('student') &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','updatedAt']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','githubURL','linkedInURL','updatedAt']) &&
         validProfile(request.resource.data)) ||
         (resource.data.cohortID == request.resource.data.cohortID &&
          (resource.data.get('programmeID', null) == null ||
@@ -499,7 +703,7 @@ service cloud.firestore {
         !exists(/databases/$(database)/documents/cohorts/$(id))) ||
         (active() && (cohort(id) || activeStudentCohort(id) || activeSupervisorCohort(id)));
       allow create: if request.resource.data.keys().hasOnly(['id','programmeID','name','academicYear','isActive','createdBy','updatedBy','createdAt','updatedAt']) &&
-        request.resource.data.id == id && request.resource.data.isActive == true &&
+        request.resource.data.id == id && request.resource.data.isActive is bool &&
         request.resource.data.createdBy == request.auth.uid &&
         request.resource.data.updatedBy == request.auth.uid &&
         request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
@@ -507,13 +711,54 @@ service cloud.firestore {
       allow update: if validCohortUpdate(id);
     }
     match /academicAccountRegistry/{uid} {
-      allow get, list: if role('coordinator');
+      allow read, write: if false;
+    }
+    match /academicAccountLookup/{cohortID}/emails/{email} {
+      allow get: if role('coordinator') && cohort(cohortID) &&
+        activeAcademicCohort(cohortID) &&
+        (!exists(/databases/$(database)/documents/academicAccountLookup/$(cohortID)/emails/$(email)) ||
+         validAcademicLookup(cohortID, email, resource.data));
+    }
+    match /academicDirectory/{cohortID}/accounts/{uid} {
+      allow get: if cohort(cohortID) || owner(uid);
+      allow list: if cohort(cohortID) ||
+        (request.auth != null && resource.data.id == request.auth.uid && owner(resource.data.id));
+      allow create: if validAcademicDirectory(cohortID, uid, request.resource.data);
+      allow update: if (validAcademicDirectory(cohortID, uid, request.resource.data) &&
+        resource.data.id == uid && resource.data.cohortID == cohortID &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'role','email','displayName','accountStatus','programmeID','updatedAt'
+        ])) ||
+        (owner(uid) && resource.data.id == uid &&
+         request.resource.data.id == uid && request.resource.data.cohortID == cohortID &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','updatedAt']) &&
+         request.resource.data.displayName is string &&
+         request.resource.data.displayName.size() > 0 &&
+         request.resource.data.displayName.size() <= 120 &&
+         request.resource.data.displayName == getAfter(/databases/$(database)/documents/users/$(uid)).data.displayName &&
+         request.resource.data.updatedAt == request.time);
+    }
+    match /academicAccountManagement/{cohortID}/accounts/{uid} {
+      allow get: if activeAcademicCohort(cohortID) &&
+        eligibleAcademicCandidateForCohort(uid, cohortID);
+      allow list: if false;
+      allow create, delete: if false;
+      allow update: if validAcademicManagementProvisioning(cohortID, uid, request.resource.data) ||
+        validOwnerAcademicManagementDisplayName(cohortID, uid, request.resource.data);
+    }
+    match /academicDirectorySync/{uid} {
+      allow get: if owner(uid);
+      allow create: if validDirectorySyncPointerCreate(uid, request.resource.data);
+      allow update: if validDirectorySyncPointerUpdate(uid, request.resource.data);
+    }
+    match /academicAccessGrantOperations/{cohortID}/accounts/{uid} {
+      allow get: if role('coordinator') && cohort(cohortID);
+      allow create: if validAcademicGrantOperation(cohortID, uid, request.resource.data);
     }
     match /academicAccessGrantOperations/{id} {
       allow get: if role('coordinator') &&
-        (!exists(/databases/$(database)/documents/academicAccessGrantOperations/$(id)) ||
-         academicCoordinatorHasCohort(request.auth.uid, resource.data.cohortID));
-      allow create: if validAcademicGrantOperation(id, request.resource.data);
+        exists(/databases/$(database)/documents/academicAccessGrantOperations/$(id)) &&
+        academicCoordinatorHasCohort(request.auth.uid, resource.data.cohortID);
     }
     match /cohortCreationRequests/{id} {
       allow get: if role('coordinator') &&
@@ -521,12 +766,15 @@ service cloud.firestore {
          resource.data.actorID == request.auth.uid);
       allow create: if validCohortCreationRequest(id, request.resource.data);
     }
+    match /cohortNameReservations/{id} {
+      allow get: if cohort(resource.data.cohortID);
+      allow create: if validCohortNameReservation(id, request.resource.data);
+      allow delete: if validCohortNameReservationDelete(id);
+    }
     match /studentEnrollments/{id} {
       allow list: if (role('student') && resource.data.studentID == request.auth.uid) ||
         cohort(resource.data.cohortID);
-      allow get: if (role('coordinator') &&
-        !exists(/databases/$(database)/documents/studentEnrollments/$(id))) ||
-        (role('student') && resource.data.studentID == request.auth.uid) ||
+      allow get: if (role('student') && resource.data.studentID == request.auth.uid) ||
         (exists(/databases/$(database)/documents/studentEnrollments/$(id)) &&
          cohort(resource.data.cohortID));
       allow create: if academicEnrollmentProvisioned(id, request.resource.data);
@@ -534,9 +782,7 @@ service cloud.firestore {
     match /supervisorParticipations/{id} {
       allow list: if (role('supervisor') && resource.data.supervisorID == request.auth.uid) ||
         cohort(resource.data.cohortID);
-      allow get: if (role('coordinator') &&
-        !exists(/databases/$(database)/documents/supervisorParticipations/$(id))) ||
-        (role('supervisor') && resource.data.supervisorID == request.auth.uid) ||
+      allow get: if (role('supervisor') && resource.data.supervisorID == request.auth.uid) ||
         (exists(/databases/$(database)/documents/supervisorParticipations/$(id)) &&
          cohort(resource.data.cohortID));
       allow create: if academicParticipationProvisioned(id, request.resource.data);
@@ -683,8 +929,49 @@ service cloud.firestore {
       allow update: if noteOwner(resource.data) && validNote(request.resource.data) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['internalNote','updatedAt']);
     }
+    function validSupervisorAssignmentOperation(projectID, operationID, d) {
+      let before = get(/databases/$(database)/documents/projects/$(projectID)).data;
+      let after = getAfter(/databases/$(database)/documents/projects/$(projectID)).data;
+      let account = get(/databases/$(database)/documents/users/$(d.supervisorID)).data;
+      let participation = get(/databases/$(database)/documents/supervisorParticipations/$(d.supervisorID + '_' + d.cohortID)).data;
+      let beforeIDs = before.supervisorIDs;
+      let afterIDs = after.supervisorIDs;
+      return d.keys().hasOnly(['id','projectID','supervisorID','action','actorID','cohortID','createdAt']) &&
+        d.id == operationID && operationID.matches('[A-Za-z0-9_-]{1,128}') &&
+        d.projectID == projectID && d.supervisorID is string &&
+        d.action in ['add','remove'] && d.actorID == request.auth.uid &&
+        d.cohortID == before.cohortID && d.createdAt == request.time &&
+        role('coordinator') && cohort(d.cohortID) &&
+        before.id == projectID && before.status == 'active' &&
+        beforeIDs is list && afterIDs is list &&
+        after.id == projectID && after.cohortID == d.cohortID &&
+        after.supervisorAssignmentOperationID == operationID &&
+        after.diff(before).affectedKeys().hasOnly([
+          'supervisorIDs','supervisorAssignmentOperationID','updatedAt'
+        ]) && after.updatedAt == request.time &&
+        ((d.action == 'add' &&
+          get(/databases/$(database)/documents/cohorts/$(d.cohortID)).data.isActive == true &&
+          !(d.supervisorID in beforeIDs) && d.supervisorID in afterIDs &&
+          afterIDs.size() == beforeIDs.size() + 1 && afterIDs.hasAll(beforeIDs) &&
+          afterIDs.toSet().size() == afterIDs.size() &&
+          account.id == d.supervisorID && account.status == 'active' &&
+          account.roles.hasAny(['supervisor']) &&
+          participation.id == d.supervisorID + '_' + d.cohortID &&
+          participation.supervisorID == d.supervisorID &&
+          participation.cohortID == d.cohortID && participation.status == 'active') ||
+         (d.action == 'remove' &&
+          d.supervisorID in beforeIDs && !(d.supervisorID in afterIDs) &&
+          beforeIDs.size() == afterIDs.size() + 1 && beforeIDs.hasAll(afterIDs) &&
+          beforeIDs.toSet().size() == beforeIDs.size()));
+    }
+    function validProjectSupervisorAssignment(projectID) {
+      let operationID = request.resource.data.supervisorAssignmentOperationID;
+      let operation = getAfter(/databases/$(database)/documents/projectSupervisorAssignmentOperations/$(projectID)/actions/$(operationID)).data;
+      return validSupervisorAssignmentOperation(projectID, operationID, operation);
+    }
     match /projects/{id} {
       allow read: if projectReader(resource.data);
+      allow update: if validProjectSupervisorAssignment(id);
       match /studentDisplay/{studentID} {
         // Name-only trusted projection. Recheck both sides of the live assignment on every read.
         allow get: if role('supervisor') &&
@@ -692,6 +979,9 @@ service cloud.firestore {
           studentID in get(/databases/$(database)/documents/projects/$(id)).data.studentIDs;
         allow list, write: if false;
       }
+    }
+    match /projectSupervisorAssignmentOperations/{projectID}/actions/{operationID} {
+      allow create: if validSupervisorAssignmentOperation(projectID, operationID, request.resource.data);
     }
     match /projectMemberships/{id} { allow read: if active() && studentRecord(resource.data); }
     match /milestones/{id} { allow read: if active() && studentRecord(resource.data); }

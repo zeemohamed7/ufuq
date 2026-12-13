@@ -97,7 +97,7 @@ struct SupervisionView: View {
             }
         } else if let errorMessage, snapshot == nil {
             UfuqCard {
-                Label("Unable to load assigned students", systemImage: "exclamationmark.triangle")
+                Label("Unable to Load Assigned Students", systemImage: "exclamationmark.triangle")
                     .font(.headline)
 
                 Text(errorMessage)
@@ -112,7 +112,7 @@ struct SupervisionView: View {
         } else if students.isEmpty {
             UfuqCard {
                 ContentUnavailableView(
-                    "No assigned students",
+                    "No Assigned Students",
                     systemImage: "person.2",
                     description: Text("Students assigned to your supervision projects will appear here.")
                 )
@@ -140,7 +140,7 @@ struct SupervisionView: View {
 
     private var tableHeaderRow: some View {
         HStack(alignment: .center, spacing: UfuqTheme.compactSpacing) {
-            Text("Student / project")
+            Text("Student / Project")
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Text("Status")

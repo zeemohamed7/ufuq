@@ -13,7 +13,7 @@ struct PublisherApplicationDetailView: View {
     private var application: Application? { store.applications.first { $0.id == applicationID } }
 
     var body: some View {
-        WorkspacePage(title: "Review application") {
+        WorkspacePage(title: "Review Application") {
             if let application {
                 let listing = store.listings.first { $0.id == application.opportunityID }
                 UfuqCard {
@@ -44,7 +44,7 @@ struct PublisherApplicationDetailView: View {
                     Text("Motivation").font(.headline)
                     Text(application.motivation.isEmpty ? "No motivation recorded." : application.motivation).font(.subheadline)
                     if !application.relevantExperience.isEmpty {
-                        Text("Relevant experience").font(.headline)
+                        Text("Relevant Experience").font(.headline)
                         Text(application.relevantExperience).font(.subheadline)
                     }
                     if application.eligibilityConfirmed == true {
@@ -66,7 +66,7 @@ struct PublisherApplicationDetailView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             } else {
-                ContentUnavailableView("Application unavailable", systemImage: "doc.text",
+                ContentUnavailableView("Application Unavailable", systemImage: "doc.text",
                     description: Text("Return to Applicants and refresh your records."))
             }
         }

@@ -28,11 +28,11 @@ struct IndustryPartnerSignUpView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: editing == nil ? "Industry partner signup" : "Edit registration") {
-            Text(editing == nil ? "Create your partner account" : "Update your registration")
+        WorkspacePage(title: editing == nil ? "Industry Partner Signup" : "Edit Registration") {
+            Text(editing == nil ? "Create Your Partner Account" : "Update Your Registration")
                 .font(.title2.bold())
             statusCard
-            WorkspaceSection(title: "Your details") {
+            WorkspaceSection(title: "Your Details") {
                 field("Your name", text: $draft.contactName, focus: .contactName)
                     .textContentType(.name)
                 if resuming {
@@ -56,7 +56,7 @@ struct IndustryPartnerSignUpView: View {
                     .textContentType(.none)
             }.disabled(authentication.busy)
             if !resuming {
-                WorkspaceSection(title: "Sign-in details") {
+                WorkspaceSection(title: "Sign-In Details") {
                     field("Password", text: $password, focus: .password, secure: true)
                         .textContentType(.newPassword)
                     field("Confirm password", text: $confirmation, focus: .confirmation, secure: true)
@@ -89,7 +89,7 @@ struct IndustryPartnerSignUpView: View {
 
     private var statusCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(editing == nil ? "Pending coordinator review" : "Registration details", systemImage: editing == nil ? "clock" : "person.crop.circle")
+            Label(editing == nil ? "Pending Coordinator Review" : "Registration Details", systemImage: editing == nil ? "clock" : "person.crop.circle")
                 .font(.headline)
             Text(editing == nil ? "Submit your company details for approval before accessing partner tools." : "Changes remain pending until reviewed by a coordinator.")
                 .foregroundStyle(.secondary)

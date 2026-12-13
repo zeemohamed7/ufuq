@@ -32,14 +32,14 @@ struct LiveStudentView: View {
             if store.busy { ProgressView("Loading…") }
             if let error = store.error {
                 Section {
-                    Label("Unable to load opportunities", systemImage: "exclamationmark.triangle").font(.headline)
+                    Label("Unable to Load Opportunities", systemImage: "exclamationmark.triangle").font(.headline)
                     Text(error).foregroundStyle(.secondary)
                     Button("Retry") { Task { await store.load() } }
                 }
             } else {
                 let published = store.opportunities.filter { $0.status == .published }
                 if !store.busy && published.isEmpty {
-                    ContentUnavailableView("No opportunities yet", systemImage: "safari",
+                    ContentUnavailableView("No Opportunities Yet", systemImage: "safari",
                         description: Text("Published opportunities will appear here."))
                 }
                 ForEach(published) { opportunity in
@@ -95,7 +95,7 @@ struct LiveApplicationForm: View {
         ScrollViewReader { scroll in
             // WorkspacePage supplies the prototype background, content inset and readable width.
             // Explicit groups avoid Form's automatic row separators and vertical padding.
-            WorkspacePage(title: reviewing && editable ? "Review application" : "Apply") {
+            WorkspacePage(title: reviewing && editable ? "Review Application" : "Apply") {
                 opportunitySummary.id("application-top")
                 if editable {
                     applicantSummary
@@ -306,7 +306,7 @@ struct LiveApplicationForm: View {
             Text("Motivation").font(.headline)
             Text(motivation)
             if !experience.isEmpty {
-                Text("Relevant experience").font(.headline)
+                Text("Relevant Experience").font(.headline)
                 Text(experience)
             }
             Label("Eligibility confirmed", systemImage: "checkmark.circle")

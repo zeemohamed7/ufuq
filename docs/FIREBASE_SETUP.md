@@ -9,7 +9,7 @@ The iOS app uses Firebase Authentication and Cloud Firestore for sign-in, academ
 3. Download `GoogleService-Info.plist` and place it at `Ufuq/GoogleService-Info.plist`. The synchronized Xcode app folder includes it as a resource. Keep the filename unchanged. It is ignored by Git; share it with teammates privately.
 4. Enable Authentication → Email/Password.
 5. Create the default Cloud Firestore database in production mode. Choose the region deliberately with the team before creating it.
-6. Review `firestore.rules` and test with the Firebase emulator before deploying. The rules keep the academic account registry developer-managed and read-only to clients, validate coordinator-scoped academic access and cohort transactions, and protect account roles, coordinator scope and partner registration. These local rules are not deployed automatically.
+6. Review `firestore.rules` and test with the Firebase emulator before deploying. The rules keep the academic account registry inaccessible to clients, allow only cohort-scoped lookup and minimal directory records, validate academic access, cohort and supervisor-assignment transactions, and protect account roles, coordinator scope and partner registration. These local rules are not deployed automatically.
 
 The app remains in demo mode without the plist. A present configuration with a mismatched bundle identifier is rejected without initializing Firebase. This configuration check is local; it does not verify network connectivity.
 
@@ -32,8 +32,19 @@ The optional avatar field may be omitted. Do not store passwords in Firestore. C
 For each student or academic supervisor demonstration identity:
 
 1. Manually create the synthetic account in the hosted Firebase Authentication project using the agreed test password `123456`. Copy the Auth UID. Do not use a real student's personal data.
-2. Through trusted developer administration, create `academicAccountRegistry/{UID}` with `id` equal to the Auth UID, `normalizedEmail` as the lowercase/trimmed email, `permittedRole` set to exactly `student` or `supervisor`, and `isEnabled` set to `true`.
-3. Keep the registry document ID, `id`, normalized email and Auth UID synchronized. Coordinators can read the registry but cannot write it. Disable or correct stale entries through trusted developer administration.
+2. Through trusted developer administration, create `academicAccountRegistry/{UID}` with `id` equal to the Auth UID, `normalizedEmail` as the lowercase/trimmed email, `permittedRole` set to exactly `student` or `supervisor`, `isEnabled` set to `true`, and `eligibleCohortIDs` listing only cohorts the account may join.
+3. For each eligible cohort, create `academicAccountLookup/{cohortID}/emails/{normalizedEmail}` with the matching UID, normalized email, role, cohort ID and enabled state. Keep both records synchronized through trusted developer administration; clients cannot read the canonical registry or list lookup records.
+4. For each eligible cohort, create `academicAccountManagement/{cohortID}/accounts/{UID}` with only `id`, `cohortID`, `email`, `displayName`, `accountStatus`, `isProvisioned`, `roles` and `updatedAt`. Use the account's existing values when a `users/{UID}` record already exists. Otherwise use the normalized email as `displayName`, `"unprovisioned"` as `accountStatus`, `false` as `isProvisioned`, and an empty roles array. Coordinators can read only this minimal projection in an authorized cohort; they cannot read the full candidate user record.
+
+Before deploying the revised rules to a project with existing academic data, prepare a migration inventory:
+
+- Add cohort eligibility to each registry record and create its per-cohort email lookup.
+- Create `academicAccountManagement/{cohortID}/accounts/{UID}` projections for every eligible registry account, reflecting the current `users/{UID}` account status, roles and display name. For accounts with no Ufuq user record, use the unprovisioned values described above.
+- Create allowlisted `academicDirectory/{cohortID}/accounts/{UID}` projections for already-onboarded students and supervisors, plus `academicDirectorySync/{UID}` pointers containing their projection cohort IDs.
+- Create a `cohortNameReservations/{key}` record for every existing cohort, using `programmeID|trimmed academicYear|lowercased trimmed cohortName`. Check for duplicate keys first; existing duplicates need a reviewed resolution before the rules can enforce uniqueness.
+- Do not rewrite existing student profiles or CV metadata. Existing profiles are intentionally not readable by coordinators.
+
+These are hosted data migrations for an authorized operator to perform; the app, tests and build do not change hosted records or deploy rules. Do not deploy the revised rules until the projections are backfilled and reviewed.
 
 The app does not create Auth identities, reset passwords, change email verification, send invitations, sign students in, or interrupt the coordinator's authenticated session. It associates only a registered UID with the requested Ufuq role and academic records through an atomic transaction. Missing registry entries, disabled accounts, duplicate email mappings and role mismatches are reported as failed results; they are not reported as successfully onboarded. The registry cannot prove that the Auth UID still exists or is enabled, so developers must maintain it manually. Student numbers remain optional; names are not inferred from email.
 
@@ -41,7 +52,7 @@ For the local `demo-ufuq` emulators, the seeder creates `coordinator@ufuq.test`,
 
 ## App-side integration
 
-`FirebaseBootstrap.configure()` runs at app initialization. `FirebaseAccountService` handles sign-in, restoration and sign-out. The shared coordinator academic access service reads the Firestore-backed programme/cohort catalogue and developer-managed registry, then uses Firestore transactions for student/supervisor access grants and cohort create/update. Firestore rules remain authoritative on every read and write; client-side role and cohort selections are not authorization.
+`FirebaseBootstrap.configure()` runs at app initialization. `FirebaseAccountService` handles sign-in, restoration and sign-out. The shared coordinator academic access service reads the scoped programme/cohort catalogue and per-cohort email lookup, then uses Firestore transactions for student/supervisor access grants, cohort create/update and project supervisor assignments. Directory screens read only the minimal projection for a selected authorized cohort. Firestore rules remain authoritative on every read and write; client-side role and cohort selections are not authorization.
 
 Pictures will use Cloudinary through a separate upload service. No Cloudinary secrets belong in the app. Private CV/evidence storage remains a separate decision.
 
@@ -71,11 +82,11 @@ npm ci
 npm test
 ```
 
-Tests cover own-account reads, coordinator cohort scope, registry immutability, academic role grants, denied role escalation, cross-cohort access, atomic writes, idempotent retries and cohort create/update transactions. The emulator seeder uses synthetic accounts and does not connect to hosted Firebase. Keep the dependency lockfile committed. No cloud credentials or login are needed.
+Tests cover registry enumeration denial, scoped lookup and minimal account management projections, full candidate account-read denial, directories, profile isolation, academic role grants, denied role escalation, cross-cohort access, atomic writes, idempotent retries, cohort uniqueness and project supervisor assignment rules. The emulator seeder uses synthetic accounts and does not connect to hosted Firebase. Keep the dependency lockfile committed. No cloud credentials or login are needed.
 
 To run the iOS app against the local emulators, keep the Firebase plist needed for app configuration and add `--use-firebase-emulators` to the Debug scheme's launch arguments. The Debug app then connects Auth, Firestore and Storage to localhost. `UFUQ_FIREBASE_EMULATOR_HOST` may override the host for a device on the same development network. Without that explicit launch argument, app connections are unchanged.
 
-Validation on 12 December 2026: Ufuq built for the iPhone 17 / iOS 26.5 simulator, the local Firestore/Auth/Storage emulator suite passed all 86 tests, the UfuqModels package passed all 28 tests, and the retained Functions suite passed both tests. These checks do not deploy rules or verify hosted account setup. A hosted sign-in still requires a manually created Auth account, synchronized registry entry, and reviewed/deployed rules.
+Validation on 13 December 2026: the Ufuq scheme built for the iPhone 17 / iOS 26.5 simulator, the local Firestore/Auth/Storage emulator suite passed 89 tests, and the UfuqModels package passed 28 tests. These checks do not deploy rules or verify hosted account setup. A hosted sign-in still requires a manually created Auth account, synchronized registry, cohort lookup and management projections, directory projections, name reservations, and reviewed/deployed rules.
 
 ## Sign-in flow
 

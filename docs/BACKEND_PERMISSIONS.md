@@ -1,6 +1,6 @@
 # Backend permissions and teammate integration
 
-12 December 2026. These local rules are tested in the Firebase emulators and are not deployed by this change. They cover the current shared models; unfinished screens remain outside scope.
+13 December 2026. These local rules are tested in the Firebase emulators and are not deployed by this change. They cover the current shared models; unfinished screens remain outside scope.
 
 ## Access matrix
 
@@ -8,16 +8,21 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 
 | Collection | Reads | Client writes |
 | --- | --- | --- |
-| users | Own account; application-linked industry partner get only; coordinator get for registered academic accounts | Own displayName; scoped academic role grant or approved IP account creation only |
-| studentProfiles | Owner; cohort-scoped coordinator; coordinator get for registered student; application-linked industry partner get only | Owner student create/edit; atomic coordinator student-access create or same-cohort programme metadata completion |
+| users | Own account; application-linked industry partner get only; coordinator cannot read candidate account documents | Owner displayName with directory sync; scoped academic role grant or approved IP account creation only |
+| studentProfiles | Owner; application-linked industry partner get only; coordinator may verify a missing profile for an eligible account | Owner student create/edit; atomic coordinator creation only when profile is missing |
 | publisherApplicantAccess/{partnerID}/students | Active owning partner get only | Partner writes an application reference validated against its current ownership, student, status and consent |
 | industryPartnerRegistrations | Applicant get own; active coordinator get/list | Auth owner create pending request, correct pending contact/company details, and record one-time verified-email proof; atomic coordinator review only |
 | industryPartnerProfiles | Own active partner or coordinator get | Matching atomic coordinator onboarding create only |
 | industryPartnerRegistrationReviews | Coordinator get | Matching atomic coordinator onboarding create only |
 | coordinatorAccess | Own coordinator grant | Atomic cohort creation may append only the newly created cohort ID |
-| academicAccountRegistry | Active coordinator get/list | None; developer-managed only |
+| academicAccountRegistry | None; client reads denied | None; developer-managed only |
+| academicAccountLookup | Coordinator direct get for an active authorized cohort | None; developer-managed only |
+| academicAccountManagement | Coordinator direct get for a registry-eligible account in the same active, authorized cohort; no list | Trusted-admin seed; atomic onboarding role/status sync and owner displayName sync only |
+| academicDirectory | Scoped cohort coordinator; owning academic account | Atomic grant create; owner display-name sync only |
+| academicDirectorySync | Owner get only | Atomic academic grant create/update only |
 | academicAccessGrantOperations | Coordinator with access to the recorded cohort | Immutable create only with the matching atomic academic access transaction |
 | cohortCreationRequests | Creating coordinator get | Immutable create only with the matching cohort/access-scope transaction |
+| cohortNameReservations | Coordinator for the reserved cohort | Atomic create/delete only; updates denied to preserve unique keys |
 | programmes | Active users | None |
 | cohorts | Active users within cohort/student/supervisor scope | Scoped atomic coordinator create/update only; programme and creator remain immutable |
 | studentEnrollments | Student owner; coordinator with cohort access | Matching student grant operation create only |
@@ -26,7 +31,8 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 | applications | Owner; opportunity publisher after submission | Student draft create/edit/delete and validated submission; owner withdrawal with an atomic event; owned-listing publisher review/shortlist/offer/reject with matching atomic event and notification |
 | applicationEvents | Application owner/publisher | Atomic matching submission, withdrawal or publisher decision event only |
 | applicationReviews | Note author with industryPartner role and current listing ownership only | Author create/edit note text only; immutable identity/createdAt; server updatedAt; no delete |
-| projects | Assigned students, supervisors, partners, coordinators; cohort-scoped coordinators | None |
+| projects | Assigned students, supervisors, partners, coordinators; cohort-scoped coordinators | Cohort coordinator may change only supervisorIDs through a matching atomic assignment operation |
+| projectSupervisorAssignmentOperations | None | Immutable create only with a matching cohort-scoped project assignment change |
 | projectMemberships, milestones, progressSubmissions | Own student records in assigned project; assigned staff | None |
 | submissionReviews | Same access as referenced submission | None |
 | journeyTemplates | Published templates | None |

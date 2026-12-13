@@ -14,8 +14,8 @@ enum AcademicAccountOnboardingRole: Equatable {
 
     var title: String {
         switch self {
-        case .student: "Student management"
-        case .academicSupervisor: "Academic supervisor management"
+        case .student: "Student Management"
+        case .academicSupervisor: "Academic Supervisor Management"
         }
     }
 
@@ -198,7 +198,7 @@ struct AcademicAccountOnboardingView: View {
     }
 
     private var emailEntrySection: some View {
-        WorkspaceSection(title: "Email addresses") {
+        WorkspaceSection(title: "Email Addresses") {
             Text("Paste registry-listed university emails separated by new lines, commas or semicolons.")
                 .font(.subheadline).foregroundStyle(.secondary)
             TextField("Email addresses", text: $emailText, axis: .vertical)
@@ -238,7 +238,7 @@ struct AcademicAccountOnboardingView: View {
     }
 
     private var reviewSection: some View {
-        WorkspaceSection(title: "Review \(emailReview.emails.count) \(role.accountNamePlural)") {
+        WorkspaceSection(title: "Review \(emailReview.emails.count) \(role.accountNamePlural.capitalized)") {
             if let selectedCohort {
                 Label(cohortTitle(selectedCohort), systemImage: "person.3")
                     .font(.subheadline.weight(.semibold))
@@ -266,7 +266,7 @@ struct AcademicAccountOnboardingView: View {
     }
 
     private var resultsSection: some View {
-        WorkspaceSection(title: "Access results") {
+        WorkspaceSection(title: "Access Results") {
             ForEach(results, id: \.email) { result in
                 resultRow(result)
             }

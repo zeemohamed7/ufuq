@@ -38,7 +38,7 @@ struct PartnerRegistrationReviewsView: View {
         WorkspacePage(title: "") {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Partner registrations")
+                    Text("Partner Registrations")
                         .font(.title2.weight(.bold))
                         .accessibilityAddTraits(.isHeader)
                     HStack(spacing: 6) {
@@ -161,9 +161,9 @@ struct PartnerRegistrationReviewsView: View {
 
     private var emptyTitle: String {
         switch selectedFilter {
-        case .pending: "No pending registrations"
-        case .approved: "No approved registrations"
-        case .declined: "No declined registrations"
+        case .pending: "No Pending Registrations"
+        case .approved: "No Approved Registrations"
+        case .declined: "No Declined Registrations"
         }
     }
 
@@ -193,6 +193,7 @@ struct PartnerRegistrationReviewsView: View {
 }
 
 private struct PartnerRegistrationReviewView: View {
+    @Environment(\.dismiss) private var dismiss
     @State var request: IndustryPartnerRegistration
     @State private var decision: Bool?
     @State private var reason = ""
@@ -275,6 +276,17 @@ private struct PartnerRegistrationReviewView: View {
                 reviewActions
             }
         }
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Back to partner registrations")
+            }
+        }
         .task { await refresh() }
         .refreshable { await refresh() }
         .alert(decision == true ? "Approve partner?" : "Reject registration?", isPresented: Binding(
@@ -333,26 +345,28 @@ private struct PartnerRegistrationReviewView: View {
     }
 
     private var reviewActions: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 12) {
             Button {
                 decision = true
             } label: {
                 HStack(spacing: 8) {
+                    Image(systemName: "checkmark")
+                        .accessibilityHidden(true)
                     Text(savingApproval == true ? "Approving…" : "Approve partner")
                     if savingApproval == true {
                         ProgressView().controlSize(.small)
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: 48)
+                .frame(maxWidth: .infinity, minHeight: 50)
             }
-            .buttonStyle(WorkspaceActionStyle(primary: true, pill: true))
+            .buttonStyle(ApprovalActionButtonStyle())
             .disabled(saving || refreshing || request.emailVerifiedAt == nil)
 
             Button {
                 reason = ""
                 decision = false
             } label: {
-                Text(savingApproval == false ? "Declining…" : "Decline…")
+                Text(savingApproval == false ? "Declining…" : "Decline")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(UfuqTheme.destructive)
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -360,6 +374,8 @@ private struct PartnerRegistrationReviewView: View {
             .buttonStyle(.plain)
             .disabled(saving || refreshing)
         }
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, UfuqTheme.spacing)
         .padding(.top, 12)
         .padding(.bottom, UfuqTheme.contentSpacing)
@@ -390,6 +406,21 @@ private struct PartnerRegistrationReviewView: View {
         defer { refreshing = false }
         do { request = try await FirebasePartnerRegistrationService().getRegistration(id: request.id) }
         catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct ApprovalActionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .foregroundStyle(UfuqTheme.onAction)
+            .background(UfuqTheme.action, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.86 : 1) : 0.5)
     }
 }
 

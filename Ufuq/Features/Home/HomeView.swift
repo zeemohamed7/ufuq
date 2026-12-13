@@ -61,7 +61,7 @@ struct HomeView: View {
     private var greetingText: some View {
         VStack(alignment: .leading, spacing: 6) {
             let firstName = studentName.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? ""
-            Text(firstName.isEmpty ? "Welcome back" : "Hi, \(firstName)")
+            Text(firstName.isEmpty ? "Welcome Back" : "Hi, \(firstName)")
                 .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 Text((programme.isEmpty ? "" : programme + " · ") + context.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
@@ -104,17 +104,17 @@ struct HomeView: View {
     private var currentProject: some View {
         VStack(alignment: .leading, spacing: 20) {
             if loading && project == nil {
-                cardHeading("Current project", symbol: "folder")
+                cardHeading("Current Project", symbol: "folder")
                 ProgressView("Loading your project…")
             } else if let projectError {
-                errorState("Unable to load your project", message: projectError)
+                errorState("Unable to Load Your Project", message: projectError)
             } else if let project {
                 if loading {
                     Text(project.title).font(.title2.bold())
                     ProgressView("Loading your next milestone…")
                 } else if let milestoneError {
                     Text(project.title).font(.title2.bold())
-                    errorState("Unable to load journey", message: milestoneError)
+                    errorState("Unable to Load Journey", message: milestoneError)
                 } else {
                     if let current = timeline.current {
                         milestoneHeading(current)
@@ -160,8 +160,8 @@ struct HomeView: View {
                     NavigationLink { ProjectsView() } label: { actionLabel("View all projects") }.buttonStyle(.plain)
                 }
             } else {
-                cardHeading("Current project", symbol: "folder")
-                Text("No active project yet").font(.headline)
+                cardHeading("Current Project", symbol: "folder")
+                Text("No Active Project Yet").font(.headline)
                 Text("Your project and journey will appear here once you are assigned.")
                     .font(.subheadline).foregroundStyle(supportingText)
                 NavigationLink { ProjectsView() } label: { actionLabel("View projects") }.buttonStyle(.plain)
@@ -256,7 +256,7 @@ struct HomeView: View {
             dashboardTile {
                 dashboardIcon("bubble.left", tint: UfuqTheme.gold)
                 Text("Feedback").font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.gold)
-                Text("No new feedback").font(.headline)
+                Text("No New Feedback").font(.headline)
 
                 Spacer(minLength: 0)
                 NavigationLink { AlertsView() } label: {
@@ -297,7 +297,7 @@ struct HomeView: View {
         UfuqCard {
             NavigationLink { AchievementsView() } label: {
                 VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                    Label("Horizon competencies", systemImage: "sparkles")
+                    Label("Horizon Competencies", systemImage: "sparkles")
                         .font(.title3.weight(.semibold))
                     Text("No validated skills to show yet")
                         .font(.subheadline.weight(.medium)).foregroundStyle(UfuqTheme.action)
@@ -309,7 +309,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                     Text("Explore your next opportunity")
                         .font(.subheadline.weight(.bold)).foregroundStyle(UfuqTheme.action)
-                    Text("No recommendations yet").font(.headline)
+                    Text("No Recommendations Yet").font(.headline)
                     Text("Browse opportunities").font(.subheadline).foregroundStyle(supportingText)
                     Image(systemName: "arrow.up.right").accessibilityHidden(true)
                 }
@@ -323,7 +323,7 @@ struct HomeView: View {
 
     private var launchChecklist: some View {
         UfuqCard {
-            Label("Launch checklist", systemImage: "checklist").font(.title3.weight(.semibold))
+            Label("Launch Checklist", systemImage: "checklist").font(.title3.weight(.semibold))
             Text("Review your profile before your next application.")
                 .font(.subheadline).foregroundStyle(supportingText)
             NavigationLink { ProfileView() } label: {

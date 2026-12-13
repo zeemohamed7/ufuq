@@ -9,7 +9,7 @@ struct PublisherApplicantProfileView: View {
     @State private var profileStore = PublisherApplicantProfileViewModel()
 
     var body: some View {
-        WorkspacePage(title: "Applicant profile") {
+        WorkspacePage(title: "Applicant Profile") {
             if profileStore.loading { ProgressView("Loading profile…") }
             if let profile = profileStore.profile, let student = profileStore.student {
                 UfuqCard {
@@ -33,13 +33,13 @@ struct PublisherApplicantProfileView: View {
                 }
                 if let goal = profile.developmentGoal {
                     UfuqCard {
-                        Text("Development goal").font(.headline)
+                        Text("Development Goal").font(.headline)
                         Text(goal.applicationTitle).font(.subheadline)
                     }
                 }
                 if !profile.contactEmail.isEmpty {
                     UfuqCard {
-                        Text("Contact email").font(.headline)
+                        Text("Contact Email").font(.headline)
                         Text(profile.contactEmail).font(.subheadline).textSelection(.enabled)
                     }
                 }
@@ -76,7 +76,7 @@ struct PublisherApplicantProfileView: View {
                 }
             } else if let error = profileStore.errorMessage {
                 ContentUnavailableView {
-                    Label("Unable to load profile", systemImage: "person.crop.circle.badge.exclamationmark")
+                    Label("Unable to Load Profile", systemImage: "person.crop.circle.badge.exclamationmark")
                 } description: {
                     Text(error)
                 } actions: {
