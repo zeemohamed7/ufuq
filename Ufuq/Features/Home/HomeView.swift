@@ -35,7 +35,6 @@ struct HomeView: View {
                 Label("View all notifications", systemImage: "bell")
             }.buttonStyle(WorkspaceActionStyle())
         }
-        .preferredColorScheme(.dark)
         .toolbar(.visible, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { greetingActions }
@@ -47,7 +46,6 @@ struct HomeView: View {
         .sheet(item: $selectedMilestone) { milestone in
             if let project {
                 WorkspaceMilestonesPreview(project: project, milestones: [milestone])
-                    .preferredColorScheme(.dark)
             }
         }
     }

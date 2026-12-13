@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {before,after,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeTestEnvironment,assertSucceeds as ok,assertFails as no} from '@firebase/rules-unit-testing';
-import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,query,where,serverTimestamp,Timestamp,writeBatch,runTransaction} from 'firebase/firestore';
+import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteField, deleteDoc,query,where,serverTimestamp,Timestamp,writeBatch,runTransaction} from 'firebase/firestore';
 import {ref,uploadBytes,getBytes,deleteObject,updateMetadata} from 'firebase/storage';
 let env;
 const stamp=Timestamp.fromMillis(1700000000000);
@@ -43,8 +43,21 @@ test('profile editable fields, timestamps and protected academic identity',async
  await no(setDoc(doc(db('other'),'studentProfiles/other'),{id:'other'}));
  await no(deleteDoc(doc(db('s'),'studentProfiles/s')));
 });
+<<<<<<< HEAD
 test('students create their own profile only with authoritative active enrollment identity',async()=>{
  const profile=uid=>({id:uid,studentNumber:'456',programme:'Computing',programmeID:'programme1',cohortID:'cohort1',contactEmail:'student@example.test',introduction:'Hello',interests:['Design'],skills:['technology'],developmentGoal:null,cv:null,recommendationConsent:false,updatedAt:serverTimestamp()});
+=======
+test('profile GitHub and LinkedIn links are validated',async()=>{
+ await ok(edit('s','studentProfiles/s',{githubURL:'https://github.com/sara',linkedInURL:'https://www.linkedin.com/in/sara',updatedAt:serverTimestamp()}));
+ for(const bad of ['http://github.com/sara','https://evil.example/sara','https://github.com.evil.com/sara','https://github.com/','https://github.com/sara?x=1','https://github.com/sara smith','https://github.com/'+'a'.repeat(200)])
+  await no(edit('s','studentProfiles/s',{githubURL:bad,updatedAt:serverTimestamp()}));
+ await no(edit('s','studentProfiles/s',{linkedInURL:'https://github.com/sara',updatedAt:serverTimestamp()}));
+ await no(edit('other','studentProfiles/s',{githubURL:'https://github.com/forged',updatedAt:serverTimestamp()}));
+ await ok(edit('s','studentProfiles/s',{githubURL:deleteField(),updatedAt:serverTimestamp()}));
+});
+test('students create their own profile once without staff profile provisioning',async()=>{
+ const profile=uid=>({id:uid,studentNumber:'456',programme:'Computing',cohortID:'cohort1',contactEmail:'student@example.test',introduction:'Hello',interests:['Design'],skills:['technology'],developmentGoal:null,cv:null,recommendationConsent:false,updatedAt:serverTimestamp()});
+>>>>>>> main
  const create=(uid,data)=>setDoc(doc(db(uid),'studentProfiles/'+uid),data);
  await ok(read('other','studentProfiles/other'));
  for(const patch of [{id:'s'},{studentNumber:''},{programme:123},{programmeID:'bad/id'},{cohortID:''},{cohortID:'cohort2'},{programmeID:'programme2'},{roles:['coordinator']},{skills:['invented']},{updatedAt:stamp},{cv:{storagePath:'cvs/s/v1'}}])
