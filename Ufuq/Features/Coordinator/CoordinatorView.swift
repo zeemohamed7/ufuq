@@ -91,6 +91,17 @@ struct CoordinatorView: View {
 
                 actionQueueSection
                 upcomingCheckInsCard
+
+                NavigationLink {
+                    PartnerRegistrationReviewsView()
+                } label: {
+                    WorkspaceRow(
+                        title: "Partner registrations",
+                        subtitle: "Review organisations requesting access",
+                        symbol: "building.2.crop.circle"
+                    )
+                }
+                .buttonStyle(.plain)
             }
             .padding(UfuqTheme.spacing)
             .padding(.bottom, UfuqTheme.spacing)

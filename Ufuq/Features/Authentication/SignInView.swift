@@ -162,7 +162,13 @@ struct SignInView: View {
                     }
                     .disabled(authentication.busy)
 
-                    Text("Need access? Contact your coordinator to activate your account.")
+                    NavigationLink("Sign up as an industry partner") {
+                        IndustryPartnerSignUpView(resuming: false)
+                    }
+                    .buttonStyle(WorkspaceActionStyle(pill: true))
+                    .disabled(authentication.busy)
+
+                    Text("Students and staff: contact your coordinator for access.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
