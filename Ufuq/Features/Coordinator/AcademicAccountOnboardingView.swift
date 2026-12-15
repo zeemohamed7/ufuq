@@ -15,21 +15,21 @@ enum AcademicAccountOnboardingRole: Equatable {
     var title: String {
         switch self {
         case .student: "Student Management"
-        case .academicSupervisor: "Academic Supervisor Management"
+        case .academicSupervisor: "Supervisor Management"
         }
     }
 
     var accountName: String {
         switch self {
         case .student: "student"
-        case .academicSupervisor: "academic supervisor"
+        case .academicSupervisor: "supervisor"
         }
     }
 
     var accountNamePlural: String {
         switch self {
         case .student: "students"
-        case .academicSupervisor: "academic supervisors"
+        case .academicSupervisor: "supervisors"
         }
     }
 }

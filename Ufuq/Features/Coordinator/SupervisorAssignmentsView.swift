@@ -172,7 +172,7 @@ private struct SupervisorProjectAssignmentView: View {
 
             WorkspaceSection(title: "Current Assignments") {
                 if project.supervisorIDs.isEmpty {
-                    Text("No academic supervisor is assigned.")
+                    Text("No supervisor is assigned.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 } else {
                     ForEach(project.supervisorIDs, id: \.self) { uid in

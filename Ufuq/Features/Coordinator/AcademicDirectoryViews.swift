@@ -322,38 +322,75 @@ private struct AcademicDirectoryDetailView: View {
                         .background(Color.indigo.opacity(0.5), in: Circle())
                     Text(entry.displayName)
                         .font(.title2.bold())
-                    Text(entry.role == .student ? "Student" : "Academic Supervisor")
+                    Text(entry.role == .student ? "\(programmeName)" : "Academic Supervisor")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Label(entry.accountStatus.rawValue.capitalized, systemImage: "circle.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(entry.accountStatus == .active ? .green : .orange)
+                    if entry.role == .supervisor,
+                       let url = URL(string: "mailto:\(entry.email)") {
+                        Link(destination: url) {
+                            Label("Email supervisor", systemImage: "envelope")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 18)
+                                .frame(minHeight: 44)
+                                .background(Color(red: 0.70, green: 0.55, blue: 1), in: Capsule())
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)
                 .background(
-                    LinearGradient(colors: [Color.indigo.opacity(0.7), Color.purple.opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    LinearGradient(
+                        colors: entry.role == .student
+                            ? [Color(red: 0.06, green: 0.09, blue: 0.17), Color(red: 0.07, green: 0.10, blue: 0.20)]
+                            : [Color.indigo.opacity(0.7), Color.purple.opacity(0.25)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ), in: RoundedRectangle(cornerRadius: 20, style: .continuous)
                 )
             }
             WorkspaceSection(title: entry.displayName) {
                 UfuqCard {
-                    value("University Email", entry.email)
-                    value("Role", entry.role == .student ? "Student" : "Academic Supervisor")
-                    value("Account Status", entry.accountStatus.rawValue.capitalized)
-                    value("Programme", programmeName)
-                    value("Cohort", cohort.map { "\($0.name) · \($0.academicYear)" } ?? entry.cohortID)
+                    if entry.role == .student {
+                        detailRow("Student ID", entry.id, symbol: "person.text.rectangle", tint: .indigo)
+                        Divider()
+                    }
+                    detailRow("University email", entry.email, symbol: "envelope", tint: .teal)
+                    Divider()
+                    detailRow("Programme", programmeName, symbol: "graduationcap", tint: .purple)
+                    Divider()
+                    detailRow("Cohort", cohort?.name ?? entry.cohortID, symbol: "person.3", tint: .indigo)
+                    Divider()
+                    detailRow("Account status", entry.accountStatus.rawValue.capitalized, symbol: "checkmark.circle", tint: entry.accountStatus == .active ? .green : .orange)
                 }
             }
-            Text("This directory shows only the account information needed for cohort management.")
-                .font(.footnote).foregroundStyle(.secondary)
+
+            if entry.role == .student {
+                UfuqCard {
+                    Text("Project progress")
+                        .font(.headline)
+                    Text("Open the Cohort page to review this student’s project, supervisor and milestone progress.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
-    private func value(_ label: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(text).font(.body).textSelection(.enabled)
+    private func detailRow(_ label: String, _ text: String, symbol: String, tint: Color) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+                .frame(width: 32, height: 32)
+                .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label).font(.caption).foregroundStyle(.secondary)
+                Text(text).font(.body.weight(.medium)).textSelection(.enabled)
+            }
+            Spacer(minLength: 0)
         }
     }
 
