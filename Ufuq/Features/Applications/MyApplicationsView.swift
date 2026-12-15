@@ -12,7 +12,7 @@ struct MyApplicationsView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: "My applications") {
+        WorkspacePage(title: "My Applications") {
             Picker("Application section", selection: $section) {
                 ForEach(ApplicationSection.allCases, id: \.self) { section in
                     Text("\(section.title) \(store.applications.filter { $0.status.section == section }.count)")
@@ -23,7 +23,7 @@ struct MyApplicationsView: View {
             if store.busy { ProgressView("Loading applications…") }
             if let error = store.error {
                 UfuqCard {
-                    Label("Unable to load applications", systemImage: "exclamationmark.triangle").font(.headline)
+                    Label("Unable to Load Applications", systemImage: "exclamationmark.triangle").font(.headline)
                     Text(error).font(.subheadline)
                     Button("Retry") { Task { await store.load() } }
                 }
@@ -76,9 +76,9 @@ struct MyApplicationsView: View {
 
     private var emptyTitle: String {
         switch section {
-        case .active: "No active applications"
-        case .drafts: "No saved drafts"
-        case .history: "No application history"
+        case .active: "No Active Applications"
+        case .drafts: "No Saved Drafts"
+        case .history: "No Application History"
         }
     }
 
@@ -98,7 +98,7 @@ struct ApplicationStatusView: View {
     @State private var showingWithdrawalSuccess = false
 
     var body: some View {
-        WorkspacePage(title: "Application status") {
+        WorkspacePage(title: "Application Status") {
             if let application = store.applications.first(where: { $0.id == applicationID }) {
                 let opportunity = store.opportunities.first { $0.id == application.opportunityID }
                 UfuqCard {
@@ -113,10 +113,10 @@ struct ApplicationStatusView: View {
                     ApplicationDates(application: application, compact: false)
                 }
                 UfuqCard {
-                    Text("Your application").font(.headline)
+                    Text("Your Application").font(.headline)
                     Text(application.motivation.isEmpty ? "No motivation saved." : application.motivation)
                     if !application.relevantExperience.isEmpty {
-                        Text("Relevant experience").font(.subheadline.weight(.semibold))
+                        Text("Relevant Experience").font(.subheadline.weight(.semibold))
                         Text(application.relevantExperience)
                     }
                     if let snapshot = application.snapshot {
@@ -135,7 +135,7 @@ struct ApplicationStatusView: View {
                     }
                 }
             } else {
-                ContentUnavailableView("Application unavailable", systemImage: "doc.text",
+                ContentUnavailableView("Application Unavailable", systemImage: "doc.text",
                     description: Text("Return to My applications and refresh your records."))
             }
         }
@@ -232,7 +232,7 @@ struct StudentApplicationStatusDestination: View {
                 ApplicationStatusView(store: store, applicationID: applicationID)
             } else if let error = store.error {
                 ContentUnavailableView {
-                    Label("Unable to load application", systemImage: "exclamationmark.triangle")
+                    Label("Unable to Load Application", systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(error)
                 } actions: {

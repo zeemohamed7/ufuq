@@ -222,7 +222,7 @@ struct SupervisorProfileView: View {
 
     private var assignedRolesCard: some View {
         UfuqCard {
-            Text("Assigned roles")
+            Text("Assigned Roles")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
 
@@ -255,7 +255,7 @@ struct SupervisorProfileView: View {
 
     private func errorCard(_ error: String) -> some View {
         UfuqCard {
-            Label("Unable to complete the account action", systemImage: "exclamationmark.triangle")
+            Label("Unable to Complete the Account Action", systemImage: "exclamationmark.triangle")
                 .font(.headline)
             Text(error)
                 .font(.subheadline)
@@ -304,7 +304,7 @@ struct SupervisorProfileView: View {
     private var appearancePickerSheet: some View {
         NavigationStack {
             List {
-                Section("Supervisor profile appearance") {
+                Section("Supervisor Profile Appearance") {
                     ForEach(SupervisorAppearancePreference.allCases) { option in
                         Button {
                             appearanceRawValue = option.rawValue

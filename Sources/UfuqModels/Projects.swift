@@ -15,6 +15,7 @@ public struct Project: Codable, Identifiable, Sendable {
     public var title: String
     public var studentIDs: [String]
     public var supervisorIDs: [String]
+    public var supervisorAssignmentOperationID: String?
     /// Trusted display-only snapshot of assigned supervisors; private user accounts remain private.
     public var supervisorNames: [String: String]?
     public var industryPartnerIDs: [String]
@@ -37,13 +38,15 @@ public struct Project: Codable, Identifiable, Sendable {
         status: ProjectStatus,
         createdAt: Date,
         completedAt: Date?,
-        supervisorNames: [String: String]? = nil
+        supervisorNames: [String: String]? = nil,
+        supervisorAssignmentOperationID: String? = nil
     ) {
         self.id = id
         self.opportunityID = opportunityID
         self.title = title
         self.studentIDs = studentIDs
         self.supervisorIDs = supervisorIDs
+        self.supervisorAssignmentOperationID = supervisorAssignmentOperationID
         self.supervisorNames = supervisorNames
         self.industryPartnerIDs = industryPartnerIDs
         self.coordinatorIDs = coordinatorIDs

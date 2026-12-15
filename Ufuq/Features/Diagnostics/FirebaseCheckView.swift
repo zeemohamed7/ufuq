@@ -15,13 +15,13 @@ struct FirebaseCheckView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("App configuration") {
+                Section("App Configuration") {
                     Label(configurationMessage,
                           systemImage: FirebaseBootstrap.status == .ready ? "checkmark.circle" : "exclamationmark.triangle")
                     Text("Configured means the local file loaded. Run the account check below to test the live connection.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                Section("Development account") {
+                Section("Development Account") {
                     TextField("Email", text: $email)
                         .keyboardType(.emailAddress)
                         .textContentType(.username)
@@ -51,7 +51,7 @@ struct FirebaseCheckView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("Firebase check")
+            .navigationTitle("Firebase Check")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

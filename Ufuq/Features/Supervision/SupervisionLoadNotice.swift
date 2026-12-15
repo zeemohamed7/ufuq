@@ -9,7 +9,7 @@ struct SupervisionLoadNotice: View {
                     ProgressView("Students loaded. Loading names and progress…")
                 }
                 if !snapshot.warnings.isEmpty {
-                    Label("Some details are unavailable", systemImage: "exclamationmark.triangle")
+                    Label("Some Details Are Unavailable", systemImage: "exclamationmark.triangle")
                         .font(.headline)
                     Text("Students remain listed. Progress totals and action queues may be incomplete. Pull to refresh to retry.")
                         .font(.subheadline).foregroundStyle(.secondary)

@@ -1,6 +1,6 @@
 # Ufuq shared data contract
 
-This is the initial prototype contract, not a deployed backend. Cloud Firestore is assumed; confirm this before implementing persistence. The Swift models have no Firebase SDK dependency. They describe records shared by all feature branches. Database adapters, authentication, rules and uploads are separate future work.
+This is the shared prototype contract, not a deployed backend. The app uses Cloud Firestore; shared Swift models have no Firebase SDK dependency. Firebase service adapters, authentication, rules and trusted Functions for backend-only actions implement the access boundaries described here. Academic access management uses rules-validated client transactions and does not depend on Functions. No cloud rules or Functions are deployed by this repository.
 
 ## Storage conventions
 
@@ -9,10 +9,24 @@ Use the collection names below verbatim. Each record's `id` equals its Firestore
 | Collection | Swift model | Ownership and relationship |
 | --- | --- | --- |
 | users | UserAccount | ID = Auth UID; roles/status assigned by trusted staff |
+| programmes | Programme | Admin-managed catalog; IDs are stable keys |
+| cohorts | Cohort | programmeID → programmes; created by a scoped coordinator transaction validated by rules |
+| cohortNameReservations | — | Unique programme, normalized cohort name and academic-year key |
+| coordinatorAccess | CoordinatorAccess | Protected coordinator cohortIDs and optional programmeIDs grants |
+| academicAccountRegistry | AcademicAccountRegistryEntry | Developer-managed Auth UID/email/academic-role mapping; clients denied |
+| academicAccountLookup | AcademicAccountLookupEntry | Per-cohort direct email lookup; coordinator get-only, never listable |
+| academicAccountManagement | — | Allowlisted per-cohort account projection used only for scoped onboarding |
+| academicDirectory | AcademicDirectoryEntry | Allowlisted account projection scoped to one cohort |
+| academicDirectorySync | — | Owner-readable cohort-ID pointer for atomic display-name synchronization |
+| academicAccessGrantOperations | — | Immutable atomic marker for one UID/cohort academic access grant |
+| cohortCreationRequests | — | Immutable atomic record binding a cohort create request to its authorized scope |
+| projectSupervisorAssignmentOperations | — | Immutable record binding a scoped supervisor assignment change to its project |
 | industryPartnerRegistrations | IndustryPartnerRegistration | ID = Auth UID; owner submits pending request, rules-validated coordinator transaction decides |
 | industryPartnerProfiles | Partner organisation metadata | ID = approved partner UID; provisioned by atomic coordinator approval |
 | industryPartnerRegistrationReviews | Registration review audit | ID = registration UID; immutable rules-validated review record |
 | studentProfiles | StudentProfile | ID = student UID; private editable profile |
+| studentEnrollments | StudentEnrollment | ID = `{studentUID}_{cohortID}`; CLP participation, separate from account status |
+| supervisorParticipations | SupervisorParticipation | ID = `{supervisorUID}_{cohortID}`; cohort participation, not project assignment |
 | opportunities | Opportunity | publisherID → users; supervisorID optional |
 | applications | Application | studentID → users; opportunityID → opportunities |
 | applicationReviews | ApplicationReview | Private reviewer notes; applicationID → applications |
@@ -28,7 +42,11 @@ Use the collection names below verbatim. Each record's `id` equals its Firestore
 | users/{uid}/achievements | EarnedAchievement | Server-awarded recognition with review evidence |
 | users/{uid}/recommendations | OpportunityRecommendation | Private suggestions and reasons; optional consent |
 
-Cohort IDs are stable programme/cohort keys initially configured by the team; no coordinator cohort-management UI is assumed yet. Opportunity organizationName is display text, not an organization permission boundary.
+Programme names are read from `programmes`; do not hardcode academic programme values in SwiftUI. Development emulator seeds are clearly marked demonstration data and do not claim to represent the university catalogue. A cohort has a programme ID, academic year and identifiable name. Its Firestore ID is the stable key referenced by profiles, enrollments, projects and coordinator access.
+
+`coordinatorAccess/{uid}.cohortIDs` remains the authoritative cohort scope. A coordinator may create a cohort only for an explicitly granted `programmeIDs` entry or a programme represented by one of their already authorized cohorts. The Firestore transaction creates a cohort, its immutable creation request and an append-only addition to that coordinator's `cohortIDs` atomically. Rules reject arbitrary access-record edits. Where a coordinator has no cohort for a programme, an administrator must grant that programme ID first.
+
+Student numbers are optional in `StudentProfile`. A missing `UserAccount.displayName` is decoded as the account email for the signed-in user's temporary display fallback; the email is not copied into the supervisor-only `studentDisplay` projection. Students can set their own display name after sign-in. Opportunity organizationName is display text, not an organization permission boundary.
 
 ## Partner registration
 
@@ -68,6 +86,24 @@ Use Firebase Authentication for identity and Firestore for app records. Enforce 
 Students can edit their own profile and drafts and view their own applications/project records. Verified publishers manage their own opportunities and review applications to those listings. Supervisors and partners access only assigned projects. Coordinators access only their assigned cohorts; this scope must be represented in trusted claims or a protected access collection before deployment.
 
 Keep applicationReviews separate: a student-readable document must never contain private reviewer notes. Notes are readable/writable only by their industryPartner reviewer while that account owns the listing; other roles/partners gain no access. New IDs are `{applicationID}_{reviewerID}`. Notes have a 5,000-character limit, immutable identity/createdAt, and a server updatedAt (optional for legacy records). A publisher reviews the immutable submitted snapshot. An industry partner may also get the current applicant account/profile through `publisherApplicantAccess/{partnerID}/students/{studentID}`, whose application reference is validated on every read against current ownership, submitted consent and non-draft/non-withdrawn status. Unrelated profiles and collection lists remain denied. Protect role changes, offer acceptance/capacity, review approvals, template publishing and achievement awards. Publisher status changes atomically create a fixed-content notification and immutable application event, validated by Firestore rules. Allowed publisher transitions are submitted → reviewing, submitted/reviewing → shortlisted, and submitted/reviewing/shortlisted → offered/rejected; the actor must own a published/closed listing and cannot be the applicant. Other notification creation remains trusted-backend work; recipients update readAt only. No rules are deployed by this package.
+
+### Academic account access management
+
+Student and academic-supervisor identities are pre-provisioned in Firebase Authentication by a developer; the iOS app never creates or changes Auth accounts or passwords. A developer-maintained `academicAccountRegistry/{AuthUID}` entry maps the existing identity to its normalized email, exactly one permitted academic role (`student` or `supervisor`), and explicit `eligibleCohortIDs`. Registry reads and writes are denied to clients. A developer-maintained `academicAccountLookup/{cohortID}/emails/{normalizedEmail}` supports one direct lookup in an active cohort; listing the lookup collection is denied. Rules verify each lookup against the canonical registry.
+
+For each eligible account and cohort, trusted administration also maintains an allowlisted `academicAccountManagement/{cohortID}/accounts/{uid}` projection. It contains only `id`, `cohortID`, normalized `email`, `displayName`, `accountStatus`, `isProvisioned`, `roles` and `updatedAt`. A not-yet-onboarded account uses `accountStatus: "unprovisioned"`, `isProvisioned: false` and an empty roles array. Coordinators can get this record only for a registry-eligible account in that same active, authorized cohort; listing, creating or deleting these records is denied. The app never reads candidate `users/{uid}` documents.
+
+The shared coordinator service looks up pasted email addresses in that cohort-scoped lookup, reads only the minimal management projection, reports missing, disabled, duplicate or role-ineligible entries, then grants Ufuq access through a Firestore transaction. Rules require an active coordinator, assigned active cohort/programme, matching enabled registry entry, a consistent account projection and active compatible account, and the correct atomic account plus academic record writes. A student grant creates/updates the Ufuq role and, only when absent, a basic student profile plus an active `studentEnrollments/{studentUID}_{cohortID}` record. A supervisor grant creates/updates the role plus an active `supervisorParticipations/{supervisorUID}_{cohortID}` record. Existing profiles, CV metadata, account roles, passwords, Auth sessions and project assignments are preserved; industry-partner or suspended accounts cannot be converted.
+
+Each successful grant also creates a minimal `academicDirectory/{cohortID}/accounts/{uid}` projection containing only UID, email, display name, academic role, account status, programme ID and cohort ID. Coordinators can list this directory only inside assigned cohorts; they cannot list the registry or read existing student profiles. `academicDirectorySync/{uid}` tracks cohorts with projections so signed-in academic users can update their display name atomically across their directory and management projections. The immutable `academicAccessGrantOperations` marker binds each grant to the trusted registry entry and cohort; retries detect that marker and do not duplicate or change records.
+
+Account access, CLP enrollment and supervisor participation are distinct: a student can have an active Ufuq role without an active enrollment in every cohort, and a supervisor's cohort participation does not assign that supervisor to a project. Project assignment remains exclusively in `projects.supervisorIDs`.
+
+The registry is manually maintained and must stay synchronized with Auth. Firestore rules cannot verify that an Auth UID still exists or that its password/email status has not changed; a stale or incorrect developer entry must be disabled or corrected by trusted administration. No invitation, self-registration, callable or external backend is part of this flow.
+
+`createCohort` and `updateCohort` use rules-validated Firestore transactions. Creation checks the coordinator's authorized programme scope and atomically creates the cohort, an immutable request record, a unique name reservation and the addition to only that coordinator's `cohortIDs`. The reservation key is `programmeID|trimmed academicYear|lowercased trimmed cohortName`; rules permit creation but never overwrite an existing reservation, so concurrent duplicate creates cannot both succeed. Updates require existing cohort scope and atomically move the reservation when the name or year changes. The programme relationship cannot be reassigned. Inactive cohorts remain visible to coordinators but are excluded from onboarding.
+
+Supervisor project assignment changes are also rules-validated transactions. A coordinator may add only an active supervisor with active participation in the project's cohort, or explicitly remove an existing assignment. Deactivating participation does not remove a supervisor from project records; existing project access remains until the assignment itself is removed.
 
 ## Cloudinary and documents
 

@@ -89,7 +89,7 @@ struct ReviewsView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("Submission reviews")
+            Text("Submission Reviews")
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
 
@@ -110,7 +110,7 @@ struct ReviewsView: View {
     private var reviewQueueSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Review queue")
+                Text("Review Queue")
                     .font(.title3.bold())
                     .accessibilityAddTraits(.isHeader)
 
@@ -139,7 +139,7 @@ struct ReviewsView: View {
                 }
             } else if let errorMessage, snapshot == nil {
                 UfuqCard {
-                    Label("Unable to load reviews", systemImage: "exclamationmark.triangle")
+                    Label("Unable to Load Reviews", systemImage: "exclamationmark.triangle")
                         .font(.headline)
 
                     Text(errorMessage)
@@ -153,7 +153,7 @@ struct ReviewsView: View {
                 }
             } else if filteredItems.isEmpty {
                 ContentUnavailableView(
-                    "No submissions in this view",
+                    "No Submissions in This View",
                     systemImage: "checkmark.circle",
                     description: Text(
                         reviewItems.isEmpty
@@ -339,7 +339,7 @@ struct ReviewsView: View {
 
     private var upcomingCheckInsCard: some View {
         UfuqCard {
-            Text("Upcoming check-ins")
+            Text("Upcoming Check-Ins")
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 
@@ -397,7 +397,7 @@ struct ReviewsView: View {
                     }
 
                     UfuqCard {
-                        Text("Current checkpoint")
+                        Text("Current Checkpoint")
                             .font(.headline)
                         Text(student.currentMilestoneTitle)
                             .font(.subheadline.weight(.semibold))
@@ -418,7 +418,7 @@ struct ReviewsView: View {
                 UfuqSupervisionBackground()
                     .ignoresSafeArea()
             }
-            .navigationTitle("Student summary")
+            .navigationTitle("Student Summary")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

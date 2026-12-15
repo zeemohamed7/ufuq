@@ -17,7 +17,7 @@ struct PrivateApplicationNoteView: View {
 
     var body: some View {
         UfuqCard {
-            Label("Private reviewer note", systemImage: "lock").font(.headline)
+            Label("Private Reviewer Note", systemImage: "lock").font(.headline)
             TextField("Add a note", text: $store.text, axis: .vertical)
                 .lineLimit(4...8).font(.subheadline)
                 .padding(UfuqTheme.contentSpacing)

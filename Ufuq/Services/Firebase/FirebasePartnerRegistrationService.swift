@@ -61,6 +61,16 @@ final class FirebasePartnerRegistrationService {
         }.sorted { $0.createdAt < $1.createdAt }
     }
 
+    func allRegistrations() async throws -> [IndustryPartnerRegistration] {
+        let result = try await Firestore.firestore().collection("industryPartnerRegistrations")
+            .getDocuments(source: .server)
+        return try result.documents.map { document in
+            let request = try document.data(as: IndustryPartnerRegistration.self)
+            guard request.id == document.documentID else { throw failure("A registration has invalid identity metadata.") }
+            return request
+        }.sorted { $0.createdAt < $1.createdAt }
+    }
+
     func getRegistration(id: String) async throws -> IndustryPartnerRegistration {
         let result = try await Firestore.firestore().collection("industryPartnerRegistrations").document(id)
             .getDocument(source: .server).data(as: IndustryPartnerRegistration.self)

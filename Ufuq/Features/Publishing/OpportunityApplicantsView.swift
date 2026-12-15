@@ -9,7 +9,7 @@ struct OpportunityApplicantsView: View {
     @State private var loading = true
     @State private var error: String?
     var body: some View {
-        WorkspacePage(title: "Review applicants") {
+        WorkspacePage(title: "Review Applicants") {
             Text(listing.title).font(.title2.bold())
 
             if loading { ProgressView("Loading applicants…") }
@@ -18,7 +18,7 @@ struct OpportunityApplicantsView: View {
                 Button("Retry") { Task { await load() } }.frame(minHeight: 44)
             }
             if !loading && error == nil && applicants.isEmpty {
-                ContentUnavailableView("No applications yet", systemImage: "person.2")
+                ContentUnavailableView("No Applications Yet", systemImage: "person.2")
             }
             ForEach(applicants) { application in
                 UfuqCard {
@@ -31,7 +31,7 @@ struct OpportunityApplicantsView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Motivation").font(.headline)
                             Text(application.motivation)
-                            Text("Relevant experience").font(.headline)
+                            Text("Relevant Experience").font(.headline)
                             Text(application.relevantExperience)
                             Text("Review decisions are not available yet.").font(.footnote)
                         }.padding(.vertical, 12)

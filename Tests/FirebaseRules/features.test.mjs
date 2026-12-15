@@ -19,6 +19,9 @@ before(async()=>{
   'users/t':{status:'active',roles:['supervisor']},'users/ip':{status:'active',roles:['industryPartner']},
   'users/c':{status:'active',roles:['coordinator']},'users/blocked':{status:'suspended',roles:['student']},
   'studentProfiles/s':{id:'s',studentNumber:'123',programme:'Computing',cohortID:'cohort1',contactEmail:'s@example.test',introduction:'',interests:[],skills:[],recommendationConsent:false,updatedAt:stamp},
+  'programmes/programme1':{id:'programme1',name:'Computing',isActive:true},
+  'cohorts/cohort1':{id:'cohort1',programmeID:'programme1',isActive:true},
+  'studentEnrollments/other_cohort1':{id:'other_cohort1',studentID:'other',programmeID:'programme1',cohortID:'cohort1',status:'active'},
   'projects/p':{studentIDs:['s','other'],supervisorIDs:['t'],industryPartnerIDs:['ip'],coordinatorIDs:[],cohortID:'cohort1'},
   'projects/private':{studentIDs:['other'],supervisorIDs:[],industryPartnerIDs:[],coordinatorIDs:[],cohortID:'cohort2'},
   'milestones/m':{projectID:'p',studentID:'s',status:'inProgress'},'milestones/other':{projectID:'p',studentID:'other',status:'approved'},
@@ -49,22 +52,22 @@ test('profile GitHub and LinkedIn links are validated',async()=>{
  await ok(edit('s','studentProfiles/s',{githubURL:deleteField(),updatedAt:serverTimestamp()}));
 });
 test('students create their own profile once without staff profile provisioning',async()=>{
- const profile=uid=>({id:uid,studentNumber:'456',programme:'Computing',cohortID:'cohort1',contactEmail:'student@example.test',introduction:'Hello',interests:['Design'],skills:['technology'],developmentGoal:null,cv:null,recommendationConsent:false,updatedAt:serverTimestamp()});
+ const profile=uid=>({id:uid,studentNumber:'456',programme:'Computing',programmeID:'programme1',cohortID:'cohort1',contactEmail:'student@example.test',introduction:'Hello',interests:['Design'],skills:['technology'],developmentGoal:null,cv:null,recommendationConsent:false,updatedAt:serverTimestamp()});
  const create=(uid,data)=>setDoc(doc(db(uid),'studentProfiles/'+uid),data);
  await ok(read('other','studentProfiles/other'));
- for(const patch of [{id:'s'},{studentNumber:''},{programme:123},{cohortID:''},{roles:['coordinator']},{skills:['invented']},{updatedAt:stamp},{cv:{storagePath:'cvs/s/v1'}}])
+ for(const patch of [{id:'s'},{studentNumber:''},{programme:123},{programmeID:'bad/id'},{cohortID:''},{cohortID:'cohort2'},{programmeID:'programme2'},{roles:['coordinator']},{skills:['invented']},{updatedAt:stamp},{cv:{storagePath:'cvs/s/v1'}}])
   await no(create('other',{...profile('other'),...patch}));
- for(const field of ['studentNumber','programme','cohortID','contactEmail']){
+ for(const field of ['programme','programmeID','cohortID','contactEmail']){
   const data=profile('other');delete data[field];await no(create('other',data));
  }
+ const noStudentNumber=profile('other');delete noStudentNumber.studentNumber;
+ await ok(create('other',noStudentNumber));
  for(const uid of ['t','blocked','missing']) await no(create(uid,profile(uid)));
  await no(setDoc(doc(db('s'),'studentProfiles/other'),profile('other')));
  await no(setDoc(doc(env.unauthenticatedContext().firestore(),'studentProfiles/other'),profile('other')));
- await ok(create('other',profile('other')));
  await ok(edit('other','studentProfiles/other',{contactEmail:'new@example.test',introduction:'Updated',interests:[],skills:['communication'],developmentGoal:'technology',recommendationConsent:true,updatedAt:serverTimestamp()}));
- for(const field of ['id','studentNumber','programme','cohortID']){
+ for(const field of ['id','studentNumber','programme','programmeID','cohortID']){
   await no(edit('other','studentProfiles/other',{[field]:'changed',updatedAt:serverTimestamp()}));
-  const replacement=profile('other');delete replacement[field];await no(create('other',replacement));
  }
  await no(create('other',{...profile('other'),studentNumber:'new'}));
  await no(deleteDoc(doc(db('other'),'studentProfiles/other')));
@@ -95,8 +98,32 @@ test('coordinators require trusted cohort grants',async()=>{
  await no(read('c','projects/p'));
  await no(setDoc(doc(db('c'),'coordinatorAccess/c'),{cohortIDs:['cohort1']}));
  await seed({'coordinatorAccess/c':{cohortIDs:['cohort1']}});
- await ok(read('c','projects/p'));await no(read('c','projects/private'));await ok(read('c','studentProfiles/s'));
+ await ok(read('c','projects/p'));await no(read('c','projects/private'));await no(read('c','studentProfiles/s'));
  await ok(getDocs(query(collection(db('c'),'projects'),where('cohortID','==','cohort1'))));
+});
+test('programme catalogue and cohort records are readable only within the intended scope',async()=>{
+ await seed({
+  'programmes/demo-programme-alpha':{id:'demo-programme-alpha',name:'Development demo programme Alpha',isActive:true,isDemonstration:true},
+  'cohorts/cohort1':{id:'cohort1',programmeID:'demo-programme-alpha',isActive:true},
+  'cohorts/cohort2':{id:'cohort2',programmeID:'demo-programme-alpha',isActive:true},
+  'coordinatorAccess/c':{cohortIDs:['cohort1']},
+  'studentEnrollments/s_cohort1':{id:'s_cohort1',studentID:'s',cohortID:'cohort1',status:'active'},
+  'supervisorParticipations/t_cohort1':{id:'t_cohort1',supervisorID:'t',cohortID:'cohort1',status:'active'}
+ });
+ await ok(read('s','programmes/demo-programme-alpha'));
+ await ok(read('c','cohorts/cohort1'));
+ await no(read('c','cohorts/cohort2'));
+ await ok(read('s','cohorts/cohort1'));
+ await no(read('s','cohorts/cohort2'));
+ await ok(read('t','cohorts/cohort1'));
+ await no(read('t','cohorts/cohort2'));
+ await ok(read('c','studentEnrollments/s_cohort1'));
+ await no(read('other','studentEnrollments/s_cohort1'));
+ await ok(read('c','supervisorParticipations/t_cohort1'));
+ await no(read('s','supervisorParticipations/t_cohort1'));
+ await no(setDoc(doc(db('c'),'cohorts/forged'),{id:'forged',programmeID:'demo-programme-alpha'}));
+ await no(setDoc(doc(db('c'),'studentEnrollments/forged'),{id:'forged',studentID:'other'}));
+ await no(setDoc(doc(db('c'),'supervisorParticipations/forged'),{id:'forged',supervisorID:'other'}));
 });
 test('milestones private between students; staff scope enforced',async()=>{
  await ok(read('s','milestones/m'));await no(read('s','milestones/other'));

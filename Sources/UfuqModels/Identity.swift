@@ -17,32 +17,60 @@ public struct UserAccount: Codable, Identifiable, Sendable {
     public var avatar: CloudinaryImage?
     public var createdAt: Date
     public var updatedAt: Date
+    public var academicProvisioningOperationID: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, displayName, email, roles, status, avatar, createdAt, updatedAt
+        case academicProvisioningOperationID
+    }
+
     public init(
         id: String,
-        displayName: String,
+        displayName: String? = nil,
         email: String,
         roles: [UserRole],
         status: AccountStatus,
         avatar: CloudinaryImage?,
         createdAt: Date,
-        updatedAt: Date
+        updatedAt: Date,
+        academicProvisioningOperationID: String? = nil
     ) {
         self.id = id
-        self.displayName = displayName
+        let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.displayName = name.flatMap { $0.isEmpty ? nil : $0 } ?? email
         self.email = email
         self.roles = roles
         self.status = status
         self.avatar = avatar
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.academicProvisioningOperationID = academicProvisioningOperationID
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        email = try container.decode(String.self, forKey: .email)
+        let savedName = try container.decodeIfPresent(String.self, forKey: .displayName)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        displayName = savedName.flatMap { $0.isEmpty ? nil : $0 } ?? email
+        roles = try container.decode([UserRole].self, forKey: .roles)
+        status = try container.decode(AccountStatus.self, forKey: .status)
+        avatar = try container.decodeIfPresent(CloudinaryImage.self, forKey: .avatar)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        academicProvisioningOperationID = try container.decodeIfPresent(
+            String.self, forKey: .academicProvisioningOperationID
+        )
     }
 }
 
 /// ID matches the student's authentication UID. Self-reported skills are not verified evidence.
 public struct StudentProfile: Codable, Identifiable, Sendable {
     public var id: String
-    public var studentNumber: String
+    public var studentNumber: String?
     public var programme: String
+    public var programmeID: String?
     public var cohortID: String
     public var contactEmail: String
     public var introduction: String
@@ -56,7 +84,7 @@ public struct StudentProfile: Codable, Identifiable, Sendable {
     public var linkedInURL: String?
     public init(
         id: String,
-        studentNumber: String,
+        studentNumber: String? = nil,
         programme: String,
         cohortID: String,
         contactEmail: String,
@@ -67,12 +95,14 @@ public struct StudentProfile: Codable, Identifiable, Sendable {
         cv: DocumentReference?,
         recommendationConsent: Bool,
         updatedAt: Date,
+        programmeID: String? = nil,
         githubURL: String? = nil,
         linkedInURL: String? = nil
     ) {
         self.id = id
         self.studentNumber = studentNumber
         self.programme = programme
+        self.programmeID = programmeID
         self.cohortID = cohortID
         self.contactEmail = contactEmail
         self.introduction = introduction
@@ -84,6 +114,180 @@ public struct StudentProfile: Codable, Identifiable, Sendable {
         self.updatedAt = updatedAt
         self.githubURL = githubURL
         self.linkedInURL = linkedInURL
+    }
+}
+
+public struct Programme: Codable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var isActive: Bool
+    public var isDemonstration: Bool?
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(id: String, name: String, isActive: Bool, isDemonstration: Bool? = nil,
+                createdAt: Date, updatedAt: Date) {
+        self.id = id
+        self.name = name
+        self.isActive = isActive
+        self.isDemonstration = isDemonstration
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct Cohort: Codable, Identifiable, Sendable {
+    public var id: String
+    public var programmeID: String
+    public var name: String
+    public var academicYear: String
+    public var isActive: Bool
+    public var createdBy: String
+    public var updatedBy: String
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(id: String, programmeID: String, name: String, academicYear: String,
+                isActive: Bool, createdBy: String, updatedBy: String,
+                createdAt: Date, updatedAt: Date) {
+        self.id = id
+        self.programmeID = programmeID
+        self.name = name
+        self.academicYear = academicYear
+        self.isActive = isActive
+        self.createdBy = createdBy
+        self.updatedBy = updatedBy
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct CoordinatorAccess: Codable, Identifiable, Sendable {
+    public var id: String
+    public var cohortIDs: [String]
+    public var programmeIDs: [String]?
+
+    public init(id: String, cohortIDs: [String], programmeIDs: [String]? = nil) {
+        self.id = id
+        self.cohortIDs = cohortIDs
+        self.programmeIDs = programmeIDs
+    }
+}
+
+/// Developer-maintained mapping from an existing university identity to its permitted Ufuq role.
+public struct AcademicAccountRegistryEntry: Codable, Identifiable, Sendable {
+    public var id: String
+    public var normalizedEmail: String
+    public var permittedRole: UserRole
+    public var isEnabled: Bool
+    public var eligibleCohortIDs: [String]
+
+    public init(id: String, normalizedEmail: String, permittedRole: UserRole, isEnabled: Bool,
+                eligibleCohortIDs: [String]) {
+        self.id = id
+        self.normalizedEmail = normalizedEmail
+        self.permittedRole = permittedRole
+        self.isEnabled = isEnabled
+        self.eligibleCohortIDs = eligibleCohortIDs
+    }
+}
+
+public struct AcademicAccountLookupEntry: Codable, Identifiable, Sendable {
+    public var id: String
+    public var cohortID: String
+    public var normalizedEmail: String
+    public var permittedRole: UserRole
+    public var isEnabled: Bool
+
+    public init(id: String, cohortID: String, normalizedEmail: String,
+                permittedRole: UserRole, isEnabled: Bool) {
+        self.id = id
+        self.cohortID = cohortID
+        self.normalizedEmail = normalizedEmail
+        self.permittedRole = permittedRole
+        self.isEnabled = isEnabled
+    }
+}
+
+public struct AcademicDirectoryEntry: Codable, Identifiable, Sendable {
+    public var id: String
+    public var cohortID: String
+    public var role: UserRole
+    public var email: String
+    public var displayName: String
+    public var accountStatus: AccountStatus
+    public var programmeID: String
+    public var updatedAt: Date
+
+    public init(id: String, cohortID: String, role: UserRole, email: String,
+                displayName: String, accountStatus: AccountStatus,
+                programmeID: String, updatedAt: Date) {
+        self.id = id
+        self.cohortID = cohortID
+        self.role = role
+        self.email = email
+        self.displayName = displayName
+        self.accountStatus = accountStatus
+        self.programmeID = programmeID
+        self.updatedAt = updatedAt
+    }
+}
+
+public enum StudentEnrollmentStatus: String, Codable, Sendable {
+    case active, inactive, withdrawn
+}
+
+public struct StudentEnrollment: Codable, Identifiable, Sendable {
+    public var id: String
+    public var studentID: String
+    public var programmeID: String
+    public var cohortID: String
+    public var status: StudentEnrollmentStatus
+    public var createdBy: String
+    public var updatedBy: String
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(id: String, studentID: String, programmeID: String, cohortID: String,
+                status: StudentEnrollmentStatus, createdBy: String, updatedBy: String,
+                createdAt: Date, updatedAt: Date) {
+        self.id = id
+        self.studentID = studentID
+        self.programmeID = programmeID
+        self.cohortID = cohortID
+        self.status = status
+        self.createdBy = createdBy
+        self.updatedBy = updatedBy
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+public enum SupervisorParticipationStatus: String, Codable, Sendable {
+    case active, inactive
+}
+
+public struct SupervisorParticipation: Codable, Identifiable, Sendable {
+    public var id: String
+    public var supervisorID: String
+    public var cohortID: String
+    public var status: SupervisorParticipationStatus
+    public var createdBy: String
+    public var updatedBy: String
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(id: String, supervisorID: String, cohortID: String,
+                status: SupervisorParticipationStatus, createdBy: String,
+                updatedBy: String, createdAt: Date, updatedAt: Date) {
+        self.id = id
+        self.supervisorID = supervisorID
+        self.cohortID = cohortID
+        self.status = status
+        self.createdBy = createdBy
+        self.updatedBy = updatedBy
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
     }
 }
 

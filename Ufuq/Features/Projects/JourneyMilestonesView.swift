@@ -14,19 +14,19 @@ struct JourneyMilestonesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("CLP journey")
+                Text("CLP Journey")
                     .font(JourneyAppearance.font(22, weight: .semibold, relativeTo: .title2))
                     .accessibilityAddTraits(.isHeader)
                 if loading {
                     ProgressView("Loading milestones…")
                         .frame(maxWidth: .infinity, minHeight: 180)
                 } else if let error {
-                    ContentUnavailableView("Unable to load milestones", systemImage: "exclamationmark.triangle",
+                    ContentUnavailableView("Unable to Load Milestones", systemImage: "exclamationmark.triangle",
                                            description: Text(error))
                     Button("Try again") { Task { await load() } }
                         .buttonStyle(UfuqPrimaryButtonStyle())
                 } else if milestones.isEmpty {
-                    ContentUnavailableView("No milestones assigned yet", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
+                    ContentUnavailableView("No Milestones Assigned Yet", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
                                            description: Text("Your milestones will appear here once they are assigned to this project."))
                 } else {
                     JourneyMilestonesContent(projectTitle: project.title,
@@ -104,7 +104,7 @@ struct JourneyMilestonesContent: View {
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(JourneyAppearance.border) }
 
             VStack(alignment: .leading, spacing: 14) {
-                Text("Semester timeline · \(reflectionCount) \(reflectionCount == 1 ? "reflection" : "reflections")")
+                Text("Semester Timeline · \(reflectionCount) \(reflectionCount == 1 ? "Reflection" : "Reflections")")
                     .font(JourneyAppearance.font(19, weight: .semibold, relativeTo: .title3))
                     .accessibilityAddTraits(.isHeader)
                 JourneyStageTimeline(timeline: timeline, onSelect: onSelect)

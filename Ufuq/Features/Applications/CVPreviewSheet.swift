@@ -28,7 +28,7 @@ struct CVPreviewSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let errorMessage {
                     ContentUnavailableView {
-                        Label("Unable to preview CV", systemImage: "doc.text")
+                        Label("Unable to Preview CV", systemImage: "doc.text")
                     } description: {
                         Text(errorMessage)
                     } actions: {
@@ -40,7 +40,7 @@ struct CVPreviewSheet: View {
                 }
             }
             .background(UfuqTheme.background)
-            .navigationTitle("CV preview").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("CV Preview").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }.frame(minHeight: 44)

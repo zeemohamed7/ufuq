@@ -237,23 +237,23 @@ struct SupervisorOverviewView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     if isLoading && snapshot == nil {
-                        Text("Next checkpoint")
+                        Text("Next Checkpoint")
                             .font(.subheadline.weight(.semibold))
                         Text("Checking assigned projects and milestones…")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else if let errorMessage, snapshot == nil {
-                        Text("Checkpoints unavailable")
+                        Text("Checkpoints Unavailable")
                             .font(.subheadline.weight(.semibold))
                         Text(errorMessage)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else if let snapshot {
                         if let date = snapshot.nextCheckpointDate {
-                            Text("Next checkpoint · \(date.formatted(.dateTime.day().month(.abbreviated)))")
+                            Text("Next Checkpoint · \(date.formatted(.dateTime.day().month(.abbreviated)))")
                                 .font(.subheadline.weight(.semibold))
                         } else {
-                            Text("Next checkpoint")
+                            Text("Next Checkpoint")
                                 .font(.subheadline.weight(.semibold))
                         }
 
@@ -261,7 +261,7 @@ struct SupervisorOverviewView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("Next checkpoint")
+                        Text("Next Checkpoint")
                             .font(.subheadline.weight(.semibold))
                         Text("Sign in as an academic supervisor to load checkpoints.")
                             .font(.caption)
@@ -295,7 +295,7 @@ struct SupervisorOverviewView: View {
             spacing: UfuqTheme.contentSpacing
         ) {
             HStack {
-                Text("Action queue")
+                Text("Action Queue")
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
 
@@ -319,7 +319,7 @@ struct SupervisorOverviewView: View {
                 }
             } else if let errorMessage, snapshot == nil {
                 UfuqCard {
-                    Label("Unable to load supervision queue", systemImage: "exclamationmark.triangle")
+                    Label("Unable to Load Supervision Queue", systemImage: "exclamationmark.triangle")
                         .font(.headline)
 
                     Text(errorMessage)
@@ -333,7 +333,7 @@ struct SupervisorOverviewView: View {
                 }
             } else if filteredItems.isEmpty {
                 ContentUnavailableView(
-                    "No pending actions",
+                    "No Pending Actions",
                     systemImage: "checkmark.circle",
                     description: Text(
                         queueItems.isEmpty
@@ -517,7 +517,7 @@ struct SupervisorOverviewView: View {
 
                     if !item.instructions.isEmpty {
                         UfuqCard {
-                            Text("Milestone instructions")
+                            Text("Milestone Instructions")
                                 .font(.headline)
                             Text(item.instructions)
                                 .font(.subheadline)
@@ -527,7 +527,7 @@ struct SupervisorOverviewView: View {
 
                     if let submission = item.submission {
                         UfuqCard {
-                            Text("Latest submission (v\(submission.version))")
+                            Text("Latest Submission (v\(submission.version))")
                                 .font(.headline)
 
                             Text("Submitted \(submission.submittedAt.formatted(date: .abbreviated, time: .shortened))")
@@ -570,7 +570,7 @@ struct SupervisorOverviewView: View {
                             .buttonStyle(UfuqPrimaryButtonStyle())
                         } else {
                             UfuqCard {
-                                Label("Moodle link unavailable", systemImage: "info.circle")
+                                Label("Moodle Link Unavailable", systemImage: "info.circle")
                                     .font(.headline)
                                 Text("No external Moodle URL is configured on this milestone record yet.")
                                     .font(.subheadline)
@@ -581,7 +581,7 @@ struct SupervisorOverviewView: View {
 
                     if !isDemo {
                         UfuqCard {
-                            Label("Review actions require backend", systemImage: "lock.shield")
+                            Label("Review Actions Require Backend", systemImage: "lock.shield")
                                 .font(.headline)
                             Text("Approving milestones or requesting changes requires trusted backend actions and cannot be performed directly from the client.")
                                 .font(.subheadline)
@@ -612,7 +612,7 @@ struct SupervisorOverviewView: View {
 
     private var projectToolsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Project tools")
+            Text("Project Tools")
                 .font(.title2.bold())
                 .padding(.bottom, UfuqTheme.compactSpacing)
 

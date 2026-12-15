@@ -40,7 +40,6 @@ struct CoordinatorView: View {
     private enum ActionFilter: String, CaseIterable {
         case all = "All"
         case unassigned = "Unassigned"
-        case overdue = "Overdue"
     }
 
     // MARK: - Derived State
@@ -50,7 +49,7 @@ struct CoordinatorView: View {
     }
 
     private var actionItems: [CoordinatorActionItem] {
-        snapshot?.actionItems ?? []
+        (snapshot?.actionItems ?? []).filter(\.isUnassigned)
     }
 
     private var filteredActionItems: [CoordinatorActionItem] {
@@ -59,8 +58,6 @@ struct CoordinatorView: View {
             return actionItems
         case .unassigned:
             return actionItems.filter(\.isUnassigned)
-        case .overdue:
-            return actionItems.filter(\.isOverdue)
         }
     }
 
@@ -83,25 +80,15 @@ struct CoordinatorView: View {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 headerSection
                 statisticsSection
-                checkpointCard
 
                 if let snapshot, !snapshot.warnings.isEmpty {
                     warningsBanner(snapshot.warnings)
                 }
 
                 actionQueueSection
-                upcomingCheckInsCard
 
-                NavigationLink {
-                    PartnerRegistrationReviewsView()
-                } label: {
-                    WorkspaceRow(
-                        title: "Partner registrations",
-                        subtitle: "Review organisations requesting access",
-                        symbol: "building.2.crop.circle"
-                    )
-                }
-                .buttonStyle(.plain)
+                managementSection
+                upcomingCheckInsCard
             }
             .padding(UfuqTheme.spacing)
             .padding(.bottom, UfuqTheme.spacing)
@@ -144,23 +131,82 @@ struct CoordinatorView: View {
         }
     }
 
+    private var managementSection: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            Text("Manage")
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+
+            UfuqCard {
+                NavigationLink {
+                    AcademicDirectoryView(role: .student)
+                } label: {
+                    managementRow(title: "Manage students", symbol: "person.2")
+                }
+                .buttonStyle(.plain)
+
+                Divider()
+
+                NavigationLink {
+                    AcademicDirectoryView(role: .supervisor)
+                } label: {
+                    managementRow(title: "Manage academic supervisors", symbol: "person.badge.key")
+                }
+                .buttonStyle(.plain)
+
+                Divider()
+
+                NavigationLink {
+                    CohortsView()
+                } label: {
+                    managementRow(title: "Manage cohorts", symbol: "person.3")
+                }
+                .buttonStyle(.plain)
+
+                Divider()
+
+                NavigationLink {
+                    PartnerRegistrationReviewsView()
+                } label: {
+                    managementRow(title: "Review partner registrations", symbol: "building.2.crop.circle")
+                }
+                .buttonStyle(.plain)
+
+                Divider()
+
+                NavigationLink {
+                    StructureView()
+                } label: {
+                    managementRow(title: "Manage CLP structure", symbol: "list.bullet.indent")
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func managementRow(title: String, symbol: String) -> some View {
+        HStack(spacing: UfuqTheme.contentSpacing) {
+            Image(systemName: symbol)
+                .foregroundStyle(UfuqTheme.action)
+                .frame(width: 28)
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(UfuqTheme.ink)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
     // MARK: - Header
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+        VStack(alignment: .leading, spacing: 18) {
             Text("Overview")
-                .font(.title2.bold())
+                .font(.system(size: 30, weight: .bold, design: .rounded))
                 .accessibilityAddTraits(.isHeader)
-
-            Text(snapshot?.cohortSubtitle ?? "Assigned cohorts · Monitoring and assignments")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            if isPreview {
-                Label("Preview data", systemImage: "eye")
-                    .font(.caption)
-                    .foregroundStyle(UfuqTheme.action)
-            }
         }
     }
 
@@ -170,7 +216,7 @@ struct CoordinatorView: View {
         LazyVGrid(
             columns: Array(
                 repeating: GridItem(.flexible(), spacing: UfuqTheme.compactSpacing),
-                count: dynamicTypeSize.isAccessibilitySize ? 2 : 4
+                count: 2
             ),
             spacing: UfuqTheme.compactSpacing
         ) {
@@ -222,33 +268,72 @@ struct CoordinatorView: View {
         color: Color
     ) -> some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            HStack {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.82))
+                Spacer()
+                Image(systemName: kpiSymbol(for: title))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(color)
+            }
 
             Text(value)
-                .font(.title2.bold())
+                .font(.system(size: 28, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(color)
+
+            Text(title == "Students" ? "In assigned cohorts" : title == "Projects" ? "Active projects" : title == "Actions" ? "Need attention" : "Students on track")
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.62))
         }
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-        .padding(UfuqTheme.contentSpacing)
+        .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
+        .padding(12)
         .background(
-            UfuqTheme.surface,
-            in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+            LinearGradient(
+                colors: [Color(red: 0.08, green: 0.11, blue: 0.20), Color(red: 0.05, green: 0.08, blue: 0.15)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
         )
         .overlay {
-            RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(UfuqTheme.border, lineWidth: 1)
                 .allowsHitTesting(false)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func kpiSymbol(for title: String) -> String {
+        switch title {
+        case "Students": "person.2"
+        case "Projects": "folder"
+        case "Actions": "exclamationmark.circle"
+        case "On track": "checkmark.circle"
+        default: "chart.bar"
+        }
     }
 
     // MARK: - Next Checkpoint Card
 
     private var checkpointCard: some View {
         UfuqCard {
+            HStack {
+                Text("ACTIVE COHORT")
+                    .font(.caption.weight(.bold))
+                    .tracking(0.6)
+                    .foregroundStyle(.white.opacity(0.78))
+                Spacer()
+                Label("Active", systemImage: "circle.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.green)
+            }
+
+            Text(snapshot?.cohortSubtitle ?? "Cohort overview")
+                .font(.title2.bold())
+                .foregroundStyle(.white)
+
             HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
                 Image(systemName: "calendar")
                     .font(.title2)
@@ -292,19 +377,23 @@ struct CoordinatorView: View {
                 Spacer(minLength: 0)
             }
         }
+        .background(
+            LinearGradient(
+                colors: [Color(red: 0.14, green: 0.11, blue: 0.40), Color(red: 0.08, green: 0.10, blue: 0.25)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ), in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
     }
 
     private func checkpointSummary(for snapshot: CoordinatorOverviewSnapshot) -> String {
-        let overdueLabel = snapshot.overdueCheckpointsCount == 1
-            ? "1 overdue checkpoint"
-            : "\(snapshot.overdueCheckpointsCount) overdue checkpoints"
         let unassignedLabel = snapshot.unassignedStudentsCount == 1
             ? "1 unassigned student"
             : "\(snapshot.unassignedStudentsCount) unassigned students"
         if snapshot.unplacedStudentsCount > 0 {
-            return "\(overdueLabel) · \(unassignedLabel) · \(snapshot.unplacedStudentsCount) awaiting project"
+            return "\(unassignedLabel) · \(snapshot.unplacedStudentsCount) awaiting project"
         }
-        return "\(overdueLabel) · \(unassignedLabel)"
+        return unassignedLabel
     }
 
     // MARK: - Warnings Banner
@@ -376,8 +465,8 @@ struct CoordinatorView: View {
                     switch item {
                     case .unassignedProject(let projectItem):
                         unassignedProjectCard(projectItem)
-                    case .overdueCheckpoint(let overdueItem):
-                        overdueCheckpointCard(overdueItem)
+                    case .overdueCheckpoint:
+                        EmptyView()
                     }
                 }
             }
@@ -396,7 +485,7 @@ struct CoordinatorView: View {
             return "No cohort access grants or coordinator project assignments were found for your account."
         }
         if actionItems.isEmpty {
-            return "All authorized cohort projects have assigned supervisors and no overdue checkpoints."
+            return "All projects have assigned supervisors and no overdue checkpoints."
         }
         return "There are no cohort items matching this filter."
     }
@@ -418,11 +507,9 @@ struct CoordinatorView: View {
         let count: Int
         switch filter {
         case .all:
-            count = snapshot.actionItems.count
+            count = snapshot.unassignedProjectsCount
         case .unassigned:
             count = snapshot.unassignedProjectsCount
-        case .overdue:
-            count = snapshot.overdueCheckpointsCount
         }
         return "\(filter.rawValue) \(count)"
     }

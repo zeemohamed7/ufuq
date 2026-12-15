@@ -311,13 +311,17 @@ final class CoordinatorDashboardService {
 
     func fetchSnapshot(
         uid: String,
+        cohortID: String? = nil,
         publish: (CoordinatorOverviewSnapshot) -> Void = { _ in }
     ) async throws -> CoordinatorOverviewSnapshot {
         guard FirebaseBootstrap.status == .ready else {
             throw FirebaseAccountService.ServiceError.notConfigured
         }
 
-        let grantedCohorts = try await fetchGrantedCohorts(uid: uid)
+        let availableCohorts = try await fetchGrantedCohorts(uid: uid)
+        let grantedCohorts = cohortID.map { selected in
+            availableCohorts.filter { $0 == selected }
+        } ?? availableCohorts
         var warnings: [String] = []
 
         // 1. Load authorized projects from both direct coordinatorIDs assignment and granted cohorts.
@@ -337,12 +341,13 @@ final class CoordinatorDashboardService {
 
         let projects = projectsByID.values.sorted { $0.createdAt > $1.createdAt }
 
-        // 2. Load authorized studentProfiles for each granted cohort.
+        // 2. Load only student profiles referenced by authorized projects.
         var profilesByStudentID: [String: StudentProfile] = [:]
         for cohortID in grantedCohorts {
             try Task.checkCancellation()
             do {
-                let profiles = try await fetchStudentProfiles(forCohort: cohortID)
+                let studentIDs = Set(projects.filter { $0.cohortID == cohortID }.flatMap(\.studentIDs))
+                let profiles = try await fetchStudentProfiles(studentIDs: studentIDs, cohortID: cohortID)
                 for profile in profiles {
                     profilesByStudentID[profile.id] = profile
                 }
@@ -496,20 +501,22 @@ final class CoordinatorDashboardService {
         }
     }
 
-    private func fetchStudentProfiles(forCohort cohortID: String) async throws -> [StudentProfile] {
-        let result = try await Firestore.firestore()
-            .collection("studentProfiles")
-            .whereField("cohortID", isEqualTo: cohortID)
-            .getDocuments(source: .server)
-
-        return try result.documents.map { document in
+    private func fetchStudentProfiles(studentIDs: Set<String>, cohortID: String) async throws -> [StudentProfile] {
+        var profiles = [StudentProfile]()
+        for studentID in studentIDs {
+            let document = try await Firestore.firestore()
+                .collection("studentProfiles")
+                .document(studentID)
+                .getDocument(source: .server)
+            guard document.exists else { continue }
             let profile = try document.data(as: StudentProfile.self)
             guard profile.id == document.documentID,
                   profile.cohortID == cohortID else {
                 throw FirebaseProjectService.ReadError.invalidRecord
             }
-            return profile
+            profiles.append(profile)
         }
+        return profiles
     }
 
     private func fetchSubmittedRevisions(projectID: String) async throws -> [ProgressSubmission] {
@@ -1010,7 +1017,7 @@ final class CoordinatorDashboardService {
         profilesByID: [String: StudentProfile]
     ) -> CoordinatorStudentInfo {
         if let profile = profilesByID[studentID] {
-            let number = profile.studentNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+            let number = (profile.studentNumber ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let label = number.isEmpty
                 ? Self.fallbackStudentLabel(for: studentID)
                 : "Student \(number)"

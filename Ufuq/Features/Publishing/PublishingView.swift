@@ -41,14 +41,14 @@ struct PublishingView: View {
                 if let notice { Text(notice).font(.subheadline).foregroundStyle(UfuqTheme.action) }
                 if let error {
                     UfuqCard {
-                        Label("Unable to complete request", systemImage: "exclamationmark.triangle").font(.headline)
+                        Label("Unable to Complete Request", systemImage: "exclamationmark.triangle").font(.headline)
                         Text(error).font(.subheadline)
                         Button("Refresh listings") { Task { await load() } }.disabled(busy)
                     }
                 }
                 if loading { ProgressView("Loading your opportunities…").frame(maxWidth: .infinity) }
                 else if visible.isEmpty && error == nil {
-                    ContentUnavailableView("No \(filter?.rawValue ?? "saved") opportunities", systemImage: "doc.text",
+                    ContentUnavailableView("No \((filter?.rawValue ?? "saved").capitalized) Opportunities", systemImage: "doc.text",
                                            description: Text("Create a draft to start a new listing."))
                 } else {
                     ForEach(visible) { listing in listingCard(listing) }
@@ -56,7 +56,7 @@ struct PublishingView: View {
                 if busy { ProgressView("Updating opportunity…").frame(maxWidth: .infinity) }
                 Color.clear.frame(height: 40).accessibilityHidden(true)
             } else {
-                ContentUnavailableView("Publisher access required", systemImage: "lock",
+                ContentUnavailableView("Publisher Access Required", systemImage: "lock",
                     description: Text("Sign in as an academic supervisor or industry partner to manage opportunities."))
             }
         }

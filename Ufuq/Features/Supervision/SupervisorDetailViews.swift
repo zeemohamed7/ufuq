@@ -64,7 +64,7 @@ struct SupervisorMoodleSubmissionView: View {
 
                     if showingUnavailableNotice {
                         UfuqCard {
-                            Label("Moodle link unavailable", systemImage: "info.circle")
+                            Label("Moodle Link Unavailable", systemImage: "info.circle")
                                 .font(.headline)
 
                             Text(
@@ -80,7 +80,7 @@ struct SupervisorMoodleSubmissionView: View {
 
                 if !isDemo {
                     UfuqCard {
-                        Label("Review decision unavailable", systemImage: "lock.shield")
+                        Label("Review Decision Unavailable", systemImage: "lock.shield")
                             .font(.headline)
 
                         Text("Submitting formal review approvals or change requests requires trusted backend actions and is not enabled on client devices.")
@@ -96,7 +96,7 @@ struct SupervisorMoodleSubmissionView: View {
             UfuqSupervisionBackground()
                 .ignoresSafeArea()
         }
-        .navigationTitle("Moodle submission")
+        .navigationTitle("Moodle Submission")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -157,7 +157,7 @@ struct SupervisorStudentProgressView: View {
 
                 if !isDemo {
                     UfuqCard {
-                        Label("Read-only supervision view", systemImage: "lock.shield")
+                        Label("Read-Only Supervision View", systemImage: "lock.shield")
                             .font(.headline)
 
                         Text("Requesting progress updates or approving milestones requires trusted backend actions and cannot be performed directly from the client.")
@@ -173,7 +173,7 @@ struct SupervisorStudentProgressView: View {
             UfuqSupervisionBackground()
                 .ignoresSafeArea()
         }
-        .navigationTitle("Student progress")
+        .navigationTitle("Student Progress")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -187,7 +187,7 @@ struct SupervisorStudentProgressView: View {
                 SupervisorSubmissionCard(submission: submission)
             } else {
                 UfuqCard {
-                    Text("No submitted evidence record")
+                    Text("No Submitted Evidence Record")
                         .font(.subheadline.weight(.semibold))
                     Text("No submitted revision has been recorded in Firestore for this milestone yet.")
                         .font(.caption)
@@ -218,7 +218,7 @@ struct SupervisorStudentProgressView: View {
 
                 if showingMoodleUnavailable {
                     UfuqCard {
-                        Label("Moodle link unavailable", systemImage: "info.circle")
+                        Label("Moodle Link Unavailable", systemImage: "info.circle")
                             .font(.headline)
                         Text(
                             isDemo
@@ -235,7 +235,7 @@ struct SupervisorStudentProgressView: View {
 
     private var approvedMilestonesSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            Text("Approved milestones")
+            Text("Approved Milestones")
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 

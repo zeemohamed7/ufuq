@@ -9,9 +9,14 @@ import UfuqModels
 final class FirebaseAccountService {
     enum ServiceError: LocalizedError {
         case notConfigured, accessNotProvisioned
+        case invalidDisplayName, invalidAcademicDirectory
         case missingAccountField(String)
         var errorDescription: String? {
             switch self {
+            case .invalidDisplayName:
+                "Enter a display name between 1 and 120 characters."
+            case .invalidAcademicDirectory:
+                "Your academic directory projection is invalid. Contact your coordinator."
             case .missingAccountField(let field): "Your Ufuq account record is missing the required field ‘\(field)’. Ask your coordinator to complete your account setup."
             case .notConfigured: "Firebase is not configured on this device."
             case .accessNotProvisioned: "Your account does not have active Ufuq access. Contact your coordinator."
@@ -37,6 +42,16 @@ final class FirebaseAccountService {
         }
     }
 
+    func sendPasswordReset(email: String) async throws {
+        try requireConfiguration()
+        do {
+            try await Auth.auth().sendPasswordReset(
+                withEmail: email.trimmingCharacters(in: .whitespacesAndNewlines))
+        } catch let error as NSError where error.code == AuthErrorCode.userNotFound.rawValue {
+            // Avoid revealing whether an email address has a Ufuq account.
+        }
+    }
+
     func restoreAccess() async throws -> Access? {
         try requireConfiguration()
         guard let user = Auth.auth().currentUser else { return nil }
@@ -50,6 +65,71 @@ final class FirebaseAccountService {
     func signOut() throws {
         try requireConfiguration()
         try Auth.auth().signOut()
+    }
+
+    func updateDisplayName(_ proposedName: String) async throws {
+        try requireConfiguration()
+        guard let user = Auth.auth().currentUser else {
+            throw ServiceError.accessNotProvisioned
+        }
+        let displayName = proposedName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !displayName.isEmpty, displayName.count <= 120 else {
+            throw ServiceError.invalidDisplayName
+        }
+
+        let db = Firestore.firestore()
+        let accountRef = db.collection("users").document(user.uid)
+        let account = try await accountRef.getDocument(source: .server)
+        guard account.exists, let roles = account.data()?["roles"] as? [String] else {
+            throw ServiceError.accessNotProvisioned
+        }
+        let sync = try await db.collection("academicDirectorySync").document(user.uid)
+            .getDocument(source: .server)
+        let cohortIDs: [String]
+        if sync.exists {
+            guard sync.data()?["id"] as? String == user.uid,
+                  let ids = sync.data()?["cohortIDs"] as? [String],
+                  let lastID = sync.data()?["lastCohortID"] as? String,
+                  ids.contains(lastID),
+                  Set(ids).count == ids.count,
+                  ids.count <= 499 else {
+                throw ServiceError.invalidAcademicDirectory
+            }
+            cohortIDs = ids
+        } else if roles.contains("student") || roles.contains("supervisor") {
+            throw ServiceError.invalidAcademicDirectory
+        } else {
+            cohortIDs = []
+        }
+
+        let batch = db.batch()
+        let now = FieldValue.serverTimestamp()
+        batch.updateData([
+            "displayName": displayName,
+            "updatedAt": now
+        ], forDocument: accountRef)
+
+        for cohortID in cohortIDs {
+            let projectionRef = db.collection("academicDirectory")
+                .document(cohortID).collection("accounts").document(user.uid)
+            let projection = try await projectionRef.getDocument(source: .server)
+            guard projection.exists, projection.data()?["id"] as? String == user.uid,
+                  projection.data()?["cohortID"] as? String == cohortID else {
+                throw ServiceError.invalidAcademicDirectory
+            }
+            batch.updateData([
+                "displayName": displayName,
+                "updatedAt": now
+            ], forDocument: projectionRef)
+
+            let managementRef = db.collection("academicAccountManagement")
+                .document(cohortID).collection("accounts").document(user.uid)
+            batch.updateData([
+                "displayName": displayName,
+                "updatedAt": now
+            ], forDocument: managementRef)
+        }
+        try await batch.commit()
     }
 
     private func loadAccess(uid: String) async throws -> Access {

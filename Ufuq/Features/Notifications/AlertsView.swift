@@ -26,12 +26,12 @@ private struct StudentNotificationsView: View {
             if store.loading { ProgressView("Loading notifications…") }
             if let error = store.errorMessage {
                 UfuqCard {
-                    Label("Notification update problem", systemImage: "exclamationmark.triangle").font(.headline)
+                    Label("Notification Update Problem", systemImage: "exclamationmark.triangle").font(.headline)
                     Text(error).font(.subheadline).foregroundStyle(.secondary)
                     Button("Retry") { Task { await store.load() } }.frame(minHeight: 44)
                 }
             } else if !store.loading && store.items.isEmpty {
-                ContentUnavailableView("No notifications yet", systemImage: "bell",
+                ContentUnavailableView("No Notifications Yet", systemImage: "bell",
                     description: Text("Updates to your applications will appear here."))
             }
             ForEach(store.items) { notification in
@@ -70,7 +70,7 @@ private struct StudentNotificationsView: View {
         if item.destination == .application {
             StudentApplicationStatusDestination(account: store.account, applicationID: item.recordID)
         } else {
-            ContentUnavailableView("Destination unavailable", systemImage: "bell",
+            ContentUnavailableView("Destination Unavailable", systemImage: "bell",
                 description: Text("This notification's destination is not connected yet."))
         }
     }

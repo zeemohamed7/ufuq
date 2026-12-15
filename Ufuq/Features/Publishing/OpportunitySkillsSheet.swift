@@ -22,7 +22,7 @@ struct OpportunitySkillsSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Add skills").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text("Add Skills").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
                     .accessibilityLabel("Close skills sheet")
@@ -38,7 +38,7 @@ struct OpportunitySkillsSheet: View {
                         .background(UfuqTheme.background, in: RoundedRectangle(cornerRadius: 12))
                         .overlay { RoundedRectangle(cornerRadius: 12).stroke(searching ? UfuqTheme.action : UfuqTheme.border, lineWidth: searching ? 2 : 1) }
                     if !selected.isEmpty {
-                        caption("SELECTED · \(selected.count)")
+                        caption("Selected · \(selected.count)")
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 140))], alignment: .leading, spacing: 8) {
                             ForEach(selected, id: \.self) { choice in
                                 Button { toggle(choice) } label: {
@@ -50,7 +50,7 @@ struct OpportunitySkillsSheet: View {
                         }
                     }
                     if query.isEmpty && !suggestions.isEmpty {
-                        caption("SUGGESTED FOR THIS LISTING")
+                        caption("Suggested for This Listing")
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150))], alignment: .leading, spacing: 8) {
                             ForEach(suggestions, id: \.self) { choice in
                                 Button { toggle(choice) } label: {
@@ -61,7 +61,7 @@ struct OpportunitySkillsSheet: View {
                             }
                         }
                     }
-                    caption(query.isEmpty ? "ALL CLUSTERS" : "MATCHING CLUSTERS")
+                    caption(query.isEmpty ? "All Clusters" : "Matching Clusters")
                     if clusters.isEmpty {
                         Text("No matching skill clusters.").padding(.vertical, 12)
                     }

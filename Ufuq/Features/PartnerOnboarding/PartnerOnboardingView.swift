@@ -11,9 +11,9 @@ struct PartnerOnboardingView: View {
         NavigationStack {
             Group {
                 if let request = authentication.partnerRegistration {
-                    WorkspacePage(title: "Partner registration") {
+                    WorkspacePage(title: "Partner Registration") {
                         UfuqCard {
-                            Label(request.status == .rejected ? "Registration not approved" : (request.status == .approved ? "Registration approved" : "Pending review"),
+                            Label(request.status == .rejected ? "Registration Not Approved" : (request.status == .approved ? "Registration Approved" : "Pending Review"),
                                   systemImage: request.status == .rejected ? "xmark.circle" : "clock")
                                 .font(.title2.weight(.semibold))
                             Text(request.organizationName).font(.headline)

@@ -433,39 +433,29 @@ struct CoordinatorStudentSummaryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                     UfuqCard {
-                        Text(item.student.label)
-                            .font(.title2.bold())
-
-                        Text(item.projectTitle)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-
-                        SupervisionStatusBadge(text: item.statusBadgeText, color: statusColor)
-
-                        if item.applicableMilestonesCount > 0 {
+                        VStack(spacing: 8) {
+                            Text(initials)
+                                .font(.title3.bold())
+                                .foregroundStyle(.white)
+                                .frame(width: 64, height: 64)
+                                .background(Color.indigo.opacity(0.55), in: Circle())
+                            Text(item.student.label)
+                                .font(.title2.bold())
+                            Text(item.projectTitle)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            SupervisionStatusBadge(text: item.statusBadgeText, color: statusColor)
+                            progressSegments
                             Text("\(item.approvedMilestonesCount) of \(item.applicableMilestonesCount) milestones approved")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                        } else if !item.projectID.isEmpty {
-                            Text("No applicable stages")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            if item.statusBadgeText != "ON TRACK" {
+                                Button("Send follow-up") { }
+                                    .buttonStyle(UfuqPrimaryButtonStyle())
+                            }
                         }
-
-                        Divider()
-
-                        detailRow(title: "Student ID", value: item.student.displayIdentifier)
-
-                        if let programme = item.student.programme, !programme.isEmpty {
-                            detailRow(title: "Programme", value: programme)
-                        }
-                        if let cohortID = item.student.cohortID ?? (item.cohortID.isEmpty ? nil : item.cohortID) {
-                            detailRow(title: "Cohort", value: cohortID)
-                        }
-                        if let email = item.student.contactEmail, !email.isEmpty {
-                            detailRow(title: "Contact email", value: email)
-                        }
-                        detailRow(title: "Assigned supervisor", value: item.supervisorSummary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
                     }
 
                     if !item.projectID.isEmpty {
@@ -490,6 +480,20 @@ struct CoordinatorStudentSummaryView: View {
                             }
                         }
                     }
+
+                    UfuqCard {
+                        detailRow(title: "Student ID", value: item.student.displayIdentifier, symbol: "person.text.rectangle", tint: .yellow)
+                        Divider()
+                        if let email = item.student.contactEmail, !email.isEmpty {
+                            detailRow(title: "Email", value: email, symbol: "envelope", tint: .teal)
+                            Divider()
+                        }
+                        detailRow(title: "Programme", value: item.student.programme ?? "Not available", symbol: "graduationcap", tint: .purple)
+                        Divider()
+                        detailRow(title: "Cohort", value: item.student.cohortID ?? item.cohortID, symbol: "person.3", tint: .indigo)
+                        Divider()
+                        detailRow(title: "Supervisor", value: item.supervisorSummary, symbol: "person", tint: .blue)
+                    }
                 }
                 .padding(UfuqTheme.spacing)
                 .foregroundStyle(UfuqTheme.ink)
@@ -508,13 +512,33 @@ struct CoordinatorStudentSummaryView: View {
         }
     }
 
-    private func detailRow(title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func detailRow(title: String, value: String, symbol: String, tint: Color) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+                .frame(width: 32, height: 32)
+                .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text(value)
                 .font(.subheadline)
+            }
+        }
+    }
+
+    private var initials: String {
+        item.student.label.split(separator: " ").prefix(2).compactMap { $0.first }.map(String.init).joined().uppercased()
+    }
+
+    private var progressSegments: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<max(1, item.applicableMilestonesCount), id: \.self) { index in
+                Capsule()
+                    .fill(index < item.approvedMilestonesCount ? UfuqTheme.action : UfuqTheme.border)
+                    .frame(height: 5)
+            }
         }
     }
 }

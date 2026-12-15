@@ -55,6 +55,10 @@ struct CohortsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var snapshot: CoordinatorOverviewSnapshot?
+    @State private var availableCohorts: [Cohort] = []
+    @State private var availableProgrammes: [Programme] = []
+    @State private var selectedProgrammeID: String?
+    @State private var selectedCohortID: String?
     @State private var isLoading = false
     @State private var errorMessage: String?
 
@@ -125,6 +129,7 @@ struct CohortsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 headerSection
+                cohortPicker
                 searchSection
                 filterBarSection
                 sortSection
@@ -147,9 +152,11 @@ struct CohortsView: View {
         .navigationTitle("Cohort")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: sessionTaskKey) {
+            await loadCohorts()
             await load()
         }
         .refreshable {
+            await loadCohorts()
             await load()
         }
         .onChange(of: searchText) { _, _ in
@@ -198,6 +205,40 @@ struct CohortsView: View {
                 )
             }
         }
+    }
+
+    private var cohortPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Programme", selection: $selectedProgrammeID) {
+                Text("All programmes").tag(String?.none)
+                ForEach(availableProgrammes) { programme in
+                    Text(programme.name).tag(Optional(programme.id))
+                }
+            }
+            .pickerStyle(.menu)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Picker("Cohort", selection: $selectedCohortID) {
+                Text("All assigned cohorts").tag(String?.none)
+                ForEach(filteredAvailableCohorts) { cohort in
+                    Text(cohort.name).tag(Optional(cohort.id))
+                }
+            }
+            .pickerStyle(.menu)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .onChange(of: selectedProgrammeID) { _, _ in
+            selectedCohortID = nil
+            Task { await load() }
+        }
+        .onChange(of: selectedCohortID) { _, _ in
+            Task { await load() }
+        }
+    }
+
+    private var filteredAvailableCohorts: [Cohort] {
+        guard let selectedProgrammeID else { return availableCohorts }
+        return availableCohorts.filter { $0.programmeID == selectedProgrammeID }
     }
 
     // MARK: - Header
@@ -710,7 +751,7 @@ struct CohortsView: View {
         }
 
         do {
-            let loaded = try await CoordinatorDashboardService().fetchSnapshot(uid: account.id) { partial in
+            let loaded = try await CoordinatorDashboardService().fetchSnapshot(uid: account.id, cohortID: selectedCohortID) { partial in
                 guard authentication.account?.id == account.id,
                       authentication.role == .coordinator else { return }
                 snapshot = partial
@@ -723,6 +764,18 @@ struct CohortsView: View {
         } catch {
             snapshot = nil
             errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func loadCohorts() async {
+        do {
+            let catalogue = try await FirebaseAcademicAccessService().catalogue(includeInactiveCohorts: true)
+            availableCohorts = catalogue.cohorts
+            availableProgrammes = catalogue.programmes
+            if selectedProgrammeID == nil { selectedProgrammeID = availableProgrammes.first?.id }
+        } catch {
+            availableCohorts = []
         }
     }
 }
@@ -753,36 +806,74 @@ struct CoordinatorCohortStudentCard: View {
 
     var body: some View {
         UfuqCard {
-            Text(record.statusHeaderText)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(statusHeaderColor)
+            HStack(alignment: .top, spacing: 12) {
+                Text(initials)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(Color.indigo.opacity(0.55), in: Circle())
 
-            Button(action: onViewStudent) {
-                Text(record.student.label)
-                    .font(.title3.bold())
-                    .foregroundStyle(UfuqTheme.ink)
-                    .multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Button(action: onViewStudent) {
+                        Text(record.student.label)
+                            .font(.headline.bold())
+                            .foregroundStyle(UfuqTheme.ink)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(record.student.label), view student details")
+                    Text(record.student.displayIdentifier)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 4)
+                Label(record.statusHeaderText, systemImage: "circle.fill")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(statusHeaderColor)
+                    .labelStyle(.titleOnly)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(record.student.label), view student details")
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(identityAndProjectLine)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                Text(record.projectTitle ?? "No project assigned yet")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.ink)
 
                 Text(milestoneProgressLine)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
 
-            Text("Supervisor: \(record.supervisorDisplay)")
+            progressSegments
+
+            Text(record.supervisorDisplay == "No supervisor assigned" ? "No supervisor yet" : "Supervisor · \(record.supervisorDisplay)")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .padding(.top, 2)
 
             actionArea
         }
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(statusHeaderColor)
+                .frame(width: 4)
+                .padding(.vertical, 8)
+        }
+    }
+
+    private var initials: String {
+        record.student.label.split(separator: " ").prefix(2).compactMap { $0.first }.map(String.init).joined().uppercased()
+    }
+
+    private var progressSegments: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<max(1, record.applicableMilestonesCount), id: \.self) { index in
+                Capsule()
+                    .fill(index < record.approvedMilestonesCount ? UfuqTheme.action : UfuqTheme.border)
+                    .frame(height: 5)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var identityAndProjectLine: String {
