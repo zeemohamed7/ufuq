@@ -43,10 +43,6 @@ test('profile editable fields, timestamps and protected academic identity',async
  await no(setDoc(doc(db('other'),'studentProfiles/other'),{id:'other'}));
  await no(deleteDoc(doc(db('s'),'studentProfiles/s')));
 });
-<<<<<<< HEAD
-test('students create their own profile only with authoritative active enrollment identity',async()=>{
- const profile=uid=>({id:uid,studentNumber:'456',programme:'Computing',programmeID:'programme1',cohortID:'cohort1',contactEmail:'student@example.test',introduction:'Hello',interests:['Design'],skills:['technology'],developmentGoal:null,cv:null,recommendationConsent:false,updatedAt:serverTimestamp()});
-=======
 test('profile GitHub and LinkedIn links are validated',async()=>{
  await ok(edit('s','studentProfiles/s',{githubURL:'https://github.com/sara',linkedInURL:'https://www.linkedin.com/in/sara',updatedAt:serverTimestamp()}));
  for(const bad of ['http://github.com/sara','https://evil.example/sara','https://github.com.evil.com/sara','https://github.com/','https://github.com/sara?x=1','https://github.com/sara smith','https://github.com/'+'a'.repeat(200)])
@@ -56,13 +52,12 @@ test('profile GitHub and LinkedIn links are validated',async()=>{
  await ok(edit('s','studentProfiles/s',{githubURL:deleteField(),updatedAt:serverTimestamp()}));
 });
 test('students create their own profile once without staff profile provisioning',async()=>{
- const profile=uid=>({id:uid,studentNumber:'456',programme:'Computing',cohortID:'cohort1',contactEmail:'student@example.test',introduction:'Hello',interests:['Design'],skills:['technology'],developmentGoal:null,cv:null,recommendationConsent:false,updatedAt:serverTimestamp()});
->>>>>>> main
+ const profile=uid=>({id:uid,studentNumber:'456',programme:'Computing',programmeID:'programme1',cohortID:'cohort1',contactEmail:'student@example.test',introduction:'Hello',interests:['Design'],skills:['technology'],developmentGoal:null,cv:null,recommendationConsent:false,updatedAt:serverTimestamp()});
  const create=(uid,data)=>setDoc(doc(db(uid),'studentProfiles/'+uid),data);
  await ok(read('other','studentProfiles/other'));
  for(const patch of [{id:'s'},{studentNumber:''},{programme:123},{programmeID:'bad/id'},{cohortID:''},{cohortID:'cohort2'},{programmeID:'programme2'},{roles:['coordinator']},{skills:['invented']},{updatedAt:stamp},{cv:{storagePath:'cvs/s/v1'}}])
   await no(create('other',{...profile('other'),...patch}));
- for(const field of ['programme','cohortID','contactEmail']){
+ for(const field of ['programme','programmeID','cohortID','contactEmail']){
   const data=profile('other');delete data[field];await no(create('other',data));
  }
  const noStudentNumber=profile('other');delete noStudentNumber.studentNumber;

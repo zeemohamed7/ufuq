@@ -25,13 +25,7 @@ struct UfuqApp: App {
             .task { await authentication.restore() }
             .environment(authentication)
             .tint(UfuqTheme.action)
-<<<<<<< HEAD
-            .task {
-                await authentication.restore()
-            }
-=======
             .preferredColorScheme(AppearancePreference(rawValue: appearanceRawValue)?.colorScheme)
->>>>>>> main
         }
     }
 }

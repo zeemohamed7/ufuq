@@ -5,8 +5,10 @@ struct AcademicDirectoryView: View {
     let role: UserRole
 
     @State private var catalogue: AcademicAccessCatalogue?
+    @State private var selectedProgrammeID: String?
     @State private var selectedCohortID: String?
     @State private var entries = [AcademicDirectoryEntry]()
+    @State private var searchText = ""
     @State private var catalogueError: String?
     @State private var directoryError: String?
     @State private var loadingCatalogue = true
@@ -15,7 +17,7 @@ struct AcademicDirectoryView: View {
     private let service = FirebaseAcademicAccessService()
 
     private var title: String {
-        role == .student ? "Student Management" : "Academic Supervisor Management"
+        role == .student ? "Student Management" : "Supervisor Management"
     }
 
     private var cohorts: [Cohort] {
@@ -25,9 +27,27 @@ struct AcademicDirectoryView: View {
         } ?? []
     }
 
+    private var programmes: [Programme] {
+        catalogue?.programmes.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending } ?? []
+    }
+
+    private var filteredCohorts: [Cohort] {
+        guard let selectedProgrammeID else { return cohorts }
+        return cohorts.filter { $0.programmeID == selectedProgrammeID }
+    }
+
+    private var filteredEntries: [AcademicDirectoryEntry] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return entries }
+        return entries.filter {
+            $0.displayName.localizedCaseInsensitiveContains(query) ||
+            $0.email.localizedCaseInsensitiveContains(query)
+        }
+    }
+
     var body: some View {
         WorkspacePage(title: title) {
-            WorkspaceSection(title: role == .student ? "Student Directory" : "Academic Supervisor Directory") {
+            WorkspaceSection(title: role == .student ? "Students" : "Academic supervisors") {
                 if loadingCatalogue {
                     ProgressView("Loading assigned cohorts…")
                 } else if let catalogueError {
@@ -41,14 +61,49 @@ struct AcademicDirectoryView: View {
                         description: Text("An authorized cohort is required to view academic accounts.")
                     )
                 } else {
-                    Picker("Cohort", selection: $selectedCohortID) {
-                        Text("Select a cohort").tag(String?.none)
-                        ForEach(cohorts) { cohort in
-                            Text("\(cohort.name) · \(cohort.academicYear)\(cohort.isActive ? "" : " · Inactive")")
-                                .tag(Optional(cohort.id))
+                    if !programmes.isEmpty {
+                        HStack(spacing: 8) {
+                            Image(systemName: "graduationcap")
+                                .foregroundStyle(UfuqTheme.action)
+                            Picker("Programme", selection: $selectedProgrammeID) {
+                                Text("All programmes").tag(String?.none)
+                                ForEach(programmes) { programme in
+                                    Text(programme.name).tag(Optional(programme.id))
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel("Select programme")
+                    }
+
+                    HStack(spacing: 8) {
+                        Image(systemName: "person.3")
+                            .foregroundStyle(UfuqTheme.action)
+                        Picker("Cohort", selection: $selectedCohortID) {
+                            Text("Select a cohort").tag(String?.none)
+                            ForEach(filteredCohorts) { cohort in
+                                Text("\(cohort.name)\(cohort.isActive ? "" : " · Inactive")")
+                                    .tag(Optional(cohort.id))
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel("Select cohort")
+
+                    if selectedCohortID != nil {
+                        TextField(role == .student ? "Search students" : "Search supervisors", text: $searchText)
+                            .textFieldStyle(.roundedBorder)
+                            .accessibilityLabel("Search directory")
+
+                        HStack(spacing: UfuqTheme.compactSpacing) {
+                            directoryStat(title: role == .student ? "Students" : "Supervisors", value: entries.count)
+                            directoryStat(title: "Active", value: entries.filter { $0.accountStatus == .active }.count)
                         }
                     }
-                    .accessibilityLabel("Select cohort")
 
                     if let directoryError {
                         unavailable("Unable to Load Directory", message: directoryError) {
@@ -58,12 +113,21 @@ struct AcademicDirectoryView: View {
                         ProgressView("Loading academic accounts…")
                     } else if selectedCohortID != nil && entries.isEmpty {
                         ContentUnavailableView(
-                            role == .student ? "No Students Yet" : "No Academic Supervisors Yet",
+                            role == .student ? "No Students Yet" : "No Supervisors Yet",
                             systemImage: "person.2",
                             description: Text("Accounts appear after they are onboarded to this cohort.")
                         )
                     } else {
-                        ForEach(entries) { entry in
+                        HStack {
+                            Text("Directory")
+                                .font(.title3.bold())
+                            Spacer()
+                            Text("Showing \(filteredEntries.count) of \(entries.count)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        ForEach(filteredEntries) { entry in
                             NavigationLink {
                                 AcademicDirectoryDetailView(
                                     entry: entry,
@@ -73,11 +137,7 @@ struct AcademicDirectoryView: View {
                                     }?.name ?? entry.programmeID
                                 )
                             } label: {
-                                WorkspaceRow(
-                                    title: entry.displayName,
-                                    subtitle: "\(entry.email) · \(entry.accountStatus.rawValue.capitalized)",
-                                    symbol: role == .student ? "person" : "person.crop.circle"
-                                )
+                                directoryRow(entry)
                             }
                             .buttonStyle(.plain)
                         }
@@ -85,16 +145,30 @@ struct AcademicDirectoryView: View {
                 }
             }
 
-            WorkspaceSection(title: role == .student ? "Student Management" : "Academic Supervisor Management") {
+            WorkspaceSection(title: "Onboarding") {
                 NavigationLink {
                     AcademicAccountOnboardingView(
                         role: role == .student ? .student : .academicSupervisor
                     )
                 } label: {
-                    WorkspaceRow(
-                        title: role == .student ? "Bulk Student Onboarding" : "Bulk Supervisor Onboarding",
-                        subtitle: "Add registry-listed accounts to an active cohort",
-                        symbol: "person.badge.plus"
+                    HStack(spacing: 12) {
+                        Image(systemName: "person.badge.plus")
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
+                            .background(Color.indigo.opacity(0.65), in: RoundedRectangle(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(role == .student ? "Bulk Student Onboarding" : "Bulk Supervisor Onboarding")
+                                .font(.subheadline.weight(.bold))
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(12)
+                    .background(
+                        LinearGradient(colors: [Color.indigo.opacity(0.85), Color.blue.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                     )
                 }
                 .buttonStyle(.plain)
@@ -104,10 +178,91 @@ struct AcademicDirectoryView: View {
         .onChange(of: selectedCohortID) { _, _ in
             Task { await loadEntries() }
         }
+        .onChange(of: selectedProgrammeID) { _, _ in
+            selectedCohortID = nil
+            entries = []
+        }
         .refreshable {
             await loadCatalogue()
             await loadEntries()
         }
+    }
+
+    private func directoryStat(title: String, value: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.86))
+                Spacer()
+                Image(systemName: title == "Active" ? "checkmark.circle" : "chart.bar")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(title == "Active" ? .green : UfuqTheme.action)
+            }
+            Text("\(value)")
+                .font(.system(size: 28, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(title == "Active" ? Color.green : Color(red: 0.72, green: 0.60, blue: 1))
+            Text(title == "Active" ? "Signed in" : "In this cohort")
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.65))
+        }
+        .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
+        .padding(12)
+        .background(
+            LinearGradient(
+                colors: title == "Active"
+                    ? [Color(red: 0.05, green: 0.16, blue: 0.16), Color(red: 0.04, green: 0.10, blue: 0.15)]
+                    : [Color(red: 0.16, green: 0.10, blue: 0.42), Color(red: 0.08, green: 0.12, blue: 0.28)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ), in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(UfuqTheme.border, lineWidth: 1)
+        }
+    }
+
+    private func directoryRow(_ entry: AcademicDirectoryEntry) -> some View {
+        HStack(spacing: 12) {
+            Text(initials(for: entry.displayName))
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+                .background(Color.indigo.opacity(0.55), in: Circle())
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.displayName)
+                    .font(.subheadline.weight(.bold))
+                    .lineLimit(1)
+                Text(entry.email)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+            Label(entry.accountStatus.rawValue.capitalized, systemImage: "circle.fill")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(entry.accountStatus == .active ? .green : .orange)
+                .labelStyle(.titleOnly)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private func initials(for name: String) -> String {
+        name.split(separator: " ")
+            .prefix(2)
+            .compactMap { $0.first }
+            .map(String.init)
+            .joined()
+            .uppercased()
     }
 
     private func unavailable(_ title: String, message: String, retry: @escaping () -> Void) -> some View {
@@ -158,6 +313,29 @@ private struct AcademicDirectoryDetailView: View {
 
     var body: some View {
         WorkspacePage(title: entry.role == .student ? "Student Details" : "Supervisor Details") {
+            if entry.role == .supervisor || entry.role == .student {
+                VStack(spacing: 8) {
+                    Text(initials)
+                        .font(.title2.bold())
+                        .foregroundStyle(.white)
+                        .frame(width: 68, height: 68)
+                        .background(Color.indigo.opacity(0.5), in: Circle())
+                    Text(entry.displayName)
+                        .font(.title2.bold())
+                    Text(entry.role == .student ? "Student" : "Academic Supervisor")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Label(entry.accountStatus.rawValue.capitalized, systemImage: "circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(entry.accountStatus == .active ? .green : .orange)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
+                .background(
+                    LinearGradient(colors: [Color.indigo.opacity(0.7), Color.purple.opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                )
+            }
             WorkspaceSection(title: entry.displayName) {
                 UfuqCard {
                     value("University Email", entry.email)
@@ -177,5 +355,9 @@ private struct AcademicDirectoryDetailView: View {
             Text(label).font(.caption).foregroundStyle(.secondary)
             Text(text).font(.body).textSelection(.enabled)
         }
+    }
+
+    private var initials: String {
+        entry.displayName.split(separator: " ").prefix(2).compactMap { $0.first }.map(String.init).joined().uppercased()
     }
 }

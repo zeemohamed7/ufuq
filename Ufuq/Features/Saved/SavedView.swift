@@ -48,21 +48,6 @@ private struct SavedContent: View {
             return matches.sorted {
                 ($0.applicationDeadline ?? .distantFuture) < ($1.applicationDeadline ?? .distantFuture)
             }
-<<<<<<< HEAD
-            .pickerStyle(.segmented)
-            .padding(UfuqTheme.spacing)
-
-            if section == .notifications {
-                AlertsView()
-            } else if opportunities.isEmpty {
-                ContentUnavailableView {
-                    Label("No Saved Opportunities", systemImage: "bookmark")
-                } description: {
-                    Text("Saved opportunities are not connected yet.")
-                } actions: {
-                    Button("Return to Explore") { dismiss() }
-                        .buttonStyle(.bordered)
-=======
         case .recentlySaved:
             return matches.sorted {
                 (savedStore.savedDate(for: $0.id) ?? .distantPast) > (savedStore.savedDate(for: $1.id) ?? .distantPast)
@@ -95,7 +80,6 @@ private struct SavedContent: View {
                 if let errorText {
                     Text(errorText).font(.footnote).foregroundStyle(.secondary)
                     Button("Retry") { Task { await reload() } }
->>>>>>> main
                         .frame(minHeight: 44)
                 }
 
@@ -286,11 +270,5 @@ private struct SavedOpportunityCard: View {
             RoundedRectangle(cornerRadius: UfuqTheme.radius)
                 .strokeBorder(UfuqTheme.border, lineWidth: 1)
         }
-<<<<<<< HEAD
-        .background(UfuqTheme.background.ignoresSafeArea())
-        .navigationTitle(section == .notifications ? "Notifications" : "Saved / Alerts")
-        .navigationBarTitleDisplayMode(.inline)
-=======
->>>>>>> main
     }
 }

@@ -95,12 +95,9 @@ public struct StudentProfile: Codable, Identifiable, Sendable {
         cv: DocumentReference?,
         recommendationConsent: Bool,
         updatedAt: Date,
-<<<<<<< HEAD
-        programmeID: String? = nil
-=======
+        programmeID: String? = nil,
         githubURL: String? = nil,
         linkedInURL: String? = nil
->>>>>>> main
     ) {
         self.id = id
         self.studentNumber = studentNumber

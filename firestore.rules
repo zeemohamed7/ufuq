@@ -637,11 +637,11 @@ service cloud.firestore {
       allow get: if role('coordinator');
     }
     match /studentProfiles/{uid} {
-<<<<<<< HEAD
       allow list: if false;
       allow get: if (role('coordinator') &&
          !exists(/databases/$(database)/documents/studentProfiles/$(uid)) &&
          eligibleAcademicCandidate(uid)) ||
+        (role('coordinator') && cohort(resource.data.cohortID)) ||
         owner(uid) || applicantProfileReader(uid);
       function validStudentProfileIdentity(d) {
         let enrollment = get(/databases/$(database)/documents/studentEnrollments/$(uid + '_' + d.cohortID)).data;
@@ -654,10 +654,6 @@ service cloud.firestore {
           programme.name == d.programme && programme.isActive == true &&
           cohortRecord.isActive == true;
       }
-=======
-      allow read: if owner(uid) || cohort(resource.data.cohortID);
-      allow get: if applicantProfileReader(uid);
->>>>>>> main
       function githubLink(v) {
         return v == null || (v is string && v.size() <= 200 &&
           v.matches('(?i)^https://(www\\.)?github\\.com/[^\\s/?#][^\\s?#]*$'));
@@ -674,15 +670,9 @@ service cloud.firestore {
           cv(d.get('cv', null), uid) && d.recommendationConsent is bool && d.updatedAt == request.time &&
           githubLink(d.get('githubURL', null)) && linkedInLink(d.get('linkedInURL', null));
       }
-<<<<<<< HEAD
       // Academic identity must match the student's authoritative active enrollment.
       allow create: if (validStudentProfileIdentity(request.resource.data) &&
         request.resource.data.keys().hasOnly(['id','studentNumber','programme','programmeID','cohortID','contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','githubURL','linkedInURL','updatedAt']) &&
-=======
-      // Students initialize their own academic identity once; subsequent edits cannot change it.
-      allow create: if owner(uid) && role('student') &&
-        request.resource.data.keys().hasOnly(['id','studentNumber','programme','cohortID','contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','githubURL','linkedInURL','updatedAt']) &&
->>>>>>> main
         request.resource.data.id == uid &&
         (request.resource.data.get('studentNumber', null) == null ||
           (request.resource.data.studentNumber is string && request.resource.data.studentNumber.size() > 0 &&
@@ -690,7 +680,6 @@ service cloud.firestore {
         request.resource.data.programme is string && request.resource.data.programme.size() > 0 && request.resource.data.programme.size() <= 200 &&
         request.resource.data.programmeID.matches('[A-Za-z0-9_-]{1,128}') &&
         request.resource.data.cohortID is string && request.resource.data.cohortID.size() > 0 && request.resource.data.cohortID.size() <= 200 &&
-<<<<<<< HEAD
         validProfile(request.resource.data)) ||
         (request.resource.data.keys().hasOnly(['id','studentNumber','programme','programmeID','cohortID','contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','githubURL','linkedInURL','updatedAt']) &&
          validProfile(request.resource.data) && academicStudentProfileProvisioned(uid, request.resource.data));
@@ -798,12 +787,6 @@ service cloud.firestore {
         (exists(/databases/$(database)/documents/supervisorParticipations/$(id)) &&
          cohort(resource.data.cohortID));
       allow create: if academicParticipationProvisioned(id, request.resource.data);
-=======
-        validProfile(request.resource.data);
-      allow update: if owner(uid) && role('student') &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','githubURL','linkedInURL','updatedAt']) &&
-        validProfile(request.resource.data);
->>>>>>> main
     }
     match /opportunities/{id} {
       allow read: if active() && (resource.data.status == 'published' || resource.data.publisherID == request.auth.uid);

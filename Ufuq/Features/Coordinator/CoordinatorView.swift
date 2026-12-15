@@ -1,375 +1,758 @@
+//
+//  CoordinatorView.swift
+//  Ufuq
+//
+//  Created by Widad Mohamed on 11/12/2026.
+//
+
 import SwiftUI
 import UfuqModels
 
 struct CoordinatorView: View {
-    @State private var catalogue: AcademicAccessCatalogue?
-    @State private var selectedCohortID: String?
-    @State private var summary: CoordinatorOverviewSummary?
-    @State private var catalogueError: String?
-    @State private var summaryError: String?
-    @State private var loadingCatalogue = true
-    @State private var loadingSummary = false
+    enum PreviewMode {
+        case none
+        case populated
+        case emptyQueue
+    }
 
-    private let academicService = FirebaseAcademicAccessService()
-    private let partnerService = FirebasePartnerRegistrationService()
-    private let projectService = FirebaseProjectService()
+    private let previewMode: PreviewMode
 
-    private var activeCohorts: [Cohort] {
-        (catalogue?.cohorts ?? []).filter(\.isActive).sorted {
-            if $0.academicYear == $1.academicYear {
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
-            return $0.academicYear > $1.academicYear
+    @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    @State private var selectedFilter: ActionFilter = .all
+    @State private var snapshot: CoordinatorOverviewSnapshot?
+    @State private var isLoading = false
+    @State private var errorMessage: String?
+
+    @State private var reviewingAssignment: CoordinatorUnassignedProjectItem?
+    @State private var assigningSupervisor: CoordinatorUnassignedProjectItem?
+    @State private var selectedStudentItem: CoordinatorOverdueCheckpointItem?
+    @State private var assignmentConfirmation: SupervisorAssignmentConfirmation?
+
+    init(previewMode: PreviewMode = .none) {
+        self.previewMode = previewMode
+    }
+
+    // MARK: - Filters
+
+    private enum ActionFilter: String, CaseIterable {
+        case all = "All"
+        case unassigned = "Unassigned"
+    }
+
+    // MARK: - Derived State
+
+    private var isPreview: Bool {
+        previewMode != .none
+    }
+
+    private var actionItems: [CoordinatorActionItem] {
+        (snapshot?.actionItems ?? []).filter(\.isUnassigned)
+    }
+
+    private var filteredActionItems: [CoordinatorActionItem] {
+        switch selectedFilter {
+        case .all:
+            return actionItems
+        case .unassigned:
+            return actionItems.filter(\.isUnassigned)
         }
     }
 
-    private var selectedCohort: Cohort? {
-        activeCohorts.first { $0.id == selectedCohortID }
+    private var actionsStatColor: Color {
+        SupervisionToneStyle.color(for: .review, colorScheme: colorScheme)
     }
+
+    private var alertBadgeColor: Color {
+        SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme)
+    }
+
+    private var sessionTaskKey: String {
+        "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isPreview)-\(CoordinatorRefreshCenter.shared.revision)"
+    }
+
+    // MARK: - Body
 
     var body: some View {
-        WorkspacePage(title: "") {
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Text("Overview")
-                    .font(.largeTitle.weight(.bold))
-                    .accessibilityAddTraits(.isHeader)
+        ScrollView {
+            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+                headerSection
+                statisticsSection
 
-                if activeCohorts.count > 1 {
-                    Picker("Active Cohort", selection: $selectedCohortID) {
-                        ForEach(activeCohorts) { cohort in
-                            Text("\(cohort.name) · \(cohort.academicYear)")
-                                .tag(Optional(cohort.id))
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .accessibilityLabel("Select active cohort")
-                } else if let selectedCohort {
-                    Text("\(selectedCohort.name) · \(selectedCohort.academicYear) · Active")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Academic activity across your assigned cohorts")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                if let snapshot, !snapshot.warnings.isEmpty {
+                    warningsBanner(snapshot.warnings)
                 }
-            }
 
-            if loadingCatalogue {
-                ProgressView("Loading assigned cohorts…")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else if let catalogueError {
-                unavailable("Unable to Load Overview", message: catalogueError) {
-                    Task { await loadCatalogue() }
-                }
-            } else if activeCohorts.isEmpty {
-                ContentUnavailableView(
-                    "No Active Cohorts",
-                    systemImage: "person.3",
-                    description: Text("Create or activate a cohort to see academic activity.")
-                )
-            } else if selectedCohort != nil {
-                if loadingSummary {
-                    ProgressView("Loading cohort activity…")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else if let summaryError {
-                    unavailable("Unable to Load Cohort Activity", message: summaryError) {
-                        if let selectedCohortID {
-                            Task { await loadSummary(for: selectedCohortID) }
-                        }
-                    }
-                } else if let summary {
-                    metricCards(summary)
-                    attentionSection(summary)
-                }
-            }
+                actionQueueSection
 
-            WorkspaceSection(title: "Manage") {
-                LazyVGrid(
-                    columns: [GridItem(.flexible()), GridItem(.flexible())],
-                    spacing: UfuqTheme.contentSpacing
-                ) {
-                    managementLink(
-                        "Students",
-                        subtitle: "Directory and onboarding",
-                        symbol: "person.2",
-                        destination: AcademicDirectoryView(role: .student)
-                    )
-                    managementLink(
-                        "Supervisors",
-                        subtitle: "Directory and onboarding",
-                        symbol: "person.2.badge.gearshape",
-                        destination: AcademicDirectoryView(role: .supervisor)
-                    )
-                    managementLink(
-                        "Assignments",
-                        subtitle: "Manage project supervisors",
-                        symbol: "person.2.arrow.trianglehead.counterclockwise",
-                        destination: SupervisorAssignmentsView()
-                    )
-                    managementLink(
-                        "Partners",
-                        subtitle: "Review registrations",
-                        symbol: "building.2.crop.circle",
-                        destination: PartnerRegistrationReviewsView()
-                    )
-                }
+                managementSection
+                upcomingCheckInsCard
             }
+            .padding(UfuqTheme.spacing)
+            .padding(.bottom, UfuqTheme.spacing)
+            .foregroundStyle(UfuqTheme.ink)
         }
-        .task { await loadCatalogue() }
-        .task(id: selectedCohortID) {
-            guard let selectedCohortID else { return }
-            await loadSummary(for: selectedCohortID)
+        .background {
+            UfuqSupervisionBackground()
+                .ignoresSafeArea()
+        }
+        .navigationTitle("Overview")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: sessionTaskKey) {
+            await load()
         }
         .refreshable {
-            await loadCatalogue()
-            if let selectedCohortID {
-                await loadSummary(for: selectedCohortID)
-            }
+            await load()
         }
-    }
-
-    private func metricCards(_ summary: CoordinatorOverviewSummary) -> some View {
-        HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
-            OverviewMetricCard(value: summary.students, label: "Students", symbol: "person.2")
-            OverviewMetricCard(value: summary.supervisors, label: "Supervisors", symbol: "person.2.badge.gearshape")
-            OverviewMetricCard(value: summary.pendingPartners, label: "Pending Partners", symbol: "building.2")
+        .sheet(item: $reviewingAssignment) { item in
+            CoordinatorAssignmentReviewView(item: item)
         }
-    }
-
-    private func attentionSection(_ summary: CoordinatorOverviewSummary) -> some View {
-        WorkspaceSection(title: "Needs Attention") {
-            VStack(spacing: 0) {
-                if summary.pendingPartners > 0 {
-                    NavigationLink {
-                        PartnerRegistrationReviewsView()
-                    } label: {
-                        OverviewAttentionRow(
-                            title: "Partner Registrations",
-                            subtitle: "Awaiting review",
-                            count: summary.pendingPartners,
-                            symbol: "building.2.crop.circle"
-                        )
-                    }
-                    .buttonStyle(.plain)
+        .sheet(item: $assigningSupervisor) { item in
+            CoordinatorAssignSupervisorView(
+                item: item,
+                observedSupervisors: snapshot?.observedSupervisors ?? [],
+                onAssigned: { confirmation in
+                    assignmentConfirmation = confirmation
                 }
-
-                if summary.pendingPartners > 0 && summary.projectsWithoutSupervisor > 0 {
-                    Divider().overlay(UfuqTheme.border)
-                }
-
-                if summary.projectsWithoutSupervisor > 0 {
-                    NavigationLink {
-                        SupervisorAssignmentsView()
-                    } label: {
-                        OverviewAttentionRow(
-                            title: "Projects Without Supervisors",
-                            subtitle: "Active projects need an assignment",
-                            count: summary.projectsWithoutSupervisor,
-                            symbol: "person.2.arrow.trianglehead.counterclockwise"
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if summary.pendingPartners == 0 && summary.projectsWithoutSupervisor == 0 {
-                    Label("Nothing needs your attention right now", systemImage: "checkmark.circle")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, UfuqTheme.contentSpacing)
-                }
-            }
-            .padding(.horizontal, UfuqTheme.contentSpacing)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-            }
-        }
-    }
-
-    private func managementLink<Destination: View>(
-        _ title: String,
-        subtitle: String,
-        symbol: String,
-        destination: Destination
-    ) -> some View {
-        NavigationLink {
-            destination
-        } label: {
-            ManagementTile(title: title, subtitle: subtitle, symbol: symbol)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func unavailable(_ title: String, message: String, retry: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            ContentUnavailableView(title, systemImage: "exclamationmark.triangle", description: Text(message))
-            Button("Try Again", action: retry)
-                .buttonStyle(WorkspaceActionStyle())
-        }
-    }
-
-    @MainActor
-    private func loadCatalogue() async {
-        loadingCatalogue = true
-        catalogueError = nil
-        do {
-            let loaded = try await academicService.catalogue()
-            catalogue = loaded
-            if !loaded.cohorts.contains(where: { $0.id == selectedCohortID && $0.isActive }) {
-                selectedCohortID = loaded.cohorts
-                    .filter(\.isActive)
-                    .sorted { $0.academicYear > $1.academicYear }
-                    .first?.id
-            }
-        } catch {
-            catalogueError = error.localizedDescription
-        }
-        loadingCatalogue = false
-    }
-
-    @MainActor
-    private func loadSummary(for cohortID: String) async {
-        loadingSummary = true
-        summaryError = nil
-        summary = nil
-        do {
-            let students = try await academicService.academicDirectory(cohortID: cohortID, role: .student)
-                .filter { $0.accountStatus == .active }
-            let supervisors = try await academicService.academicDirectory(cohortID: cohortID, role: .supervisor)
-                .filter { $0.accountStatus == .active }
-            let pendingPartners = try await partnerService.pendingRequests()
-            let projectsWithoutSupervisor = try await projectService.projects(cohortID: cohortID)
-                .filter { $0.status == .active && $0.supervisorIDs.isEmpty }
-
-            guard selectedCohortID == cohortID else { return }
-            summary = CoordinatorOverviewSummary(
-                students: students.count,
-                supervisors: supervisors.count,
-                pendingPartners: pendingPartners.count,
-                projectsWithoutSupervisor: projectsWithoutSupervisor.count
             )
-        } catch {
-            guard selectedCohortID == cohortID else { return }
-            summaryError = error.localizedDescription
         }
-        guard selectedCohortID == cohortID else { return }
-        loadingSummary = false
-    }
-}
-
-private struct CoordinatorOverviewSummary {
-    let students: Int
-    let supervisors: Int
-    let pendingPartners: Int
-    let projectsWithoutSupervisor: Int
-}
-
-private struct OverviewMetricCard: View {
-    let value: Int
-    let label: String
-    let symbol: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(UfuqTheme.action)
-                .accessibilityHidden(true)
-            Text(value.formatted())
-                .font(.title2.weight(.bold))
-                .monospacedDigit()
-                .accessibilityHidden(true)
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        .sheet(item: $selectedStudentItem) { item in
+            CoordinatorStudentSummaryView(item: item)
         }
-        .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
-        .padding(12)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 18))
         .overlay {
-            RoundedRectangle(cornerRadius: 18)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
+            if let assignmentConfirmation {
+                SupervisorAssignmentConfirmationOverlay(
+                    confirmation: assignmentConfirmation,
+                    onDone: { self.assignmentConfirmation = nil }
+                )
+            }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label): \(value)")
     }
-}
 
-private struct OverviewAttentionRow: View {
-    let title: String
-    let subtitle: String
-    let count: Int
-    let symbol: String
+    private var managementSection: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            Text("Manage")
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
 
-    var body: some View {
+            UfuqCard {
+                NavigationLink {
+                    AcademicDirectoryView(role: .student)
+                } label: {
+                    managementRow(title: "Manage students", symbol: "person.2")
+                }
+                .buttonStyle(.plain)
+
+                Divider()
+
+                NavigationLink {
+                    AcademicDirectoryView(role: .supervisor)
+                } label: {
+                    managementRow(title: "Manage academic supervisors", symbol: "person.badge.key")
+                }
+                .buttonStyle(.plain)
+
+                Divider()
+
+                NavigationLink {
+                    CohortsView()
+                } label: {
+                    managementRow(title: "Manage cohorts", symbol: "person.3")
+                }
+                .buttonStyle(.plain)
+
+                Divider()
+
+                NavigationLink {
+                    PartnerRegistrationReviewsView()
+                } label: {
+                    managementRow(title: "Review partner registrations", symbol: "building.2.crop.circle")
+                }
+                .buttonStyle(.plain)
+
+                Divider()
+
+                NavigationLink {
+                    StructureView()
+                } label: {
+                    managementRow(title: "Manage CLP structure", symbol: "list.bullet.indent")
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func managementRow(title: String, symbol: String) -> some View {
         HStack(spacing: UfuqTheme.contentSpacing) {
             Image(systemName: symbol)
-                .font(.headline)
                 .foregroundStyle(UfuqTheme.action)
                 .frame(width: 28)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(UfuqTheme.ink)
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: UfuqTheme.compactSpacing)
-            Text(count.formatted())
+            Text(title)
                 .font(.headline)
-                .monospacedDigit()
-                .foregroundStyle(UfuqTheme.action)
+                .foregroundStyle(UfuqTheme.ink)
+            Spacer(minLength: 0)
             Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-        .padding(.vertical, UfuqTheme.compactSpacing)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
+    }
+
+    // MARK: - Header
+
+    private var headerSection: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Overview")
+                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    // MARK: - Statistics Cards
+
+    private var statisticsSection: some View {
+        LazyVGrid(
+            columns: Array(
+                repeating: GridItem(.flexible(), spacing: UfuqTheme.compactSpacing),
+                count: 2
+            ),
+            spacing: UfuqTheme.compactSpacing
+        ) {
+            statisticCard(
+                title: "Students",
+                value: statValue { "\($0.studentsCount)" },
+                color: UfuqTheme.ink
+            )
+
+            statisticCard(
+                title: "Projects",
+                value: statValue { "\($0.projectsCount)" },
+                color: UfuqTheme.action
+            )
+
+            statisticCard(
+                title: "Actions",
+                value: statValue(requiresMilestoneVerification: true) { "\($0.actionsCount)" },
+                color: actionsStatColor
+            )
+
+            statisticCard(
+                title: "On track",
+                value: statValue(requiresMilestoneVerification: true) { "\($0.onTrackCount)" },
+                color: UfuqTheme.ink
+            )
+        }
+    }
+
+    private func statValue(
+        requiresMilestoneVerification: Bool = false,
+        _ formatter: (CoordinatorOverviewSnapshot) -> String
+    ) -> String {
+        if isLoading && snapshot == nil {
+            return "…"
+        }
+        guard let snapshot else {
+            return "—"
+        }
+        if requiresMilestoneVerification && snapshot.isLoadingDetails {
+            return "…"
+        }
+        return formatter(snapshot)
+    }
+
+    private func statisticCard(
+        title: String,
+        value: String,
+        color: Color
+    ) -> some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            HStack {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.82))
+                Spacer()
+                Image(systemName: kpiSymbol(for: title))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(color)
+            }
+
+            Text(value)
+                .font(.system(size: 28, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(color)
+
+            Text(title == "Students" ? "In assigned cohorts" : title == "Projects" ? "Active projects" : title == "Actions" ? "Need attention" : "Students on track")
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.62))
+        }
+        .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
+        .padding(12)
+        .background(
+            LinearGradient(
+                colors: [Color(red: 0.08, green: 0.11, blue: 0.20), Color(red: 0.05, green: 0.08, blue: 0.15)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(UfuqTheme.border, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
         .accessibilityElement(children: .combine)
     }
-}
 
-private struct ManagementTile: View {
-    let title: String
-    let subtitle: String
-    let symbol: String
+    private func kpiSymbol(for title: String) -> String {
+        switch title {
+        case "Students": "person.2"
+        case "Projects": "folder"
+        case "Actions": "exclamationmark.circle"
+        case "On track": "checkmark.circle"
+        default: "chart.bar"
+        }
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            Image(systemName: symbol)
-                .font(.headline)
-                .foregroundStyle(UfuqTheme.action)
-                .frame(width: 42, height: 42)
-                .background(UfuqTheme.action.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(UfuqTheme.ink)
-                Text(subtitle)
+    // MARK: - Next Checkpoint Card
+
+    private var checkpointCard: some View {
+        UfuqCard {
+            HStack {
+                Text("ACTIVE COHORT")
+                    .font(.caption.weight(.bold))
+                    .tracking(0.6)
+                    .foregroundStyle(.white.opacity(0.78))
+                Spacer()
+                Label("Active", systemImage: "circle.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.green)
+            }
+
+            Text(snapshot?.cohortSubtitle ?? "Cohort overview")
+                .font(.title2.bold())
+                .foregroundStyle(.white)
+
+            HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
+                Image(systemName: "calendar")
+                    .font(.title2)
+                    .foregroundStyle(UfuqTheme.action)
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    if (isLoading && snapshot == nil) || (snapshot?.isLoadingDetails == true) {
+                        Text("Next checkpoint")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Checking cohort deadlines and supervisor assignments…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if let errorMessage, snapshot == nil {
+                        Text("Checkpoints unavailable")
+                            .font(.subheadline.weight(.semibold))
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if let snapshot {
+                        if let nextDate = snapshot.nextCheckpointDate {
+                            Text("Next checkpoint · \(nextDate.formatted(.dateTime.day().month(.abbreviated)))")
+                                .font(.subheadline.weight(.semibold))
+                        } else {
+                            Text("Next checkpoint · None scheduled")
+                                .font(.subheadline.weight(.semibold))
+                        }
+
+                        Text(checkpointSummary(for: snapshot))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Next checkpoint")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Sign in as an authorized coordinator to load cohort checkpoints.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Spacer(minLength: 0)
+            }
+        }
+        .background(
+            LinearGradient(
+                colors: [Color(red: 0.14, green: 0.11, blue: 0.40), Color(red: 0.08, green: 0.10, blue: 0.25)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ), in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
+    }
+
+    private func checkpointSummary(for snapshot: CoordinatorOverviewSnapshot) -> String {
+        let unassignedLabel = snapshot.unassignedStudentsCount == 1
+            ? "1 unassigned student"
+            : "\(snapshot.unassignedStudentsCount) unassigned students"
+        if snapshot.unplacedStudentsCount > 0 {
+            return "\(unassignedLabel) · \(snapshot.unplacedStudentsCount) awaiting project"
+        }
+        return unassignedLabel
+    }
+
+    // MARK: - Warnings Banner
+
+    private func warningsBanner(_ warnings: [String]) -> some View {
+        UfuqCard {
+            Label("Some cohort records could not be verified", systemImage: "exclamationmark.triangle")
+                .font(.subheadline.weight(.semibold))
+
+            ForEach(warnings, id: \.self) { warning in
+                Text(warning)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            Image(systemName: "arrow.up.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(UfuqTheme.action)
-                .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, minHeight: 142, alignment: .leading)
-        .padding(UfuqTheme.contentSpacing)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-        .overlay {
-            RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
+    }
+
+    // MARK: - Action Queue
+
+    private var actionQueueSection: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Action queue")
+                    .font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
+
+                Spacer(minLength: UfuqTheme.compactSpacing)
+
+                Text("Priority first")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            filterBar
+
+            if (isLoading && snapshot == nil) || (snapshot?.isLoadingDetails == true && actionItems.isEmpty) {
+                UfuqCard {
+                    HStack(spacing: UfuqTheme.contentSpacing) {
+                        ProgressView()
+                        Text("Loading cohort action queue…")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else if let errorMessage, snapshot == nil {
+                UfuqCard {
+                    Label("Unable to load cohort overview", systemImage: "exclamationmark.triangle")
+                        .font(.headline)
+
+                    Text(errorMessage)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    Button("Try again") {
+                        Task { await load() }
+                    }
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+                }
+            } else if filteredActionItems.isEmpty {
+                UfuqCard {
+                    ContentUnavailableView(
+                        emptyQueueTitle,
+                        systemImage: "checkmark.circle",
+                        description: Text(emptyQueueDescription)
+                    )
+                }
+            } else {
+                ForEach(filteredActionItems) { item in
+                    switch item {
+                    case .unassignedProject(let projectItem):
+                        unassignedProjectCard(projectItem)
+                    case .overdueCheckpoint:
+                        EmptyView()
+                    }
+                }
+            }
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    private var emptyQueueTitle: String {
+        if let snapshot, snapshot.grantedCohortIDs.isEmpty && snapshot.projectsCount == 0 {
+            return "No cohort assignments yet"
+        }
+        return "No pending actions"
+    }
+
+    private var emptyQueueDescription: String {
+        if let snapshot, snapshot.grantedCohortIDs.isEmpty && snapshot.projectsCount == 0 {
+            return "No cohort access grants or coordinator project assignments were found for your account."
+        }
+        if actionItems.isEmpty {
+            return "All projects have assigned supervisors and no overdue checkpoints."
+        }
+        return "There are no cohort items matching this filter."
+    }
+
+    private var filterBar: some View {
+        Picker("Action queue filter", selection: $selectedFilter) {
+            ForEach(ActionFilter.allCases, id: \.self) { filter in
+                Text(filterTitle(for: filter))
+                    .tag(filter)
+            }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    private func filterTitle(for filter: ActionFilter) -> String {
+        guard let snapshot, !snapshot.isLoadingDetails else {
+            return filter.rawValue
+        }
+        let count: Int
+        switch filter {
+        case .all:
+            count = snapshot.unassignedProjectsCount
+        case .unassigned:
+            count = snapshot.unassignedProjectsCount
+        }
+        return "\(filter.rawValue) \(count)"
+    }
+
+    // MARK: - Unassigned Project Card
+
+    private func unassignedProjectCard(_ item: CoordinatorUnassignedProjectItem) -> some View {
+        UfuqCard {
+            cardHeaderRow(
+                leadingText: item.projectTitle,
+                badgeText: "UNASSIGNED",
+                badgeColor: alertBadgeColor
+            )
+
+            Text("Supervisor match required")
+                .font(.title3.bold())
+
+            Text(item.supportingDescription)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Divider()
+
+            responsiveActionPair {
+                Button {
+                    reviewingAssignment = item
+                } label: {
+                    Text("Review assignment")
+                }
+                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: false))
+                .accessibilityLabel("Review assignment for \(item.projectTitle)")
+
+                Button {
+                    assigningSupervisor = item
+                } label: {
+                    Text("Assign supervisor")
+                }
+                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                .accessibilityLabel("Assign supervisor for \(item.projectTitle)")
+            }
+        }
+    }
+
+    // MARK: - Overdue Checkpoint Card
+
+    private func overdueCheckpointCard(_ item: CoordinatorOverdueCheckpointItem) -> some View {
+        UfuqCard {
+            cardHeaderRow(
+                leadingText: "\(item.student.label) · \(item.projectTitle)",
+                badgeText: item.statusBadgeText,
+                badgeColor: alertBadgeColor
+            )
+
+            Text("Checkpoint overdue")
+                .font(.title3.bold())
+
+            Text(item.supportingDescription)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Divider()
+
+            responsiveActionPair {
+                Button {
+                    selectedStudentItem = item
+                } label: {
+                    Text("View student")
+                }
+                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: false))
+                .accessibilityLabel("View student details for \(item.student.label)")
+
+                NavigationLink {
+                    CoordinatorCheckpointProgressView(
+                        item: item,
+                        isDemo: isPreview
+                    )
+                } label: {
+                    Text("Review progress")
+                }
+                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                .accessibilityLabel("Review checkpoint progress for \(item.student.label)")
+            }
+        }
+    }
+
+    private func cardHeaderRow(
+        leadingText: String,
+        badgeText: String,
+        badgeColor: Color
+    ) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: UfuqTheme.compactSpacing) {
+                Text(leadingText)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(colorScheme == .dark ? UfuqTheme.ink : .secondary)
+
+                Spacer(minLength: UfuqTheme.compactSpacing)
+
+                Text(badgeText)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(badgeColor)
+            }
+
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                Text(leadingText)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(colorScheme == .dark ? UfuqTheme.ink : .secondary)
+
+                Text(badgeText)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(badgeColor)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func responsiveActionPair<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                content()
+            }
+        } else {
+            HStack(spacing: UfuqTheme.contentSpacing) {
+                content()
+            }
+        }
+    }
+
+    // MARK: - Upcoming Check-ins Card
+
+    private var upcomingCheckInsCard: some View {
+        UfuqCard {
+            Text("Upcoming check-ins")
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+
+            #if DEBUG
+            if isPreview, let previewRows = snapshot?.previewCheckIns, !previewRows.isEmpty {
+                ForEach(previewRows, id: \.self) { row in
+                    Text(row)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                liveCheckInsUnavailableText
+            }
+            #else
+            liveCheckInsUnavailableText
+            #endif
+        }
+    }
+
+    private var liveCheckInsUnavailableText: some View {
+        Text("Live check-in schedules require meeting records, which are not connected to the backend yet.")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+    }
+
+    // MARK: - Data Loading
+
+    @MainActor
+    private func load() async {
+        if isPreview {
+            #if DEBUG
+            switch previewMode {
+            case .populated:
+                snapshot = .previewPopulated
+            case .emptyQueue:
+                snapshot = .previewEmptyQueue
+            case .none:
+                snapshot = nil
+            }
+            #else
+            snapshot = nil
+            #endif
+            errorMessage = nil
+            isLoading = false
+            return
+        }
+
+        errorMessage = nil
+        isLoading = true
+        defer { isLoading = false }
+
+        guard let account = authentication.account,
+              authentication.role == .coordinator else {
+            snapshot = nil
+            errorMessage = "Sign in with an authorized coordinator account to load cohort monitoring data."
+            return
+        }
+
+        do {
+            let finalSnapshot = try await CoordinatorDashboardService().fetchSnapshot(uid: account.id) { partial in
+                guard authentication.account?.id == account.id,
+                      authentication.role == .coordinator else { return }
+                snapshot = partial
+            }
+            guard authentication.account?.id == account.id,
+                  authentication.role == .coordinator else { return }
+            snapshot = finalSnapshot
+        } catch is CancellationError {
+            return
+        } catch {
+            snapshot = nil
+            errorMessage = error.localizedDescription
+        }
     }
 }
+
+// MARK: - Previews
+
+#if DEBUG
+#Preview("Light Mode — Populated") {
+    NavigationStack {
+        CoordinatorView(previewMode: .populated)
+    }
+    .environment(AuthenticatedSession())
+    .preferredColorScheme(.light)
+}
+
+#Preview("Dark Mode — Populated") {
+    NavigationStack {
+        CoordinatorView(previewMode: .populated)
+    }
+    .environment(AuthenticatedSession())
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Light Mode — Empty Queue") {
+    NavigationStack {
+        CoordinatorView(previewMode: .emptyQueue)
+    }
+    .environment(AuthenticatedSession())
+    .preferredColorScheme(.light)
+}
+
+#Preview("Dark Mode — Empty Queue") {
+    NavigationStack {
+        CoordinatorView(previewMode: .emptyQueue)
+    }
+    .environment(AuthenticatedSession())
+    .preferredColorScheme(.dark)
+}
+#endif
