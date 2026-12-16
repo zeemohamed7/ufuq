@@ -7,6 +7,7 @@ struct AcademicDirectoryView: View {
     @State private var catalogue: AcademicAccessCatalogue?
     @State private var selectedProgrammeID: String?
     @State private var selectedCohortID: String?
+    @State private var activeIDs = Set<String>()
     @State private var entries = [AcademicDirectoryEntry]()
     @State private var searchText = ""
     @State private var catalogueError: String?
@@ -101,7 +102,7 @@ struct AcademicDirectoryView: View {
 
                         HStack(spacing: UfuqTheme.compactSpacing) {
                             directoryStat(title: role == .student ? "Students" : "Supervisors", value: entries.count)
-                            directoryStat(title: "Active", value: entries.filter { $0.accountStatus == .active }.count)
+                            directoryStat(title: "Active", value: entries.filter { $0.accountStatus == .active && activeIDs.contains($0.id) }.count)
                         }
                     }
 
@@ -151,33 +152,24 @@ struct AcademicDirectoryView: View {
                         role: role == .student ? .student : .academicSupervisor
                     )
                 } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "person.badge.plus")
-                            .foregroundStyle(.white)
-                            .frame(width: 36, height: 36)
-                            .background(Color.indigo.opacity(0.65), in: RoundedRectangle(cornerRadius: 10))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(role == .student ? "Bulk Student Onboarding" : "Bulk Supervisor Onboarding")
-                                .font(.subheadline.weight(.bold))
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
-                    .foregroundStyle(.white)
-                    .padding(12)
-                    .background(
-                        LinearGradient(colors: [Color.indigo.opacity(0.85), Color.blue.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    directoryAction(
+                        role == .student ? "Bulk Student Onboarding" : "Bulk Supervisor Onboarding",
+                        icon: "person.badge.plus"
                     )
                 }
                 .buttonStyle(.plain)
+                if role == .supervisor {
+                    NavigationLink {
+                        SupervisorAssignmentsView()
+                    } label: {
+                        directoryAction("Manage Project Assignments", icon: "folder.badge.person.crop")
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
         .task { await loadCatalogue() }
-        .onChange(of: selectedCohortID) { _, _ in
-            Task { await loadEntries() }
-        }
+        .task(id: selectedCohortID) { await loadEntries() }
         .onChange(of: selectedProgrammeID) { _, _ in
             selectedCohortID = nil
             entries = []
@@ -186,6 +178,26 @@ struct AcademicDirectoryView: View {
             await loadCatalogue()
             await loadEntries()
         }
+    }
+
+    private func directoryAction(_ title: String, icon: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(Color.indigo.opacity(0.65), in: RoundedRectangle(cornerRadius: 10))
+            Text(title)
+                .font(.subheadline.weight(.bold))
+            Spacer()
+            Image(systemName: "chevron.right")
+                .foregroundStyle(.white.opacity(0.75))
+        }
+        .foregroundStyle(.white)
+        .padding(12)
+        .background(
+            LinearGradient(colors: [Color.indigo.opacity(0.85), Color.blue.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
     }
 
     private func directoryStat(title: String, value: Int) -> some View {
@@ -243,9 +255,9 @@ struct AcademicDirectoryView: View {
             }
 
             Spacer(minLength: 4)
-            Label(entry.accountStatus.rawValue.capitalized, systemImage: "circle.fill")
+            Label(activeIDs.contains(entry.id) ? entry.accountStatus.rawValue.capitalized : "Inactive", systemImage: "circle.fill")
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(entry.accountStatus == .active ? .green : .orange)
+                .foregroundStyle(entry.accountStatus == .active && activeIDs.contains(entry.id) ? .green : .orange)
                 .labelStyle(.titleOnly)
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
@@ -290,16 +302,22 @@ struct AcademicDirectoryView: View {
 
     @MainActor
     private func loadEntries() async {
+        entries = []
+        activeIDs = []
         guard let selectedCohortID else {
-            entries = []
             directoryError = nil
             return
         }
         loadingEntries = true
         directoryError = nil
         do {
-            entries = try await service.academicDirectory(cohortID: selectedCohortID, role: role)
+            let directory = try await service.academicDirectory(cohortID: selectedCohortID, role: role)
+            let members = try await service.activeMemberIDs(cohortID: selectedCohortID, role: role)
+            guard !Task.isCancelled, self.selectedCohortID == selectedCohortID else { return }
+            activeIDs = members
+            entries = directory
         } catch {
+            guard !Task.isCancelled, self.selectedCohortID == selectedCohortID else { return }
             directoryError = error.localizedDescription
         }
         loadingEntries = false
@@ -310,7 +328,6 @@ private struct AcademicDirectoryDetailView: View {
     let entry: AcademicDirectoryEntry
     let cohort: Cohort?
     let programmeName: String
-
     var body: some View {
         WorkspacePage(title: entry.role == .student ? "Student Details" : "Supervisor Details") {
             if entry.role == .supervisor || entry.role == .student {
@@ -355,7 +372,7 @@ private struct AcademicDirectoryDetailView: View {
             WorkspaceSection(title: entry.displayName) {
                 UfuqCard {
                     if entry.role == .student {
-                        detailRow("Student ID", entry.id, symbol: "person.text.rectangle", tint: .indigo)
+                        detailRow("Student ID", entry.universityStudentNumber ?? "Not recorded", symbol: "person.text.rectangle", tint: .indigo)
                         Divider()
                     }
                     detailRow("University email", entry.email, symbol: "envelope", tint: .teal)
@@ -367,6 +384,9 @@ private struct AcademicDirectoryDetailView: View {
                     detailRow("Account status", entry.accountStatus.rawValue.capitalized, symbol: "checkmark.circle", tint: entry.accountStatus == .active ? .green : .orange)
                 }
             }
+
+            CohortAccessCard(uid: entry.id, cohortID: entry.cohortID, role: entry.role,
+                             displayName: entry.displayName, cohortName: cohort?.name ?? "Cohort \(entry.cohortID)")
 
             if entry.role == .student {
                 UfuqCard {
@@ -396,5 +416,65 @@ private struct AcademicDirectoryDetailView: View {
 
     private var initials: String {
         entry.displayName.split(separator: " ").prefix(2).compactMap { $0.first }.map(String.init).joined().uppercased()
+    }
+}
+
+struct CohortAccessCard: View {
+    let uid: String
+    let cohortID: String
+    let role: UserRole
+    let displayName: String
+    let cohortName: String
+    @State private var membershipActive: Bool?
+    @State private var confirmRevocation = false
+    @State private var accessError: String?
+    @State private var revoking = false
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if let membershipActive {
+                if membershipActive {
+                    Button(role: .destructive) {
+                        confirmRevocation = true
+                    } label: {
+                        Label(revoking ? "Revoking…" : "Revoke cohort access", systemImage: "exclamationmark.triangle.fill")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(Color(red: 0.77, green: 0.12, blue: 0.18), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .contentShape(Rectangle())
+                    }
+                        .buttonStyle(.plain)
+                        .disabled(revoking)
+                        .alert("Are you sure?", isPresented: $confirmRevocation) {
+                            Button("Cancel", role: .cancel) {}
+                            Button("Revoke access", role: .destructive) {
+                                revoking = true
+                                Task {
+                                    defer { revoking = false }
+                                    do {
+                                        try await FirebaseAcademicAccessService().revokeMembership(uid: uid, cohortID: cohortID, role: role)
+                                        self.membershipActive = false
+                                        CoordinatorRefreshCenter.shared.notifyDataDidChange()
+                                        accessError = nil
+                                    } catch { accessError = "Could not revoke access. Please try again." }
+                                }
+                            }
+                        } message: {
+                            Text("\(displayName) will lose access to \(cohortName) and its projects immediately. Their account and assignment history will be kept.")
+                        }
+                } else {
+                    Text("Cohort access inactive")
+                }
+            } else if accessError == nil { ProgressView() }
+            if let accessError { Text(accessError).foregroundStyle(.secondary) }
+        }
+        .task(id: "\(uid)_\(cohortID)") {
+            membershipActive = nil
+            accessError = nil
+            do { membershipActive = try await FirebaseAcademicAccessService().hasActiveMembership(uid: uid, cohortID: cohortID, role: role) }
+            catch { accessError = "Could not verify cohort access." }
+        }
     }
 }

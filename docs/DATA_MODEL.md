@@ -103,7 +103,7 @@ The registry is manually maintained and must stay synchronized with Auth. Firest
 
 `createCohort` and `updateCohort` use rules-validated Firestore transactions. Creation checks the coordinator's authorized programme scope and atomically creates the cohort, an immutable request record, a unique name reservation and the addition to only that coordinator's `cohortIDs`. The reservation key is `programmeID|trimmed academicYear|lowercased trimmed cohortName`; rules permit creation but never overwrite an existing reservation, so concurrent duplicate creates cannot both succeed. Updates require existing cohort scope and atomically move the reservation when the name or year changes. The programme relationship cannot be reassigned. Inactive cohorts remain visible to coordinators but are excluded from onboarding.
 
-Supervisor project assignment changes are also rules-validated transactions. A coordinator may add only an active supervisor with active participation in the project's cohort, or explicitly remove an existing assignment. Deactivating participation does not remove a supervisor from project records; existing project access remains until the assignment itself is removed.
+Supervisor project assignment changes are also rules-validated transactions. A coordinator may add only an active supervisor with active participation in the project's cohort, or explicitly remove an existing assignment. Deactivating participation does not remove a supervisor from project records; project reads require both an assignment and active participation. Revoking enrolment or participation blocks cohort and project reads immediately without changing the account or deleting project history.
 
 ## Cloudinary and documents
 

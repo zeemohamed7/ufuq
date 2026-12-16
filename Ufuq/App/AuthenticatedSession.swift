@@ -97,6 +97,7 @@ final class AuthenticatedSession {
     func restore() async {
         guard !busy else { return }
         busy = true
+        errorMessage = nil
         defer { busy = false }
         do { if let access = try await service.restoreAccess() { apply(access) } }
         catch { errorMessage = error.localizedDescription }

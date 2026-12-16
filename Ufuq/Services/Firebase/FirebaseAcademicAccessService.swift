@@ -33,7 +33,7 @@ final class FirebaseAcademicAccessService {
             case .notAuthorized:
                 "Your coordinator access to this cohort or programme has changed."
             case .notRegistered:
-                "This email is not eligible for this cohort. Ask a developer to review the academic account registry."
+                "No matching university account was found."
             case .registryDisabled:
                 "This registry entry is disabled. Ask a developer to review the account."
             case let .roleNotPermitted(role):
@@ -125,20 +125,50 @@ final class FirebaseAcademicAccessService {
         }
     }
 
+    private func membership(uid: String, cohortID: String, role: UserRole) throws -> FirebaseFirestore.DocumentReference {
+        guard validDocumentID(uid), validDocumentID(cohortID),
+              role == .student || role == .supervisor else { throw ServiceError.invalidResponse }
+        return Firestore.firestore().collection(role == .student ? "studentEnrollments" : "supervisorParticipations")
+            .document("\(uid)_\(cohortID)")
+    }
+
+    func hasActiveMembership(uid: String, cohortID: String, role: UserRole) async throws -> Bool {
+        _ = try authenticatedCoordinatorID()
+        let record = try await membership(uid: uid, cohortID: cohortID, role: role).getDocument(source: .server)
+        guard record.get(role == .student ? "studentID" : "supervisorID") as? String == uid,
+              record.get("cohortID") as? String == cohortID,
+              let status = record.get("status") as? String else { throw ServiceError.invalidResponse }
+        return status == "active"
+    }
+
+    func revokeMembership(uid: String, cohortID: String, role: UserRole) async throws {
+        let actor = try authenticatedCoordinatorID()
+        try await membership(uid: uid, cohortID: cohortID, role: role).updateData([
+            "status": "inactive", "updatedBy": actor, "updatedAt": FieldValue.serverTimestamp()
+        ])
+    }
+
     func activeAcademicSupervisors(cohortID: String) async throws -> [AcademicDirectoryEntry] {
         let entries = try await academicDirectory(cohortID: cohortID, role: .supervisor)
+        let activeIDs = try await activeMemberIDs(cohortID: cohortID, role: .supervisor)
+        return entries.filter { $0.accountStatus == .active && activeIDs.contains($0.id) }
+    }
+
+    func activeMemberIDs(cohortID: String, role: UserRole) async throws -> Set<String> {
+        guard validDocumentID(cohortID), role == .student || role == .supervisor else { throw ServiceError.invalidResponse }
+        _ = try authenticatedCoordinatorID()
+        let student = role == .student
         let participations = try await Firestore.firestore()
-            .collection("supervisorParticipations")
+            .collection(student ? "studentEnrollments" : "supervisorParticipations")
             .whereField("cohortID", isEqualTo: cohortID)
             .getDocuments(source: .server)
-        let activeIDs = Set(participations.documents.compactMap { document -> String? in
+        return Set(participations.documents.compactMap { document -> String? in
             guard document.data()["status"] as? String == "active",
                   document.data()["cohortID"] as? String == cohortID,
-                  let id = document.data()["supervisorID"] as? String,
+                  let id = document.data()[student ? "studentID" : "supervisorID"] as? String,
                   document.documentID == "\(id)_\(cohortID)" else { return nil }
             return id
         })
-        return entries.filter { $0.accountStatus == .active && activeIDs.contains($0.id) }
     }
 
     func createCohort(programmeID: String, name: String, academicYear: String,
@@ -384,10 +414,47 @@ final class FirebaseAcademicAccessService {
         }
     }
 
+    private struct Candidate {
+        let lookup: AcademicAccountLookupEntry
+        let university: Bool
+    }
+
+    private func candidate(email: String, role: UserRole, cohortID: String) async throws -> Candidate {
+        guard validDocumentID(cohortID), !email.contains("/") else { throw ServiceError.invalidResponse }
+        let db = Firestore.firestore()
+        var snapshot = try await db.collection("universityAccounts").document(email).getDocument(source: .server)
+        let university = snapshot.exists
+        if !university {
+            snapshot = try await db.collection("academicAccountLookup").document(cohortID)
+                .collection("emails").document(email).getDocument(source: .server)
+        }
+        guard let data = snapshot.data() else { throw ServiceError.notRegistered }
+        guard data["normalizedEmail"] as? String == email,
+              university || data["cohortID"] as? String == cohortID,
+              let uid = data["id"] as? String, validDocumentID(uid),
+              let key = data["permittedRole"] as? String, let permitted = UserRole(rawValue: key)
+        else { throw ServiceError.invalidResponse }
+        guard data["isEnabled"] as? Bool == true else { throw ServiceError.registryDisabled }
+        guard permitted == role else { throw ServiceError.roleNotPermitted(permitted) }
+        return Candidate(lookup: AcademicAccountLookupEntry(id: uid, cohortID: cohortID,
+            normalizedEmail: email, permittedRole: permitted, isEnabled: true), university: university)
+    }
+
+    func reviewEmails(_ emails: [String], role: UserRole, cohortID: String) async throws -> [String: String] {
+        _ = try authenticatedCoordinatorID()
+        var issues = [String: String]()
+        for email in emails {
+            try Task.checkCancellation()
+            do { _ = try await candidate(email: email, role: role, cohortID: cohortID) }
+            catch let error as ServiceError { issues[email] = error.localizedDescription }
+            catch { issues[email] = "Could not verify this address. Try again." }
+        }
+        return issues
+    }
+
     func grantAccess(role: UserRole, cohortID: String, emails: [String]) async throws -> [Result] {
         guard role == .student || role == .supervisor else { throw ServiceError.invalidRole }
         let coordinatorID = try authenticatedCoordinatorID()
-        let db = Firestore.firestore()
         var seen = Set<String>()
         var results = [Result]()
 
@@ -402,23 +469,11 @@ final class FirebaseAcademicAccessService {
             }
 
             do {
-                let lookupSnapshot = try await db.collection("academicAccountLookup")
-                    .document(cohortID).collection("emails").document(email)
-                    .getDocument(source: .server)
-                guard lookupSnapshot.exists else { throw ServiceError.notRegistered }
-                let lookup = try lookupSnapshot.data(as: AcademicAccountLookupEntry.self)
-                guard lookup.normalizedEmail == email,
-                      lookup.cohortID == cohortID,
-                      lookup.id.range(of: #"^[A-Za-z0-9_-]{1,128}$"#,
-                                      options: .regularExpression) != nil else {
-                    throw ServiceError.invalidResponse
-                }
-                guard lookup.isEnabled else { throw ServiceError.registryDisabled }
-                guard lookup.permittedRole == role else { throw ServiceError.roleNotPermitted(lookup.permittedRole) }
-
+                let match = try await candidate(email: email, role: role, cohortID: cohortID)
                 let status = try await grantAccessToOne(
                     coordinatorID: coordinatorID,
-                    lookup: lookup,
+                    lookup: match.lookup,
+                    university: match.university,
                     role: role,
                     cohortID: cohortID
                 )
@@ -442,6 +497,7 @@ final class FirebaseAcademicAccessService {
     private func grantAccessToOne(
         coordinatorID: String,
         lookup: AcademicAccountLookupEntry,
+        university: Bool,
         role: UserRole,
         cohortID: String
     ) async throws -> String {
@@ -454,8 +510,9 @@ final class FirebaseAcademicAccessService {
         let cohortRef = db.collection("cohorts").document(cohortID)
         let accessRef = db.collection("coordinatorAccess").document(coordinatorID)
         let actorRef = db.collection("users").document(coordinatorID)
-        let lookupRef = db.collection("academicAccountLookup")
-            .document(cohortID).collection("emails").document(lookup.normalizedEmail)
+        let lookupRef = university
+            ? db.collection("universityAccounts").document(lookup.normalizedEmail)
+            : db.collection("academicAccountLookup").document(cohortID).collection("emails").document(lookup.normalizedEmail)
         let accountRef = db.collection("users").document(uid)
         let accountManagementRef = db.collection("academicAccountManagement")
             .document(cohortID).collection("accounts").document(uid)
@@ -490,6 +547,19 @@ final class FirebaseAcademicAccessService {
             }
         }
 
+        // Only an absent user is readable here. A denied probe never authorizes a write.
+        let needsUser: Bool
+        if university {
+            do {
+                let probe = try await accountRef.getDocument(source: .server)
+                needsUser = !probe.exists
+            } catch let error as NSError where Self.isPermissionDenied(error) {
+                needsUser = false
+            }
+        } else {
+            needsUser = false
+        }
+
         let shouldCreateStudentProfile: Bool
         if role == .student {
             do {
@@ -520,11 +590,21 @@ final class FirebaseAcademicAccessService {
                 let access = accessSnapshot.data() ?? [:]
                 let lookupData = lookupSnapshot.data() ?? [:]
                 let cohort = cohortSnapshot.data() ?? [:]
-                let roles = accountSnapshot.data()?["roles"] as? [String] ?? []
-                let account = accountSnapshot.data() ?? [:]
+                let account: [String: Any]
+                if let stored = accountSnapshot.data() {
+                    account = stored
+                } else if university {
+                    // The grant rules compare this projection to the actual post-transaction account.
+                    account = [
+                        "id": uid, "cohortID": cohortID, "email": lookup.normalizedEmail,
+                        "displayName": needsUser ? lookup.normalizedEmail : (lookupData["displayName"] as? String ?? lookup.normalizedEmail),
+                        "isProvisioned": !needsUser, "accountStatus": needsUser ? "unprovisioned" : "active",
+                        "roles": needsUser ? [String]() : [role.rawValue]
+                    ]
+                } else { throw Self.failure(.accountConflict) }
+                let roles = account["roles"] as? [String] ?? []
                 let directory = directorySnapshot.data() ?? [:]
-                guard accountSnapshot.exists,
-                      account["id"] as? String == uid,
+                guard account["id"] as? String == uid,
                       account["cohortID"] as? String == cohortID,
                       Self.normalizeEmail(account["email"] as? String ?? "") == lookup.normalizedEmail,
                       let isProvisioned = account["isProvisioned"] as? Bool,
@@ -558,7 +638,7 @@ final class FirebaseAcademicAccessService {
                 guard lookupSnapshot.exists,
                 lookupData["id"] as? String == uid,
                 lookupData["normalizedEmail"] as? String == lookup.normalizedEmail,
-                lookupData["cohortID"] as? String == cohortID,
+                university || lookupData["cohortID"] as? String == cohortID,
                 lookupData["permittedRole"] as? String == role.rawValue,
                 lookupData["isEnabled"] as? Bool == true else {
                     throw Self.failure(.notRegistered)
@@ -621,7 +701,14 @@ final class FirebaseAcademicAccessService {
                         "updatedAt": now
                     ], forDocument: accountRef)
                 }
-                if !isProvisioned || updatedRoles != roles {
+                if !accountSnapshot.exists {
+                    transaction.setData([
+                        "id": uid, "cohortID": cohortID, "email": lookup.normalizedEmail,
+                        "displayName": account["displayName"] as? String ?? lookup.normalizedEmail,
+                        "isProvisioned": true, "accountStatus": "active",
+                        "roles": isProvisioned ? updatedRoles : [role.rawValue], "updatedAt": now
+                    ], forDocument: accountManagementRef)
+                } else if !isProvisioned || updatedRoles != roles {
                     transaction.updateData([
                         "accountStatus": "active",
                         "isProvisioned": true,

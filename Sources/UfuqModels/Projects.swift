@@ -92,18 +92,26 @@ public struct JourneyStageDefinition: Codable, Sendable {
     public var instructions: String
     public var requiredEvidence: [String]
     public var daysAfterStart: Int
+    public var dueDate: Date?
     public var reviewerRole: UserRole
+
+    public func hasSameSchedule(as other: Self) -> Bool {
+        dueDate == other.dueDate && daysAfterStart == other.daysAfterStart
+    }
+
     public init(
         stage: JourneyStage,
         instructions: String,
         requiredEvidence: [String],
         daysAfterStart: Int,
-        reviewerRole: UserRole
+        reviewerRole: UserRole,
+        dueDate: Date? = nil
     ) {
         self.stage = stage
         self.instructions = instructions
         self.requiredEvidence = requiredEvidence
         self.daysAfterStart = daysAfterStart
+        self.dueDate = dueDate
         self.reviewerRole = reviewerRole
     }
 }
@@ -115,18 +123,32 @@ public struct JourneyTemplate: Codable, Identifiable, Sendable {
     public var version: Int
     public var stages: [JourneyStageDefinition]
     public var publishedAt: Date?
+    public var semesterStartDate: Date?
+
+    public static func latestPublished(in cohortID: String, among templates: [Self]) -> Self? {
+        templates.filter { $0.cohortID == cohortID && $0.publishedAt != nil }
+            .max { $0.version < $1.version }
+    }
+
+    public static func canRestoreDraft(cohortID: String, version: Int, selected: String, published: Self?) -> Bool {
+        cohortID == selected && (published == nil || published?.cohortID == selected)
+            && version == (published?.version ?? 0) + 1
+    }
+
     public init(
         id: String,
         cohortID: String,
         version: Int,
         stages: [JourneyStageDefinition],
-        publishedAt: Date?
+        publishedAt: Date?,
+        semesterStartDate: Date? = nil
     ) {
         self.id = id
         self.cohortID = cohortID
         self.version = version
         self.stages = stages
         self.publishedAt = publishedAt
+        self.semesterStartDate = semesterStartDate
     }
 }
 

@@ -432,7 +432,7 @@ test('authorized coordinator grants student and supervisor academic access atomi
   await assertSucceeds(getDoc(ref(studentDB, `cohorts/${cohortID}`)));
 });
 
-test('supervisor project assignment is cohort-scoped and persists until explicitly removed', async () => {
+test('supervisor project assignment is cohort-scoped and requires continuous participation', async () => {
   const projectID = `assignment-project-${fixture}`;
   const projectRef = ref(coordinatorDB(), `projects/${projectID}`);
   await seed({
@@ -485,22 +485,24 @@ test('supervisor project assignment is cohort-scoped and persists until explicit
   await assertFails(updateAssignment('add', supervisorUID));
   await assertFails(updateAssignment('add', supervisorUID, outsideCoordinatorID));
 
-  await seed({
-    [`supervisorParticipations/${supervisorUID}_${cohortID}`]: {
-      id: `${supervisorUID}_${cohortID}`,
-      supervisorID: supervisorUID,
-      cohortID,
-      status: 'inactive',
-      createdBy: coordinatorID,
-      updatedBy: coordinatorID,
-      createdAt: Timestamp.fromMillis(1700000000000),
-      updatedAt: Timestamp.fromMillis(1700000000000)
-    }
-  });
+  const participation = `supervisorParticipations/${supervisorUID}_${cohortID}`;
+  const revoke = {status:'inactive',updatedBy:coordinatorID,updatedAt:serverTimestamp()};
+  await assertFails(updateDoc(ref(dbFor(outsideCoordinatorID), participation), {...revoke,updatedBy:outsideCoordinatorID}));
+  await assertFails(updateDoc(ref(coordinatorDB(), participation), {...revoke,supervisorID:studentUID}));
   await assertSucceeds(getDoc(ref(dbFor(supervisorUID), `projects/${projectID}`)));
   await assertSucceeds(updateAssignment('remove', supervisorUID));
   assert.deepEqual((await privilegedRead(`projects/${projectID}`)).data().supervisorIDs, []);
   await assertFails(getDoc(ref(dbFor(supervisorUID), `projects/${projectID}`)));
+  await assertSucceeds(updateAssignment('add', supervisorUID));
+  const milestone = 'milestones/assigned-'+fixture;
+  await seed({[milestone]:{projectID, studentID:studentUID}});
+  await assertSucceeds(getDoc(ref(dbFor(supervisorUID),milestone)));
+  await assertSucceeds(updateDoc(ref(coordinatorDB(), participation), revoke));
+  await assertFails(getDoc(ref(dbFor(supervisorUID),milestone)));
+  await assertFails(getDoc(ref(dbFor(supervisorUID), `projects/${projectID}`)));
+  await assertFails(updateDoc(ref(coordinatorDB(), participation), {...revoke,status:'active'}));
+  await assertSucceeds(updateAssignment('remove', supervisorUID));
+  await assertFails(updateAssignment('add', supervisorUID));
 });
 
 test('directory projections stay cohort-scoped, allowlisted and synchronized atomically', async () => {
@@ -1126,4 +1128,42 @@ test('cohort updates preserve immutable programme and creator fields and retry s
     updatedBy: outsideCoordinatorID,
     updatedAt: serverTimestamp()
   }));
+});
+
+test('CLP draft timestamps, cohort publication query and immutable versions', async () => {
+  const db = coordinatorDB();
+  const draft = ref(db, `journeyTemplateDrafts/${cohortID}`);
+  const id = cohortID + '_v1';
+  const data = {id, cohortID, version:1, updatedBy:coordinatorID,
+    semesterStartDate: Timestamp.fromMillis(1700000000000),
+    stages:[{dueDate:Timestamp.fromMillis(1701000000000)}]};
+  await assertSucceeds(setDoc(draft,data));
+  await assertSucceeds(updateDoc(draft,{stages:[{dueDate:Timestamp.fromMillis(1702000000000)}]}));
+  const saved = (await getDoc(draft)).data();
+  assert.equal(saved.stages[0].dueDate.toMillis(),1702000000000);
+  assert.ok(saved.semesterStartDate instanceof Timestamp);
+  await assertFails(getDoc(ref(dbFor(outsideCoordinatorID),draft.path)));
+  const published = ref(db, 'journeyTemplates/'+id);
+  await assertSucceeds(setDoc(published,{...saved,publishedAt:serverTimestamp()}));
+  const versions = client => getDocs(query(collection(client,'journeyTemplates'),
+    where('cohortID','==',cohortID)));
+  assert.equal((await versions(db)).docs[0].id,id);
+  await assertFails(versions(dbFor(outsideCoordinatorID)));
+  await assertFails(versions(dbFor(studentUID)));
+  await assertFails(getDocs(collection(db,'journeyTemplates')));
+  await assertFails(updateDoc(published,{version:2}));
+});
+
+test('student revocation blocks cohort and project access despite stale membership',async()=>{
+  const path = 'projects/revoke-'+fixture;
+  await seed({[path]:{cohortID, studentIDs:[studentUID],supervisorIDs:[],industryPartnerIDs:[]}});
+  const db = dbFor(studentUID);
+  const participation = `studentEnrollments/${studentUID}_${cohortID}`;
+  const revoke = {status:'inactive', updatedBy:coordinatorID, updatedAt:serverTimestamp()};
+  await assertSucceeds(getDoc(ref(db,path)));
+  await assertFails(updateDoc(ref(db,participation),{...revoke,updatedBy:studentUID}));
+  await assertSucceeds(updateDoc(ref(coordinatorDB(),participation),revoke));
+  await assertFails(getDoc(ref(db,path)));
+  await assertFails(getDoc(ref(db, "journeyTemplates/"+cohortID+"_v1")));
+  await assertFails(getDoc(ref(db,'cohorts/'+cohortID)));
 });

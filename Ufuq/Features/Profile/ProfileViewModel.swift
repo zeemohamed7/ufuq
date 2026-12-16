@@ -53,7 +53,7 @@ final class ProfileViewModel {
         return "\(profile.studentNumber) · \(profile.programme)"
     }
     
-    // MARK: - Editing (for the Edit profile & CV screen)
+    // MARK: - E1diting (for the Edit profile & CV screen)
 
     static let introductionLimit = 300
 

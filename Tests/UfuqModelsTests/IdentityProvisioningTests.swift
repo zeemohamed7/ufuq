@@ -3,6 +3,16 @@ import XCTest
 @testable import UfuqModels
 
 final class IdentityProvisioningTests: XCTestCase {
+    func testDirectoryNeverUsesFirebaseUIDAsStudentNumber() throws {
+        let json = Data(#"{"id":"firebase-id","cohortID":"cohort","role":"student","email":"student@example.test","displayName":"Student","accountStatus":"active","programmeID":"p","updatedAt":0}"#.utf8)
+        var entry = try JSONDecoder().decode(AcademicDirectoryEntry.self, from: json)
+        XCTAssertNil(entry.universityStudentNumber)
+        entry.studentNumber = " firebase-id "
+        XCTAssertNil(entry.universityStudentNumber)
+        entry.studentNumber = " 001234 "
+        XCTAssertEqual(entry.universityStudentNumber, "001234")
+    }
+
     func testMissingDisplayNameFallsBackToEmailWithoutChangingSavedName() throws {
         let missingName = Data(#"{"id":"student-1","email":"student@example.test","roles":["student"],"status":"active","createdAt":0,"updatedAt":0}"#.utf8)
         let account = try JSONDecoder().decode(UserAccount.self, from: missingName)

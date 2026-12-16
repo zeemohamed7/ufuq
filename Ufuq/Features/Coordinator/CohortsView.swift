@@ -216,7 +216,11 @@ struct CohortsView: View {
                 }
             }
             .pickerStyle(.menu)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).stroke(UfuqTheme.border, lineWidth: 1) }
 
             Picker("Cohort", selection: $selectedCohortID) {
                 Text("All assigned cohorts").tag(String?.none)
@@ -225,7 +229,11 @@ struct CohortsView: View {
                 }
             }
             .pickerStyle(.menu)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).stroke(UfuqTheme.border, lineWidth: 1) }
         }
         .onChange(of: selectedProgrammeID) { _, _ in
             selectedCohortID = nil
@@ -274,8 +282,7 @@ struct CohortsView: View {
         let countLabel = snapshot.studentsCount == 1
             ? "1 student"
             : "\(snapshot.studentsCount) students"
-        let dateLabel = snapshot.retrievedAt.formatted(.dateTime.day().month(.abbreviated))
-        return "\(snapshot.programmeTitle) · \(countLabel) · \(dateLabel) snapshot"
+        return "\(snapshot.programmeTitle) · \(countLabel)"
     }
 
     // MARK: - Search

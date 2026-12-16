@@ -23,16 +23,34 @@ final class FirebaseProjectService {
 
     func projects(uid: String, role: UserRole) async throws -> [Project] {
         guard FirebaseBootstrap.status == .ready else { throw FirebaseAccountService.ServiceError.notConfigured }
-        let field: String
+        let db = Firestore.firestore()
+        let base = db.collection("projects")
+        var queries: [Query] = []
         switch role {
-        case .student: field = "studentIDs"
-        case .supervisor: field = "supervisorIDs"
-        case .industryPartner: field = "industryPartnerIDs"
-        case .coordinator: field = "coordinatorIDs"
+        case .student, .supervisor:
+            let student = role == .student
+            let member = student ? "studentID" : "supervisorID"
+            let records = try await db.collection(student ? "studentEnrollments" : "supervisorParticipations")
+                .whereField(member, isEqualTo: uid).getDocuments(source: .server)
+            for record in records.documents {
+                guard record.get("status") as? String == "active",
+                      let cohort = record.get("cohortID") as? String,
+                      record.documentID == "\(uid)_\(cohort)" else { continue }
+                queries.append(base.whereField(member + "s", arrayContains: uid)
+                    .whereField("cohortID", isEqualTo: cohort))
+            }
+        case .industryPartner:
+            queries = [base.whereField("industryPartnerIDs", arrayContains: uid)]
+        case .coordinator:
+            let scope = try await db.collection("coordinatorAccess").document(uid).getDocument(source: .server)
+            queries = (scope.get("cohortIDs") as? [String] ?? []).map { base.whereField("cohortID", isEqualTo: $0) }
         }
-        let result = try await Firestore.firestore().collection("projects")
-            .whereField(field, arrayContains: uid).getDocuments(source: .server)
-        return try result.documents.map { document in
+        var documents: [QueryDocumentSnapshot] = []
+        for query in queries {
+            let result = try await query.getDocuments(source: .server)
+            documents.append(contentsOf: result.documents)
+        }
+        return try documents.map { document in
             let project = try document.data(as: Project.self)
             guard project.id == document.documentID else { throw ReadError.invalidRecord }
             return project
@@ -83,7 +101,7 @@ final class FirebaseProjectService {
             throw ReadError.invalidRecord
         }
         let cohortRef = db.collection("cohorts").document(cohortID)
-        let accountRef = db.collection("users").document(supervisorID)
+        let accountRef = db.collection("academicDirectory").document(cohortID).collection("accounts").document(supervisorID)
         let participationRef = db.collection("supervisorParticipations")
             .document("\(supervisorID)_\(cohortID)")
         let operationID = UUID().uuidString
@@ -109,8 +127,8 @@ final class FirebaseProjectService {
                     let cohortSnapshot = try transaction.getDocument(cohortRef)
                     let participationSnapshot = try transaction.getDocument(participationRef)
                     guard accountSnapshot.data()?["id"] as? String == supervisorID,
-                          accountSnapshot.data()?["status"] as? String == "active",
-                          (accountSnapshot.data()?["roles"] as? [String])?.contains("supervisor") == true,
+                          accountSnapshot.data()?["accountStatus"] as? String == "active",
+                          accountSnapshot.data()?["role"] as? String == "supervisor",
                           cohortSnapshot.data()?["isActive"] as? Bool == true,
                           participationSnapshot.data()?["supervisorID"] as? String == supervisorID,
                           participationSnapshot.data()?["cohortID"] as? String == cohortID,

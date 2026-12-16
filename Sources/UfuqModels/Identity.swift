@@ -210,6 +210,14 @@ public struct AcademicAccountLookupEntry: Codable, Identifiable, Sendable {
 }
 
 public struct AcademicDirectoryEntry: Codable, Identifiable, Sendable {
+    public var studentNumber: String?
+
+    public var universityStudentNumber: String? {
+        guard role == .student, let value = studentNumber?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty, value != id else { return nil }
+        return value
+    }
+
     public var id: String
     public var cohortID: String
     public var role: UserRole
