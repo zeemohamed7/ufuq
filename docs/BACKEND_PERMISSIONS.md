@@ -8,16 +8,16 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 
 | Collection | Reads | Client writes |
 | --- | --- | --- |
-| users | Own account; application-linked industry partner get only; coordinator cannot read candidate account documents | Owner displayName with directory sync; scoped academic role grant or approved IP account creation only |
-| studentProfiles | Owner; application-linked industry partner get only; coordinator may verify a missing profile for an eligible account | Owner student create/edit; atomic coordinator creation only when profile is missing |
+| users | Own account; application-linked industry partner get only; coordinator may verify a missing account during onboarding but cannot read existing candidate documents | Owner displayName with directory sync; scoped academic role grant or approved IP account creation only |
+| studentProfiles | Owner; application-linked industry partner get only; coordinator may verify a missing profile during onboarding | Owner student create/edit; atomic coordinator creation only when profile is missing |
 | publisherApplicantAccess/{partnerID}/students | Active owning partner get only | Partner writes an application reference validated against its current ownership, student, status and consent |
 | industryPartnerRegistrations | Applicant get own; active coordinator get/list | Auth owner create pending request, correct pending contact/company details, and record one-time verified-email proof; atomic coordinator review only |
 | industryPartnerProfiles | Own active partner or coordinator get | Matching atomic coordinator onboarding create only |
 | industryPartnerRegistrationReviews | Coordinator get | Matching atomic coordinator onboarding create only |
 | coordinatorAccess | Own coordinator grant | Atomic cohort creation may append only the newly created cohort ID |
-| academicAccountRegistry | None; client reads denied | None; developer-managed only |
-| academicAccountLookup | Coordinator direct get for an active authorized cohort | None; developer-managed only |
-| academicAccountManagement | Coordinator direct get for a registry-eligible account in the same active, authorized cohort; no list | Trusted-admin seed; atomic onboarding role/status sync and owner displayName sync only |
+| universityAccounts | Coordinator direct get by exact normalized email when coordinator access exists; no list | None; trusted university registry administration only |
+| academicAccountRegistry, academicAccountLookup | None; legacy migration sources are denied to clients | None |
+| academicAccountManagement | Coordinator direct get only in an assigned active cohort; no list | Atomic onboarding create/update and owner displayName sync only |
 | academicDirectory | Scoped cohort coordinator; owning academic account | Atomic grant create; owner display-name sync only |
 | academicDirectorySync | Owner get only | Atomic academic grant create/update only |
 | academicAccessGrantOperations | Coordinator with access to the recorded cohort | Immutable create only with the matching atomic academic access transaction |

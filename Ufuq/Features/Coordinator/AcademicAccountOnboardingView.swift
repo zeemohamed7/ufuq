@@ -43,6 +43,7 @@ struct AcademicAccountOnboardingView: View {
     @State private var catalogue: AcademicAccessCatalogue?
     @State private var catalogueError: String?
     @State private var operationError: String?
+    @State private var validationIssues = [String: String]()
     @State private var emailText = ""
     @State private var selectedProgrammeID: String?
     @State private var selectedCohortID: String?
@@ -52,6 +53,7 @@ struct AcademicAccountOnboardingView: View {
     @State private var pendingRetry = false
     @State private var isLoadingCatalogue = true
     @State private var isProvisioning = false
+    @State private var isValidating = false
     @State private var isReviewing = false
     @State private var showingConfirmation = false
 
@@ -71,13 +73,8 @@ struct AcademicAccountOnboardingView: View {
 
     private var availableCohorts: [Cohort] {
         let cohorts = catalogue?.cohorts ?? []
-        let filtered: [Cohort]
-        if role == .student {
-            guard let selectedProgrammeID else { return [] }
-            filtered = cohorts.filter { $0.programmeID == selectedProgrammeID }
-        } else {
-            filtered = cohorts
-        }
+        guard let selectedProgrammeID else { return [] }
+        let filtered = cohorts.filter { $0.programmeID == selectedProgrammeID }
         return filtered.sorted {
             if $0.name == $1.name {
                 return $0.academicYear < $1.academicYear
@@ -95,8 +92,12 @@ struct AcademicAccountOnboardingView: View {
         results.filter { $0.status == "failed" }
     }
 
+    private var eligibleEmails: [String] {
+        emailReview.emails.filter { validationIssues[$0] == nil }
+    }
+
     private var canReview: Bool {
-        authentication.role == .coordinator && !isLoadingCatalogue && !isProvisioning &&
+        authentication.role == .coordinator && !isLoadingCatalogue && !isProvisioning && !isValidating &&
             selectedCohort != nil && !emailReview.emails.isEmpty &&
             emailReview.emails.count <= maximumBatchSize
     }
@@ -125,18 +126,25 @@ struct AcademicAccountOnboardingView: View {
         .scrollDismissesKeyboard(.interactively)
         .tint(UfuqTheme.action)
         .task { await loadCatalogue() }
-        .onChange(of: emailText) { _, _ in clearResults() }
-        .onChange(of: selectedProgrammeID) { _, _ in
-            selectedCohortID = nil
+        .onChange(of: emailText) { _, _ in
+            isReviewing = false
             clearResults()
         }
-        .onChange(of: selectedCohortID) { _, _ in clearResults() }
+        .onChange(of: selectedProgrammeID) { _, _ in
+            selectedCohortID = nil
+            isReviewing = false
+            clearResults()
+        }
+        .onChange(of: selectedCohortID) { _, _ in
+            isReviewing = false
+            clearResults()
+        }
         .alert("Confirm access", isPresented: $showingConfirmation) {
             Button("Cancel", role: .cancel) {
                 pendingEmails = []
                 pendingCohortID = nil
             }
-            Button(pendingRetry ? "Retry failed" : "Grant access") {
+            Button(pendingRetry ? "Retry failed" : "Onboard accounts") {
                 Task { await provisionPendingEmails() }
             }
         } message: {
@@ -157,49 +165,36 @@ struct AcademicAccountOnboardingView: View {
                     .buttonStyle(WorkspaceActionStyle())
                     .disabled(isProvisioning)
             }
-        } else if role == .student {
-            if programmes.isEmpty {
-                Label("No programmes are assigned to your coordinator access.",
-                      systemImage: "exclamationmark.circle")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            } else {
-                pickerField(title: "Programme", selection: $selectedProgrammeID) {
-                    Text("Select a programme").tag(String?.none)
-                    ForEach(programmes) { programme in
-                        Text(programme.name).tag(Optional(programme.id))
-                    }
-                }
-                pickerField(title: "Cohort", selection: $selectedCohortID) {
-                    Text("Select a cohort").tag(String?.none)
-                    ForEach(availableCohorts) { cohort in
-                        Text("\(cohort.name) · \(cohort.academicYear)")
-                            .tag(Optional(cohort.id))
-                    }
-                }
-                .disabled(selectedProgrammeID == nil || availableCohorts.isEmpty)
-                if selectedProgrammeID != nil && availableCohorts.isEmpty {
-                    Label("No active cohorts are assigned for this programme.",
-                          systemImage: "info.circle")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-        } else if availableCohorts.isEmpty {
-            Label("No active cohorts are assigned to your coordinator access.",
+        } else if programmes.isEmpty {
+            Label("No active programmes are assigned to your coordinator access.",
                   systemImage: "exclamationmark.circle")
                 .font(.subheadline).foregroundStyle(.secondary)
         } else {
+            pickerField(title: "Programme", selection: $selectedProgrammeID) {
+                Text("Select a programme").tag(String?.none)
+                ForEach(programmes) { programme in
+                    Text(programme.name).tag(Optional(programme.id))
+                }
+            }
             pickerField(title: "Cohort", selection: $selectedCohortID) {
                 Text("Select a cohort").tag(String?.none)
                 ForEach(availableCohorts) { cohort in
-                    Text(cohortTitle(cohort)).tag(Optional(cohort.id))
+                    Text("\(cohort.name) · \(cohort.academicYear)")
+                        .tag(Optional(cohort.id))
                 }
+            }
+            .disabled(selectedProgrammeID == nil || availableCohorts.isEmpty)
+            if selectedProgrammeID != nil && availableCohorts.isEmpty {
+                Label("No active cohorts are assigned for this programme.",
+                      systemImage: "info.circle")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
         }
     }
 
     private var emailEntrySection: some View {
         WorkspaceSection(title: "Email Addresses") {
-            Text("Paste registry-listed university emails separated by new lines, commas or semicolons.")
+            Text("Paste university emails separated by new lines, commas or semicolons. Ufuq will check each address against the university registry.")
                 .font(.subheadline).foregroundStyle(.secondary)
             TextField("Email addresses", text: $emailText, axis: .vertical)
                 .lineLimit(5...9)
@@ -238,7 +233,7 @@ struct AcademicAccountOnboardingView: View {
     }
 
     private var reviewSection: some View {
-        WorkspaceSection(title: "Review \(emailReview.emails.count) \(role.accountNamePlural.capitalized)") {
+        WorkspaceSection(title: "Review \(eligibleEmails.count) eligible \(role.accountNamePlural)") {
             if let selectedCohort {
                 Label(cohortTitle(selectedCohort), systemImage: "person.3")
                     .font(.subheadline.weight(.semibold))
@@ -247,10 +242,20 @@ struct AcademicAccountOnboardingView: View {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(emailReview.emails, id: \.self) { email in
                     HStack(spacing: UfuqTheme.contentSpacing) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(UfuqTheme.action)
+                        Image(systemName: validationIssues[email] == nil
+                              ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                            .foregroundStyle(validationIssues[email] == nil
+                                             ? UfuqTheme.action : UfuqTheme.destructive)
                             .accessibilityHidden(true)
-                        Text(email).font(.subheadline).textSelection(.enabled)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(email).font(.subheadline).textSelection(.enabled)
+                            if let issue = validationIssues[email] {
+                                Text(issue).font(.footnote).foregroundStyle(UfuqTheme.destructive)
+                            } else {
+                                Text("Verified in the university registry")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
             }
@@ -277,12 +282,12 @@ struct AcademicAccountOnboardingView: View {
         VStack(spacing: 4) {
             if isReviewing {
                 if results.isEmpty {
-                    Button(isProvisioning ? "Granting access…" : "Confirm & grant access to \(emailReview.emails.count)") {
-                        requestProvisioning(emailReview.emails, retry: false)
+                    Button(isProvisioning ? "Onboarding…" : "Confirm & onboard \(eligibleEmails.count)") {
+                        requestProvisioning(eligibleEmails, retry: false)
                     }
                     .buttonStyle(UfuqPrimaryButtonStyle())
                     .disabled(isProvisioning || selectedCohort == nil ||
-                              emailReview.emails.isEmpty || emailReview.emails.count > maximumBatchSize)
+                              eligibleEmails.isEmpty || emailReview.emails.count > maximumBatchSize)
                     Button("Edit emails or cohort") { returnToEditing() }
                         .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                         .disabled(isProvisioning)
@@ -303,9 +308,8 @@ struct AcademicAccountOnboardingView: View {
                         .disabled(isProvisioning)
                 }
             } else {
-                Button("Review \(emailReview.emails.count) addresses →") {
-                    emailFieldFocused = false
-                    isReviewing = true
+                Button(isValidating ? "Checking university registry…" : "Review \(emailReview.emails.count) addresses →") {
+                    Task { await reviewAddresses() }
                 }
                 .buttonStyle(UfuqPrimaryButtonStyle())
                 .disabled(!canReview)
@@ -321,7 +325,7 @@ struct AcademicAccountOnboardingView: View {
         if pendingRetry {
             return "Retry access for \(pendingEmails.count) failed \(role.accountNamePlural) in \(cohortName)."
         }
-        return "Grant Ufuq access to \(pendingEmails.count) \(role.accountNamePlural) in \(cohortName). Invalid and duplicate entries will be skipped."
+        return "Create or activate Ufuq access for \(pendingEmails.count) \(role.accountNamePlural) in \(cohortName). Addresses that did not match the university registry will be skipped."
     }
 
     private func pickerField<SelectionValue: Hashable, Content: View>(
@@ -464,7 +468,27 @@ struct AcademicAccountOnboardingView: View {
 
     private func clearResults() {
         results = []
+        validationIssues = [:]
         operationError = nil
+    }
+
+    @MainActor
+    private func reviewAddresses() async {
+        guard canReview, let selectedCohort else { return }
+        emailFieldFocused = false
+        isValidating = true
+        operationError = nil
+        defer { isValidating = false }
+        do {
+            validationIssues = try await FirebaseAcademicAccessService().reviewEmails(
+                emailReview.emails,
+                role: role.serviceRole,
+                cohortID: selectedCohort.id
+            )
+            isReviewing = true
+        } catch {
+            operationError = error.localizedDescription
+        }
     }
 
     private func returnToEditing() {

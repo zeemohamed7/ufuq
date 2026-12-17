@@ -30,6 +30,16 @@ final class IdentityProvisioningTests: XCTestCase {
         XCTAssertEqual(profile.cohortID, "cohort-1")
     }
 
+    func testUniversityRegistryEntryUsesEmailKeyedRecordWithoutCohortEligibility() throws {
+        let data = Data(#"{"id":"firebase-uid","normalizedEmail":"student@example.test","permittedRole":"student","isEnabled":true,"displayName":"Student"}"#.utf8)
+        let entry = try JSONDecoder().decode(UniversityAccountRegistryEntry.self, from: data)
+        XCTAssertEqual(entry.id, "firebase-uid")
+        XCTAssertEqual(entry.normalizedEmail, "student@example.test")
+        XCTAssertEqual(entry.permittedRole, .student)
+        XCTAssertTrue(entry.isEnabled)
+        XCTAssertEqual(entry.displayName, "Student")
+    }
+
     func testProvisioningModelsOmitUncollectedIdentityFields() throws {
         let account = UserAccount(id: "student-1", email: "student@example.test",
                                   roles: [.student], status: .active, avatar: nil,
