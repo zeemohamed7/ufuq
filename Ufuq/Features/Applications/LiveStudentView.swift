@@ -95,9 +95,9 @@ struct LiveApplicationForm: View {
         ScrollViewReader { scroll in
             // WorkspacePage supplies the prototype background, content inset and readable width.
             // Explicit groups avoid Form's automatic row separators and vertical padding.
-            WorkspacePage(title: reviewing && editable ? "Review Application" : "Apply") {
-                opportunitySummary.id("application-top")
+            WorkspacePage(title: editable ? (reviewing ? "Review Application" : "Apply") : "Application") {
                 if editable {
+                    opportunitySummary.id("application-top")
                     applicantSummary
                     if reviewing {
                         reviewDetails
@@ -118,21 +118,7 @@ struct LiveApplicationForm: View {
                     }
                     actions
                 } else if let application = original {
-                    UfuqCard {
-                        Text(application.status.applicationTitle).font(.headline)
-                        Text(application.motivation)
-                        if !application.relevantExperience.isEmpty { Text(application.relevantExperience) }
-                        if let snapshot = application.snapshot {
-                            Text(snapshot.displayName)
-                            Text(snapshot.programme)
-                            Text(snapshot.cv?.fileName ?? "No CV shared")
-                            if let cv = snapshot.cv {
-                                // Submitted applications retain the exact CV version shared at submission.
-                                Button("Preview CV") { cvPreview = CVPreviewSource(document: cv) }.frame(minHeight: 44)
-                            }
-                        }
-                        if let date = application.submittedAt { Text("Submitted \(date.formatted())") }
-                    }
+                    submittedDetails(application)
                 }
                 if saving { ProgressView("Saving draft…").accessibilityLabel("Saving application draft") }
                 if submitting { ProgressView("Submitting application…") }
@@ -176,6 +162,63 @@ struct LiveApplicationForm: View {
             }
             Button("OK", role: .cancel) { }
         } message: { Text(message ?? "") }
+    }
+
+    @ViewBuilder
+    private func submittedDetails(_ application: Application) -> some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text(opportunity.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text("\(opportunity.arrangement.rawValue.capitalized) · \(opportunity.location)")
+                .font(.subheadline).foregroundStyle(.secondary)
+            HStack(spacing: UfuqTheme.compactSpacing) {
+                Circle().fill(application.status.indicatorColor)
+                    .frame(width: 8, height: 8).accessibilityHidden(true)
+                Text(application.status.applicationTitle).font(.subheadline.weight(.semibold))
+            }
+            if let date = application.submittedAt {
+                Text("Submitted \(date.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        Divider()
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text("Motivation").font(.headline).accessibilityAddTraits(.isHeader)
+            Text(application.motivation.isEmpty ? "No motivation recorded." : application.motivation)
+                .lineSpacing(3)
+        }
+        if !application.relevantExperience.isEmpty {
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                Text("Relevant Experience").font(.headline).accessibilityAddTraits(.isHeader)
+                Text(application.relevantExperience).lineSpacing(3)
+            }
+        }
+        if let snapshot = application.snapshot {
+            Divider()
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                Text(snapshot.displayName).font(.headline)
+                Text(snapshot.programme).font(.subheadline).foregroundStyle(.secondary)
+                if let cv = snapshot.cv {
+                    Button {
+                        // Preview the CV version shared at submission.
+                        cvPreview = CVPreviewSource(document: cv)
+                    } label: {
+                        HStack(spacing: UfuqTheme.compactSpacing) {
+                            Label(cv.fileName, systemImage: "doc.text")
+                            Spacer(minLength: UfuqTheme.compactSpacing)
+                            Image(systemName: "eye")
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(UfuqTheme.action)
+                    .accessibilityLabel("Preview CV, \(cv.fileName)")
+                } else {
+                    Text("No CV shared").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
     private var opportunitySummary: some View {
