@@ -18,3 +18,8 @@ scripts/
 functions/.secret.local
 
 CVServiceConfig.plist
+
+# Local sprint documentation
+/report_screenshots/
+/ZainabMohamed_202301361_Sprint2_clean.docx
+/ZainabMohamed_202301361_Sprint2_revised.docx
