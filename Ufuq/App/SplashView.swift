@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Adaptive launch presentation before sign-in.
 struct SplashView: View {
+    let isRestoring: Bool
     let onContinue: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -27,9 +28,16 @@ struct SplashView: View {
                 Text("Your next horizon.").font(.title3).foregroundStyle(.secondary)
                 Spacer()
                 Text("BAHRAIN POLYTECHNIC").font(.caption.weight(.medium)).tracking(3)
-                Button("Continue to sign in", action: onContinue)
-                    .buttonStyle(.bordered).controlSize(.large)
-                    .padding(.top, UfuqTheme.contentSpacing)
+                Group {
+                    if isRestoring {
+                        ProgressView().accessibilityLabel("Checking session")
+                    } else {
+                        Button("Continue", action: onContinue)
+                            .buttonStyle(.bordered).controlSize(.large)
+                    }
+                }
+                .frame(minHeight: 52)
+                .padding(.top, UfuqTheme.contentSpacing)
             }.padding(UfuqTheme.spacing).foregroundStyle(UfuqTheme.ink)
         }
         .task {

@@ -21,17 +21,17 @@ service cloud.firestore {
     }
     function projectReader(p) {
       return active() && (
-        (role('student') && request.auth.uid in p.studentIDs) ||
-        (role('supervisor') && request.auth.uid in p.supervisorIDs) ||
+        (role('student') && request.auth.uid in p.studentIDs && activeStudentCohort(p.cohortID)) ||
+        (role('supervisor') && request.auth.uid in p.supervisorIDs && activeSupervisorCohort(p.cohortID)) ||
         (role('industryPartner') && request.auth.uid in p.industryPartnerIDs) ||
-        (role('coordinator') && (request.auth.uid in p.coordinatorIDs || cohort(p.cohortID))));
+        cohort(p.cohortID));
     }
     function projectStaff(id) {
       let p = get(/databases/$(database)/documents/projects/$(id)).data;
       return active() && (
-        (role('supervisor') && request.auth.uid in p.supervisorIDs) ||
+        (role('supervisor') && request.auth.uid in p.supervisorIDs && activeSupervisorCohort(p.cohortID)) ||
         (role('industryPartner') && request.auth.uid in p.industryPartnerIDs) ||
-        (role('coordinator') && (request.auth.uid in p.coordinatorIDs || cohort(p.cohortID))));
+        cohort(p.cohortID));
     }
     function studentRecord(d) {
       return (role('student') && request.auth.uid == d.studentID &&
@@ -143,32 +143,26 @@ service cloud.firestore {
       return cohortRecord.id == cohortID && cohortRecord.isActive == true &&
         programme.id == cohortRecord.programmeID && programme.isActive == true;
     }
-    function eligibleAcademicCandidate(uid) {
-      let registry = get(/databases/$(database)/documents/academicAccountRegistry/$(uid)).data;
+    function universityCoordinator() {
       let access = get(/databases/$(database)/documents/coordinatorAccess/$(request.auth.uid)).data;
-      return role('coordinator') && registry.id == uid && registry.isEnabled == true &&
-        registry.permittedRole in ['student','supervisor'] &&
-        registry.eligibleCohortIDs is list && access.cohortIDs is list &&
-        registry.eligibleCohortIDs.hasAny(access.cohortIDs);
+      return role('coordinator') && access.cohortIDs is list && access.cohortIDs.size() > 0;
     }
-    function eligibleAcademicCandidateForCohort(uid, cohortID) {
-      let registry = get(/databases/$(database)/documents/academicAccountRegistry/$(uid)).data;
-      let access = get(/databases/$(database)/documents/coordinatorAccess/$(request.auth.uid)).data;
-      return role('coordinator') && registry.id == uid && registry.isEnabled == true &&
-        registry.permittedRole in ['student','supervisor'] &&
-        registry.eligibleCohortIDs is list && cohortID in registry.eligibleCohortIDs &&
-        access.cohortIDs is list && cohortID in access.cohortIDs;
-    }
-    function validAcademicLookup(cohortID, email, d) {
-      let registry = get(/databases/$(database)/documents/academicAccountRegistry/$(d.id)).data;
-      return d.keys().hasOnly(['id','cohortID','normalizedEmail','permittedRole','isEnabled']) &&
-        d.id is string && d.cohortID == cohortID && d.normalizedEmail == email &&
-        d.normalizedEmail is string && d.normalizedEmail.size() <= 254 &&
-        d.normalizedEmail.lower() == d.normalizedEmail &&
+    function validUniversityAccount(email, d) {
+      return d.keys().hasOnly(['id','normalizedEmail','permittedRole','isEnabled','displayName']) &&
+        d.id is string && d.id.matches('[A-Za-z0-9_-]{1,128}') &&
+        d.normalizedEmail == email && d.normalizedEmail is string &&
+        d.normalizedEmail.size() <= 254 && d.normalizedEmail.lower() == email &&
         d.permittedRole in ['student','supervisor'] && d.isEnabled is bool &&
-        registry.id == d.id && registry.normalizedEmail == d.normalizedEmail &&
-        registry.permittedRole == d.permittedRole && registry.isEnabled == d.isEnabled &&
-        registry.eligibleCohortIDs is list && cohortID in registry.eligibleCohortIDs;
+        d.displayName is string && d.displayName.trim().size() > 0 &&
+        d.displayName.size() <= 120;
+    }
+    function universityLookup(email, d) {
+      return validUniversityAccount(email, d);
+    }
+    function universityCandidate(email, uid) {
+      let account = get(/databases/$(database)/documents/universityAccounts/$(email)).data;
+      return validUniversityAccount(email, account) && account.id == uid &&
+        account.isEnabled == true;
     }
     function validAcademicDirectory(cohortID, uid, d) {
       let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(cohortID)/accounts/$(uid)).data;
@@ -182,15 +176,13 @@ service cloud.firestore {
     }
     function validAcademicManagementProjection(cohortID, uid, d) {
       return d.keys().hasOnly([
-          'id','cohortID','email','displayName','accountStatus','isProvisioned','roles','updatedAt'
+          'id','cohortID','email','displayName','accountStatus','isProvisioned','role','updatedAt'
         ]) &&
         d.id == uid && d.cohortID == cohortID &&
         d.email is string && d.email.size() <= 254 && d.email == d.email.lower() &&
         d.displayName is string && d.displayName.size() <= 120 &&
         d.accountStatus is string && d.accountStatus.size() <= 32 &&
-        d.isProvisioned is bool && d.roles is list && d.roles.size() <= 4 &&
-        d.roles.toSet().size() == d.roles.size() &&
-        d.roles.hasOnly(['student','supervisor','industryPartner','coordinator']) &&
+        d.isProvisioned is bool && d.role in ['student','supervisor'] &&
         d.updatedAt is timestamp;
     }
     function academicManagementMatchesAccount(cohortID, uid, operation, account, registry) {
@@ -198,33 +190,44 @@ service cloud.firestore {
       return validAcademicManagementProjection(cohortID, uid, management) &&
         management.email == operation.normalizedEmail &&
         management.accountStatus == account.status &&
-        management.isProvisioned == true && management.roles == account.roles &&
-        management.displayName == account.get('displayName', operation.normalizedEmail) &&
+        management.isProvisioned == true && management.role == operation.role &&
+        (management.displayName == registry.displayName || management.displayName == account.get('displayName', null)) &&
         registry.normalizedEmail == management.email &&
         registry.permittedRole == operation.role &&
-        registry.isEnabled == true && registry.eligibleCohortIDs is list &&
-        cohortID in registry.eligibleCohortIDs;
+        registry.isEnabled == true;
     }
     function validAcademicManagementProvisioning(cohortID, uid, d) {
       let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(cohortID)/accounts/$(uid)).data;
       let account = getAfter(/databases/$(database)/documents/users/$(uid)).data;
-      let registry = get(/databases/$(database)/documents/academicAccountRegistry/$(uid)).data;
+      let registry = get(/databases/$(database)/documents/universityAccounts/$(operation.normalizedEmail)).data;
       return role('coordinator') && validAcademicManagementProjection(cohortID, uid, d) &&
         resource.data.id == uid && resource.data.cohortID == cohortID &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'accountStatus','isProvisioned','roles','updatedAt'
+          'accountStatus','isProvisioned','role','updatedAt'
         ]) &&
         d.email == registry.normalizedEmail &&
-        d.displayName == account.get('displayName', d.email) &&
+        (d.displayName == registry.displayName || d.displayName == account.get('displayName', null)) &&
         d.accountStatus == account.status && d.isProvisioned == true &&
-        d.roles == account.roles && d.updatedAt == request.time &&
+        d.role == operation.role && d.updatedAt == request.time &&
         operation.targetUID == uid && operation.cohortID == cohortID &&
         operation.coordinatorID == request.auth.uid &&
         operation.role in ['student','supervisor'] &&
         operation.normalizedEmail == d.email &&
         registry.id == uid && registry.normalizedEmail == d.email &&
-        registry.permittedRole == operation.role && registry.isEnabled == true &&
-        registry.eligibleCohortIDs is list && cohortID in registry.eligibleCohortIDs;
+        registry.permittedRole == operation.role && registry.isEnabled == true;
+    }
+    function validAcademicManagementCreate(cohortID, uid, d) {
+      let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(cohortID)/accounts/$(uid)).data;
+      let account = getAfter(/databases/$(database)/documents/users/$(uid)).data;
+      let registry = get(/databases/$(database)/documents/universityAccounts/$(operation.normalizedEmail)).data;
+      return role('coordinator') && validAcademicManagementProjection(cohortID, uid, d) &&
+        d.updatedAt == request.time && d.id == uid && d.cohortID == cohortID &&
+        d.email == operation.normalizedEmail && d.displayName == registry.displayName &&
+        d.accountStatus == account.status && d.isProvisioned == true &&
+        d.role == operation.role && operation.targetUID == uid &&
+        operation.cohortID == cohortID && operation.coordinatorID == request.auth.uid &&
+        registry.id == uid && registry.normalizedEmail == d.email &&
+        registry.permittedRole == operation.role && registry.isEnabled == true;
     }
     function validOwnerAcademicManagementDisplayName(cohortID, uid, d) {
       return owner(uid) && validAcademicManagementProjection(cohortID, uid, d) &&
@@ -248,16 +251,17 @@ service cloud.firestore {
         d.lastCohortID == operation.cohortID && operation.targetUID == uid &&
         operation.coordinatorID == request.auth.uid && role('coordinator') &&
         resource.data.id == uid && resource.data.cohortIDs is list &&
-        d.cohortIDs.hasAll(resource.data.cohortIDs) &&
-        d.cohortIDs.size() == resource.data.cohortIDs.size() + 1 &&
-        !(d.lastCohortID in resource.data.cohortIDs);
+        operation.createdAt == request.time && cohort(d.lastCohortID) &&
+        (d.cohortIDs == resource.data.cohortIDs ||
+         d.cohortIDs == resource.data.cohortIDs.concat([d.lastCohortID])) &&
+        d.lastCohortID in d.cohortIDs;
     }
     function validAcademicGrantOperation(cohortID, uid, d) {
       let access = get(/databases/$(database)/documents/coordinatorAccess/$(d.coordinatorID)).data;
       let cohortRecord = get(/databases/$(database)/documents/cohorts/$(d.cohortID)).data;
       let programme = get(/databases/$(database)/documents/programmes/$(d.programmeID)).data;
       let account = getAfter(/databases/$(database)/documents/users/$(d.targetUID)).data;
-      let registry = get(/databases/$(database)/documents/academicAccountRegistry/$(d.targetUID)).data;
+      let registry = get(/databases/$(database)/documents/universityAccounts/$(d.normalizedEmail)).data;
       let directory = getAfter(/databases/$(database)/documents/academicDirectory/$(d.cohortID)/accounts/$(d.targetUID)).data;
       let sync = getAfter(/databases/$(database)/documents/academicDirectorySync/$(d.targetUID)).data;
       let studentProfile = d.role == 'student'
@@ -275,17 +279,18 @@ service cloud.firestore {
         d.cohortID in access.cohortIDs && cohortRecord.id == d.cohortID &&
         cohortRecord.isActive == true && cohortRecord.programmeID == d.programmeID &&
         programme.id == d.programmeID && programme.isActive == true &&
+        validUniversityAccount(d.normalizedEmail, registry) &&
         registry.id == d.targetUID && registry.normalizedEmail == d.normalizedEmail &&
         registry.permittedRole == d.role && registry.isEnabled == true &&
-        registry.eligibleCohortIDs is list && d.cohortID in registry.eligibleCohortIDs &&
         account.id == d.targetUID && account.email is string &&
         account.email.lower() == d.normalizedEmail && account.status == 'active' &&
         account.roles is list && d.role in account.roles && !('industryPartner' in account.roles) &&
+        !('coordinator' in account.roles) &&
         (d.role == 'student' ? !('supervisor' in account.roles) : !('student' in account.roles)) &&
         academicManagementMatchesAccount(d.cohortID, d.targetUID, d, account, registry) &&
         directory.id == d.targetUID && directory.cohortID == d.cohortID &&
         directory.role == d.role && directory.email == d.normalizedEmail &&
-        directory.displayName == account.get('displayName', d.normalizedEmail) &&
+        (directory.displayName == registry.displayName || directory.displayName == account.get('displayName', null)) &&
         directory.accountStatus == account.status && directory.programmeID == d.programmeID &&
         directory.updatedAt == request.time &&
         sync.id == d.targetUID && sync.cohortIDs is list &&
@@ -343,12 +348,16 @@ service cloud.firestore {
     function validAcademicAccountCreate(uid) {
       let d = request.resource.data;
       let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(d.academicProvisioningOperationID)/accounts/$(uid)).data;
-      return role('coordinator') && d.keys().hasOnly(['id','email','roles','status','academicProvisioningOperationID','createdAt','updatedAt']) &&
+      let registry = get(/databases/$(database)/documents/universityAccounts/$(operation.normalizedEmail)).data;
+      return role('coordinator') && d.keys().hasOnly(['id','displayName','email','roles','status','academicProvisioningOperationID','createdAt','updatedAt']) &&
         d.id == uid && d.email is string && d.email == operation.normalizedEmail &&
+        d.displayName == registry.displayName &&
         d.roles == [operation.role] && d.status == 'active' &&
         d.createdAt == request.time && d.updatedAt == request.time &&
         operation.targetUID == uid && operation.coordinatorID == request.auth.uid &&
-        operation.cohortID == d.academicProvisioningOperationID;
+        operation.cohortID == d.academicProvisioningOperationID &&
+        validUniversityAccount(operation.normalizedEmail, registry) &&
+        registry.id == uid && registry.permittedRole == operation.role && registry.isEnabled == true;
     }
     function validAcademicAccountUpdate(uid) {
       let before = resource.data;
@@ -530,9 +539,14 @@ service cloud.firestore {
         event.studentVisibleMessage == publisherEventMessage(after.status);
     }
     match /users/{uid} {
+      // Existence probe for first provisioning only. Existing account documents stay private.
+      allow get: if universityCoordinator() &&
+        !exists(/databases/$(database)/documents/users/$(uid));
       allow get: if request.auth != null && request.auth.uid == uid;
       allow get: if applicantProfileReader(uid);
-      allow create: if approvedPartnerProvisioning(uid) || validAcademicAccountCreate(uid);
+      // Avoid unrelated partner document reads during an atomic academic grant.
+      allow create: if 'academicProvisioningOperationID' in request.resource.data
+        ? validAcademicAccountCreate(uid) : approvedPartnerProvisioning(uid);
       allow update: if validOwnerDisplayNameUpdate(uid) ||
         validAcademicAccountUpdate(uid);
       match /savedOpportunities/{id} {
@@ -640,9 +654,27 @@ service cloud.firestore {
       allow list: if false;
       allow get: if (role('coordinator') &&
          !exists(/databases/$(database)/documents/studentProfiles/$(uid)) &&
-         eligibleAcademicCandidate(uid)) ||
-        (role('coordinator') && cohort(resource.data.cohortID)) ||
+         universityCoordinator()) ||
         owner(uid) || applicantProfileReader(uid);
+      // The immutable grant validates the target cohort, programme, registry, email
+      // and resulting profile. Only a first enrolment may correct a stale cohort.
+      function firstEnrollmentProfileLink(d) {
+        let previous = resource.data.cohortID;
+        let grant = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(d.cohortID)/accounts/$(uid)).data;
+        let enrollment = getAfter(/databases/$(database)/documents/studentEnrollments/$(uid + '_' + d.cohortID)).data;
+        return cohort(d.cohortID) && d.id == uid &&
+          d.diff(resource.data).affectedKeys().hasOnly(['cohortID','updatedAt']) &&
+          d.updatedAt == request.time &&
+          grant.targetUID == uid && grant.role == 'student' &&
+          grant.coordinatorID == request.auth.uid && grant.createdAt == request.time &&
+          enrollment.studentID == uid && enrollment.createdAt == request.time &&
+          enrollment.status == 'active' &&
+          (previous == d.cohortID ||
+           (cohort(previous) &&
+            get(/databases/$(database)/documents/cohorts/$(previous)).data.programmeID == grant.programmeID &&
+            !exists(/databases/$(database)/documents/studentEnrollments/$(uid + '_' + previous)) &&
+            !exists(/databases/$(database)/documents/academicDirectorySync/$(uid))));
+      }
       function validStudentProfileIdentity(d) {
         let enrollment = get(/databases/$(database)/documents/studentEnrollments/$(uid + '_' + d.cohortID)).data;
         let cohortRecord = get(/databases/$(database)/documents/cohorts/$(d.cohortID)).data;
@@ -686,6 +718,7 @@ service cloud.firestore {
       allow update: if (owner(uid) && role('student') &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contactEmail','introduction','interests','skills','developmentGoal','cv','recommendationConsent','githubURL','linkedInURL','updatedAt']) &&
         validProfile(request.resource.data)) ||
+        firstEnrollmentProfileLink(request.resource.data) ||
         (resource.data.cohortID == request.resource.data.cohortID &&
          (resource.data.get('programmeID', null) == null ||
           resource.data.programmeID == request.resource.data.programmeID) &&
@@ -711,14 +744,17 @@ service cloud.firestore {
         validCohortCreationRequest(id, getAfter(/databases/$(database)/documents/cohortCreationRequests/$(id)).data);
       allow update: if validCohortUpdate(id);
     }
+    match /universityAccounts/{email} {
+      allow get: if universityCoordinator() &&
+        (!exists(/databases/$(database)/documents/universityAccounts/$(email)) ||
+         universityLookup(email, resource.data));
+      allow list, write: if false;
+    }
     match /academicAccountRegistry/{uid} {
       allow read, write: if false;
     }
     match /academicAccountLookup/{cohortID}/emails/{email} {
-      allow get: if role('coordinator') && cohort(cohortID) &&
-        activeAcademicCohort(cohortID) &&
-        (!exists(/databases/$(database)/documents/academicAccountLookup/$(cohortID)/emails/$(email)) ||
-         validAcademicLookup(cohortID, email, resource.data));
+      allow read, write: if false;
     }
     match /academicDirectory/{cohortID}/accounts/{uid} {
       allow get: if cohort(cohortID) || owner(uid);
@@ -740,10 +776,14 @@ service cloud.firestore {
          request.resource.data.updatedAt == request.time);
     }
     match /academicAccountManagement/{cohortID}/accounts/{uid} {
-      allow get: if activeAcademicCohort(cohortID) &&
-        eligibleAcademicCandidateForCohort(uid, cohortID);
+      allow get: if cohort(cohortID) && activeAcademicCohort(cohortID) &&
+        (!exists(/databases/$(database)/documents/academicAccountManagement/$(cohortID)/accounts/$(uid)) ||
+         (resource.data.id == uid && resource.data.cohortID == cohortID &&
+          universityCandidate(resource.data.email, uid) &&
+          resource.data.role == get(/databases/$(database)/documents/universityAccounts/$(resource.data.email)).data.permittedRole));
       allow list: if false;
-      allow create, delete: if false;
+      allow create: if validAcademicManagementCreate(cohortID, uid, request.resource.data);
+      allow delete: if false;
       allow update: if validAcademicManagementProvisioning(cohortID, uid, request.resource.data) ||
         validOwnerAcademicManagementDisplayName(cohortID, uid, request.resource.data);
     }
@@ -772,12 +812,38 @@ service cloud.firestore {
       allow create: if validCohortNameReservation(id, request.resource.data);
       allow delete: if validCohortNameReservationDelete(id);
     }
+    // Restore an existing membership only. Current authority and eligibility are
+    // checked independently of the historical grant and its original coordinator.
+    function canRestoreMembership(d, uid, expectedRole) {
+      let account = get(/databases/$(database)/documents/users/$(uid)).data;
+      let registry = get(/databases/$(database)/documents/universityAccounts/$(account.email.lower())).data;
+      let programmeID = get(/databases/$(database)/documents/cohorts/$(d.cohortID)).data.programmeID;
+      return activeAcademicCohort(d.cohortID) &&
+        account.id == uid && account.status == 'active' && account.roles == [expectedRole] &&
+        validUniversityAccount(account.email.lower(), registry) &&
+        registry.id == uid && registry.isEnabled && registry.permittedRole == expectedRole &&
+        (expectedRole == 'supervisor' ||
+          (d.programmeID == programmeID &&
+           get(/databases/$(database)/documents/studentProfiles/$(uid)).data.cohortID == d.cohortID));
+    }
+    function changeParticipation(id, member, expectedRole) {
+      let before = resource.data;
+      let after = request.resource.data;
+      return cohort(before.cohortID) && before.id == id &&
+        id == before[member] + '_' + before.cohortID &&
+        after.updatedBy == request.auth.uid && after.updatedAt == request.time &&
+        after.diff(before).affectedKeys().hasOnly(['status','updatedBy','updatedAt']) &&
+        ((before.status == 'active' && after.status == 'inactive') ||
+         (before.status == 'inactive' && after.status == 'active' &&
+          canRestoreMembership(before, before[member], expectedRole)));
+    }
     match /studentEnrollments/{id} {
       allow list: if (role('student') && resource.data.studentID == request.auth.uid) ||
         cohort(resource.data.cohortID);
       allow get: if (role('student') && resource.data.studentID == request.auth.uid) ||
         (exists(/databases/$(database)/documents/studentEnrollments/$(id)) &&
          cohort(resource.data.cohortID));
+      allow update: if changeParticipation(id, 'studentID', 'student');
       allow create: if academicEnrollmentProvisioned(id, request.resource.data);
     }
     match /supervisorParticipations/{id} {
@@ -786,6 +852,7 @@ service cloud.firestore {
       allow get: if (role('supervisor') && resource.data.supervisorID == request.auth.uid) ||
         (exists(/databases/$(database)/documents/supervisorParticipations/$(id)) &&
          cohort(resource.data.cohortID));
+      allow update: if changeParticipation(id, 'supervisorID', 'supervisor');
       allow create: if academicParticipationProvisioned(id, request.resource.data);
     }
     match /opportunities/{id} {
@@ -976,6 +1043,7 @@ service cloud.firestore {
       match /studentDisplay/{studentID} {
         // Name-only trusted projection. Recheck both sides of the live assignment on every read.
         allow get: if role('supervisor') &&
+          activeSupervisorCohort(get(/databases/$(database)/documents/projects/$(id)).data.cohortID) &&
           request.auth.uid in get(/databases/$(database)/documents/projects/$(id)).data.supervisorIDs &&
           studentID in get(/databases/$(database)/documents/projects/$(id)).data.studentIDs;
         allow list, write: if false;
@@ -990,7 +1058,27 @@ service cloud.firestore {
     match /submissionReviews/{id} {
       allow read: if active() && studentRecord(get(/databases/$(database)/documents/progressSubmissions/$(resource.data.submissionID)).data);
     }
-    match /journeyTemplates/{id} { allow read: if active() && resource.data.publishedAt is timestamp; }
+    match /journeyTemplates/{id} {
+      allow get: if resource.data.publishedAt is timestamp &&
+        (cohort(resource.data.cohortID) || activeStudentCohort(resource.data.cohortID) ||
+         activeSupervisorCohort(resource.data.cohortID));
+      // Only coordinators can list their own cohort's versions. Drafts live in a separate collection.
+      allow list: if cohort(resource.data.cohortID);
+      allow create: if role('coordinator') && cohort(request.resource.data.cohortID) &&
+        request.resource.data.id == id && request.resource.data.version is int &&
+        request.resource.data.stages is list && request.resource.data.stages.size() > 0 &&
+        request.resource.data.publishedAt is timestamp;
+      allow update, delete: if false;
+    }
+    match /journeyTemplateDrafts/{cohortID} {
+      allow get: if role('coordinator') && cohort(cohortID);
+      allow create, update: if role('coordinator') && cohort(cohortID) &&
+        request.resource.data.cohortID == cohortID &&
+        request.resource.data.version is int && request.resource.data.version >= 1 &&
+        request.resource.data.stages is list && request.resource.data.stages.size() > 0 &&
+        request.resource.data.updatedBy == request.auth.uid;
+      allow list, delete: if false;
+    }
     // Acceptance/capacity, milestone reviews, approvals, awards and other notifications need trusted backend actions.
     // Unmodelled collections (chat, blockers, meetings, etc.) stay closed.
     match /{document=**} { allow read, write: if false; }

@@ -40,11 +40,10 @@ struct CoordinatorStudentInfo: Identifiable, Hashable {
     let contactEmail: String?
 
     var displayIdentifier: String {
-        if let studentNumber, !studentNumber.isEmpty {
+        if let studentNumber, !studentNumber.isEmpty, studentNumber != id {
             return studentNumber
         }
-        let short = String(id.prefix(6))
-        return short.isEmpty ? "ID unavailable" : "UID \(short)"
+        return "Not recorded"
     }
 }
 
@@ -220,7 +219,6 @@ enum CoordinatorAssignmentError: LocalizedError {
     case missingProject
     case missingSupervisor
     case duplicateSupervisor
-    case backendOperationUnavailable
     case followUpBackendUnavailable
 
     var errorDescription: String? {
@@ -231,8 +229,6 @@ enum CoordinatorAssignmentError: LocalizedError {
             return "Select an eligible academic supervisor to continue."
         case .duplicateSupervisor:
             return "This academic supervisor is already assigned to the project."
-        case .backendOperationUnavailable:
-            return "Supervisor assignment cannot be completed from the client app yet. Project documents are read-only under Firestore security rules and require a trusted backend operation to validate the supervisor role and update project and milestone assignments atomically."
         case .followUpBackendUnavailable:
             return "Follow-up notifications are not connected to a backend service yet. Firestore security rules restrict notification creation to trusted server events, so no reminder was sent."
         }
@@ -254,7 +250,7 @@ struct CoordinatorOverviewSnapshot {
     let overdueCheckpointsCount: Int
     /// Distinct students assigned to a project that currently has no academic supervisor.
     let unassignedStudentsCount: Int
-    /// Distinct cohort student profiles that have not been placed into any project yet.
+    /// Distinct cohort student directory entries that have not been placed into any project yet.
     let unplacedStudentsCount: Int
     let unassignedProjectsCount: Int
     let needsActionStudentsCount: Int
@@ -295,9 +291,8 @@ final class CoordinatorDashboardService {
             throw CoordinatorAssignmentError.duplicateSupervisor
         }
 
-        // Firestore rules enforce read-only client access on /projects/{id}; no callable
-        // assignment Cloud Function is deployed yet. Never bypass rules or fake success.
-        throw CoordinatorAssignmentError.backendOperationUnavailable
+        try await projectService.setSupervisor(trimmedSupervisorID, assigned: true, to: trimmedProjectID)
+        return .make(supervisorName: supervisor.displayName, studentLabel: studentLabel, projectTitle: projectTitle)
     }
 
     func sendOverdueFollowUp(
@@ -324,13 +319,7 @@ final class CoordinatorDashboardService {
         } ?? availableCohorts
         var warnings: [String] = []
 
-        // 1. Load authorized projects from both direct coordinatorIDs assignment and granted cohorts.
         var projectsByID: [String: Project] = [:]
-        let directProjects = try await projectService.projects(uid: uid, role: .coordinator)
-        for project in directProjects {
-            projectsByID[project.id] = project
-        }
-
         for cohortID in grantedCohorts {
             try Task.checkCancellation()
             let cohortProjects = try await fetchProjects(forCohort: cohortID)
@@ -341,19 +330,19 @@ final class CoordinatorDashboardService {
 
         let projects = projectsByID.values.sorted { $0.createdAt > $1.createdAt }
 
-        // 2. Load only student profiles referenced by authorized projects.
-        var profilesByStudentID: [String: StudentProfile] = [:]
+        // 2. Load only student directory entries referenced by authorized projects.
+        var profilesByStudentID: [String: CoordinatorStudentInfo] = [:]
         for cohortID in grantedCohorts {
             try Task.checkCancellation()
             do {
                 let studentIDs = Set(projects.filter { $0.cohortID == cohortID }.flatMap(\.studentIDs))
-                let profiles = try await fetchStudentProfiles(studentIDs: studentIDs, cohortID: cohortID)
+                let profiles = try await fetchDirectoryStudents(studentIDs: studentIDs, cohortID: cohortID)
                 for profile in profiles {
                     profilesByStudentID[profile.id] = profile
                 }
             } catch {
                 try Task.checkCancellation()
-                warnings.append("Cohort \(cohortID): student profiles could not be loaded.")
+                warnings.append("Cohort \(cohortID): student directory entries could not be loaded.")
             }
         }
 
@@ -501,22 +490,23 @@ final class CoordinatorDashboardService {
         }
     }
 
-    private func fetchStudentProfiles(studentIDs: Set<String>, cohortID: String) async throws -> [StudentProfile] {
-        var profiles = [StudentProfile]()
-        for studentID in studentIDs {
-            let document = try await Firestore.firestore()
-                .collection("studentProfiles")
-                .document(studentID)
-                .getDocument(source: .server)
-            guard document.exists else { continue }
-            let profile = try document.data(as: StudentProfile.self)
-            guard profile.id == document.documentID,
-                  profile.cohortID == cohortID else {
-                throw FirebaseProjectService.ReadError.invalidRecord
+    private func fetchDirectoryStudents(studentIDs: Set<String>, cohortID: String) async throws -> [CoordinatorStudentInfo] {
+        guard !studentIDs.isEmpty else { return [] }
+        let entries = try await FirebaseAcademicAccessService().academicDirectory(cohortID: cohortID, role: .student)
+        var programmes = [String: String]()
+        var students = [CoordinatorStudentInfo]()
+        for entry in entries where studentIDs.contains(entry.id) {
+            if programmes[entry.programmeID] == nil {
+                let programme = try await Firestore.firestore().collection("programmes")
+                    .document(entry.programmeID).getDocument(source: .server)
+                programmes[entry.programmeID] = programme.get("name") as? String ?? entry.programmeID
             }
-            profiles.append(profile)
+            students.append(CoordinatorStudentInfo(
+                id: entry.id, label: entry.displayName, studentNumber: entry.universityStudentNumber,
+                programme: programmes[entry.programmeID], cohortID: cohortID, contactEmail: entry.email
+            ))
         }
-        return profiles
+        return students
     }
 
     private func fetchSubmittedRevisions(projectID: String) async throws -> [ProgressSubmission] {
@@ -547,7 +537,7 @@ final class CoordinatorDashboardService {
         grantedCohorts: [String],
         projects: [Project],
         membershipStudentIDsByProject: [String: Set<String>],
-        profilesByID: [String: StudentProfile],
+        profilesByID: [String: CoordinatorStudentInfo],
         milestones: [Milestone],
         latestSubmissions: [String: ProgressSubmission],
         loadingProjectIDs: Set<String>,
@@ -597,7 +587,7 @@ final class CoordinatorDashboardService {
 
         // Keep "projects without supervisors" distinct from "students without projects":
         // 1. studentsInUnassignedProjects: students assigned to an active project that has no supervisor.
-        // 2. unplacedCohortStudents: cohort student profiles not yet assigned to any non-cancelled project.
+        // 2. unplacedCohortStudents: cohort student directory entries not yet assigned to any non-cancelled project.
         let studentsInUnassignedProjects = Set(
             unassignedProjects.flatMap { participantIDsByProject[$0.id] ?? $0.studentIDs }
         )
@@ -747,7 +737,7 @@ final class CoordinatorDashboardService {
         monitoredProjects: [Project],
         participantIDsByProject: [String: [String]],
         unassignedProjectItemByID: [String: CoordinatorUnassignedProjectItem],
-        profilesByID: [String: StudentProfile],
+        profilesByID: [String: CoordinatorStudentInfo],
         milestonesByProjectAndStudent: [String: [Milestone]],
         latestSubmissions: [String: ProgressSubmission],
         loadingProjectIDs: Set<String>,
@@ -924,7 +914,7 @@ final class CoordinatorDashboardService {
         dueAt: Date?,
         statusBadgeText: String,
         project: Project?,
-        profilesByID: [String: StudentProfile],
+        profilesByID: [String: CoordinatorStudentInfo],
         milestonesByProjectAndStudent: [String: [Milestone]],
         latestSubmissions: [String: ProgressSubmission]
     ) -> CoordinatorOverdueCheckpointItem {
@@ -1014,25 +1004,12 @@ final class CoordinatorDashboardService {
 
     private func makeStudentInfo(
         studentID: String,
-        profilesByID: [String: StudentProfile]
+        profilesByID: [String: CoordinatorStudentInfo]
     ) -> CoordinatorStudentInfo {
-        if let profile = profilesByID[studentID] {
-            let number = (profile.studentNumber ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let label = number.isEmpty
-                ? Self.fallbackStudentLabel(for: studentID)
-                : "Student \(number)"
-            return CoordinatorStudentInfo(
-                id: studentID,
-                label: label,
-                studentNumber: number.isEmpty ? nil : number,
-                programme: profile.programme,
-                cohortID: profile.cohortID,
-                contactEmail: profile.contactEmail
-            )
-        }
+        if let info = profilesByID[studentID] { return info }
         return CoordinatorStudentInfo(
             id: studentID,
-            label: Self.fallbackStudentLabel(for: studentID),
+            label: "Student",
             studentNumber: nil,
             programme: nil,
             cohortID: nil,
@@ -1041,14 +1018,14 @@ final class CoordinatorDashboardService {
     }
 
     private static func makeProgrammeTitle(
-        profilesByID: [String: StudentProfile],
+        profilesByID: [String: CoordinatorStudentInfo],
         grantedCohorts: [String],
         projects: [Project]
     ) -> String {
         let programmes = Array(
             Set(
                 profilesByID.values
-                    .map { $0.programme.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .map { ($0.programme ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
                     .filter { !$0.isEmpty }
             )
         ).sorted()
@@ -1149,10 +1126,6 @@ final class CoordinatorDashboardService {
         )
     }
 
-    private static func fallbackStudentLabel(for studentID: String) -> String {
-        let short = String(studentID.prefix(6))
-        return short.isEmpty ? "Student" : "Student · \(short)"
-    }
 
     private static func validHTTPSURL(_ url: URL?) -> URL? {
         guard let url, url.scheme?.lowercased() == "https" else { return nil }

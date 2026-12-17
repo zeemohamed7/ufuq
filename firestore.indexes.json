@@ -1,6 +1,22 @@
 {
   "indexes": [
     {
+      "collectionGroup": "projects",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "studentIDs", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "cohortID", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "projects",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "supervisorIDs", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "cohortID", "order": "ASCENDING"}
+      ]
+    },
+    {
       "collectionGroup": "applications",
       "queryScope": "COLLECTION",
       "fields": [

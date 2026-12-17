@@ -22,6 +22,8 @@ before(async()=>{
   'programmes/programme1':{id:'programme1',name:'Computing',isActive:true},
   'cohorts/cohort1':{id:'cohort1',programmeID:'programme1',isActive:true},
   'studentEnrollments/other_cohort1':{id:'other_cohort1',studentID:'other',programmeID:'programme1',cohortID:'cohort1',status:'active'},
+  'studentEnrollments/s_cohort1':{studentID:'s',cohortID:'cohort1',status:'active'},
+  'supervisorParticipations/t_cohort1':{supervisorID:'t',cohortID:'cohort1',status:'active'},
   'projects/p':{studentIDs:['s','other'],supervisorIDs:['t'],industryPartnerIDs:['ip'],coordinatorIDs:[],cohortID:'cohort1'},
   'projects/private':{studentIDs:['other'],supervisorIDs:[],industryPartnerIDs:[],coordinatorIDs:[],cohortID:'cohort2'},
   'milestones/m':{projectID:'p',studentID:'s',status:'inProgress'},'milestones/other':{projectID:'p',studentID:'other',status:'approved'},
@@ -29,7 +31,7 @@ before(async()=>{
   'applications/a':{studentID:'s',opportunityID:'pub',status:'submitted'},'applications/draft':{studentID:'s',opportunityID:'pub',status:'draft'},
   'applicationReviews/r':{id:'r',applicationID:'a',reviewerID:'ip',internalNote:'Private',createdAt:stamp},'applicationEvents/e':{applicationID:'a'},
   'progressSubmissions/sub':{projectID:'p',studentID:'s'},'submissionReviews/r':{submissionID:'sub'},
-  'journeyTemplates/public':{publishedAt:stamp},'journeyTemplates/draft':{publishedAt:null},
+  'journeyTemplates/public':{cohortID:'cohort1',publishedAt:stamp},'journeyTemplates/draft':{publishedAt:null},
   'users/s/notifications/n':{title:'Notice',readAt:null},'users/s/recommendations/r':{dismissedAt:null},'users/s/achievements/a':{studentID:'s'}
  });
 });
@@ -90,7 +92,14 @@ test('project participants and matching queries only',async()=>{
  for(const uid of ['s','t','ip']) await ok(read(uid,'projects/p'));
  for(const uid of ['s','t','ip','blocked']) await no(read(uid,'projects/private'));
  await no(getDocs(collection(db('s'),'projects')));
- for(const [uid,field] of [['s','studentIDs'],['t','supervisorIDs'],['ip','industryPartnerIDs']]) await ok(getDocs(query(collection(db(uid),'projects'),where(field,'array-contains',uid))));
+ for(const [uid,field] of [['s','studentIDs'],['t','supervisorIDs'],['ip','industryPartnerIDs']]) {
+   const assigned=query(collection(db(uid),'projects'),where(field,'array-contains',uid));
+   if(uid==='ip') await ok(getDocs(assigned));
+   else {
+     await no(getDocs(assigned));
+     await ok(getDocs(query(assigned,where('cohortID','==','cohort1'))));
+   }
+ }
  await no(edit('s','projects/p',{studentIDs:['intruder']}));
  await no(getDoc(doc(env.unauthenticatedContext().firestore(),'projects/p')));
 });

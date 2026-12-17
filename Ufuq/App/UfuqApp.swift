@@ -4,6 +4,7 @@ import SwiftUI
 struct UfuqApp: App {
     @State private var authentication = AuthenticatedSession()
     @State private var showingSplash = true
+    @State private var restoringSession = true
     @AppStorage(AppearancePreference.storageKey) private var appearanceRawValue = AppearancePreference.defaultValue.rawValue
     init() {
         FirebaseBootstrap.configure()
@@ -12,8 +13,19 @@ struct UfuqApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if showingSplash {
-                    SplashView { showingSplash = false }
+                if showingSplash || restoringSession {
+                    SplashView(isRestoring: restoringSession) { showingSplash = false }
+                        .task {
+                            await authentication.restore()
+                            guard !Task.isCancelled else { return }
+                            if authentication.errorMessage != nil {
+                                do { try await Task.sleep(for: .seconds(1)) }
+                                catch { return }
+                                await authentication.restore()
+                            }
+                            guard !Task.isCancelled else { return }
+                            restoringSession = false
+                        }
                 } else if authentication.role != nil {
                     AppTabs()
                 } else if authentication.partnerOnboarding {
@@ -22,7 +34,6 @@ struct UfuqApp: App {
                     SignInView()
                 }
             }
-            .task { await authentication.restore() }
             .environment(authentication)
             .tint(UfuqTheme.action)
             .preferredColorScheme(AppearancePreference(rawValue: appearanceRawValue)?.colorScheme)

@@ -182,7 +182,7 @@ private struct SupervisorProjectAssignmentView: View {
                                 Text(supervisor?.displayName ?? project.supervisorDisplayName(for: uid) ?? "Existing supervisor")
                                     .font(.headline)
                                 Text(supervisor?.email ?? (cohort.isActive
-                                     ? "Existing project access remains until this assignment is removed."
+                                     ? "No active participation in this cohort."
                                      : "Inactive cohort · remove this assignment to revoke project access."))
                                     .font(.subheadline).foregroundStyle(.secondary)
                             }
@@ -248,7 +248,7 @@ private struct SupervisorProjectAssignmentView: View {
                 Task { await setAssignment(supervisorID, assigned: false) }
             }
         } message: {
-            Text("This removes the supervisor’s access to this project. Deactivating cohort participation alone does not remove existing project access.")
+            Text("This removes the supervisor’s access to this project.")
         }
     }
 

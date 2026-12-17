@@ -55,11 +55,10 @@ final class FirebaseAccountService {
     func restoreAccess() async throws -> Access? {
         try requireConfiguration()
         guard let user = Auth.auth().currentUser else { return nil }
-        do { return try await loadAccess(uid: user.uid) }
-        catch {
-            try? Auth.auth().signOut()
-            throw error
-        }
+        // Keep Firebase Auth's persisted session when the account document is
+        // temporarily unavailable. A failed server read must not silently log
+        // the user out; the next restore attempt can revalidate access.
+        return try await loadAccess(uid: user.uid)
     }
 
     func signOut() throws {
