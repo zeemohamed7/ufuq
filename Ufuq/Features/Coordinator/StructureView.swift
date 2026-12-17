@@ -55,7 +55,7 @@ struct StructureView: View {
 
     init(
         previewMode: PreviewMode = .none,
-        initialTab: VersionTab = .draft
+        initialTab: VersionTab = .published
     ) {
         self.previewMode = previewMode
         let resolvedTab: VersionTab = switch previewMode {
