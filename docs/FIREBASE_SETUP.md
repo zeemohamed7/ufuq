@@ -35,6 +35,12 @@ For each student or academic supervisor demonstration identity:
 2. Through trusted developer administration, add `universityAccounts/{normalizedEmail}` with `id` equal to the Auth UID, `normalizedEmail` in lowercase/trimmed form, `permittedRole` set to exactly `student` or `supervisor`, `isEnabled` set to `true`, and a trusted `displayName`. This is the simulated university registry; it is not editable or listable by clients. There is no `eligibleCohortIDs` field.
 3. Do not create a Firestore `users/{UID}`, `academicAccountManagement`, directory, enrollment or participation record for a new academic account. The coordinator's confirmed Firestore transaction creates those Ufuq records atomically. Firebase Authentication users and passwords are never created or changed by that transaction.
 
+For an existing student whose profile names a different cohort, use **Bulk Student Onboarding** and confirm the intended programme and cohort. The first grant can correct the profile cohort only when both cohorts are in the coordinator's scope and share the programme, the previous cohort has no enrolment record, and the student has no academic directory sync record. The selected cohort must be active. The correction updates only `cohortID` and `updatedAt`. It cannot transfer an enrolled student or override a revocation.
+
+For an active legacy membership with a directory sync entry but no grant operation, submit the address through normal onboarding. The transaction retains the membership and existing cohort list, links the grant and refreshes the directory. A synchronized user display name may differ from the registry name. Identity and role still come from the registry.
+
+For revoked access, open the student or supervisor in the directory and confirm **Restore cohort access**. This reactivates the existing membership, including access to any projects still assigned. The coordinator must manage the cohort, the cohort and programme must be active, and the account and enabled university record must still match. A student's existing profile must belong to that cohort. Bulk onboarding cannot reactivate revoked access.
+
 Before deploying the revised rules to a project with existing academic data, migrate the old UID-keyed academic registry and projections:
 
 - First inspect a dry run: `node functions/migrate-academic-university-registry.js --project PROJECT_ID`.

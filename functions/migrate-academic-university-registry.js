@@ -48,11 +48,13 @@ export function buildManagementProjection({uid, cohortID, registry, user}) {
   )) {
     throw new Error('user account does not match the university registry');
   }
+  const displayName = nonEmptyString(user?.displayName) ? user.displayName : registry.displayName;
+  if (!nonEmptyString(displayName) || displayName.length > 120) throw new Error('invalid account display name');
   return {
     id: uid,
     cohortID,
     email: registry.normalizedEmail,
-    displayName: registry.displayName,
+    displayName,
     accountStatus: user?.status ?? 'unprovisioned',
     isProvisioned: Boolean(user),
     role: registry.permittedRole
@@ -143,7 +145,8 @@ export async function runMigration({projectID, apply = false, db: providedDB, au
     const account = buildUniversityAccount({
       uid,
       source,
-      displayName: user?.displayName ?? source.displayName ?? managementNames.get(uid)
+      // The registry name and a user's chosen display name can legitimately differ.
+      displayName: registryByUID.get(uid)?.displayName ?? user?.displayName ?? source.displayName ?? managementNames.get(uid)
     });
     const existing = registryByUID.get(uid);
     if (existing && JSON.stringify(existing) !== JSON.stringify(account)) {

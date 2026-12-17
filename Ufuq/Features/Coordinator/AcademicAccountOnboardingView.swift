@@ -322,6 +322,11 @@ struct AcademicAccountOnboardingView: View {
 
     private var confirmationMessage: String {
         let cohortName = catalogue?.cohorts.first { $0.id == pendingCohortID }?.name ?? "the selected cohort"
+        if role == .student {
+            let action = pendingRetry ? "Retry enrolment for" : "Enrol"
+            let count = pendingEmails.count
+            return "\(action) \(count) \(count == 1 ? "student" : "students") in \(cohortName)? An unenrolled student’s profile cohort will be updated to match. Existing enrolments won’t be moved."
+        }
         if pendingRetry {
             return "Retry access for \(pendingEmails.count) failed \(role.accountNamePlural) in \(cohortName)."
         }

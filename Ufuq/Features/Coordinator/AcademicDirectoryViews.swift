@@ -169,7 +169,9 @@ struct AcademicDirectoryView: View {
             }
         }
         .task { await loadCatalogue() }
-        .task(id: selectedCohortID) { await loadEntries() }
+        .task(id: "\(selectedCohortID ?? "")-\(CoordinatorRefreshCenter.shared.revision)") {
+            await loadEntries()
+        }
         .onChange(of: selectedProgrammeID) { _, _ in
             selectedCohortID = nil
             entries = []
@@ -342,7 +344,7 @@ private struct AcademicDirectoryDetailView: View {
                     Text(entry.role == .student ? "\(programmeName)" : "Academic Supervisor")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Label(entry.accountStatus.rawValue.capitalized, systemImage: "circle.fill")
+                    Label("Account " + entry.accountStatus.rawValue, systemImage: "circle.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(entry.accountStatus == .active ? .green : .orange)
                     if entry.role == .supervisor,
@@ -426,46 +428,50 @@ struct CohortAccessCard: View {
     let displayName: String
     let cohortName: String
     @State private var membershipActive: Bool?
-    @State private var confirmRevocation = false
+    @State private var confirmingChange = false
     @State private var accessError: String?
-    @State private var revoking = false
+    @State private var saving = false
 
     var body: some View {
         VStack(spacing: 8) {
-            if let membershipActive {
-                if membershipActive {
-                    Button(role: .destructive) {
-                        confirmRevocation = true
-                    } label: {
-                        Label(revoking ? "Revoking…" : "Revoke cohort access", systemImage: "exclamationmark.triangle.fill")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                            .background(Color(red: 0.77, green: 0.12, blue: 0.18), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .contentShape(Rectangle())
-                    }
-                        .buttonStyle(.plain)
-                        .disabled(revoking)
-                        .alert("Are you sure?", isPresented: $confirmRevocation) {
-                            Button("Cancel", role: .cancel) {}
-                            Button("Revoke access", role: .destructive) {
-                                revoking = true
-                                Task {
-                                    defer { revoking = false }
-                                    do {
-                                        try await FirebaseAcademicAccessService().revokeMembership(uid: uid, cohortID: cohortID, role: role)
-                                        self.membershipActive = false
-                                        CoordinatorRefreshCenter.shared.notifyDataDidChange()
-                                        accessError = nil
-                                    } catch { accessError = "Could not revoke access. Please try again." }
-                                }
+            if let active = membershipActive {
+                let action = active ? "Revoke cohort access" : "Restore cohort access"
+                let progress = active ? "Revoking…" : "Restoring…"
+                Button {
+                    confirmingChange = true
+                } label: {
+                    Label(saving ? progress : action,
+                          systemImage: active ? "exclamationmark.triangle.fill" : "arrow.counterclockwise")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(active ? Color.white : Color.black)
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(active ? Color(red: 0.77, green: 0.12, blue: 0.18) : Color(red: 0.70, green: 0.61, blue: 1),
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(saving)
+                .alert(action + "?", isPresented: $confirmingChange) {
+                    Button("Cancel", role: .cancel) {}
+                    Button(active ? "Revoke access" : "Restore access", role: active ? .destructive : nil) {
+                        saving = true
+                        accessError = nil
+                        Task {
+                            defer { saving = false }
+                            do {
+                                try await FirebaseAcademicAccessService().setMembershipActive(!active, uid: uid, cohortID: cohortID, role: role)
+                                membershipActive = !active
+                                CoordinatorRefreshCenter.shared.notifyDataDidChange()
+                            } catch {
+                                accessError = active ? "Could not revoke access. Please refresh and try again."
+                                    : "Could not restore access. Check the account, registry, active cohort and your permissions."
                             }
-                        } message: {
-                            Text("\(displayName) will lose access to \(cohortName) and its projects immediately. Their account and assignment history will be kept.")
                         }
-                } else {
-                    Text("Cohort access inactive")
+                    }
+                } message: {
+                    Text(active
+                         ? "\(displayName) will lose access to \(cohortName) and its projects immediately. Their account and assignment history will be kept."
+                         : "\(displayName) will regain access to \(cohortName), including any projects still assigned to them.")
                 }
             } else if accessError == nil { ProgressView() }
             if let accessError { Text(accessError).foregroundStyle(.secondary) }

@@ -141,10 +141,10 @@ final class FirebaseAcademicAccessService {
         return status == "active"
     }
 
-    func revokeMembership(uid: String, cohortID: String, role: UserRole) async throws {
+    func setMembershipActive(_ active: Bool, uid: String, cohortID: String, role: UserRole) async throws {
         let actor = try authenticatedCoordinatorID()
         try await membership(uid: uid, cohortID: cohortID, role: role).updateData([
-            "status": "inactive", "updatedBy": actor, "updatedAt": FieldValue.serverTimestamp()
+            "status": active ? "active" : "inactive", "updatedBy": actor, "updatedAt": FieldValue.serverTimestamp()
         ])
     }
 
@@ -478,6 +478,9 @@ final class FirebaseAcademicAccessService {
                 results.append(Result(email: email, status: status, errorCode: nil, message: message))
             } catch let error as ServiceError {
                 results.append(.failure(email, code: error.code, message: error.localizedDescription))
+            } catch let error as NSError where role == .student && Self.isPermissionDenied(error) {
+                results.append(.failure(email, code: "grant_denied",
+                    message: "Access denied. Check your cohort permissions, the student’s programme and any existing enrolment."))
             } catch {
                 results.append(.failure(
                     email,
@@ -527,6 +530,9 @@ final class FirebaseAcademicAccessService {
             existingRelationship = nil
         }
         if let existingRelationship {
+            if existingRelationship["status"] as? String == "inactive" {
+                throw ServiceError.invalidInput("Cohort access was revoked. Open the person's directory details to restore access.")
+            }
             let expectedID = role == .student
                 ? existingRelationship["studentID"] as? String
                 : existingRelationship["supervisorID"] as? String
@@ -554,7 +560,7 @@ final class FirebaseAcademicAccessService {
                 let profileSnapshot = try await studentProfileRef.getDocument(source: .server)
                 shouldCreateStudentProfile = !profileSnapshot.exists
             } catch let error as NSError where Self.isPermissionDenied(error) {
-                // Existing profiles are intentionally unreadable to coordinators and are left untouched.
+                // The grant can set the cohort without reading private profile fields.
                 shouldCreateStudentProfile = false
             }
         } else {
@@ -595,7 +601,8 @@ final class FirebaseAcademicAccessService {
                       Self.normalizeEmail(account["email"] as? String ?? "") == universityAccount.normalizedEmail,
                       let isProvisioned = account["isProvisioned"] as? Bool,
                       let accountStatus = account["accountStatus"] as? String,
-                      account["displayName"] as? String == universityAccount.displayName,
+                      let displayName = account["displayName"] as? String,
+                      !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                       account["role"] as? String == role.rawValue,
                       isProvisioned == !needsUser else {
                     throw Self.failure(.accountConflict)
@@ -713,6 +720,9 @@ final class FirebaseAcademicAccessService {
                         "recommendationConsent": false,
                         "updatedAt": now
                     ], forDocument: studentProfileRef)
+                } else if role == .student && relationshipSnapshot?.exists != true {
+                    // Rules check the previous cohort and enrolment in this same atomic grant.
+                    transaction.updateData(["cohortID": cohortID, "updatedAt": now], forDocument: studentProfileRef)
                 }
 
                 if relationshipSnapshot?.exists != true {
@@ -742,7 +752,6 @@ final class FirebaseAcademicAccessService {
                     }
                 }
 
-                let displayName = universityAccount.displayName
                 let directoryData: [String: Any] = [
                     "id": uid,
                     "cohortID": cohortID,

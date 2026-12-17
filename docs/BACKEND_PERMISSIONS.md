@@ -9,7 +9,7 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 | Collection | Reads | Client writes |
 | --- | --- | --- |
 | users | Own account; application-linked industry partner get only; coordinator may verify a missing account during onboarding but cannot read existing candidate documents | Owner displayName with directory sync; scoped academic role grant or approved IP account creation only |
-| studentProfiles | Owner; application-linked industry partner get only; coordinator may verify a missing profile during onboarding | Owner student create/edit; atomic coordinator creation only when profile is missing |
+| studentProfiles | Owner, application-linked industry partner get only, coordinator may verify absence | Owner student create/edit, scoped coordinator creation or first-enrolment cohort correction within an atomic grant |
 | publisherApplicantAccess/{partnerID}/students | Active owning partner get only | Partner writes an application reference validated against its current ownership, student, status and consent |
 | industryPartnerRegistrations | Applicant get own; active coordinator get/list | Auth owner create pending request, correct pending contact/company details, and record one-time verified-email proof; atomic coordinator review only |
 | industryPartnerProfiles | Own active partner or coordinator get | Matching atomic coordinator onboarding create only |
@@ -25,8 +25,8 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 | cohortNameReservations | Coordinator for the reserved cohort | Atomic create/delete only; updates denied to preserve unique keys |
 | programmes | Active users | None |
 | cohorts | Active users within cohort/student/supervisor scope | Scoped atomic coordinator create/update only; programme and creator remain immutable |
-| studentEnrollments | Student owner; coordinator with cohort access | Matching student grant operation create only |
-| supervisorParticipations | Supervisor owner; coordinator with cohort access | Matching supervisor grant operation create only |
+| studentEnrollments | Student owner; coordinator with cohort access | Student grant creates enrolment. Scoped coordinators may revoke or explicitly restore eligible members |
+| supervisorParticipations | Supervisor owner; coordinator with cohort access | Supervisor grant creates participation. Scoped coordinators may revoke or explicitly restore eligible members |
 | opportunities | Published listings; own listings | Authorized publisher draft create/edit/delete only |
 | applications | Owner; opportunity publisher after submission | Student draft create/edit/delete and validated submission; owner withdrawal with an atomic event; owned-listing publisher review/shortlist/offer/reject with matching atomic event and notification |
 | applicationEvents | Application owner/publisher | Atomic matching submission, withdrawal or publisher decision event only |
