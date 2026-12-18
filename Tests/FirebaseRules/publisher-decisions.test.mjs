@@ -367,3 +367,18 @@ test('one active placement blocks other acceptances but permits declines and lat
  const results=await Promise.allSettled(['next-a','next-c'].map(id=>respond(id,'accepted',{opportunityID})));
  assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
 });
+
+test('supervisor publisher can review, offer and reject only on their own listing without private profile access',async()=>{
+ const opportunityID='tutor-assistant';
+ await seed({['opportunities/'+opportunityID]:{id:opportunityID,publisherID:'supervisor',title,status:'published',capacity:2}});
+ for(const status of ['offered','rejected']) {
+  const id='supervisor-'+status;
+  await application(id,'submitted',{opportunityID});
+  await ok(read('supervisor','applications/'+id));
+  await no(read('publisher','applications/'+id));
+  await no(decide(id,status,{uid:'publisher',opportunityID}));
+  await ok(decide(id,status,{uid:'supervisor',opportunityID}));
+  assert.equal((await ok(read('student','applications/'+id))).data().status,status);
+ }
+ await no(read('supervisor','studentProfiles/student'));
+});
