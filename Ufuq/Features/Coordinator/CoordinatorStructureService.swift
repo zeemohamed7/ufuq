@@ -47,6 +47,7 @@ extension JourneyStage {
             return "Thesis & ES reflection"
         case .landing:
             return "Demo & viva voce"
+        default: return workspaceTitle
         }
     }
 
@@ -72,6 +73,7 @@ extension JourneyStage {
             return 70
         case .landing:
             return 84
+        default: return 0
         }
     }
 
@@ -92,6 +94,7 @@ extension JourneyStage {
             return "Final written submissions"
         case .landing:
             return "End of semester"
+        default: return "Custom stage"
         }
     }
 
@@ -111,6 +114,7 @@ extension JourneyStage {
             return "Submit final thesis documentation and employability skills reflection for assessment."
         case .landing:
             return "Complete final project demonstration and viva voce presentation with your academic supervisor."
+        default: return ""
         }
     }
 
@@ -130,11 +134,14 @@ extension JourneyStage {
             return ["Final thesis report", "Employability skills reflection"]
         case .landing:
             return ["Demo presentation slides", "Viva voce readiness checklist"]
+        default: return []
         }
     }
 }
 
 extension JourneyStageDefinition {
+    var structureTitle: String { title ?? stage.structureTitle }
+
     /// Preserves canonical seven-stage terminology when using standard offsets while reflecting custom day offsets accurately.
     var structureScheduleLabel: String {
         if daysAfterStart == stage.defaultDaysAfterStart {
@@ -159,14 +166,15 @@ extension JourneyStageDefinition {
             requiredEvidence: cleanedEvidence,
             daysAfterStart: max(0, daysAfterStart),
             reviewerRole: reviewerRole,
-            dueDate: dueDate
+            dueDate: dueDate,
+            title: title?.trimmingCharacters(in: .whitespacesAndNewlines)
         )
     }
 
     func hasSameContent(as other: JourneyStageDefinition) -> Bool {
         let lhs = normalizedCopy()
         let rhs = other.normalizedCopy()
-        return lhs.stage == rhs.stage
+        return lhs.stage == rhs.stage && lhs.title == rhs.title
             && lhs.instructions == rhs.instructions
             && lhs.requiredEvidence == rhs.requiredEvidence
             && lhs.hasSameSchedule(as: rhs)
@@ -174,7 +182,7 @@ extension JourneyStageDefinition {
     }
 
     static var canonicalSevenStages: [JourneyStageDefinition] {
-        JourneyStage.allCases.map { stage in
+        JourneyStage.defaults.map { stage in
             JourneyStageDefinition(
                 stage: stage,
                 instructions: stage.baselineInstructions,
@@ -192,8 +200,8 @@ struct CoordinatorStructureDiff: Equatable {
     let publishedVersion: Int?
     let draftVersion: Int
     let modifiedStages: Set<JourneyStage>
-    let guidanceChangedStages: [JourneyStage]
-    let scheduleChangedStages: [JourneyStage]
+    let guidanceChangedStages: [JourneyStageDefinition]
+    let scheduleChangedStages: [JourneyStageDefinition]
     let orderChanged: Bool
     let stageCountChanged: Bool
 
@@ -291,7 +299,7 @@ struct CoordinatorStructureDiff: Equatable {
                 publishedVersion: nil,
                 draftVersion: draftVersion,
                 modifiedStages: Set(draftStages.map(\.stage)),
-                guidanceChangedStages: draftStages.map(\.stage),
+                guidanceChangedStages: draftStages,
                 scheduleChangedStages: [],
                 orderChanged: false,
                 stageCountChanged: false
@@ -308,29 +316,30 @@ struct CoordinatorStructureDiff: Equatable {
         let orderChanged = publishedStages.map(\.stage) != draftStages.map(\.stage)
 
         var modified: Set<JourneyStage> = []
-        var guidanceChanged: [JourneyStage] = []
-        var scheduleChanged: [JourneyStage] = []
+        var guidanceChanged: [JourneyStageDefinition] = []
+        var scheduleChanged: [JourneyStageDefinition] = []
 
         for (index, draftStage) in draftStages.enumerated() {
             let normalizedDraft = draftStage.normalizedCopy()
             guard let (publishedIndex, rawPublished) = publishedByStage[draftStage.stage] else {
                 modified.insert(draftStage.stage)
-                guidanceChanged.append(draftStage.stage)
+                guidanceChanged.append(draftStage)
                 continue
             }
 
             let normalizedPublished = rawPublished.normalizedCopy()
-            let guidanceDiffers = normalizedDraft.instructions != normalizedPublished.instructions
+            let guidanceDiffers = normalizedDraft.title != normalizedPublished.title
+                || normalizedDraft.instructions != normalizedPublished.instructions
                 || normalizedDraft.requiredEvidence != normalizedPublished.requiredEvidence
                 || normalizedDraft.reviewerRole != normalizedPublished.reviewerRole
             let scheduleDiffers = !normalizedDraft.hasSameSchedule(as: normalizedPublished)
             let positionDiffers = index != publishedIndex
 
             if guidanceDiffers {
-                guidanceChanged.append(draftStage.stage)
+                guidanceChanged.append(draftStage)
             }
             if scheduleDiffers {
-                scheduleChanged.append(draftStage.stage)
+                scheduleChanged.append(draftStage)
             }
             if guidanceDiffers || scheduleDiffers || positionDiffers {
                 modified.insert(draftStage.stage)
@@ -357,7 +366,7 @@ struct CoordinatorStructureDiff: Equatable {
     private func conciseDraftChangePhrase() -> String {
         if guidanceChangedStages.count == 1 && scheduleChangedStages.isEmpty && !orderChanged {
             let stage = guidanceChangedStages[0]
-            return "updates \(stage.structureTitle) (\(stage.structureStageName.lowercased())) guidance."
+            return "updates \(stage.structureTitle)."
         }
         var clauses: [String] = []
         if !guidanceChangedStages.isEmpty {
@@ -380,14 +389,14 @@ struct CoordinatorStructureDiff: Equatable {
     private func concisePublicationTargetPhrase() -> String {
         if guidanceChangedStages.count == 1 && scheduleChangedStages.isEmpty && !orderChanged {
             let stage = guidanceChangedStages[0]
-            return "updates \(stage.structureStageName.lowercased()) guidance"
+            return "updates \(stage.structureTitle)"
         }
         var clauses: [String] = []
         if !guidanceChangedStages.isEmpty {
             clauses.append("updates milestone guidance")
         }
         if !scheduleChangedStages.isEmpty {
-            clauses.append("updates stage schedule offsets")
+            clauses.append("updates stage dates")
         }
         if orderChanged {
             clauses.append("reorders stages")
@@ -523,7 +532,7 @@ final class CoordinatorStructureService {
                 .getDocuments(source: .server)
             let templates = try result.documents.compactMap { document -> JourneyTemplate? in
                 guard document.get("publishedAt") is Timestamp else { return nil }
-                let template = try decodeStructure(JourneyTemplate.self, data: document.data())
+                let template = try FirebaseProjectService.decodeStructure(JourneyTemplate.self, data: document.data())
                 guard template.cohortID == id, template.id == document.documentID,
                       template.publishedAt != nil, template.version > 0, !template.stages.isEmpty else {
                     throw FirebaseProjectService.ReadError.invalidRecord
@@ -533,7 +542,7 @@ final class CoordinatorStructureService {
             activePublishedTemplate = JourneyTemplate.latestPublished(in: id, among: templates)
             let saved = try await db.collection("journeyTemplateDrafts").document(id).getDocument(source: .server)
             if let data = saved.data() {
-                let candidate = try decodeStructure(StructureWritePayload.self, data: data)
+                let candidate = try FirebaseProjectService.decodeStructure(StructureWritePayload.self, data: data)
                 guard candidate.cohortID == id, !candidate.stages.isEmpty,
                       candidate.version <= (activePublishedTemplate?.version ?? 0) + 1 else {
                     throw FirebaseProjectService.ReadError.invalidRecord
@@ -643,23 +652,6 @@ final class CoordinatorStructureService {
         return JourneyTemplate(id: id, cohortID: cohortID, version: draftVersion, stages: stages, publishedAt: Date(), semesterStartDate: semesterStartDate)
     }
 
-    // Older app builds used JSONEncoder's seconds since 1 January 2001.
-    private func decodeStructure<T: Decodable>(_ type: T.Type, data: [String: Any]) throws -> T {
-        var fields = data
-        if let seconds = fields["semesterStartDate"] as? Double {
-            fields["semesterStartDate"] = Timestamp(date: Date(timeIntervalSinceReferenceDate: seconds))
-        }
-        if var stages = fields["stages"] as? [[String: Any]] {
-            for i in stages.indices {
-                if let seconds = stages[i]["dueDate"] as? Double {
-                    stages[i]["dueDate"] = Timestamp(date: Date(timeIntervalSinceReferenceDate: seconds))
-                }
-            }
-            fields["stages"] = stages
-        }
-        return try Firestore.Decoder().decode(type, from: fields)
-    }
-
     // MARK: - Validation
 
     private func validateStages(
@@ -676,7 +668,7 @@ final class CoordinatorStructureService {
         for stageDef in stages {
             let trimmedInstructions = stageDef.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmedInstructions.isEmpty else {
-                throw CoordinatorStructureError.emptyStageInstructions(stageTitle: stageDef.stage.structureTitle)
+                throw CoordinatorStructureError.emptyStageInstructions(stageTitle: stageDef.structureTitle)
             }
         }
     }

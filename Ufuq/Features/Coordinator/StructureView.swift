@@ -46,6 +46,8 @@ struct StructureView: View {
     @State private var isShowingPublishReview = false
     @State private var showingDraftSavedOverlay = false
     @State private var showingPublishedOverlay = false
+    @State private var customTitle = ""
+    @State private var customInstructions = ""
     @State private var showingAddStageSheet = false
     @State private var showingScopeSheet = false
     @State private var selectedCohortID: String?
@@ -589,7 +591,7 @@ struct StructureView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if isEditable {
-                    Button("Add stage") { showingAddStageSheet = true }
+                    Button("Add stage") { customTitle = ""; customInstructions = ""; showingAddStageSheet = true }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(UfuqTheme.action)
                 }
@@ -631,7 +633,7 @@ struct StructureView: View {
                     stageNumberBadge(number: index + 1, isHighlighted: isHighlighted)
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(stageDef.stage.structureTitle)
+                        Text(stageDef.structureTitle)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(UfuqTheme.ink)
                             .multilineTextAlignment(.leading)
@@ -647,7 +649,7 @@ struct StructureView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(index + 1). \(stageDef.stage.structureTitle), \(stageSubtitle(for: stageDef))\(isHighlighted ? ", modified in draft" : "")")
+            .accessibilityLabel("\(index + 1). \(stageDef.structureTitle), \(stageSubtitle(for: stageDef))\(isHighlighted ? ", modified in draft" : "")")
             .accessibilityHint(isEditable ? "Opens stage guidance editor" : "Opens read-only stage details")
 
             if isEditable {
@@ -674,7 +676,7 @@ struct StructureView: View {
     }
 
     private func stageColor(number: Int) -> Color {
-        switch number {
+        switch (number - 1) % 7 + 1 {
         case 1: return UfuqTheme.action
         case 2: return Color(red: 0.48, green: 0.62, blue: 1.0)
         case 3: return Color(red: 0.35, green: 0.67, blue: 1.0)
@@ -742,13 +744,30 @@ struct StructureView: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("Stage options and ordering for \(stageDef.stage.structureTitle)")
+        .accessibilityLabel("Stage options and ordering for \(stageDef.structureTitle)")
     }
 
     private var addStageSheet: some View {
         NavigationStack {
             List {
-                ForEach(JourneyStage.allCases.filter { stage in
+                Section("Custom stage") {
+                    TextField("Stage title", text: $customTitle)
+                    TextField("What to do", text: $customInstructions, axis: .vertical)
+                    Button {
+                        draftStages.append(JourneyStageDefinition(
+                            stage: JourneyStage(rawValue: "custom-" + UUID().uuidString),
+                            instructions: customInstructions, requiredEvidence: [],
+                            daysAfterStart: 0, reviewerRole: .supervisor, title: customTitle
+                        ).normalizedCopy())
+                        recomputeHasLocalEdits()
+                        showingAddStageSheet = false
+                    } label: {
+                        Label("Add custom stage", systemImage: "plus.circle.fill")
+                    }
+                    .disabled(customTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                              customInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                ForEach(JourneyStage.defaults.filter { stage in
                     !draftStages.contains(where: { $0.stage == stage })
                 }, id: \.self) { stage in
                     Button {
