@@ -108,65 +108,53 @@ struct SupervisorStudentProgressView: View {
     let isDemo: Bool
 
     @Environment(\.colorScheme) private var colorScheme
-    @State private var showingMoodleUnavailable = false
+    @State private var feedbackState: SupervisorReviewFeedbackState = .noSubmission
+    @State private var showingRequestUnavailable = false
+    @State private var feedbackReloadToken = 0
 
     private var statusColor: Color {
         SupervisionToneStyle.color(for: student.statusTone, colorScheme: colorScheme)
     }
 
+    private var latestFeedback: SubmissionReviewSummary? {
+        if case .loaded(let reviews) = feedbackState {
+            return reviews.first
+        }
+        return nil
+    }
+
+    private var displayedCheckIn: SupervisorCheckInInfo? {
+        #if DEBUG
+        if isDemo {
+            return .previewSample
+        }
+        #endif
+        return nil
+    }
+
+    private var feedbackTaskKey: String {
+        "\(student.projectID)#\(student.currentMilestoneID ?? "none")#\(student.latestSubmission?.id ?? "none")-\(isDemo)-\(feedbackReloadToken)"
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                UfuqCard {
-                    Text(student.studentLabel)
-                        .font(.title2.bold())
+                SupervisorProgressSummaryCard(
+                    student: student,
+                    statusColor: statusColor,
+                    latestFeedback: latestFeedback
+                )
 
-                    Text(student.projectTitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    SupervisionStatusBadge(text: student.statusLabel, color: statusColor)
-
-                    if let dueAt = student.currentDueAt {
-                        Text("\(student.currentMilestoneTitle) · Due \(dueAt.formatted(.dateTime.day().month(.abbreviated)))")
-                            .font(.subheadline.weight(.semibold))
-                    } else {
-                        Text(student.currentMilestoneTitle)
-                            .font(.subheadline.weight(.semibold))
-                    }
-
-                    if student.applicableMilestonesCount > 0 {
-                        Text("\(student.approvedMilestonesCount) of \(student.applicableMilestonesCount) milestones approved")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("No applicable stages")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if !student.currentInstructions.isEmpty {
-                        Text(student.currentInstructions)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                requestProgressUpdateSection
 
                 evidenceSection
+
                 approvedMilestonesSection
 
-                if !isDemo {
-                    UfuqCard {
-                        Label("Read-Only Supervision View", systemImage: "lock.shield")
-                            .font(.headline)
-
-                        Text("Requesting progress updates or approving milestones requires trusted backend actions and cannot be performed directly from the client.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                nextCheckInSection
             }
             .padding(UfuqTheme.spacing)
+            .padding(.bottom, UfuqTheme.spacing * 2)
             .foregroundStyle(UfuqTheme.ink)
         }
         .background {
@@ -175,6 +163,27 @@ struct SupervisorStudentProgressView: View {
         }
         .navigationTitle("Student Progress")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: feedbackTaskKey) {
+            await loadFeedback()
+        }
+    }
+
+    private var requestProgressUpdateSection: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Button {
+                showingRequestUnavailable.toggle()
+            } label: {
+                Text("Request progress update")
+            }
+            .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+
+            if showingRequestUnavailable {
+                Text("Sending progress update requests is not available yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+            }
+        }
     }
 
     private var evidenceSection: some View {
@@ -183,86 +192,67 @@ struct SupervisorStudentProgressView: View {
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            if let submission = student.latestSubmission {
-                SupervisorSubmissionCard(submission: submission)
-            } else {
-                UfuqCard {
-                    Text("No Submitted Evidence Record")
-                        .font(.subheadline.weight(.semibold))
-                    Text("No submitted revision has been recorded in Firestore for this milestone yet.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            SupervisorProgressEvidenceCard(
+                student: student,
+                feedbackState: feedbackState,
+                isDemo: isDemo,
+                onRetryFeedback: {
+                    feedbackReloadToken += 1
                 }
-            }
-
-            if let moodleURL = student.moodleURL {
-                Link(destination: moodleURL) {
-                    HStack(spacing: 6) {
-                        Text("View evidence on Moodle")
-                        Image(systemName: "arrow.up.right")
-                            .accessibilityHidden(true)
-                    }
-                }
-                .buttonStyle(UfuqPrimaryButtonStyle())
-            } else {
-                Button {
-                    showingMoodleUnavailable = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Text("View evidence on Moodle")
-                        Image(systemName: "arrow.up.right")
-                            .accessibilityHidden(true)
-                    }
-                }
-                .buttonStyle(UfuqPrimaryButtonStyle())
-
-                if showingMoodleUnavailable {
-                    UfuqCard {
-                        Label("Moodle Link Unavailable", systemImage: "info.circle")
-                            .font(.headline)
-                        Text(
-                            isDemo
-                                ? "No external Moodle link is configured for this preview record."
-                                : "No external Moodle URL is configured on this milestone record yet."
-                        )
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    }
-                }
-            }
+            )
         }
     }
 
     private var approvedMilestonesSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            Text("Approved Milestones")
+            Text("Approved milestones")
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            UfuqCard {
-                if student.approvedMilestones.isEmpty {
-                    Text("No approved milestones yet.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(Array(student.approvedMilestones.enumerated()), id: \.element.id) { index, milestone in
-                        if index > 0 {
-                            Divider()
-                        }
-                        HStack(alignment: .firstTextBaseline, spacing: UfuqTheme.compactSpacing) {
-                            if let date = milestone.approvedAt ?? milestone.dueAt {
-                                Text(date.formatted(.dateTime.day().month(.abbreviated)))
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-                            Text(milestone.title)
-                                .font(.subheadline)
-                            Spacer(minLength: 0)
-                        }
-                    }
-                }
-            }
+            SupervisorApprovedMilestonesCard(milestones: student.approvedMilestones)
         }
+    }
+
+    private var nextCheckInSection: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            Text("Next check-in")
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+
+            SupervisorNextCheckInCard(checkIn: displayedCheckIn, isDemo: isDemo)
+        }
+    }
+
+    @MainActor
+    private func loadFeedback() async {
+        if isDemo {
+            #if DEBUG
+            if !student.previewFeedback.isEmpty {
+                feedbackState = .loaded(student.previewFeedback)
+            } else if student.latestSubmission != nil {
+                feedbackState = .loaded([])
+            } else {
+                feedbackState = .noSubmission
+            }
+            #else
+            feedbackState = .noSubmission
+            #endif
+            return
+        }
+
+        guard let submissionID = student.latestSubmission?.id, !submissionID.isEmpty else {
+            feedbackState = .noSubmission
+            return
+        }
+
+        feedbackState = .loading
+        let result = await SupervisorDashboardService().fetchSubmissionReviews(
+            submissionID: submissionID,
+            projectID: student.projectID,
+            milestoneID: student.currentMilestoneID
+        )
+        guard !Task.isCancelled else { return }
+        feedbackState = result
     }
 }
 
@@ -396,5 +386,25 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
         )
     }
     .preferredColorScheme(.dark)
+}
+
+#Preview("Student Progress — Dark") {
+    NavigationStack {
+        SupervisorStudentProgressView(
+            student: SupervisionSnapshot.previewSample.assignedStudents[2],
+            isDemo: true
+        )
+    }
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Student Progress — Light") {
+    NavigationStack {
+        SupervisorStudentProgressView(
+            student: SupervisionSnapshot.previewSample.assignedStudents[2],
+            isDemo: true
+        )
+    }
+    .preferredColorScheme(.light)
 }
 #endif
