@@ -1,27 +1,71 @@
 import Foundation
 
-/// Read-only presentation of one student's already-authorized milestone records.
-/// Does not create stages, infer approvals, or change persisted data.
-public struct JourneyTimeline: Sendable {
-    public let milestones: [Milestone]
+extension JourneyTemplate {
+    public func isPublishedVersion(for project: Project) -> Bool {
+        id == project.journeyTemplateID && cohortID == project.cohortID && publishedAt != nil &&
+        !stages.isEmpty && Set(stages.map(\.stage)).count == stages.count
+    }
+}
 
-    public init(milestones: [Milestone]) {
-        self.milestones = milestones.sorted {
-            let left = JourneyStage.allCases.firstIndex(of: $0.stage)!
-            let right = JourneyStage.allCases.firstIndex(of: $1.stage)!
+/// One node per versioned stage. Missing assignments are visible but never actionable.
+public struct JourneyTimeline: Sendable {
+    public struct Node: Identifiable, Sendable {
+        public let stage: JourneyStage
+        public let id: String
+        public let index: Int
+        public let title: String?
+        public let dueDate: Date?
+        public let milestone: Milestone?
+
+        public var planetAsset: String {
+            let palette = JourneyStage.defaults
+            let planet = palette.contains(stage) ? stage : palette[index % palette.count]
+            return "Journey" + planet.rawValue.prefix(1).uppercased() + planet.rawValue.dropFirst()
+        }
+    }
+
+    public let templateUnavailable: Bool
+    public let nodes: [Node]
+    public let milestones: [Milestone]
+    public let current: Milestone?
+    public let applicableCount: Int
+    public let approvedCount: Int
+    public var progress: Double? {
+        applicableCount == 0 ? nil : Double(approvedCount) / Double(applicableCount)
+    }
+    public var hasUnassignedStages: Bool { nodes.count > milestones.count }
+
+    public func title(for stage: JourneyStage) -> String? {
+        nodes.first { $0.stage == stage }?.title
+    }
+
+    public init(milestones records: [Milestone], template: JourneyTemplate? = nil, templateUnavailable: Bool = false) {
+        self.templateUnavailable = templateUnavailable
+        let ordered = records.sorted {
+            let left = JourneyStage.defaults.firstIndex(of: $0.stage) ?? .max
+            let right = JourneyStage.defaults.firstIndex(of: $1.stage) ?? .max
             if left != right { return left < right }
             if $0.dueAt != $1.dueAt { return ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) }
             return $0.id < $1.id
         }
-    }
-
-    public var applicableCount: Int { milestones.filter { $0.status != .notApplicable }.count }
-    public var approvedCount: Int { milestones.filter { $0.status == .approved }.count }
-    public var progress: Double? { JourneyProgress.fraction(for: milestones) }
-
-    /// Prefer work that has started over future stages, even if a preceding stage is still upcoming.
-    public var current: Milestone? {
-        milestones.first {
+        if let template {
+            let byStage = Dictionary(grouping: ordered, by: \.stage)
+            nodes = template.stages.enumerated().map { index, definition in
+                let title = definition.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let milestone = byStage[definition.stage]?.first
+                return Node(stage: definition.stage, id: definition.stage.rawValue, index: index, title: title == "" ? nil : title,
+                            dueDate: milestone?.dueAt ?? definition.dueDate, milestone: milestone)
+            }
+        } else {
+            // Legacy projects with no readable template retain their assigned records.
+            nodes = ordered.enumerated().map { index, record in
+                Node(stage: record.stage, id: record.id, index: index, title: nil, dueDate: record.dueAt, milestone: record)
+            }
+        }
+        milestones = nodes.compactMap(\.milestone)
+        applicableCount = nodes.filter { $0.milestone?.status != .notApplicable }.count
+        approvedCount = milestones.filter { $0.status == .approved }.count
+        current = milestones.first {
             $0.status == .inProgress || $0.status == .pendingReview || $0.status == .changesRequested
         } ?? milestones.first { $0.status == .upcoming }
     }

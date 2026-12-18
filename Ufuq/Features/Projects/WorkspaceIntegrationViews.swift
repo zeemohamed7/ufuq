@@ -4,6 +4,7 @@ import UfuqModels
 struct WorkspaceMilestonesPreview: View {
     let project: Project
     let milestones: [Milestone]
+    var timeline: JourneyTimeline? = nil
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
@@ -11,7 +12,7 @@ struct WorkspaceMilestonesPreview: View {
                 Section(project.title) {
                     ForEach(milestones) { milestone in
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(milestone.stage.workspaceName).font(.headline)
+                            Text(timeline?.title(for: milestone.stage) ?? milestone.stage.workspaceName).font(.headline)
                             Text(milestone.status.workspaceTitle).font(.subheadline)
                             Text(milestone.instructions).font(.subheadline)
                             if let due = milestone.dueAt { Text(due, style: .date).font(.footnote) }
@@ -41,6 +42,7 @@ extension JourneyStage {
         case .alignment: "Alignment"
         case .finalOrbit: "Final Orbit"
         case .landing: "Landing"
+        default: "Custom stage"
         }
     }
     var workspaceTitle: String {
@@ -52,6 +54,7 @@ extension JourneyStage {
         case .alignment: "Biweekly Reflection 4"
         case .finalOrbit: "Thesis & ES Reflection"
         case .landing: "Demo · Viva Voce"
+        default: rawValue.hasPrefix("custom-") ? "Custom stage" : rawValue
         }
     }
 }

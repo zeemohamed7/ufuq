@@ -35,7 +35,7 @@ const missingUID = `missing-${fixture}`;
 const programmeID = `programme-${fixture}`;
 const cohortID = `cohort-${fixture}`;
 const outsideCohortID = `outside-cohort-${fixture}`;
-const authorizedButIneligibleCohortID = `authorized-ineligible-${fixture}`;
+const additionalAuthorizedCohortID = `additional-cohort-${fixture}`;
 const studentEmail = `student-${fixture}@university.test`;
 const supervisorEmail = `supervisor-${fixture}@university.test`;
 let env;
@@ -106,7 +106,7 @@ before(async () => {
     },
     [`coordinatorAccess/${scopedMismatchCoordinatorID}`]: {
       id: scopedMismatchCoordinatorID,
-      cohortIDs: [cohortID, authorizedButIneligibleCohortID],
+      cohortIDs: [cohortID, additionalAuthorizedCohortID],
       programmeIDs: [programmeID]
     },
     [`programmes/${programmeID}`]: {
@@ -143,10 +143,10 @@ before(async () => {
       createdAt: Timestamp.fromMillis(1700000000000),
       updatedAt: Timestamp.fromMillis(1700000000000)
     },
-    [`cohorts/${authorizedButIneligibleCohortID}`]: {
-      id: authorizedButIneligibleCohortID,
+    [`cohorts/${additionalAuthorizedCohortID}`]: {
+      id: additionalAuthorizedCohortID,
       programmeID,
-      name: 'Authorized but ineligible cohort',
+      name: 'Additional authorized cohort',
       academicYear: '2099-2100',
       isActive: true,
       createdBy: scopedMismatchCoordinatorID,
@@ -161,63 +161,19 @@ before(async () => {
       academicYear: '2099-2100',
       normalizedName: 'out of scope cohort'
     },
-    [`academicAccountRegistry/${studentUID}`]: {
+    [`universityAccounts/${studentEmail}`]: {
       id: studentUID,
       normalizedEmail: studentEmail,
       permittedRole: 'student',
       isEnabled: true,
-      eligibleCohortIDs: [cohortID]
+      displayName: studentEmail
     },
-    [`academicAccountManagement/${cohortID}/accounts/${studentUID}`]: {
-      id: studentUID,
-      cohortID,
-      email: studentEmail,
-      displayName: studentEmail,
-      accountStatus: 'unprovisioned',
-      isProvisioned: false,
-      roles: [],
-      updatedAt: Timestamp.fromMillis(1700000000000)
-    },
-    [`academicAccountManagement/${authorizedButIneligibleCohortID}/accounts/${studentUID}`]: {
-      id: studentUID,
-      cohortID: authorizedButIneligibleCohortID,
-      email: studentEmail,
-      displayName: studentEmail,
-      accountStatus: 'unprovisioned',
-      isProvisioned: false,
-      roles: [],
-      updatedAt: Timestamp.fromMillis(1700000000000)
-    },
-    [`academicAccountRegistry/${supervisorUID}`]: {
+    [`universityAccounts/${supervisorEmail}`]: {
       id: supervisorUID,
       normalizedEmail: supervisorEmail,
       permittedRole: 'supervisor',
       isEnabled: true,
-      eligibleCohortIDs: [cohortID]
-    },
-    [`academicAccountManagement/${cohortID}/accounts/${supervisorUID}`]: {
-      id: supervisorUID,
-      cohortID,
-      email: supervisorEmail,
-      displayName: supervisorEmail,
-      accountStatus: 'unprovisioned',
-      isProvisioned: false,
-      roles: [],
-      updatedAt: Timestamp.fromMillis(1700000000000)
-    },
-    [`academicAccountLookup/${cohortID}/emails/${studentEmail}`]: {
-      id: studentUID,
-      cohortID,
-      normalizedEmail: studentEmail,
-      permittedRole: 'student',
-      isEnabled: true
-    },
-    [`academicAccountLookup/${cohortID}/emails/${supervisorEmail}`]: {
-      id: supervisorUID,
-      cohortID,
-      normalizedEmail: supervisorEmail,
-      permittedRole: 'supervisor',
-      isEnabled: true
+      displayName: supervisorEmail
     }
   });
 });
@@ -226,40 +182,23 @@ after(async () => {
   await env?.cleanup();
 });
 
-async function registerAcademicAccount(uid, email, permittedRole, eligibleCohortIDs = [cohortID], isEnabled = true) {
-  const records = {
-    [`academicAccountRegistry/${uid}`]: {
+async function registerAcademicAccount(uid, email, permittedRole, isEnabled = true, displayName = email) {
+  await seed({
+    [`universityAccounts/${email}`]: {
       id: uid,
       normalizedEmail: email,
       permittedRole,
       isEnabled,
-      eligibleCohortIDs
+      displayName
     }
-  };
-  for (const eligibleCohortID of eligibleCohortIDs) {
-    records[`academicAccountLookup/${eligibleCohortID}/emails/${email}`] = {
-      id: uid,
-      cohortID: eligibleCohortID,
-      normalizedEmail: email,
-      permittedRole,
-      isEnabled
-    };
-    records[`academicAccountManagement/${eligibleCohortID}/accounts/${uid}`] = {
-      id: uid,
-      cohortID: eligibleCohortID,
-      email,
-      displayName: email,
-      accountStatus: 'unprovisioned',
-      isProvisioned: false,
-      roles: [],
-      updatedAt: Timestamp.fromMillis(1700000000000)
-    };
-  }
-  await seed(records);
+  });
 }
 
-async function grantAcademicAccess(uid, email, requestedRole, requestedCohortID = cohortID, profileExists = false) {
-  const db = coordinatorDB();
+async function grantAcademicAccess(
+  uid, email, requestedRole, requestedCohortID = cohortID, profileExists = false,
+  userExists = false, actorID = coordinatorID, profilePatch = {}, existingMembership = false
+) {
+  const db = dbFor(actorID);
   const programmePath = `programmes/${programmeID}`;
   const relationshipCollection = requestedRole === 'student'
     ? 'studentEnrollments'
@@ -276,19 +215,19 @@ async function grantAcademicAccess(uid, email, requestedRole, requestedCohortID 
   const operationRef = ref(db, operationPath);
   const directoryRef = ref(db, `academicDirectory/${requestedCohortID}/accounts/${uid}`);
   const directorySyncRef = ref(db, `academicDirectorySync/${uid}`);
-  const lookupRef = ref(db, `academicAccountLookup/${requestedCohortID}/emails/${email}`);
+  const registryRef = ref(db, `universityAccounts/${email}`);
 
   return runTransaction(db, async transaction => {
     const [
-      accountSnapshot,
-      lookupSnapshot,
+      managementSnapshot,
+      registrySnapshot,
       cohortSnapshot,
       programmeSnapshot,
       operationSnapshot,
       directorySnapshot
     ] = await Promise.all([
       transaction.get(accountManagementRef),
-      transaction.get(lookupRef),
+      transaction.get(registryRef),
       transaction.get(ref(db, `cohorts/${requestedCohortID}`)),
       transaction.get(ref(db, programmePath)),
       transaction.get(operationRef),
@@ -298,13 +237,24 @@ async function grantAcademicAccess(uid, email, requestedRole, requestedCohortID 
     if (operationSnapshot.exists()) return 'already_active';
     const cohort = cohortSnapshot.data();
     const programme = programmeSnapshot.data();
+    const registry = registrySnapshot.data() ?? {
+      id: uid,
+      normalizedEmail: email,
+      permittedRole: requestedRole,
+      isEnabled: true,
+      displayName: email
+    };
     const timestamp = serverTimestamp();
-    const account = accountSnapshot.data();
-    const roles = account?.roles ?? [];
-    const isProvisioned = account?.isProvisioned ?? false;
-    if (!isProvisioned) {
+    if (userExists) {
+      transaction.update(accountRef, {
+        roles: arrayUnion(requestedRole),
+        academicProvisioningOperationID: requestedCohortID,
+        updatedAt: timestamp
+      });
+    } else {
       transaction.set(accountRef, {
         id: uid,
+        displayName: registry.displayName,
         email,
         roles: [requestedRole],
         status: 'active',
@@ -312,27 +262,35 @@ async function grantAcademicAccess(uid, email, requestedRole, requestedCohortID 
         createdAt: timestamp,
         updatedAt: timestamp
       });
-    } else if (!roles.includes(requestedRole)) {
-      transaction.update(accountRef, {
-        roles: [...roles, requestedRole],
-        academicProvisioningOperationID: requestedCohortID,
-        updatedAt: timestamp
-      });
     }
-    if (!isProvisioned || !roles.includes(requestedRole)) {
+    const managementData = {
+      id: uid,
+      cohortID: requestedCohortID,
+      email,
+      displayName: registry.displayName,
+      accountStatus: 'active',
+      isProvisioned: true,
+      role: requestedRole,
+      updatedAt: timestamp
+    };
+    if (managementSnapshot.exists()) {
       transaction.update(accountManagementRef, {
-        accountStatus: 'active',
-        isProvisioned: true,
-        roles: isProvisioned ? [...roles, requestedRole] : [requestedRole],
+        accountStatus: managementData.accountStatus,
+        isProvisioned: managementData.isProvisioned,
+        role: managementData.role,
         updatedAt: timestamp
       });
+    } else {
+      transaction.set(accountManagementRef, managementData);
     }
 
-    if (requestedRole === 'student' && !profileExists) {
+    if (requestedRole === 'student' && profileExists) {
+      transaction.update(profileRef, {cohortID: requestedCohortID, updatedAt: timestamp, ...profilePatch});
+    } else if (requestedRole === 'student') {
       transaction.set(profileRef, {
         id: uid,
         programme: programme.name,
-        programmeID,
+        programmeID: cohort.programmeID,
         cohortID: requestedCohortID,
         contactEmail: email,
         introduction: '',
@@ -345,14 +303,14 @@ async function grantAcademicAccess(uid, email, requestedRole, requestedCohortID 
       });
     }
 
-    transaction.set(relationshipRef, requestedRole === 'student' ? {
+    if (!existingMembership) transaction.set(relationshipRef, requestedRole === 'student' ? {
       id: relationshipID,
       studentID: uid,
       programmeID,
       cohortID: requestedCohortID,
       status: 'active',
-      createdBy: coordinatorID,
-      updatedBy: coordinatorID,
+      createdBy: actorID,
+      updatedBy: actorID,
       createdAt: timestamp,
       updatedAt: timestamp
     } : {
@@ -360,8 +318,8 @@ async function grantAcademicAccess(uid, email, requestedRole, requestedCohortID 
       supervisorID: uid,
       cohortID: requestedCohortID,
       status: 'active',
-      createdBy: coordinatorID,
-      updatedBy: coordinatorID,
+      createdBy: actorID,
+      updatedBy: actorID,
       createdAt: timestamp,
       updatedAt: timestamp
     });
@@ -370,7 +328,7 @@ async function grantAcademicAccess(uid, email, requestedRole, requestedCohortID 
       cohortID: requestedCohortID,
       role: requestedRole,
       email,
-      displayName: account?.displayName ?? email,
+      displayName: managementSnapshot.data()?.displayName ?? registry.displayName,
       accountStatus: 'active',
       programmeID,
       updatedAt: timestamp
@@ -387,7 +345,7 @@ async function grantAcademicAccess(uid, email, requestedRole, requestedCohortID 
       role: requestedRole,
       cohortID: requestedCohortID,
       programmeID,
-      coordinatorID,
+      coordinatorID: actorID,
       createdAt: timestamp
     });
     return 'access_granted';
@@ -397,14 +355,14 @@ async function grantAcademicAccess(uid, email, requestedRole, requestedCohortID 
 test('authorized coordinator grants student and supervisor academic access atomically', async () => {
   assert.equal((await privilegedRead(`studentEnrollments/${studentUID}_${cohortID}`)).exists(), false);
   await assertSucceeds(getDoc(ref(coordinatorDB(), `studentProfiles/${studentUID}`)));
-  await assertFails(getDoc(ref(coordinatorDB(), `users/${studentUID}`)));
+  await assertSucceeds(getDoc(ref(coordinatorDB(), `users/${studentUID}`)));
   await assertSucceeds(getDoc(ref(
     coordinatorDB(),
     `academicAccountManagement/${cohortID}/accounts/${studentUID}`
   )));
   await assertSucceeds(getDoc(ref(
     coordinatorDB(),
-    `academicAccountLookup/${cohortID}/emails/${studentEmail}`
+    `universityAccounts/${studentEmail}`
   )));
   assert.equal(await grantAcademicAccess(studentUID, studentEmail, 'student'), 'access_granted');
   assert.equal(await grantAcademicAccess(supervisorUID, supervisorEmail, 'supervisor'), 'access_granted');
@@ -432,7 +390,7 @@ test('authorized coordinator grants student and supervisor academic access atomi
   await assertSucceeds(getDoc(ref(studentDB, `cohorts/${cohortID}`)));
 });
 
-test('supervisor project assignment is cohort-scoped and persists until explicitly removed', async () => {
+test('supervisor project assignment is cohort-scoped and requires continuous participation', async () => {
   const projectID = `assignment-project-${fixture}`;
   const projectRef = ref(coordinatorDB(), `projects/${projectID}`);
   await seed({
@@ -485,22 +443,26 @@ test('supervisor project assignment is cohort-scoped and persists until explicit
   await assertFails(updateAssignment('add', supervisorUID));
   await assertFails(updateAssignment('add', supervisorUID, outsideCoordinatorID));
 
-  await seed({
-    [`supervisorParticipations/${supervisorUID}_${cohortID}`]: {
-      id: `${supervisorUID}_${cohortID}`,
-      supervisorID: supervisorUID,
-      cohortID,
-      status: 'inactive',
-      createdBy: coordinatorID,
-      updatedBy: coordinatorID,
-      createdAt: Timestamp.fromMillis(1700000000000),
-      updatedAt: Timestamp.fromMillis(1700000000000)
-    }
-  });
+  const participation = `supervisorParticipations/${supervisorUID}_${cohortID}`;
+  const revoke = {status:'inactive',updatedBy:coordinatorID,updatedAt:serverTimestamp()};
+  await assertFails(updateDoc(ref(dbFor(outsideCoordinatorID), participation), {...revoke,updatedBy:outsideCoordinatorID}));
+  await assertFails(updateDoc(ref(coordinatorDB(), participation), {...revoke,supervisorID:studentUID}));
   await assertSucceeds(getDoc(ref(dbFor(supervisorUID), `projects/${projectID}`)));
   await assertSucceeds(updateAssignment('remove', supervisorUID));
   assert.deepEqual((await privilegedRead(`projects/${projectID}`)).data().supervisorIDs, []);
   await assertFails(getDoc(ref(dbFor(supervisorUID), `projects/${projectID}`)));
+  await assertSucceeds(updateAssignment('add', supervisorUID));
+  const milestone = 'milestones/assigned-'+fixture;
+  await seed({[milestone]:{projectID, studentID:studentUID}});
+  await assertSucceeds(getDoc(ref(dbFor(supervisorUID),milestone)));
+  await assertSucceeds(updateDoc(ref(coordinatorDB(), participation), revoke));
+  await assertFails(getDoc(ref(dbFor(supervisorUID),milestone)));
+  await assertFails(getDoc(ref(dbFor(supervisorUID), `projects/${projectID}`)));
+  await assertSucceeds(updateDoc(ref(coordinatorDB(), participation), {...revoke,status:'active'}));
+  await assertSucceeds(getDoc(ref(dbFor(supervisorUID),milestone)));
+  await assertSucceeds(updateDoc(ref(coordinatorDB(), participation), revoke));
+  await assertSucceeds(updateAssignment('remove', supervisorUID));
+  await assertFails(updateAssignment('add', supervisorUID));
 });
 
 test('directory projections stay cohort-scoped, allowlisted and synchronized atomically', async () => {
@@ -518,9 +480,9 @@ test('directory projections stay cohort-scoped, allowlisted and synchronized ato
   )));
   assert.deepEqual(Object.keys(accountManagement.data()).sort(), [
     'accountStatus', 'cohortID', 'displayName', 'email', 'id',
-    'isProvisioned', 'roles', 'updatedAt'
+    'isProvisioned', 'role', 'updatedAt'
   ]);
-  assert.deepEqual(accountManagement.data().roles, ['student']);
+  assert.equal(accountManagement.data().role, 'student');
   const syncPointer = await assertSucceeds(getDoc(ref(
     dbFor(studentUID),
     `academicDirectorySync/${studentUID}`
@@ -593,34 +555,32 @@ test('directory projections stay cohort-scoped, allowlisted and synchronized ato
 
 });
 
-test('registry enumeration and client writes are denied; scoped lookup is direct-get only', async () => {
+test('university registry is direct-get only for coordinators and all client writes are denied', async () => {
   const coordinator = coordinatorDB();
-  await assertFails(getDoc(ref(coordinator, `academicAccountRegistry/${studentUID}`)));
-  await assertFails(getDocs(collection(coordinator, 'academicAccountRegistry')));
-  await assertFails(getDocs(collection(
-    coordinator,
-    `academicAccountLookup/${cohortID}/emails`
-  )));
-  await assertFails(setDoc(ref(coordinator, `academicAccountRegistry/${missingUID}`), {
+  await assertSucceeds(getDoc(ref(coordinator, `universityAccounts/${studentEmail}`)));
+  await assertFails(getDocs(collection(coordinator, 'universityAccounts')));
+  await assertFails(setDoc(ref(coordinator, `universityAccounts/${missingUID}@university.test`), {
     id: missingUID,
-    normalizedEmail: `new-${fixture}@university.test`,
+    normalizedEmail: `${missingUID}@university.test`,
     permittedRole: 'student',
     isEnabled: true,
-    eligibleCohortIDs: [cohortID]
+    displayName: 'Untrusted account'
   }));
-  await assertFails(updateDoc(ref(coordinator, `academicAccountRegistry/${studentUID}`), {
+  await assertFails(updateDoc(ref(coordinator, `universityAccounts/${studentEmail}`), {
     permittedRole: 'supervisor'
   }));
-  await assertFails(setDoc(ref(coordinator,
-    `academicAccountLookup/${cohortID}/emails/${missingUID}@university.test`), {
-      id: missingUID,
-      cohortID,
-      normalizedEmail: `${missingUID}@university.test`,
-      permittedRole: 'student',
-      isEnabled: true
-    }));
+  await assertFails(getDoc(ref(dbFor(studentUID), `universityAccounts/${supervisorEmail}`)));
+  await assertFails(getDocs(collection(dbFor(studentUID), 'universityAccounts')));
+
+  await assertFails(getDoc(ref(coordinator, `academicAccountRegistry/${studentUID}`)));
+  await assertFails(getDocs(collection(coordinator, 'academicAccountRegistry')));
   await assertFails(getDoc(ref(dbFor(studentUID), `academicAccountRegistry/${supervisorUID}`)));
   await assertFails(getDocs(collection(dbFor(studentUID), 'academicAccountRegistry')));
+  await assertFails(getDoc(ref(
+    coordinator,
+    `academicAccountLookup/${cohortID}/emails/${studentEmail}`
+  )));
+  await assertFails(getDocs(collection(coordinator, `academicAccountLookup/${cohortID}/emails`)));
 });
 
 test('candidate account reads and missing relationship reads require cohort scope', async () => {
@@ -629,8 +589,7 @@ test('candidate account reads and missing relationship reads require cohort scop
   await registerAcademicAccount(
     crossCohortUID,
     crossCohortEmail,
-    'student',
-    [outsideCohortID]
+    'student'
   );
   await seed({
     [`users/${crossCohortUID}`]: {
@@ -647,7 +606,7 @@ test('candidate account reads and missing relationship reads require cohort scop
       displayName: crossCohortEmail,
       accountStatus: 'active',
       isProvisioned: true,
-      roles: ['student'],
+      role: 'student',
       updatedAt: Timestamp.fromMillis(1700000000000)
     },
     [`studentProfiles/${crossCohortUID}`]: {
@@ -659,22 +618,23 @@ test('candidate account reads and missing relationship reads require cohort scop
   });
   await assertFails(getDoc(ref(coordinatorDB(), `users/${crossCohortUID}`)));
   await assertFails(getDoc(ref(dbFor(outsideCoordinatorID), `users/${crossCohortUID}`)));
-  await assertFails(getDoc(ref(
+  const missingManagement = await assertSucceeds(getDoc(ref(
     coordinatorDB(),
     `academicAccountManagement/${cohortID}/accounts/${crossCohortUID}`
   )));
+  assert.equal(missingManagement.exists(), false);
   const scopedManagement = await assertSucceeds(getDoc(ref(
     dbFor(outsideCoordinatorID),
     `academicAccountManagement/${outsideCohortID}/accounts/${crossCohortUID}`
   )));
   assert.deepEqual(Object.keys(scopedManagement.data()).sort(), [
     'accountStatus', 'cohortID', 'displayName', 'email', 'id',
-    'isProvisioned', 'roles', 'updatedAt'
+    'isProvisioned', 'role', 'updatedAt'
   ]);
   assert.equal(scopedManagement.data().privateResearchNotes, undefined);
-  await assertFails(getDoc(ref(
+  await assertSucceeds(getDoc(ref(
     dbFor(scopedMismatchCoordinatorID),
-    `academicAccountManagement/${authorizedButIneligibleCohortID}/accounts/${studentUID}`
+    `academicAccountManagement/${additionalAuthorizedCohortID}/accounts/${studentUID}`
   )));
   await assertFails(getDoc(ref(
     dbFor(outsideCoordinatorID),
@@ -688,6 +648,24 @@ test('candidate account reads and missing relationship reads require cohort scop
     coordinatorDB(),
     `supervisorParticipations/${crossCohortUID}_${cohortID}`
   )));
+
+  const additionalUID = `additional-global-${fixture}`;
+  const additionalEmail = `additional-global-${fixture}@university.test`;
+  await registerAcademicAccount(additionalUID, additionalEmail, 'student');
+  assert.equal(await grantAcademicAccess(
+    additionalUID,
+    additionalEmail,
+    'student',
+    additionalAuthorizedCohortID,
+    false,
+    false,
+    scopedMismatchCoordinatorID
+  ), 'access_granted');
+  assert.equal(
+    (await privilegedRead(`studentEnrollments/${additionalUID}_${additionalAuthorizedCohortID}`))
+      .data().status,
+    'active'
+  );
 });
 
 test('role escalation, ineligible registry role and unregistered targets are denied', async () => {
@@ -708,7 +686,6 @@ test('role escalation, ineligible registry role and unregistered targets are den
     disabledUID,
     `disabled-${fixture}@university.test`,
     'student',
-    [cohortID],
     false
   );
   await assertFails(grantAcademicAccess(
@@ -721,6 +698,28 @@ test('role escalation, ineligible registry role and unregistered targets are den
     `missing-${fixture}@university.test`,
     'student'
   ));
+
+  const partnerUID = `academic-partner-${fixture}`;
+  const partnerEmail = `academic-partner-${fixture}@university.test`;
+  await registerAcademicAccount(partnerUID, partnerEmail, 'student');
+  await seed({
+    [`users/${partnerUID}`]: {
+      id: partnerUID,
+      email: partnerEmail,
+      roles: ['industryPartner'],
+      status: 'active',
+      createdAt: Timestamp.fromMillis(1700000000000)
+    }
+  });
+  await assertFails(grantAcademicAccess(
+    partnerUID,
+    partnerEmail,
+    'student',
+    cohortID,
+    false,
+    true
+  ));
+  assert.deepEqual((await privilegedRead(`users/${partnerUID}`)).data().roles, ['industryPartner']);
 
   await assertFails(setDoc(ref(coordinator, `users/${missingUID}`), {
     id: missingUID,
@@ -739,8 +738,7 @@ test('out-of-scope cohort access and partial multi-document grants fail atomical
   await registerAcademicAccount(
     crossCohortUID,
     `cross-${fixture}@university.test`,
-    'student',
-    [outsideCohortID]
+    'student'
   );
   await assertFails(grantAcademicAccess(
     crossCohortUID,
@@ -756,6 +754,7 @@ test('out-of-scope cohort access and partial multi-document grants fail atomical
     const timestamp = serverTimestamp();
     transaction.set(ref(coordinator, `users/${partialUID}`), {
       id: partialUID,
+      displayName: partialEmail,
       email: partialEmail,
       roles: ['student'],
       status: 'active',
@@ -809,16 +808,6 @@ test('existing student profiles are linked without changing cohort or personal f
       status: 'active',
       createdAt: Timestamp.fromMillis(1700000000000)
     },
-    [`academicAccountManagement/${cohortID}/accounts/${legacyUID}`]: {
-      id: legacyUID,
-      cohortID,
-      email: legacyEmail,
-      displayName: legacyEmail,
-      accountStatus: 'active',
-      isProvisioned: true,
-      roles: [],
-      updatedAt: Timestamp.fromMillis(1700000000000)
-    },
     [`studentProfiles/${legacyUID}`]: {
       id: legacyUID,
       programme: 'Registry rules test programme',
@@ -843,7 +832,7 @@ test('existing student profiles are linked without changing cohort or personal f
       updatedAt: Timestamp.fromMillis(1700000000000)
     }
   });
-  assert.equal(await grantAcademicAccess(legacyUID, legacyEmail, 'student', cohortID, true), 'access_granted');
+  assert.equal(await grantAcademicAccess(legacyUID, legacyEmail, 'student', cohortID, true, true), 'access_granted');
   const profile = (await privilegedRead(`studentProfiles/${legacyUID}`)).data();
   assert.equal(profile.introduction, 'Existing introduction');
   assert.deepEqual(profile.interests, ['Design']);
@@ -851,6 +840,59 @@ test('existing student profiles are linked without changing cohort or personal f
   assert.equal(profile.cv.fileName, 'resume.pdf');
   assert.equal(profile.githubURL, 'https://github.com/example-student');
   assert.equal(profile.linkedInURL, 'https://www.linkedin.com/in/example-student');
+});
+
+async function unenrolledStudent() {
+  const uid = randomUUID();
+  const email = uid + '@university.test';
+  await registerAcademicAccount(uid, email, 'student');
+  const profile = {
+    id: uid, programme: 'Registry rules test programme', cohortID: additionalAuthorizedCohortID,
+    contactEmail: email, studentNumber: '000123', introduction: 'Preserve this',
+    githubURL: 'https://github.com/example', cv: {storagePath: 'private'},
+    updatedAt: Timestamp.fromMillis(1700000000000)
+  };
+  await seed({
+    [`users/${uid}`]: {id: uid, email, roles: ['student'], status: 'active', createdAt: profile.updatedAt},
+    [`studentProfiles/${uid}`]: profile
+  });
+  const grant = (actor = scopedMismatchCoordinatorID, patch = {}) =>
+    grantAcademicAccess(uid, email, 'student', cohortID, true, true, actor, patch);
+  return {uid, profile, grant};
+}
+
+test('first grant corrects a stale cohort without exposing or replacing private profile fields', async () => {
+  const {uid, profile, grant} = await unenrolledStudent();
+  const path = `studentProfiles/${uid}`;
+  const target = ref(dbFor(scopedMismatchCoordinatorID), path);
+  await assertFails(getDoc(target));
+  await assertFails(updateDoc(target, {cohortID, updatedAt: serverTimestamp()}));
+  await assertFails(grant(coordinatorID)); // no authority over the old cohort
+  await assertFails(grant(scopedMismatchCoordinatorID, {studentNumber: 'forged'}));
+  assert.equal((await privilegedRead(`studentEnrollments/${uid}_${cohortID}`)).exists(), false);
+  assert.equal(await grant(), 'access_granted');
+  const saved = (await privilegedRead(path)).data();
+  assert.deepEqual(saved, {...profile, cohortID, updatedAt: saved.updatedAt});
+  assert.equal((await privilegedRead(`studentEnrollments/${uid}_${cohortID}`)).data().status, 'active');
+  assert.equal(await grant(), 'already_active');
+  await assertFails(getDoc(target));
+});
+
+test('first grant cannot transfer enrolled or revoked students, or change programmes', async () => {
+  for (const status of ['active', 'inactive', 'different programme', 'already linked']) {
+    const {uid, profile, grant} = await unenrolledStudent();
+    const id = uid + '_' + profile.cohortID;
+    if (status === 'different programme') {
+      await seed({[`studentProfiles/${uid}`]: {...profile, programmeID: 'other'}});
+    } else if (status === 'already linked') {
+      await seed({[`academicDirectorySync/${uid}`]: {id: uid, cohortIDs: [profile.cohortID], lastCohortID: profile.cohortID}});
+    } else {
+      await seed({[`studentEnrollments/${id}`]: {id, studentID: uid, cohortID: profile.cohortID, status}});
+    }
+    await assertFails(grant());
+    assert.equal((await privilegedRead(`studentProfiles/${uid}`)).data().cohortID, profile.cohortID);
+    assert.equal((await privilegedRead(`studentEnrollments/${uid}_${cohortID}`)).exists(), false);
+  }
 });
 
 test('cohort creation and access-scope append must be one authorized transaction', async () => {
@@ -1127,3 +1169,99 @@ test('cohort updates preserve immutable programme and creator fields and retry s
     updatedAt: serverTimestamp()
   }));
 });
+
+test('CLP draft timestamps, cohort publication query and immutable versions', async () => {
+  const db = coordinatorDB();
+  const draft = ref(db, `journeyTemplateDrafts/${cohortID}`);
+  const id = cohortID + '_v1';
+  const data = {id, cohortID, version:1, updatedBy:coordinatorID,
+    semesterStartDate: Timestamp.fromMillis(1700000000000),
+    stages:[{dueDate:Timestamp.fromMillis(1701000000000)}]};
+  await assertSucceeds(setDoc(draft,data));
+  await assertSucceeds(updateDoc(draft,{stages:[{dueDate:Timestamp.fromMillis(1702000000000)}]}));
+  const saved = (await getDoc(draft)).data();
+  assert.equal(saved.stages[0].dueDate.toMillis(),1702000000000);
+  assert.ok(saved.semesterStartDate instanceof Timestamp);
+  await assertFails(getDoc(ref(dbFor(outsideCoordinatorID),draft.path)));
+  const published = ref(db, 'journeyTemplates/'+id);
+  await assertSucceeds(setDoc(published,{...saved,publishedAt:serverTimestamp()}));
+  const versions = client => getDocs(query(collection(client,'journeyTemplates'),
+    where('cohortID','==',cohortID)));
+  assert.equal((await versions(db)).docs[0].id,id);
+  await assertFails(versions(dbFor(outsideCoordinatorID)));
+  await assertFails(versions(dbFor(studentUID)));
+  await assertFails(getDocs(collection(db,'journeyTemplates')));
+  await assertFails(updateDoc(published,{version:2}));
+});
+
+test('student revocation blocks cohort and project access despite stale membership',async()=>{
+  const path = 'projects/revoke-'+fixture;
+  await seed({[path]:{cohortID, studentIDs:[studentUID],supervisorIDs:[],industryPartnerIDs:[]}});
+  const db = dbFor(studentUID);
+  const participation = `studentEnrollments/${studentUID}_${cohortID}`;
+  const revoke = {status:'inactive', updatedBy:coordinatorID, updatedAt:serverTimestamp()};
+  await assertSucceeds(getDoc(ref(db,path)));
+  await assertFails(updateDoc(ref(db,participation),{...revoke,updatedBy:studentUID}));
+  await assertSucceeds(updateDoc(ref(coordinatorDB(),participation),revoke));
+  await assertFails(getDoc(ref(db,path)));
+  await assertFails(getDoc(ref(db, "journeyTemplates/"+cohortID+"_v1")));
+  await assertFails(getDoc(ref(db,'cohorts/'+cohortID)));
+});
+
+test('legacy supervisor grant reuses participation and sync, preserves the edited name and retries safely', async () => {
+  const uid = randomUUID();
+  const email = uid + '@university.test';
+  const displayName = 'Updated Supervisor';
+  const role = 'supervisor';
+  const createdAt = Timestamp.fromMillis(1700000000000);
+  const membership = 'supervisorParticipations/' + uid + '_' + cohortID;
+  const sync = 'academicDirectorySync/' + uid;
+  const management = 'academicAccountManagement/' + cohortID + '/accounts/' + uid;
+  const directory = 'academicDirectory/' + cohortID + '/accounts/' + uid;
+  const participation = {id: uid + '_' + cohortID, supervisorID: uid, cohortID, status: 'active', createdAt};
+  await registerAcademicAccount(uid, email, role, true, 'University name');
+  await seed({
+    ['users/' + uid]: {id: uid, email, roles: [role], status: 'active', displayName, createdAt},
+    [membership]: participation,
+    [sync]: {id: uid, cohortIDs: [cohortID, additionalAuthorizedCohortID], lastCohortID: additionalAuthorizedCohortID},
+    [management]: {id: uid, email, displayName, role, cohortID, accountStatus: 'active', isProvisioned: true, updatedAt: createdAt}
+  });
+  const grant = () => grantAcademicAccess(uid, email, role, cohortID, false, true, coordinatorID, {}, true);
+  assert.equal(await grant(), 'access_granted');
+  assert.equal(await grant(), 'already_active');
+  assert.deepEqual((await privilegedRead(membership)).data(), participation);
+  assert.deepEqual((await privilegedRead(sync)).data().cohortIDs, [cohortID, additionalAuthorizedCohortID]);
+  assert.equal((await privilegedRead(directory)).data().displayName, displayName);
+  await assertFails(updateDoc(ref(coordinatorDB(), sync), {cohortIDs: [cohortID]}));
+  await assertFails(updateDoc(ref(coordinatorDB(), management), {displayName: 'Forged', updatedAt: serverTimestamp()}));
+});
+
+for (const role of ['student', 'supervisor']) {
+  test(role + ' restoration requires current scope, enabled matching registry and active account', async () => {
+    const uid = randomUUID();
+    const email = uid + '@university.test';
+    await registerAcademicAccount(uid, email, role);
+    await grantAcademicAccess(uid, email, role);
+    const path = (role === 'student' ? 'studentEnrollments/' : 'supervisorParticipations/') + uid + '_' + cohortID;
+    const change = (status, actor = coordinatorID, extra = {}) =>
+      updateDoc(ref(dbFor(actor), path), {status, updatedBy: actor, updatedAt: serverTimestamp(), ...extra});
+    const original = (await privilegedRead(path)).data();
+    await change('inactive');
+    await assertFails(change('active', uid));
+    await assertFails(change('active', outsideCoordinatorID));
+    await assertFails(change('active', coordinatorID, {cohortID: additionalAuthorizedCohortID}));
+    await registerAcademicAccount(uid, email, role, false);
+    await assertFails(change('active'));
+    await registerAcademicAccount(uid, email, role === 'student' ? 'supervisor' : 'student');
+    await assertFails(change('active'));
+    await registerAcademicAccount(uid, email, role);
+    const user = (await privilegedRead('users/' + uid)).data();
+    await seed({['users/' + uid]: {...user, status: 'suspended'}});
+    await assertFails(change('active'));
+    await seed({['users/' + uid]: user});
+    await assertSucceeds(change('active'));
+    await assertFails(change('active'));
+    const restored = (await privilegedRead(path)).data();
+    assert.deepEqual(restored, {...original, updatedAt: restored.updatedAt});
+  });
+}

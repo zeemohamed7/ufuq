@@ -1,8 +1,18 @@
 import Foundation
 
 public enum ProjectStatus: String, Codable, Sendable { case active, completed, cancelled }
-public enum JourneyStage: String, Codable, CaseIterable, Sendable {
-    case launch, orbit, firstContact, checkpoint, alignment, finalOrbit, landing
+/// A stable string key, independent of the title, schedule and position in a template.
+public struct JourneyStage: RawRepresentable, Codable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let launch = Self(rawValue: "launch")
+    public static let orbit = Self(rawValue: "orbit")
+    public static let firstContact = Self(rawValue: "firstContact")
+    public static let checkpoint = Self(rawValue: "checkpoint")
+    public static let alignment = Self(rawValue: "alignment")
+    public static let finalOrbit = Self(rawValue: "finalOrbit")
+    public static let landing = Self(rawValue: "landing")
+    public static let defaults: [Self] = [.launch, .orbit, .firstContact, .checkpoint, .alignment, .finalOrbit, .landing]
 }
 public enum MilestoneStatus: String, Codable, Sendable {
     case upcoming, inProgress, pendingReview, changesRequested, approved, notApplicable
@@ -87,23 +97,34 @@ public struct ProjectMembership: Codable, Identifiable, Sendable {
     }
 }
 
-public struct JourneyStageDefinition: Codable, Sendable {
+public struct JourneyStageDefinition: Codable, Equatable, Sendable {
+    public var title: String?
     public var stage: JourneyStage
     public var instructions: String
     public var requiredEvidence: [String]
     public var daysAfterStart: Int
+    public var dueDate: Date?
     public var reviewerRole: UserRole
+
+    public func hasSameSchedule(as other: Self) -> Bool {
+        dueDate == other.dueDate && daysAfterStart == other.daysAfterStart
+    }
+
     public init(
         stage: JourneyStage,
         instructions: String,
         requiredEvidence: [String],
         daysAfterStart: Int,
-        reviewerRole: UserRole
+        reviewerRole: UserRole,
+        dueDate: Date? = nil,
+        title: String? = nil
     ) {
+        self.title = title
         self.stage = stage
         self.instructions = instructions
         self.requiredEvidence = requiredEvidence
         self.daysAfterStart = daysAfterStart
+        self.dueDate = dueDate
         self.reviewerRole = reviewerRole
     }
 }
@@ -115,18 +136,32 @@ public struct JourneyTemplate: Codable, Identifiable, Sendable {
     public var version: Int
     public var stages: [JourneyStageDefinition]
     public var publishedAt: Date?
+    public var semesterStartDate: Date?
+
+    public static func latestPublished(in cohortID: String, among templates: [Self]) -> Self? {
+        templates.filter { $0.cohortID == cohortID && $0.publishedAt != nil }
+            .max { $0.version < $1.version }
+    }
+
+    public static func canRestoreDraft(cohortID: String, version: Int, selected: String, published: Self?) -> Bool {
+        cohortID == selected && (published == nil || published?.cohortID == selected)
+            && version == (published?.version ?? 0) + 1
+    }
+
     public init(
         id: String,
         cohortID: String,
         version: Int,
         stages: [JourneyStageDefinition],
-        publishedAt: Date?
+        publishedAt: Date?,
+        semesterStartDate: Date? = nil
     ) {
         self.id = id
         self.cohortID = cohortID
         self.version = version
         self.stages = stages
         self.publishedAt = publishedAt
+        self.semesterStartDate = semesterStartDate
     }
 }
 

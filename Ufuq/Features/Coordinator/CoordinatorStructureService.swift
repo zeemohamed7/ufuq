@@ -5,6 +5,8 @@
 //  Created by Widad Mohamed on 12/12/2026.
 //
 
+import FirebaseAuth
+import FirebaseCore
 import FirebaseFirestore
 import Foundation
 import UfuqModels
@@ -13,6 +15,16 @@ import UfuqModels
 
 private struct StructureCoordinatorAccessRecord: Codable, Sendable {
     let cohortIDs: [String]
+}
+
+private struct StructureWritePayload: Codable {
+    let id: String?
+    let cohortID: String
+    let version: Int
+    let stages: [JourneyStageDefinition]
+    let updatedBy: String?
+    let semesterStartDate: Date?
+    var updatedAt: Date?
 }
 
 // MARK: - Canonical Seven-Stage CLP Terminology
@@ -35,6 +47,7 @@ extension JourneyStage {
             return "Thesis & ES reflection"
         case .landing:
             return "Demo & viva voce"
+        default: return workspaceTitle
         }
     }
 
@@ -60,6 +73,7 @@ extension JourneyStage {
             return 70
         case .landing:
             return 84
+        default: return 0
         }
     }
 
@@ -80,6 +94,7 @@ extension JourneyStage {
             return "Final written submissions"
         case .landing:
             return "End of semester"
+        default: return "Custom stage"
         }
     }
 
@@ -99,6 +114,7 @@ extension JourneyStage {
             return "Submit final thesis documentation and employability skills reflection for assessment."
         case .landing:
             return "Complete final project demonstration and viva voce presentation with your academic supervisor."
+        default: return ""
         }
     }
 
@@ -118,11 +134,14 @@ extension JourneyStage {
             return ["Final thesis report", "Employability skills reflection"]
         case .landing:
             return ["Demo presentation slides", "Viva voce readiness checklist"]
+        default: return []
         }
     }
 }
 
 extension JourneyStageDefinition {
+    var structureTitle: String { title ?? stage.structureTitle }
+
     /// Preserves canonical seven-stage terminology when using standard offsets while reflecting custom day offsets accurately.
     var structureScheduleLabel: String {
         if daysAfterStart == stage.defaultDaysAfterStart {
@@ -146,22 +165,24 @@ extension JourneyStageDefinition {
             instructions: instructions.trimmingCharacters(in: .whitespacesAndNewlines),
             requiredEvidence: cleanedEvidence,
             daysAfterStart: max(0, daysAfterStart),
-            reviewerRole: reviewerRole
+            reviewerRole: reviewerRole,
+            dueDate: dueDate,
+            title: title?.trimmingCharacters(in: .whitespacesAndNewlines)
         )
     }
 
     func hasSameContent(as other: JourneyStageDefinition) -> Bool {
         let lhs = normalizedCopy()
         let rhs = other.normalizedCopy()
-        return lhs.stage == rhs.stage
+        return lhs.stage == rhs.stage && lhs.title == rhs.title
             && lhs.instructions == rhs.instructions
             && lhs.requiredEvidence == rhs.requiredEvidence
-            && lhs.daysAfterStart == rhs.daysAfterStart
+            && lhs.hasSameSchedule(as: rhs)
             && lhs.reviewerRole == rhs.reviewerRole
     }
 
     static var canonicalSevenStages: [JourneyStageDefinition] {
-        JourneyStage.allCases.map { stage in
+        JourneyStage.defaults.map { stage in
             JourneyStageDefinition(
                 stage: stage,
                 instructions: stage.baselineInstructions,
@@ -179,8 +200,8 @@ struct CoordinatorStructureDiff: Equatable {
     let publishedVersion: Int?
     let draftVersion: Int
     let modifiedStages: Set<JourneyStage>
-    let guidanceChangedStages: [JourneyStage]
-    let scheduleChangedStages: [JourneyStage]
+    let guidanceChangedStages: [JourneyStageDefinition]
+    let scheduleChangedStages: [JourneyStageDefinition]
     let orderChanged: Bool
     let stageCountChanged: Bool
 
@@ -200,7 +221,7 @@ struct CoordinatorStructureDiff: Equatable {
 
     var draftChangesCardSummary: String {
         guard let publishedVersion else {
-            return "No published template is active for this cohort yet. Prepare Version \(draftVersion) across the ordered stages below before reviewing and publishing."
+            return "No published template is active for this cohort yet."
         }
 
         guard hasChanges else {
@@ -278,7 +299,7 @@ struct CoordinatorStructureDiff: Equatable {
                 publishedVersion: nil,
                 draftVersion: draftVersion,
                 modifiedStages: Set(draftStages.map(\.stage)),
-                guidanceChangedStages: draftStages.map(\.stage),
+                guidanceChangedStages: draftStages,
                 scheduleChangedStages: [],
                 orderChanged: false,
                 stageCountChanged: false
@@ -295,29 +316,30 @@ struct CoordinatorStructureDiff: Equatable {
         let orderChanged = publishedStages.map(\.stage) != draftStages.map(\.stage)
 
         var modified: Set<JourneyStage> = []
-        var guidanceChanged: [JourneyStage] = []
-        var scheduleChanged: [JourneyStage] = []
+        var guidanceChanged: [JourneyStageDefinition] = []
+        var scheduleChanged: [JourneyStageDefinition] = []
 
         for (index, draftStage) in draftStages.enumerated() {
             let normalizedDraft = draftStage.normalizedCopy()
             guard let (publishedIndex, rawPublished) = publishedByStage[draftStage.stage] else {
                 modified.insert(draftStage.stage)
-                guidanceChanged.append(draftStage.stage)
+                guidanceChanged.append(draftStage)
                 continue
             }
 
             let normalizedPublished = rawPublished.normalizedCopy()
-            let guidanceDiffers = normalizedDraft.instructions != normalizedPublished.instructions
+            let guidanceDiffers = normalizedDraft.title != normalizedPublished.title
+                || normalizedDraft.instructions != normalizedPublished.instructions
                 || normalizedDraft.requiredEvidence != normalizedPublished.requiredEvidence
                 || normalizedDraft.reviewerRole != normalizedPublished.reviewerRole
-            let scheduleDiffers = normalizedDraft.daysAfterStart != normalizedPublished.daysAfterStart
+            let scheduleDiffers = !normalizedDraft.hasSameSchedule(as: normalizedPublished)
             let positionDiffers = index != publishedIndex
 
             if guidanceDiffers {
-                guidanceChanged.append(draftStage.stage)
+                guidanceChanged.append(draftStage)
             }
             if scheduleDiffers {
-                scheduleChanged.append(draftStage.stage)
+                scheduleChanged.append(draftStage)
             }
             if guidanceDiffers || scheduleDiffers || positionDiffers {
                 modified.insert(draftStage.stage)
@@ -344,7 +366,7 @@ struct CoordinatorStructureDiff: Equatable {
     private func conciseDraftChangePhrase() -> String {
         if guidanceChangedStages.count == 1 && scheduleChangedStages.isEmpty && !orderChanged {
             let stage = guidanceChangedStages[0]
-            return "updates \(stage.structureTitle) (\(stage.structureStageName.lowercased())) guidance."
+            return "updates \(stage.structureTitle)."
         }
         var clauses: [String] = []
         if !guidanceChangedStages.isEmpty {
@@ -367,14 +389,14 @@ struct CoordinatorStructureDiff: Equatable {
     private func concisePublicationTargetPhrase() -> String {
         if guidanceChangedStages.count == 1 && scheduleChangedStages.isEmpty && !orderChanged {
             let stage = guidanceChangedStages[0]
-            return "updates \(stage.structureStageName.lowercased()) guidance"
+            return "updates \(stage.structureTitle)"
         }
         var clauses: [String] = []
         if !guidanceChangedStages.isEmpty {
             clauses.append("updates milestone guidance")
         }
         if !scheduleChangedStages.isEmpty {
-            clauses.append("updates stage schedule offsets")
+            clauses.append("updates stage dates")
         }
         if orderChanged {
             clauses.append("reorders stages")
@@ -412,7 +434,9 @@ struct CoordinatorStructureSnapshot {
     let stageDueDates: [JourneyStage: Date]
     let activeJourneysCount: Int
     let lastSavedAt: Date?
+    var draftStartDate: Date?
     var warnings: [String] = []
+    let selectableScopes: [CoordinatorStructureScope]
 
     var draftVersion: Int {
         (publishedTemplate?.version ?? 0) + 1
@@ -439,6 +463,16 @@ struct CoordinatorStructureSnapshot {
         }
         return "\(word)-stage structure"
     }
+}
+
+struct CoordinatorStructureScope: Identifiable, Hashable {
+    let id: String
+    let cohortID: String
+    let programmeID: String
+    let programmeName: String
+    let cohortName: String
+    let academicYear: String
+    let isActive: Bool
 }
 
 enum CoordinatorStructureError: LocalizedError {
@@ -476,118 +510,56 @@ enum CoordinatorStructureError: LocalizedError {
 final class CoordinatorStructureService {
     private let projectService = FirebaseProjectService()
 
-    func fetchSnapshot(uid: String) async throws -> CoordinatorStructureSnapshot {
+    func fetchSnapshot(uid: String, cohortID requestedCohortID: String? = nil) async throws -> CoordinatorStructureSnapshot {
         guard FirebaseBootstrap.status == .ready else {
             throw FirebaseAccountService.ServiceError.notConfigured
         }
 
         let grantedCohorts = try await fetchGrantedCohorts(uid: uid)
+        let scopes = try await fetchScopes(cohortIDs: grantedCohorts)
         var warnings: [String] = []
 
-        // 1. Load authorized projects from both direct coordinatorIDs assignment and granted cohorts.
-        var projectsByID: [String: Project] = [:]
-        let directProjects = try await projectService.projects(uid: uid, role: .coordinator)
-        for project in directProjects {
-            projectsByID[project.id] = project
-        }
-
-        for cohortID in grantedCohorts {
-            do {
-                let cohortProjects = try await fetchProjects(forCohort: cohortID)
-                for project in cohortProjects {
-                    projectsByID[project.id] = project
+        let primaryCohortID = requestedCohortID.flatMap { grantedCohorts.contains($0) ? $0 : nil }
+            ?? grantedCohorts.first
+        let programmeTitleFromCohort = scopes.first { $0.cohortID == primaryCohortID }?.programmeName
+        var cohortProjects: [Project] = []
+        var activePublishedTemplate: JourneyTemplate?
+        var draft: StructureWritePayload?
+        if let id = primaryCohortID {
+            let db = Firestore.firestore()
+            let result = try await db.collection("journeyTemplates")
+                .whereField("cohortID", isEqualTo: id)
+                .getDocuments(source: .server)
+            let templates = try result.documents.compactMap { document -> JourneyTemplate? in
+                guard document.get("publishedAt") is Timestamp else { return nil }
+                let template = try FirebaseProjectService.decodeStructure(JourneyTemplate.self, data: document.data())
+                guard template.cohortID == id, template.id == document.documentID,
+                      template.publishedAt != nil, template.version > 0, !template.stages.isEmpty else {
+                    throw FirebaseProjectService.ReadError.invalidRecord
                 }
-            } catch {
-                warnings.append("Projects in cohort \(cohortID) could not be completely verified.")
+                return template
             }
-        }
-
-        let monitoredProjects = projectsByID.values.filter { $0.status != .cancelled }
-
-        // Resolve authorized cohort IDs in deterministic priority order.
-        var authorizedCohorts: [String] = []
-        var seenCohorts: Set<String> = []
-        for cohortID in grantedCohorts where seenCohorts.insert(cohortID).inserted {
-            authorizedCohorts.append(cohortID)
-        }
-        for project in monitoredProjects.sorted(by: { $0.createdAt > $1.createdAt }) {
-            let trimmed = project.cohortID.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty, seenCohorts.insert(trimmed).inserted {
-                authorizedCohorts.append(trimmed)
-            }
-        }
-
-        let primaryCohortID = authorizedCohorts.first
-
-        // 2. Load cohort studentProfiles for programme name derivation where authorized by coordinatorAccess.
-        var profiles: [StudentProfile] = []
-        if let primaryCohortID, grantedCohorts.contains(primaryCohortID) {
-            do {
-                profiles = try await fetchStudentProfiles(forCohort: primaryCohortID)
-            } catch {
-                warnings.append("Programme metadata from cohort student profiles could not be verified.")
-            }
-        }
-
-        // 3. Load published journeyTemplates strictly within Firestore security rules (`publishedAt is timestamp`).
-        var templatesByID: [String: JourneyTemplate] = [:]
-        do {
-            let publishedTemplates = try await fetchPublishedTemplates()
-            for template in publishedTemplates {
-                if authorizedCohorts.isEmpty || authorizedCohorts.contains(template.cohortID) {
-                    templatesByID[template.id] = template
+            activePublishedTemplate = JourneyTemplate.latestPublished(in: id, among: templates)
+            let saved = try await db.collection("journeyTemplateDrafts").document(id).getDocument(source: .server)
+            if let data = saved.data() {
+                let candidate = try FirebaseProjectService.decodeStructure(StructureWritePayload.self, data: data)
+                guard candidate.cohortID == id, !candidate.stages.isEmpty,
+                      candidate.version <= (activePublishedTemplate?.version ?? 0) + 1 else {
+                    throw FirebaseProjectService.ReadError.invalidRecord
+                }
+                if JourneyTemplate.canRestoreDraft(cohortID: candidate.cohortID, version: candidate.version,
+                                                    selected: id, published: activePublishedTemplate) {
+                    draft = candidate
                 }
             }
-        } catch {
-            warnings.append("Published CLP templates could not be queried from Firestore.")
-        }
-
-        // Also resolve any journeyTemplateID explicitly referenced by authorized cohort projects.
-        let cohortProjects: [Project]
-        if let primaryCohortID {
-            cohortProjects = monitoredProjects.filter { $0.cohortID == primaryCohortID }
-        } else {
-            cohortProjects = Array(monitoredProjects)
-        }
-
-        let referencedTemplateIDs = Set(
-            cohortProjects
-                .map { $0.journeyTemplateID.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-        )
-
-        for templateID in referencedTemplateIDs where templatesByID[templateID] == nil {
             do {
-                if let template = try await fetchPublishedTemplate(id: templateID) {
-                    templatesByID[template.id] = template
-                }
+                cohortProjects = try await projectService.projects(cohortID: id)
             } catch {
-                warnings.append("Referenced template \(templateID) is unpublished or unavailable.")
+                warnings.append("Project dates could not be verified.")
             }
         }
 
-        // Select the active (highest version) published template for the primary cohort.
-        let matchingTemplates: [JourneyTemplate]
-        if let primaryCohortID {
-            let cohortMatches = templatesByID.values.filter { $0.cohortID == primaryCohortID }
-            matchingTemplates = cohortMatches.isEmpty ? Array(templatesByID.values) : cohortMatches
-        } else {
-            matchingTemplates = Array(templatesByID.values)
-        }
-
-        let activePublishedTemplate = matchingTemplates.sorted { lhs, rhs in
-            if lhs.version != rhs.version {
-                return lhs.version > rhs.version
-            }
-            let lhsDate = lhs.publishedAt ?? .distantPast
-            let rhsDate = rhs.publishedAt ?? .distantPast
-            if lhsDate != rhsDate {
-                return lhsDate > rhsDate
-            }
-            return lhs.id < rhs.id
-        }.first
-
-        // 4. Load authorized milestones for active projects in the primary cohort to surface actual stage due dates.
+        // Load authorized milestones for active projects in the primary cohort to surface actual stage due dates.
         var cohortMilestones: [Milestone] = []
         let activeCohortProjects = cohortProjects.filter { $0.status == .active }
         for project in activeCohortProjects {
@@ -605,11 +577,7 @@ final class CoordinatorStructureService {
 
         let now = Date()
         let stageDueDates = Self.resolveStageDueDates(from: cohortMilestones, now: now)
-        let programmeTitle = Self.makeProgrammeTitle(
-            profiles: profiles,
-            primaryCohortID: primaryCohortID,
-            templateCohortID: activePublishedTemplate?.cohortID
-        )
+        let programmeTitle = programmeTitleFromCohort ?? primaryCohortID ?? activePublishedTemplate?.cohortID ?? "CLP cohort"
 
         let seedStages: [JourneyStageDefinition]
         if let activePublishedTemplate, !activePublishedTemplate.stages.isEmpty {
@@ -624,27 +592,32 @@ final class CoordinatorStructureService {
             grantedCohortIDs: grantedCohorts,
             programmeTitle: programmeTitle,
             publishedTemplate: activePublishedTemplate,
-            initialDraftStages: seedStages,
+            initialDraftStages: draft?.stages ?? seedStages,
             stageDueDates: stageDueDates,
             activeJourneysCount: activeCohortProjects.count,
-            lastSavedAt: nil,
-            warnings: Array(Set(warnings)).sorted()
+            lastSavedAt: draft?.updatedAt,
+            draftStartDate: draft?.semesterStartDate ?? activePublishedTemplate?.semesterStartDate,
+            warnings: Array(Set(warnings)).sorted(),
+            selectableScopes: scopes
         )
     }
 
     func saveDraft(
         cohortID: String?,
         draftVersion: Int,
-        stages: [JourneyStageDefinition]
+        stages: [JourneyStageDefinition],
+        semesterStartDate: Date?
     ) async throws -> Date {
         try validateStages(cohortID: cohortID, stages: stages)
         guard draftVersion >= 1 else {
             throw CoordinatorStructureError.emptyStages
         }
 
-        // Firestore rules enforce `allow read: if active() && resource.data.publishedAt is timestamp;`
-        // and deny all client writes on `/journeyTemplates/{id}`. Never simulate a persisted save.
-        throw CoordinatorStructureError.draftPersistenceUnavailable
+        guard let cohortID else { throw CoordinatorStructureError.missingCohortScope }
+        var data = try Firestore.Encoder().encode(StructureWritePayload(id: nil, cohortID: cohortID, version: draftVersion, stages: stages, updatedBy: Auth.auth().currentUser?.uid, semesterStartDate: semesterStartDate))
+        data["updatedAt"] = FieldValue.serverTimestamp()
+        try await Firestore.firestore().collection("journeyTemplateDrafts").document(cohortID).setData(data)
+        return Date()
     }
 
     func publishDraft(
@@ -652,6 +625,7 @@ final class CoordinatorStructureService {
         publishedTemplate: JourneyTemplate?,
         draftVersion: Int,
         stages: [JourneyStageDefinition],
+        semesterStartDate: Date?,
         acknowledgedScope: Bool
     ) async throws -> JourneyTemplate {
         try validateStages(cohortID: cohortID, stages: stages)
@@ -664,13 +638,18 @@ final class CoordinatorStructureService {
             publishedTemplate: publishedTemplate,
             draftStages: stages
         )
-        guard diff.hasChanges, draftVersion > (publishedTemplate?.version ?? 0) else {
+        let semesterDateChanged = semesterStartDate != publishedTemplate?.semesterStartDate
+        guard (diff.hasChanges || semesterDateChanged), draftVersion == (publishedTemplate?.version ?? 0) + 1,
+              publishedTemplate == nil || publishedTemplate?.cohortID == cohortID else {
             throw CoordinatorStructureError.noChangesToPublish
         }
 
-        // Firestore rules deny client writes to `/journeyTemplates/{id}` so published template
-        // versions remain server-validated and immutable. Never bypass rules or fake publication.
-        throw CoordinatorStructureError.publicationBackendUnavailable
+        guard let cohortID else { throw CoordinatorStructureError.missingCohortScope }
+        let id = "\(cohortID)_v\(draftVersion)"
+        var data = try Firestore.Encoder().encode(StructureWritePayload(id: id, cohortID: cohortID, version: draftVersion, stages: stages, updatedBy: nil, semesterStartDate: semesterStartDate))
+        data["publishedAt"] = FieldValue.serverTimestamp()
+        try await Firestore.firestore().collection("journeyTemplates").document(id).setData(data)
+        return JourneyTemplate(id: id, cohortID: cohortID, version: draftVersion, stages: stages, publishedAt: Date(), semesterStartDate: semesterStartDate)
     }
 
     // MARK: - Validation
@@ -689,7 +668,7 @@ final class CoordinatorStructureService {
         for stageDef in stages {
             let trimmedInstructions = stageDef.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmedInstructions.isEmpty else {
-                throw CoordinatorStructureError.emptyStageInstructions(stageTitle: stageDef.stage.structureTitle)
+                throw CoordinatorStructureError.emptyStageInstructions(stageTitle: stageDef.structureTitle)
             }
         }
     }
@@ -715,69 +694,24 @@ final class CoordinatorStructureService {
         return ordered
     }
 
-    private func fetchProjects(forCohort cohortID: String) async throws -> [Project] {
-        let result = try await Firestore.firestore()
-            .collection("projects")
-            .whereField("cohortID", isEqualTo: cohortID)
-            .getDocuments(source: .server)
-
-        return try result.documents.map { document in
-            let project = try document.data(as: Project.self)
-            guard project.id == document.documentID,
-                  project.cohortID == cohortID else {
-                throw FirebaseProjectService.ReadError.invalidRecord
-            }
-            return project
+    private func fetchScopes(cohortIDs: [String]) async throws -> [CoordinatorStructureScope] {
+        var scopes: [CoordinatorStructureScope] = []
+        for cohortID in cohortIDs {
+            let cohort = try await Firestore.firestore().collection("cohorts").document(cohortID).getDocument(source: .server)
+            guard let data = cohort.data(), let programmeID = data["programmeID"] as? String else { continue }
+            let programme = try await Firestore.firestore().collection("programmes").document(programmeID).getDocument(source: .server)
+            let programmeName = programme.data()?["name"] as? String ?? programmeID
+            scopes.append(CoordinatorStructureScope(
+                id: cohortID,
+                cohortID: cohortID,
+                programmeID: programmeID,
+                programmeName: programmeName,
+                cohortName: data["name"] as? String ?? "Cohort \(cohortID)",
+                academicYear: data["academicYear"] as? String ?? "",
+                isActive: data["isActive"] as? Bool ?? false
+            ))
         }
-    }
-
-    private func fetchStudentProfiles(forCohort cohortID: String) async throws -> [StudentProfile] {
-        let result = try await Firestore.firestore()
-            .collection("studentProfiles")
-            .whereField("cohortID", isEqualTo: cohortID)
-            .getDocuments(source: .server)
-
-        return try result.documents.map { document in
-            let profile = try document.data(as: StudentProfile.self)
-            guard profile.id == document.documentID,
-                  profile.cohortID == cohortID else {
-                throw FirebaseProjectService.ReadError.invalidRecord
-            }
-            return profile
-        }
-    }
-
-    /// Single-field timestamp query satisfies `resource.data.publishedAt is timestamp` without requiring a composite index.
-    private func fetchPublishedTemplates() async throws -> [JourneyTemplate] {
-        let epoch = Timestamp(seconds: 0, nanoseconds: 0)
-        let result = try await Firestore.firestore()
-            .collection("journeyTemplates")
-            .whereField("publishedAt", isGreaterThan: epoch)
-            .getDocuments(source: .server)
-
-        return try result.documents.map { document in
-            let template = try document.data(as: JourneyTemplate.self)
-            guard template.id == document.documentID,
-                  template.publishedAt != nil else {
-                throw FirebaseProjectService.ReadError.invalidRecord
-            }
-            return template
-        }
-    }
-
-    private func fetchPublishedTemplate(id: String) async throws -> JourneyTemplate? {
-        let snapshot = try await Firestore.firestore()
-            .collection("journeyTemplates")
-            .document(id)
-            .getDocument(source: .server)
-
-        guard snapshot.exists else { return nil }
-        let template = try snapshot.data(as: JourneyTemplate.self)
-        guard template.id == snapshot.documentID,
-              template.publishedAt != nil else {
-            throw FirebaseProjectService.ReadError.invalidRecord
-        }
-        return template
+        return scopes
     }
 
     // MARK: - Derivation Helpers
@@ -881,7 +815,8 @@ extension CoordinatorStructureSnapshot {
             stageDueDates: [.checkpoint: oct22],
             activeJourneysCount: 28,
             lastSavedAt: oct19,
-            warnings: []
+            warnings: [],
+            selectableScopes: []
         )
     }
 
@@ -896,7 +831,8 @@ extension CoordinatorStructureSnapshot {
             stageDueDates: [:],
             activeJourneysCount: 0,
             lastSavedAt: nil,
-            warnings: []
+            warnings: [],
+            selectableScopes: []
         )
     }
 }

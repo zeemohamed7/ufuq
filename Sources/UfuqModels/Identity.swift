@@ -174,42 +174,33 @@ public struct CoordinatorAccess: Codable, Identifiable, Sendable {
     }
 }
 
-/// Developer-maintained mapping from an existing university identity to its permitted Ufuq role.
-public struct AcademicAccountRegistryEntry: Codable, Identifiable, Sendable {
+/// Protected university registry record keyed by normalized email. `id` is the existing Auth UID.
+public struct UniversityAccountRegistryEntry: Codable, Identifiable, Sendable {
     public var id: String
     public var normalizedEmail: String
     public var permittedRole: UserRole
     public var isEnabled: Bool
-    public var eligibleCohortIDs: [String]
+    public var displayName: String
 
     public init(id: String, normalizedEmail: String, permittedRole: UserRole, isEnabled: Bool,
-                eligibleCohortIDs: [String]) {
+                displayName: String) {
         self.id = id
         self.normalizedEmail = normalizedEmail
         self.permittedRole = permittedRole
         self.isEnabled = isEnabled
-        self.eligibleCohortIDs = eligibleCohortIDs
-    }
-}
-
-public struct AcademicAccountLookupEntry: Codable, Identifiable, Sendable {
-    public var id: String
-    public var cohortID: String
-    public var normalizedEmail: String
-    public var permittedRole: UserRole
-    public var isEnabled: Bool
-
-    public init(id: String, cohortID: String, normalizedEmail: String,
-                permittedRole: UserRole, isEnabled: Bool) {
-        self.id = id
-        self.cohortID = cohortID
-        self.normalizedEmail = normalizedEmail
-        self.permittedRole = permittedRole
-        self.isEnabled = isEnabled
+        self.displayName = displayName
     }
 }
 
 public struct AcademicDirectoryEntry: Codable, Identifiable, Sendable {
+    public var studentNumber: String?
+
+    public var universityStudentNumber: String? {
+        guard role == .student, let value = studentNumber?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty, value != id else { return nil }
+        return value
+    }
+
     public var id: String
     public var cohortID: String
     public var role: UserRole

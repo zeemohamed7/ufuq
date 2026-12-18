@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UfuqModels
 
 // MARK: - 1. Review Assignment Sheet (Unassigned Project)
 
@@ -129,12 +130,13 @@ struct CoordinatorAssignSupervisorView: View {
     var onAssigned: (SupervisorAssignmentConfirmation) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
+    @State private var eligible: [CoordinatorSupervisorCandidate] = []
     @State private var selectedSupervisorID: String?
     @State private var isSubmitting = false
     @State private var assignmentErrorMessage: String?
 
     private var selectedCandidate: CoordinatorSupervisorCandidate? {
-        observedSupervisors.first { $0.id == selectedSupervisorID }
+        eligible.first { $0.id == selectedSupervisorID }
     }
 
     private var primaryStudentLabel: String? {
@@ -177,14 +179,7 @@ struct CoordinatorAssignSupervisorView: View {
                     .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
                     .disabled(isSubmitting || selectedCandidate == nil || item.projectID.isEmpty)
 
-                    UfuqCard {
-                        Label("Backend assignment requirement", systemImage: "lock.shield")
-                            .font(.headline)
 
-                        Text("Project records are read-only to client devices under the current Firestore security rules. Completing an assignment requires a trusted backend operation that verifies the supervisor's active role and updates project supervisorIDs, supervisorNames and milestone reviewers atomically.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
                 }
                 .padding(UfuqTheme.spacing)
                 .foregroundStyle(UfuqTheme.ink)
@@ -194,6 +189,19 @@ struct CoordinatorAssignSupervisorView: View {
                     .ignoresSafeArea()
             }
             .navigationTitle("Assign supervisor")
+            .task(id: item.cohortID) {
+                do {
+                    let entries = try await FirebaseAcademicAccessService().activeAcademicSupervisors(cohortID: item.cohortID)
+                    eligible = entries.map { entry in
+                        CoordinatorSupervisorCandidate(
+                            id: entry.id, displayName: entry.displayName,
+                            activeProjectCount: observedSupervisors.first { $0.id == entry.id }?.activeProjectCount ?? 0
+                        )
+                    }
+                } catch {
+                    assignmentErrorMessage = "Could not load supervisors for this cohort."
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -240,12 +248,12 @@ struct CoordinatorAssignSupervisorView: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
 
-            if observedSupervisors.isEmpty {
-                Text("No supervisors are referenced on authorized cohort projects yet. Full staff account directory queries are not available because user account records are private to each account owner under Firestore security rules.")
+            if eligible.isEmpty {
+                Text("No active supervisors in this cohort.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(Array(observedSupervisors.enumerated()), id: \.element.id) { index, candidate in
+                ForEach(Array(eligible.enumerated()), id: \.element.id) { index, candidate in
                     if index > 0 {
                         Divider()
                     }
@@ -278,7 +286,7 @@ struct CoordinatorAssignSupervisorView: View {
                     .accessibilityValue(selectedSupervisorID == candidate.id ? "Selected" : "Not selected")
                 }
 
-                Text("Only supervisors already assigned to projects in your authorized scope are visible here. Private staff user accounts cannot be listed directly from client devices.")
+                Text("Only active supervisors participating in this cohort are shown.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.top, 4)
@@ -493,6 +501,10 @@ struct CoordinatorStudentSummaryView: View {
                         detailRow(title: "Cohort", value: item.student.cohortID ?? item.cohortID, symbol: "person.3", tint: .indigo)
                         Divider()
                         detailRow(title: "Supervisor", value: item.supervisorSummary, symbol: "person", tint: .blue)
+                    }
+                    if !item.cohortID.isEmpty {
+                        CohortAccessCard(uid: item.student.id, cohortID: item.cohortID, role: .student,
+                                         displayName: item.student.label, cohortName: "Cohort \(item.cohortID)")
                     }
                 }
                 .padding(UfuqTheme.spacing)

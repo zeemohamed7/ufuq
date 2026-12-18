@@ -186,7 +186,7 @@ private struct AcceptedOfferWorkspace: View {
         Group {
             if let project {
                 NavigationLink {
-                    ProjectWorkspaceView(project: project)
+                    JourneyMilestonesView(project: project)
                 } label: {
                     Label("Open onboarding", systemImage: "arrow.right")
                 }

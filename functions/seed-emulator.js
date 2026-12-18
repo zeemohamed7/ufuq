@@ -64,51 +64,15 @@ for (const academicAccount of academicAccounts) {
     });
   }
   const normalizedEmail = academicAccount.email.trim().toLowerCase();
-  const accountRef = db.doc(`users/${authUser.uid}`);
-  const accountSnapshot = await accountRef.get();
-  const account = accountSnapshot.data() ?? {};
-  const isProvisioned = accountSnapshot.exists;
-  const roles = isProvisioned ? account.roles : [];
-  const accountStatus = isProvisioned ? account.status : 'unprovisioned';
-  if (isProvisioned && (
-    account.id !== authUser.uid ||
-    typeof account.email !== 'string' ||
-    account.email.trim().toLowerCase() !== normalizedEmail ||
-    typeof account.status !== 'string' ||
-    !Array.isArray(roles)
-  )) {
-    throw new Error(`Existing academic account ${authUser.uid} needs manual review before seeding.`);
-  }
-  const displayName = typeof account.displayName === 'string' && account.displayName.trim()
-    ? account.displayName.trim()
+  const displayName = typeof authUser.displayName === 'string' && authUser.displayName.trim()
+    ? authUser.displayName.trim()
     : normalizedEmail;
-  registryBatch.set(db.doc(`academicAccountRegistry/${authUser.uid}`), {
+  registryBatch.set(db.doc(`universityAccounts/${normalizedEmail}`), {
     id: authUser.uid,
     normalizedEmail,
     permittedRole: academicAccount.permittedRole,
     isEnabled: true,
-    eligibleCohortIDs: [demoCohortID]
-  });
-  registryBatch.set(db.doc(
-    `academicAccountManagement/${demoCohortID}/accounts/${authUser.uid}`
-  ), {
-    id: authUser.uid,
-    cohortID: demoCohortID,
-    email: normalizedEmail,
-    displayName,
-    accountStatus,
-    isProvisioned,
-    roles,
-    updatedAt: now
-  });
-  registryBatch.set(db.doc(
-    `academicAccountLookup/${demoCohortID}/emails/${normalizedEmail}`
-  ), {
-    id: authUser.uid,
-    cohortID: demoCohortID,
-    normalizedEmail,
-    permittedRole: academicAccount.permittedRole,
-    isEnabled: true
+    displayName
   });
 }
 await registryBatch.commit();

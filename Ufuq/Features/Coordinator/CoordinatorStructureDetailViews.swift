@@ -38,6 +38,49 @@ struct CoordinatorStructureSecondaryButtonStyle: ButtonStyle {
     }
 }
 
+struct StructureDateField: View {
+    let title: String
+    @Binding var date: Date?
+    @State private var choosing = false
+    @State private var selection = Date()
+
+    var body: some View {
+        Button {
+            selection = date ?? Date()
+            choosing = true
+        } label: {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(date?.formatted(date: .abbreviated, time: .omitted) ?? "Choose date")
+                Image(systemName: "calendar")
+            }
+            .frame(minHeight: 44)
+        }
+        .sheet(isPresented: $choosing) {
+            NavigationStack {
+                DatePicker(title, selection: $selection, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .padding()
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { choosing = false }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") {
+                                date = Calendar.current.startOfDay(for: selection)
+                                choosing = false
+                            }
+                        }
+                    }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+}
+
 // MARK: - 1. Stage Guidance Editor / Inspector Sheet
 
 struct StructureStageEditorPayload: Identifiable {
@@ -57,11 +100,14 @@ struct StructureStageEditorSheet: View {
     let onMoveDown: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
+    @State private var stageTitle: String
     @State private var instructions: String
     @State private var evidenceItems: [String]
     @State private var newEvidenceText = ""
     @State private var daysAfterStart: Int
+    @State private var dueDate: Date?
     @State private var validationMessage: String?
 
     init(
@@ -74,9 +120,11 @@ struct StructureStageEditorSheet: View {
         self.onApply = onApply
         self.onMoveUp = onMoveUp
         self.onMoveDown = onMoveDown
+        self._stageTitle = State(initialValue: payload.stageDefinition.structureTitle)
         self._instructions = State(initialValue: payload.stageDefinition.instructions)
         self._evidenceItems = State(initialValue: payload.stageDefinition.requiredEvidence)
         self._daysAfterStart = State(initialValue: max(0, payload.stageDefinition.daysAfterStart))
+        self._dueDate = State(initialValue: payload.stageDefinition.dueDate)
     }
 
     private var workingDefinition: JourneyStageDefinition {
@@ -85,7 +133,9 @@ struct StructureStageEditorSheet: View {
             instructions: instructions,
             requiredEvidence: evidenceItems,
             daysAfterStart: daysAfterStart,
-            reviewerRole: payload.stageDefinition.reviewerRole
+            reviewerRole: payload.stageDefinition.reviewerRole,
+            dueDate: dueDate,
+            title: stageTitle == payload.stageDefinition.stage.structureTitle ? nil : stageTitle
         ).normalizedCopy()
     }
 
@@ -101,9 +151,7 @@ struct StructureStageEditorSheet: View {
                     stageSummaryCard
 
                     if payload.isEditable {
-                        editableGuidanceCard
-                        editableEvidenceCard
-                        editableScheduleCard
+                        editableStageContainer
 
                         if onMoveUp != nil || onMoveDown != nil || differsFromPublished {
                             stageActionsCard
@@ -150,14 +198,61 @@ struct StructureStageEditorSheet: View {
         }
     }
 
+    private var editableStageContainer: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+            editableGuidanceCard
+            editableEvidenceCard
+            editableScheduleCard
+        }
+        .padding(UfuqTheme.spacing)
+        .background {
+            RoundedRectangle(cornerRadius: 20)
+                .fill(UfuqTheme.surface)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 20)
+                        .fill(UfuqTheme.accent.opacity(colorScheme == .dark ? 0.14 : 0.18))
+                }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 20)
+                .strokeBorder(UfuqTheme.accent.opacity(0.42), lineWidth: 1)
+        }
+    }
+
     private var stageSummaryCard: some View {
         UfuqCard {
-            Text("Stage \(payload.index + 1) of \(payload.totalCount) · \(payload.stageDefinition.stage.structureStageName)")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(UfuqTheme.action)
+            ScrollViewReader { reader in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(0..<payload.totalCount, id: \.self) { index in
+                            let selected = index == payload.index
+                            Text("\(index + 1)")
+                                .font(.caption2.bold())
+                                .foregroundStyle(selected ? UfuqTheme.ink : stageRailColor(index))
+                                .frame(width: selected ? 38 : 32, height: selected ? 38 : 32)
+                                .background(stageRailColor(index).opacity(selected ? 0.9 : 0.16), in: Circle())
+                                .overlay { Circle().stroke(stageRailColor(index).opacity(0.7)) }
+                                .id(index)
+                            if index < payload.totalCount - 1 {
+                                Rectangle().fill(UfuqTheme.border).frame(width: 5, height: 1)
+                            }
+                        }
+                    }
+                }
+                .onAppear { reader.scrollTo(payload.index, anchor: .center) }
+            }
 
-            Text(payload.stageDefinition.stage.structureTitle)
-                .font(.title3.bold())
+            Text("\(payload.stageDefinition.stage.structureStageName) · Stage \(payload.index + 1) of \(payload.totalCount)")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(stageRailColor(payload.index))
+
+            if payload.isEditable {
+                TextField("Stage title", text: $stageTitle, axis: .vertical)
+                    .font(.title3.bold())
+                    .accessibilityLabel("Stage title")
+            } else {
+                Text(payload.stageDefinition.structureTitle).font(.title3.bold())
+            }
 
             Text(scheduleSummaryLine)
                 .font(.subheadline)
@@ -172,22 +267,31 @@ struct StructureStageEditorSheet: View {
         }
     }
 
-    private var scheduleSummaryLine: String {
-        let schedule = workingDefinition.structureScheduleLabel
-        if let dueAt = payload.dueAt {
-            return "\(payload.stageDefinition.stage.structureStageName) · \(schedule) · Due \(dueAt.formatted(.dateTime.day().month(.abbreviated)))"
+    private func stageRailColor(_ index: Int) -> Color {
+        switch index % 7 {
+        case 0: return UfuqTheme.action
+        case 1: return Color(red: 0.48, green: 0.62, blue: 1)
+        case 2: return Color(red: 0.35, green: 0.67, blue: 1)
+        case 3: return Color(red: 0.28, green: 0.82, blue: 0.86)
+        case 4: return Color(red: 0.35, green: 0.86, blue: 0.55)
+        case 5: return UfuqTheme.gold
+        default: return Color(red: 0.95, green: 0.42, blue: 0.58)
         }
-        return "\(payload.stageDefinition.stage.structureStageName) · \(schedule)"
+    }
+
+    private var scheduleSummaryLine: String {
+        let date = (dueDate ?? payload.dueAt)?.formatted(date: .abbreviated, time: .omitted)
+        return date.map { "Due \($0)" } ?? "Date not set"
     }
 
     private var editableGuidanceCard: some View {
         UfuqCard {
-            Text("Milestone guidance")
+            Text("What to do")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
 
             TextField(
-                "Describe required reflection or deliverable guidance",
+                "What students should do",
                 text: $instructions,
                 axis: .vertical
             )
@@ -210,7 +314,7 @@ struct StructureStageEditorSheet: View {
 
     private var editableEvidenceCard: some View {
         UfuqCard {
-            Text("Required evidence")
+            Text("What to submit")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
 
@@ -274,28 +378,13 @@ struct StructureStageEditorSheet: View {
 
     private var editableScheduleCard: some View {
         UfuqCard {
-            Text("Schedule timing")
+            Text("When it’s due")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
 
-            Stepper(value: $daysAfterStart, in: 0...180, step: 7) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(workingDefinition.structureScheduleLabel)
-                        .font(.subheadline.weight(.semibold))
-                    Text("\(daysAfterStart) days after journey start")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
+            StructureDateField(title: "Due date", date: $dueDate)
+                .font(.subheadline.weight(.semibold))
 
-            if daysAfterStart != payload.stageDefinition.stage.defaultDaysAfterStart {
-                Button("Reset to standard schedule (\(payload.stageDefinition.stage.canonicalScheduleLabel))") {
-                    daysAfterStart = payload.stageDefinition.stage.defaultDaysAfterStart
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(UfuqTheme.action)
-                .frame(minHeight: 36, alignment: .leading)
-            }
         }
     }
 
@@ -339,9 +428,11 @@ struct StructureStageEditorSheet: View {
                     Divider()
                 }
                 Button {
+                    stageTitle = baseline.structureTitle
                     instructions = baseline.instructions
                     evidenceItems = baseline.requiredEvidence
                     daysAfterStart = baseline.daysAfterStart
+                    dueDate = baseline.dueDate
                 } label: {
                     Label("Restore published stage guidance", systemImage: "arrow.counterclockwise")
                         .font(.subheadline.weight(.semibold))
@@ -388,8 +479,12 @@ struct StructureStageEditorSheet: View {
     private func applyChanges() {
         appendEvidenceItem()
         let cleaned = workingDefinition
+        guard !stageTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            validationMessage = "Enter a stage title."
+            return
+        }
         guard !cleaned.instructions.isEmpty else {
-            validationMessage = "Enter guidance instructions for \(cleaned.stage.structureTitle) before applying changes."
+            validationMessage = "Enter guidance instructions for \(cleaned.structureTitle) before applying changes."
             return
         }
         onApply(cleaned)
@@ -403,6 +498,7 @@ struct StructurePublishReviewView: View {
     let cohortID: String?
     let publishedTemplate: JourneyTemplate?
     let draftStages: [JourneyStageDefinition]
+    let semesterStartDate: Date?
     let diff: CoordinatorStructureDiff
     let onPublished: (JourneyTemplate) -> Void
 
@@ -412,10 +508,15 @@ struct StructurePublishReviewView: View {
     @State private var isPublishing = false
     @State private var publishErrorMessage: String?
 
+    private var hasPublishableChanges: Bool {
+        diff.hasChanges || semesterStartDate != publishedTemplate?.semesterStartDate
+    }
+
     init(
         cohortID: String?,
         publishedTemplate: JourneyTemplate?,
         draftStages: [JourneyStageDefinition],
+        semesterStartDate: Date?,
         diff: CoordinatorStructureDiff,
         initialAcknowledged: Bool = false,
         onPublished: @escaping (JourneyTemplate) -> Void = { _ in }
@@ -423,6 +524,7 @@ struct StructurePublishReviewView: View {
         self.cohortID = cohortID
         self.publishedTemplate = publishedTemplate
         self.draftStages = draftStages
+        self.semesterStartDate = semesterStartDate
         self.diff = diff
         self._hasReviewedScope = State(initialValue: initialAcknowledged)
         self.onPublished = onPublished
@@ -464,7 +566,7 @@ struct StructurePublishReviewView: View {
                         }
                     }
                     .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-                    .disabled(!hasReviewedScope || !diff.hasChanges || isPublishing)
+                    .disabled(!hasReviewedScope || !hasPublishableChanges || isPublishing)
 
                     Button {
                         dismiss()
@@ -497,7 +599,7 @@ struct StructurePublishReviewView: View {
                 Text("What changes")
                     .font(.subheadline.bold())
 
-                Text(diff.reviewWhatChangesSummary)
+                Text(!diff.hasChanges && hasPublishableChanges ? "Semester start changed." : diff.reviewWhatChangesSummary)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -570,6 +672,7 @@ struct StructurePublishReviewView: View {
                 publishedTemplate: publishedTemplate,
                 draftVersion: diff.draftVersion,
                 stages: draftStages,
+                semesterStartDate: semesterStartDate,
                 acknowledgedScope: hasReviewedScope
             )
             CoordinatorRefreshCenter.shared.notifyDataDidChange()
@@ -693,6 +796,7 @@ struct StructurePublishedConfirmationOverlay: View {
             cohortID: sample.primaryCohortID,
             publishedTemplate: sample.publishedTemplate,
             draftStages: sample.initialDraftStages,
+            semesterStartDate: Date(),
             diff: diff,
             initialAcknowledged: true
         )
@@ -711,6 +815,7 @@ struct StructurePublishedConfirmationOverlay: View {
             cohortID: sample.primaryCohortID,
             publishedTemplate: sample.publishedTemplate,
             draftStages: sample.initialDraftStages,
+            semesterStartDate: Date(),
             diff: diff,
             initialAcknowledged: true
         )

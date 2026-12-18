@@ -59,7 +59,8 @@ struct CohortsView: View {
     @State private var availableProgrammes: [Programme] = []
     @State private var selectedProgrammeID: String?
     @State private var selectedCohortID: String?
-    @State private var isLoading = false
+    @State private var isLoading = true
+    @State private var currentLoadID = UUID()
     @State private var errorMessage: String?
 
     @State private var searchText: String
@@ -153,6 +154,8 @@ struct CohortsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: sessionTaskKey) {
             await loadCohorts()
+        }
+        .task(id: "\(sessionTaskKey)-\(selectedCohortID ?? "")") {
             await load()
         }
         .refreshable {
@@ -216,7 +219,11 @@ struct CohortsView: View {
                 }
             }
             .pickerStyle(.menu)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).stroke(UfuqTheme.border, lineWidth: 1) }
 
             Picker("Cohort", selection: $selectedCohortID) {
                 Text("All assigned cohorts").tag(String?.none)
@@ -225,14 +232,19 @@ struct CohortsView: View {
                 }
             }
             .pickerStyle(.menu)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).stroke(UfuqTheme.border, lineWidth: 1) }
         }
         .onChange(of: selectedProgrammeID) { _, _ in
             selectedCohortID = nil
-            Task { await load() }
         }
         .onChange(of: selectedCohortID) { _, _ in
-            Task { await load() }
+            snapshot = nil
+            isLoading = true
+            visibleCount = pageSize
         }
     }
 
@@ -249,9 +261,11 @@ struct CohortsView: View {
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            Text(headerSubtitle)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            if snapshot != nil || !isLoading {
+                Text(headerSubtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
 
             if isPreview {
                 Label("Preview data", systemImage: "eye")
@@ -262,9 +276,6 @@ struct CohortsView: View {
     }
 
     private var headerSubtitle: String {
-        if isLoading && snapshot == nil {
-            return "Loading cohort snapshot…"
-        }
         if errorMessage != nil && snapshot == nil {
             return "Cohort snapshot unavailable"
         }
@@ -274,8 +285,7 @@ struct CohortsView: View {
         let countLabel = snapshot.studentsCount == 1
             ? "1 student"
             : "\(snapshot.studentsCount) students"
-        let dateLabel = snapshot.retrievedAt.formatted(.dateTime.day().month(.abbreviated))
-        return "\(snapshot.programmeTitle) · \(countLabel) · \(dateLabel) snapshot"
+        return "\(snapshot.programmeTitle) · \(countLabel)"
     }
 
     // MARK: - Search
@@ -739,9 +749,14 @@ struct CohortsView: View {
             return
         }
 
+        let loadID = UUID()
+        currentLoadID = loadID
+        let cohortID = selectedCohortID
         errorMessage = nil
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            if currentLoadID == loadID { isLoading = false }
+        }
 
         guard let account = authentication.account,
               authentication.role == .coordinator else {
@@ -751,17 +766,16 @@ struct CohortsView: View {
         }
 
         do {
-            let loaded = try await CoordinatorDashboardService().fetchSnapshot(uid: account.id, cohortID: selectedCohortID) { partial in
-                guard authentication.account?.id == account.id,
-                      authentication.role == .coordinator else { return }
-                snapshot = partial
-            }
-            guard authentication.account?.id == account.id,
+            // Partial snapshots lack milestones and can change card status and sort order.
+            let loaded = try await CoordinatorDashboardService().fetchSnapshot(uid: account.id, cohortID: cohortID)
+            guard !Task.isCancelled, currentLoadID == loadID, selectedCohortID == cohortID,
+                  authentication.account?.id == account.id,
                   authentication.role == .coordinator else { return }
             snapshot = loaded
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled, currentLoadID == loadID, selectedCohortID == cohortID else { return }
             snapshot = nil
             errorMessage = error.localizedDescription
         }

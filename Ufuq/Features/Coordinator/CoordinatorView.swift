@@ -23,6 +23,7 @@ struct CoordinatorView: View {
 
     @State private var selectedFilter: ActionFilter = .all
     @State private var snapshot: CoordinatorOverviewSnapshot?
+    @State private var supervisorCount: Int?
     @State private var isLoading = false
     @State private var errorMessage: String?
 
@@ -61,10 +62,6 @@ struct CoordinatorView: View {
         }
     }
 
-    private var actionsStatColor: Color {
-        SupervisionToneStyle.color(for: .review, colorScheme: colorScheme)
-    }
-
     private var alertBadgeColor: Color {
         SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme)
     }
@@ -88,7 +85,6 @@ struct CoordinatorView: View {
                 actionQueueSection
 
                 managementSection
-                upcomingCheckInsCard
             }
             .padding(UfuqTheme.spacing)
             .padding(.bottom, UfuqTheme.spacing)
@@ -150,7 +146,7 @@ struct CoordinatorView: View {
                 NavigationLink {
                     AcademicDirectoryView(role: .supervisor)
                 } label: {
-                    managementRow(title: "Manage academic supervisors", symbol: "person.badge.key")
+                    managementRow(title: "Manage academic supervisors", symbol: "person.badge.shield.checkmark")
                 }
                 .buttonStyle(.plain)
 
@@ -213,106 +209,39 @@ struct CoordinatorView: View {
     // MARK: - Statistics Cards
 
     private var statisticsSection: some View {
-        LazyVGrid(
-            columns: Array(
-                repeating: GridItem(.flexible(), spacing: UfuqTheme.compactSpacing),
-                count: 2
-            ),
-            spacing: UfuqTheme.compactSpacing
-        ) {
-            statisticCard(
-                title: "Students",
-                value: statValue { "\($0.studentsCount)" },
-                color: UfuqTheme.ink
-            )
-
-            statisticCard(
-                title: "Projects",
-                value: statValue { "\($0.projectsCount)" },
-                color: UfuqTheme.action
-            )
-
-            statisticCard(
-                title: "Actions",
-                value: statValue(requiresMilestoneVerification: true) { "\($0.actionsCount)" },
-                color: actionsStatColor
-            )
-
-            statisticCard(
-                title: "On track",
-                value: statValue(requiresMilestoneVerification: true) { "\($0.onTrackCount)" },
-                color: UfuqTheme.ink
-            )
+        let layout = dynamicTypeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(spacing: UfuqTheme.compactSpacing))
+            : AnyLayout(HStackLayout(spacing: UfuqTheme.compactSpacing))
+        return layout {
+            statisticCard("Students", icon: "person.2", count: snapshot?.studentsCount, color: UfuqTheme.ink)
+            statisticCard("Projects", icon: "folder", count: snapshot?.projectsCount, color: UfuqTheme.action)
+            statisticCard("Supervisors", icon: "person.badge.shield.checkmark", count: supervisorCount,
+                          color: colorScheme == .dark ? UfuqTheme.gold : UfuqTheme.ink)
         }
     }
 
-    private func statValue(
-        requiresMilestoneVerification: Bool = false,
-        _ formatter: (CoordinatorOverviewSnapshot) -> String
-    ) -> String {
-        if isLoading && snapshot == nil {
-            return "…"
-        }
-        guard let snapshot else {
-            return "—"
-        }
-        if requiresMilestoneVerification && snapshot.isLoadingDetails {
-            return "…"
-        }
-        return formatter(snapshot)
-    }
-
-    private func statisticCard(
-        title: String,
-        value: String,
-        color: Color
-    ) -> some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            HStack {
-                Text(title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.82))
-                Spacer()
-                Image(systemName: kpiSymbol(for: title))
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(color)
-            }
-
-            Text(value)
-                .font(.system(size: 28, weight: .bold, design: .rounded))
+    private func statisticCard(_ title: String, icon: String, count: Int?, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: icon)
+                .foregroundStyle(color)
+                .accessibilityHidden(true)
+            Text(count.map { String($0) } ?? (isLoading ? "…" : "—"))
+                .font(.title.bold())
                 .monospacedDigit()
                 .foregroundStyle(color)
-
-            Text(title == "Students" ? "In assigned cohorts" : title == "Projects" ? "Active projects" : title == "Actions" ? "Need attention" : "Students on track")
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.62))
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(UfuqTheme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
-        .padding(12)
-        .background(
-            LinearGradient(
-                colors: [Color(red: 0.08, green: 0.11, blue: 0.20), Color(red: 0.05, green: 0.08, blue: 0.15)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ),
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(UfuqTheme.border, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func kpiSymbol(for title: String) -> String {
-        switch title {
-        case "Students": "person.2"
-        case "Projects": "folder"
-        case "Actions": "exclamationmark.circle"
-        case "On track": "checkmark.circle"
-        default: "chart.bar"
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(UfuqTheme.border) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(count.map { String($0) } ?? (isLoading ? "Loading" : "Unavailable"))
     }
 
     // MARK: - Next Checkpoint Card
@@ -485,7 +414,7 @@ struct CoordinatorView: View {
             return "No cohort access grants or coordinator project assignments were found for your account."
         }
         if actionItems.isEmpty {
-            return "All projects have assigned supervisors and no overdue checkpoints."
+            return "All projects have assigned supervisors."
         }
         return "There are no cohort items matching this filter."
     }
@@ -640,40 +569,11 @@ struct CoordinatorView: View {
         }
     }
 
-    // MARK: - Upcoming Check-ins Card
-
-    private var upcomingCheckInsCard: some View {
-        UfuqCard {
-            Text("Upcoming check-ins")
-                .font(.title3.bold())
-                .accessibilityAddTraits(.isHeader)
-
-            #if DEBUG
-            if isPreview, let previewRows = snapshot?.previewCheckIns, !previewRows.isEmpty {
-                ForEach(previewRows, id: \.self) { row in
-                    Text(row)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                liveCheckInsUnavailableText
-            }
-            #else
-            liveCheckInsUnavailableText
-            #endif
-        }
-    }
-
-    private var liveCheckInsUnavailableText: some View {
-        Text("Live check-in schedules require meeting records, which are not connected to the backend yet.")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-    }
-
     // MARK: - Data Loading
 
     @MainActor
     private func load() async {
+        supervisorCount = nil
         if isPreview {
             #if DEBUG
             switch previewMode {
@@ -687,6 +587,7 @@ struct CoordinatorView: View {
             #else
             snapshot = nil
             #endif
+            supervisorCount = snapshot?.observedSupervisors.count
             errorMessage = nil
             isLoading = false
             return
@@ -712,6 +613,17 @@ struct CoordinatorView: View {
             guard authentication.account?.id == account.id,
                   authentication.role == .coordinator else { return }
             snapshot = finalSnapshot
+            let service = FirebaseAcademicAccessService()
+            var ids = Set<String>()
+            for cohortID in finalSnapshot.grantedCohortIDs {
+                guard !Task.isCancelled,
+                      let supervisors = try? await service.activeAcademicSupervisors(cohortID: cohortID)
+                else { return }
+                ids.formUnion(supervisors.map(\.id))
+            }
+            guard !Task.isCancelled, authentication.account?.id == account.id,
+                  authentication.role == .coordinator else { return }
+            supervisorCount = ids.count
         } catch is CancellationError {
             return
         } catch {

@@ -32,6 +32,8 @@ struct StructureView: View {
     @State private var selectedTab: VersionTab
     @State private var snapshot: CoordinatorStructureSnapshot?
     @State private var draftStages: [JourneyStageDefinition] = []
+    @State private var savedStages: [JourneyStageDefinition] = []
+    @State private var savedStart: Date?
     @State private var hasLocalEdits = false
     @State private var lastSavedAt: Date?
 
@@ -44,10 +46,18 @@ struct StructureView: View {
     @State private var isShowingPublishReview = false
     @State private var showingDraftSavedOverlay = false
     @State private var showingPublishedOverlay = false
+    @State private var customTitle = ""
+    @State private var customInstructions = ""
+    @State private var showingAddStageSheet = false
+    @State private var showingScopeSheet = false
+    @State private var selectedCohortID: String?
+    @State private var semesterStartDate: Date?
+    @State private var loadID = UUID()
+    @State private var pendingScope: String?
 
     init(
         previewMode: PreviewMode = .none,
-        initialTab: VersionTab = .draft
+        initialTab: VersionTab = .published
     ) {
         self.previewMode = previewMode
         let resolvedTab: VersionTab = switch previewMode {
@@ -81,18 +91,6 @@ struct StructureView: View {
             return publishedTemplate?.stages ?? []
         case .draft:
             return draftStages
-        }
-    }
-
-    private var displayedStageCount: Int {
-        switch selectedTab {
-        case .published:
-            if let count = publishedTemplate?.stages.count, count > 0 {
-                return count
-            }
-            return draftStages.isEmpty ? 7 : draftStages.count
-        case .draft:
-            return draftStages.isEmpty ? 7 : draftStages.count
         }
     }
 
@@ -130,6 +128,7 @@ struct StructureView: View {
                     if snapshot.primaryCohortID == nil && snapshot.grantedCohortIDs.isEmpty && snapshot.publishedTemplate == nil {
                         noCohortAccessCard
                     } else {
+                        scopeSelector(snapshot)
                         versionSelector
 
                         if !snapshot.warnings.isEmpty {
@@ -148,6 +147,7 @@ struct StructureView: View {
             .padding(UfuqTheme.spacing)
             .padding(.bottom, UfuqTheme.spacing * 2)
             .foregroundStyle(UfuqTheme.ink)
+            .disabled(isSavingDraft || isLoading)
         }
         .background {
             UfuqSupervisionBackground()
@@ -160,6 +160,7 @@ struct StructureView: View {
                 cohortID: snapshot?.primaryCohortID,
                 publishedTemplate: publishedTemplate,
                 draftStages: draftStages,
+                semesterStartDate: semesterStartDate,
                 diff: diff,
                 onPublished: { _ in
                     hasLocalEdits = false
@@ -180,7 +181,7 @@ struct StructureView: View {
                 onApply: { updated in
                     guard payload.isEditable, draftStages.indices.contains(payload.index) else { return }
                     draftStages[payload.index] = updated
-                    hasLocalEdits = true
+                    recomputeHasLocalEdits()
                     saveStatusMessage = nil
                 },
                 onMoveUp: payload.isEditable && payload.index > 0 ? {
@@ -190,6 +191,12 @@ struct StructureView: View {
                     moveDraftStage(from: payload.index, to: payload.index + 1)
                 } : nil
             )
+        }
+        .sheet(isPresented: $showingAddStageSheet) {
+            addStageSheet
+        }
+        .sheet(isPresented: $showingScopeSheet) {
+            scopeSheet
         }
         .overlay {
             if showingDraftSavedOverlay {
@@ -213,26 +220,12 @@ struct StructureView: View {
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            Text(headerSubtitleText)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
             if isPreview {
                 Label("Preview data", systemImage: "eye")
                     .font(.caption)
                     .foregroundStyle(UfuqTheme.action)
             }
         }
-    }
-
-    private var headerSubtitleText: String {
-        if let snapshot {
-            return snapshot.headerSubtitle(stageCount: displayedStageCount)
-        }
-        if isLoading {
-            return "Loading cohort milestone structure…"
-        }
-        return "Assigned cohort · CLP milestone structure"
     }
 
     // MARK: - Version Selector
@@ -279,14 +272,14 @@ struct StructureView: View {
             Text(title)
                 .font(.subheadline.weight(isSelected ? .bold : .semibold))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(isSelected ? UfuqTheme.action : UfuqTheme.ink.opacity(0.82))
+                .foregroundStyle(isSelected ? Color.black : UfuqTheme.ink.opacity(0.82))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background {
                     if isSelected {
                         RoundedRectangle(cornerRadius: 12)
-                            .fill(UfuqTheme.action.opacity(colorScheme == .dark ? 0.22 : 0.14))
+                            .fill(tab == .draft ? Color(red: 0.70, green: 0.61, blue: 1) : Color.mint)
                     }
                 }
                 .contentShape(Rectangle())
@@ -300,7 +293,12 @@ struct StructureView: View {
     @ViewBuilder
     private var publishedModeContent: some View {
         if let template = publishedTemplate {
-            publishedStatusCard(for: template)
+            structureSummaryCard(stages: template.stages)
+            if let date = template.publishedAt {
+                Label("Published \(date.formatted(date: .abbreviated, time: .omitted)) · Read only", systemImage: "checkmark.seal.fill")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(colorScheme == .dark ? Color.mint : UfuqTheme.ink)
+            }
 
             orderedStagesSection(
                 stages: template.stages,
@@ -311,7 +309,7 @@ struct StructureView: View {
                 ContentUnavailableView(
                     "No published CLP structure",
                     systemImage: "list.bullet.indent",
-                    description: Text("No published journey template was found in Firestore for this cohort yet. Prepare Draft · v\(draftVersion) to define the ordered stages.")
+                    description: Text("Start with the draft for this cohort.")
                 )
 
                 Button {
@@ -324,57 +322,26 @@ struct StructureView: View {
         }
     }
 
-    private func publishedStatusCard(for template: JourneyTemplate) -> some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("Published template")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-
-            Text(publishedStatusSummary(for: template))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(UfuqTheme.spacing)
-        .background {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(UfuqTheme.surface)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 20)
-                        .fill(UfuqTheme.accent.opacity(colorScheme == .dark ? 0.12 : 0.14))
-                }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(UfuqTheme.accent.opacity(colorScheme == .dark ? 0.28 : 0.30), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-    }
-
-    private func publishedStatusSummary(for template: JourneyTemplate) -> String {
-        if let publishedAt = template.publishedAt {
-            let formatted = publishedAt.formatted(.dateTime.day().month(.abbreviated).year())
-            return "Version \(template.version) was published on \(formatted) and is immutable. Switch to Draft · v\(draftVersion) to prepare updates without altering existing student milestones."
-        }
-        return "Version \(template.version) is active and read-only. Switch to Draft · v\(draftVersion) to prepare updates for new journeys."
-    }
-
     // MARK: - Draft Mode Content
 
     @ViewBuilder
     private var draftModeContent: some View {
-        draftChangesCard
+        structureSummaryCard(stages: draftStages)
+
+        StructureDateField(title: "Semester start", date: $semesterStartDate)
+            .onChange(of: semesterStartDate) { _, _ in
+                recomputeHasLocalEdits()
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(colorScheme == .dark ? Color.mint : UfuqTheme.ink)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 4)
+            .background(Color.mint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
 
         orderedStagesSection(
             stages: draftStages,
             isEditable: true
         )
-
-        publicationReviewCard
-
-        Text(lastSavedStatusLine)
-            .font(.caption)
-            .foregroundStyle(.secondary)
 
         if let saveStatusMessage {
             UfuqCard {
@@ -395,7 +362,7 @@ struct StructureView: View {
                 Text("Review & publish version \(draftVersion)")
             }
             .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-            .disabled(draftStages.isEmpty || isSavingDraft)
+            .disabled(draftStages.isEmpty || isSavingDraft || (!diff.hasChanges && semesterStartDate == publishedTemplate?.semesterStartDate))
 
             Button {
                 Task { await saveDraft() }
@@ -412,6 +379,123 @@ struct StructureView: View {
             .buttonStyle(CoordinatorStructureSecondaryButtonStyle())
             .disabled(draftStages.isEmpty || isSavingDraft)
         }
+
+        if hasLocalEdits {
+            Text("Unsaved changes").foregroundStyle(UfuqTheme.gold)
+        } else if let lastSavedAt {
+            Text("Saved \(lastSavedAt.formatted(date: .abbreviated, time: .shortened))")
+        }
+    }
+
+    private func scopeSelector(_ snapshot: CoordinatorStructureSnapshot) -> some View {
+        Button { showingScopeSheet = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "graduationcap.fill")
+                    .foregroundStyle(colorScheme == .dark ? Color.cyan : Color.blue)
+                    .frame(width: 38, height: 38)
+                    .background(Color.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 11))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(snapshot.selectableScopes.first { $0.cohortID == snapshot.primaryCohortID }?.cohortName
+                         ?? "Cohort \(snapshot.primaryCohortID ?? "—")")
+                        .font(.headline).foregroundStyle(UfuqTheme.action)
+                    Text(snapshot.programmeTitle)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down").foregroundStyle(UfuqTheme.action)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(12)
+            .background(LinearGradient(colors: [.indigo.opacity(0.28), .cyan.opacity(0.08)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Choose programme and cohort")
+    }
+
+    private var scopeSheet: some View {
+        NavigationStack {
+            List {
+                if let snapshot, Set(snapshot.selectableScopes.map(\.programmeName)).count > 1 {
+                    Section("Programmes") {
+                        ForEach(Array(Set(snapshot.selectableScopes.map(\.programmeName))).sorted(), id: \.self) { name in
+                            Text(name).font(.subheadline.weight(.semibold))
+                        }
+                    }
+                }
+                Section("Cohorts") {
+                    ForEach(snapshot?.selectableScopes ?? []) { scope in
+                        Button {
+                            guard scope.cohortID != snapshot?.primaryCohortID else {
+                                showingScopeSheet = false
+                                return
+                            }
+                            if hasLocalEdits { pendingScope = scope.cohortID }
+                            else { switchScope(scope.cohortID) }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("\(scope.programmeName) · \(scope.cohortName)")
+                                    Text(scope.academicYear.isEmpty ? (scope.isActive ? "Active" : "Inactive") : "\(scope.academicYear) · \(scope.isActive ? "Active" : "Inactive")")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if scope.cohortID == snapshot?.primaryCohortID { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                }
+            }
+            .confirmationDialog("Save changes before switching cohorts?", isPresented: Binding(
+                get: { pendingScope != nil }, set: { if !$0 { pendingScope = nil } }
+            ), titleVisibility: .visible, presenting: pendingScope) { id in
+                Button("Save draft") {
+                    showingScopeSheet = false
+                    Task {
+                        await saveDraft()
+                        if saveStatusMessage == nil { switchScope(id) }
+                    }
+                }
+                Button("Discard", role: .destructive) { switchScope(id) }
+                Button("Cancel", role: .cancel) {}
+            }
+            .navigationTitle("Choose scope")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingScopeSheet = false } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func switchScope(_ id: String) {
+        showingScopeSheet = false
+        selectedCohortID = id
+        snapshot = nil
+        draftStages = []
+        hasLocalEdits = false
+        saveStatusMessage = nil
+        Task { await load(resetLocalEdits: true) }
+    }
+
+    private func structureSummaryCard(stages: [JourneyStageDefinition]) -> some View {
+        let dates = stages.compactMap { $0.dueDate ?? snapshot?.stageDueDates[$0.stage] }.sorted()
+        return HStack(spacing: 8) {
+            structureStat("\(stages.count)", "Stages", tint: UfuqTheme.action)
+            structureStat(dates.first?.formatted(.dateTime.day().month(.abbreviated)) ?? "—", "First due", tint: .cyan)
+            structureStat(dates.last?.formatted(.dateTime.day().month(.abbreviated)) ?? "—", "Last due", tint: UfuqTheme.gold)
+        }
+    }
+
+    private func structureStat(_ value: String, _ label: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.title3.bold()).foregroundStyle(colorScheme == .dark ? tint : UfuqTheme.ink)
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 12)
+        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
     }
 
     private var draftChangesCard: some View {
@@ -501,14 +585,16 @@ struct StructureView: View {
         isEditable: Bool
     ) -> some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
                 Text("Ordered stages")
                     .font(.title3.bold())
                     .accessibilityAddTraits(.isHeader)
-
-                Text("Supervisors review and approve submissions in Moodle.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                Spacer()
+                if isEditable {
+                    Button("Add stage") { customTitle = ""; customInstructions = ""; showingAddStageSheet = true }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(UfuqTheme.action)
+                }
             }
 
             VStack(spacing: 0) {
@@ -547,7 +633,7 @@ struct StructureView: View {
                     stageNumberBadge(number: index + 1, isHighlighted: isHighlighted)
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(stageDef.stage.structureTitle)
+                        Text(stageDef.structureTitle)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(UfuqTheme.ink)
                             .multilineTextAlignment(.leading)
@@ -563,7 +649,7 @@ struct StructureView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(index + 1). \(stageDef.stage.structureTitle), \(stageSubtitle(for: stageDef))\(isHighlighted ? ", modified in draft" : "")")
+            .accessibilityLabel("\(index + 1). \(stageDef.structureTitle), \(stageSubtitle(for: stageDef))\(isHighlighted ? ", modified in draft" : "")")
             .accessibilityHint(isEditable ? "Opens stage guidance editor" : "Opens read-only stage details")
 
             if isEditable {
@@ -573,26 +659,32 @@ struct StructureView: View {
     }
 
     private func stageNumberBadge(number: Int, isHighlighted: Bool) -> some View {
-        Text("\(number)")
+        let color = stageColor(number: number)
+        return Text("\(number)")
             .font(.caption.weight(isHighlighted ? .bold : .semibold))
-            .foregroundStyle(isHighlighted ? UfuqTheme.action : .secondary)
+            .foregroundStyle(color)
             .frame(width: 30, height: 30)
             .background {
                 Circle()
-                    .fill(
-                        isHighlighted
-                            ? UfuqTheme.action.opacity(colorScheme == .dark ? 0.26 : 0.16)
-                            : UfuqTheme.surface
-                    )
+                    .fill(color.opacity(colorScheme == .dark ? 0.22 : 0.14))
             }
             .overlay {
                 Circle()
-                    .strokeBorder(
-                        isHighlighted ? UfuqTheme.action.opacity(0.48) : UfuqTheme.border,
-                        lineWidth: 1
-                    )
+                    .strokeBorder(color.opacity(0.55), lineWidth: 1)
             }
             .accessibilityHidden(true)
+    }
+
+    private func stageColor(number: Int) -> Color {
+        switch (number - 1) % 7 + 1 {
+        case 1: return UfuqTheme.action
+        case 2: return Color(red: 0.48, green: 0.62, blue: 1.0)
+        case 3: return Color(red: 0.35, green: 0.67, blue: 1.0)
+        case 4: return Color(red: 0.28, green: 0.82, blue: 0.86)
+        case 5: return Color(red: 0.35, green: 0.86, blue: 0.55)
+        case 6: return UfuqTheme.gold
+        default: return Color(red: 0.95, green: 0.42, blue: 0.58)
+        }
     }
 
     private func stageReorderMenu(
@@ -623,6 +715,16 @@ struct StructureView: View {
                 }
             }
 
+            if totalCount > 1 {
+                Divider()
+                Button(role: .destructive) {
+                    draftStages.remove(at: index)
+                    recomputeHasLocalEdits()
+                } label: {
+                    Label("Remove stage", systemImage: "minus.circle")
+                }
+            }
+
             if let baseline = publishedBaselineByStage[stageDef.stage],
                !stageDef.hasSameContent(as: baseline) {
                 Divider()
@@ -642,15 +744,67 @@ struct StructureView: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("Stage options and ordering for \(stageDef.stage.structureTitle)")
+        .accessibilityLabel("Stage options and ordering for \(stageDef.structureTitle)")
+    }
+
+    private var addStageSheet: some View {
+        NavigationStack {
+            List {
+                Section("Custom stage") {
+                    TextField("Stage title", text: $customTitle)
+                    TextField("What to do", text: $customInstructions, axis: .vertical)
+                    Button {
+                        draftStages.append(JourneyStageDefinition(
+                            stage: JourneyStage(rawValue: "custom-" + UUID().uuidString),
+                            instructions: customInstructions, requiredEvidence: [],
+                            daysAfterStart: 0, reviewerRole: .supervisor, title: customTitle
+                        ).normalizedCopy())
+                        recomputeHasLocalEdits()
+                        showingAddStageSheet = false
+                    } label: {
+                        Label("Add custom stage", systemImage: "plus.circle.fill")
+                    }
+                    .disabled(customTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                              customInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                ForEach(JourneyStage.defaults.filter { stage in
+                    !draftStages.contains(where: { $0.stage == stage })
+                }, id: \.self) { stage in
+                    Button {
+                        let definition = JourneyStageDefinition(
+                            stage: stage,
+                            instructions: stage.baselineInstructions,
+                            requiredEvidence: stage.baselineRequiredEvidence,
+                            daysAfterStart: stage.defaultDaysAfterStart,
+                            reviewerRole: .supervisor
+                        )
+                        draftStages.append(definition)
+                        recomputeHasLocalEdits()
+                        showingAddStageSheet = false
+                    } label: {
+                        Label(stage.structureTitle, systemImage: "plus.circle")
+                    }
+                }
+            }
+            .navigationTitle("Add stage")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showingAddStageSheet = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 
     private func stageSubtitle(for stageDef: JourneyStageDefinition) -> String {
-        let base = "\(stageDef.stage.structureStageName) · \(stageDef.structureScheduleLabel)"
-        if let dueAt = snapshot?.stageDueDates[stageDef.stage] {
-            return "\(base) · Due \(dueAt.formatted(.dateTime.day().month(.abbreviated)))"
+        let base = stageDef.stage.structureStageName
+        if let dueDate = stageDef.dueDate {
+            return "\(base) · Due \(dueDate.formatted(.dateTime.day().month(.abbreviated).year()))"
         }
-        return base
+        if let dueAt = snapshot?.stageDueDates[stageDef.stage] {
+            return "\(base) · Due \(dueAt.formatted(.dateTime.day().month(.abbreviated).year()))"
+        }
+        return "\(base) · Date not set"
     }
 
     // MARK: - Supporting State Cards
@@ -694,12 +848,16 @@ struct StructureView: View {
 
     private func warningsBanner(_ warnings: [String]) -> some View {
         UfuqCard {
-            Label("Some template details could not be verified", systemImage: "exclamationmark.triangle")
+            Label("Some details couldn't be verified", systemImage: "exclamationmark.triangle")
                 .font(.subheadline.weight(.semibold))
 
-            ForEach(warnings, id: \.self) { warning in
-                Text(warning)
-                    .font(.caption)
+            HStack {
+                Text("\(warnings.count) check\(warnings.count == 1 ? "" : "s")")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.gold)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
             }
         }
@@ -742,19 +900,14 @@ struct StructureView: View {
         } else {
             draftStages = JourneyStageDefinition.canonicalSevenStages
         }
-        hasLocalEdits = false
+        semesterStartDate = publishedTemplate?.semesterStartDate
+        recomputeHasLocalEdits()
         saveStatusMessage = nil
     }
 
     private func recomputeHasLocalEdits() {
-        guard let baseline = publishedTemplate?.stages else {
-            hasLocalEdits = true
-            return
-        }
-        let matchesOrder = baseline.map(\.stage) == draftStages.map(\.stage)
-        let matchesContent = baseline.count == draftStages.count
-            && zip(baseline, draftStages).allSatisfy { $0.hasSameContent(as: $1) }
-        hasLocalEdits = !(matchesOrder && matchesContent)
+        hasLocalEdits = semesterStartDate != savedStart || savedStages.count != draftStages.count
+            || !zip(savedStages, draftStages).allSatisfy { $0.hasSameContent(as: $1) }
     }
 
     @MainActor
@@ -768,8 +921,12 @@ struct StructureView: View {
             let savedDate = try await CoordinatorStructureService().saveDraft(
                 cohortID: snapshot?.primaryCohortID,
                 draftVersion: draftVersion,
-                stages: draftStages
+                stages: draftStages,
+                semesterStartDate: semesterStartDate
             )
+            hasLocalEdits = false
+            savedStart = semesterStartDate
+            savedStages = draftStages
             lastSavedAt = savedDate
             showingDraftSavedOverlay = true
         } catch {
@@ -815,18 +972,28 @@ struct StructureView: View {
 
         isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
+        let token = UUID()
+        loadID = token
+        defer { if token == loadID { isLoading = false } }
 
         do {
-            let loaded = try await CoordinatorStructureService().fetchSnapshot(uid: uid)
-            let previousTemplateVersion = snapshot?.publishedTemplate?.version
+            let preferred = selectedCohortID ?? UserDefaults.standard.string(forKey: "ufuq.structure.selectedCohort.\(uid)")
+            let loaded = try await CoordinatorStructureService().fetchSnapshot(uid: uid, cohortID: preferred)
+            guard token == loadID, authentication.account?.id == uid, !Task.isCancelled else { return }
+            let changedScope = snapshot?.primaryCohortID != loaded.primaryCohortID
             snapshot = loaded
-            if resetLocalEdits || !hasLocalEdits || draftStages.isEmpty || previousTemplateVersion != loaded.publishedTemplate?.version {
+            selectedCohortID = loaded.primaryCohortID
+            UserDefaults.standard.set(loaded.primaryCohortID, forKey: "ufuq.structure.selectedCohort.\(uid)")
+            if resetLocalEdits || changedScope || !hasLocalEdits {
+                savedStart = loaded.draftStartDate
+                savedStages = loaded.initialDraftStages
+                semesterStartDate = loaded.draftStartDate
                 draftStages = loaded.initialDraftStages
                 hasLocalEdits = false
                 lastSavedAt = loaded.lastSavedAt
             }
         } catch {
+            guard token == loadID else { return }
             errorMessage = error.localizedDescription
         }
     }
