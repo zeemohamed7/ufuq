@@ -54,6 +54,7 @@ Derived from videos V1, V3 and V6; the examples below are Ufuq implementation gu
 
 - Start with the role, task and current Figma reference. Make the next action and most important content visually dominant. On student Home, a required submission or feedback action should outrank decorative cards.
 - Group related information with spacing before adding containers. Remove nested cards, filler badges, redundant labels and flourishes that do not explain state or support a task. Keep badges that communicate meaningful status.
+- Do not stack oversized, full-width rounded cards around static detail sections. Present titles, status, metadata and long answers directly on the page, grouped by headings and spacing. Use subtle dividers between distinct groups and use inline rows for supporting actions such as opening a profile or previewing a CV.
 - Use the shared spacing system consistently. Larger gaps separate sections; smaller gaps connect labels, values and actions. Extend shared tokens deliberately instead of introducing arbitrary per-screen values.
 - Write concrete headings and actions: “Review 3 applications” conveys more than “Unlock your potential”. Do not invent counts or show demo content as live records.
 - Keep routine screens concise. Do not add explanatory paragraphs about snapshots, storage or implementation details unless they help the user make a decision.

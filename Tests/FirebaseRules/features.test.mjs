@@ -216,8 +216,8 @@ test('withdrawal requires an eligible owned application and its atomic event',as
  await no(withdraw('blocked','withdraw-submitted'));
  await no(withdraw('ip','withdraw-submitted'));
  await no(withdraw('s','withdraw-submitted',{motivation:'Changed during withdrawal'}));
- for(const status of ['accepted','rejected','declined','withdrawn','draft']) await no(withdraw('s','withdraw-'+status));
- for(const status of ['submitted','reviewing','shortlisted','offered']) await ok(withdraw('s','withdraw-'+status));
+ for(const status of ['offered','accepted','rejected','declined','withdrawn','draft']) await no(withdraw('s','withdraw-'+status));
+ for(const status of ['submitted','reviewing','shortlisted']) await ok(withdraw('s','withdraw-'+status));
  await no(withdraw('s','withdraw-submitted'));
  await no(edit('s','applicationEvents/withdraw-submitted_withdrawn',{studentVisibleMessage:'Changed'}));
  await no(deleteDoc(doc(db('s'),'applicationEvents/withdraw-submitted_withdrawn')));
