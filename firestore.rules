@@ -565,6 +565,19 @@ service cloud.firestore {
         allow read: if owner(uid);
         allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dismissedAt']) && request.resource.data.dismissedAt == request.time;
       }
+      match /placementOnboarding/{projectID} {
+        function assignedActivePlacement() {
+          let project = get(/databases/$(database)/documents/projects/$(projectID)).data;
+          return project.id == projectID && project.status == 'active' &&
+            request.auth.uid in project.studentIDs && activeStudentCohort(project.cohortID);
+        }
+        allow read: if owner(uid) && role('student');
+        allow create: if owner(uid) && role('student') && assignedActivePlacement() &&
+          request.resource.data.keys().hasOnly(['projectID','completedAt']) &&
+          request.resource.data.projectID == projectID &&
+          request.resource.data.completedAt == request.time;
+        allow update, delete: if false;
+      }
     }
     // IP-onboarding-only exception: coordinators may provision one reviewed partner
     // through a fully validated atomic transaction. Other role writes remain denied.

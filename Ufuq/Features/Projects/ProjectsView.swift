@@ -2,15 +2,29 @@ import SwiftUI
 import UfuqModels
 
 struct ProjectsView: View {
+    let initialProjectID: String?
+
+    init(initialProjectID: String? = nil) {
+        self.initialProjectID = initialProjectID
+    }
+
     @Environment(AuthenticatedSession.self) private var authentication
     @State private var projects: [Project] = []
     @State private var loading = true
     @State private var error: String?
+    @State private var acknowledgedProjectIDs: Set<String> = []
+    @State private var onboardingProject: Project?
+    @State private var projectToOpen: Project?
+    @State private var openProjectLink = false
+    @State private var routeAfterOnboarding: Project?
 
     private var studentProject: Project? {
         let active = projects.filter { $0.status == .active }
         guard authentication.role == .student, !loading, error == nil else { return nil }
-        return active.count == 1 ? active.first : projects.count == 1 ? projects.first : nil
+        if active.count == 1, let project = active.first, acknowledgedProjectIDs.contains(project.id) {
+            return project
+        }
+        return active.isEmpty && projects.count == 1 ? projects.first : nil
     }
 
     var body: some View {
@@ -21,8 +35,29 @@ struct ProjectsView: View {
                 projectList
             }
         }
-        .task(id: authentication.role) { await load() }
+        .navigationDestination(isPresented: $openProjectLink) {
+            if let projectToOpen {
+                JourneyMilestonesView(project: projectToOpen)
+            }
+        }
+        .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")/\(initialProjectID ?? "")") {
+            await load()
+        }
         .refreshable { await load() }
+        .fullScreenCover(item: $onboardingProject, onDismiss: {
+            guard let routeAfterOnboarding else { return }
+            self.routeAfterOnboarding = nil
+            if !showsJourneyAsRoot(for: routeAfterOnboarding) {
+                projectToOpen = routeAfterOnboarding
+                openProjectLink = true
+            }
+        }) { project in
+            PlacementOnboardingView(project: project) { completedProject in
+                acknowledgedProjectIDs.insert(completedProject.id)
+                routeAfterOnboarding = completedProject
+                onboardingProject = nil
+            }
+        }
     }
 
     private var projectList: some View {
@@ -36,22 +71,43 @@ struct ProjectsView: View {
                 ContentUnavailableView("No Projects Assigned", systemImage: "folder", description: Text("Your projects will appear here once you are assigned to them."))
             } else {
                 ForEach(projects) { project in
-                    NavigationLink {
-                        if authentication.role == .student {
-                            JourneyMilestonesView(project: project)
-                        } else {
-                            StaffProjectWorkspaceView(project: project)
+                    if authentication.role == .student,
+                       project.status == .active,
+                       !acknowledgedProjectIDs.contains(project.id) {
+                        Button { onboardingProject = project } label: {
+                            projectCard(project, action: "Review placement welcome →")
                         }
-                    } label: {
-                        UfuqCard {
-                            Text(project.title).font(.headline)
-                            Text(project.status.rawValue.capitalized).font(.subheadline).foregroundStyle(.secondary)
-                            Text(authentication.role == .student ? "Open CLP journey →" : "Open project workspace →").font(.subheadline).foregroundStyle(UfuqTheme.action)
+                        .buttonStyle(.plain)
+                    } else {
+                        NavigationLink {
+                            if authentication.role == .student {
+                                JourneyMilestonesView(project: project)
+                            } else {
+                                StaffProjectWorkspaceView(project: project)
+                            }
+                        } label: {
+                            projectCard(project, action: authentication.role == .student
+                                       ? "Open CLP journey →" : "Open project workspace →")
                         }
-                    }.buttonStyle(.plain)
+                        .buttonStyle(.plain)
+                    }
                 }
             }
         }
+    }
+
+    private func projectCard(_ project: Project, action: String) -> some View {
+        UfuqCard {
+            Text(project.title).font(.headline)
+            Text(project.status.rawValue.capitalized).font(.subheadline).foregroundStyle(.secondary)
+            Text(action).font(.subheadline).foregroundStyle(UfuqTheme.action)
+        }
+    }
+
+    private func showsJourneyAsRoot(for project: Project) -> Bool {
+        let active = projects.filter { $0.status == .active }
+        return active.count == 1 && active.first?.id == project.id &&
+            acknowledgedProjectIDs.contains(project.id)
     }
 
     @MainActor private func load() async {
@@ -64,7 +120,22 @@ struct ProjectsView: View {
             let result = try await FirebaseProjectService().projects(uid: account.id, role: role)
             guard authentication.account?.id == account.id, authentication.role == role else { return }
             projects = result
-        } catch { self.error = error.localizedDescription }
+            if role == .student {
+                acknowledgedProjectIDs = try await FirebasePlacementOnboardingService()
+                    .acknowledgedProjectIDs(uid: account.id)
+                guard authentication.account?.id == account.id, authentication.role == role else { return }
+            }
+            if let initialProjectID,
+               let project = result.first(where: { $0.id == initialProjectID && $0.status == .active }),
+               role == .student,
+               !showsJourneyAsRoot(for: project) {
+                projectToOpen = project
+                openProjectLink = true
+            }
+        } catch {
+            guard authentication.account?.id == account.id, authentication.role == role else { return }
+            self.error = error.localizedDescription
+        }
     }
 }
 
