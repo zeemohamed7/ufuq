@@ -40,3 +40,76 @@ private func stage(_ stage: JourneyStage, _ status: MilestoneStatus, due: Date? 
         #expect(timeline.applicableCount == 0)
     }
 }
+
+private func template(_ stages: [JourneyStage]) -> JourneyTemplate {
+    JourneyTemplate(id: "p_v1", cohortID: "p", version: 1, stages: stages.map {
+        JourneyStageDefinition(stage: $0, instructions: "", requiredEvidence: [],
+                               daysAfterStart: 0, reviewerRole: .supervisor)
+    }, publishedAt: Date())
+}
+
+@Test(arguments: [1, 3, 7, 8, 9, 21])
+func timelineUsesTemplateLengthAndRepeatsOnlyArtwork(count: Int) {
+    let defaults = JourneyStage.defaults
+    let ids = (0..<count).map { i in
+        i < defaults.count ? defaults[i] : JourneyStage(rawValue: "custom-\(i)")
+    }
+    let records = ids.reversed().map { stage($0, $0 == ids.last ? .inProgress : .approved) }
+    let timeline = JourneyTimeline(milestones: records, template: template(ids))
+    let images = ["JourneyLaunch", "JourneyOrbit", "JourneyFirstContact", "JourneyCheckpoint",
+                  "JourneyAlignment", "JourneyFinalOrbit", "JourneyLanding"]
+    #expect(timeline.nodes.map(\.stage) == ids)
+    #expect(timeline.nodes.map(\.planetAsset) == (0..<count).map { images[$0 % images.count] })
+    #expect(timeline.current?.stage == ids.last)
+    #expect(timeline.approvedCount == count - 1)
+    #expect(timeline.applicableCount == count)
+}
+
+@Test func orderedCustomStagesKeepIdentityAndTitlesWhenRenamed() throws {
+    let custom = JourneyStage(rawValue: "custom-abc")
+    var version = template([.landing, custom, .launch])
+    version.stages[1].title = "Research presentation"
+    let encoded = try JSONEncoder().encode(version)
+    let decoded = try JSONDecoder().decode(JourneyTemplate.self, from: encoded)
+    let timeline = JourneyTimeline(milestones: [
+        stage(.orbit, .approved), stage(.launch, .notApplicable),
+        stage(custom, .changesRequested), stage(.landing, .approved)
+    ], template: decoded)
+    #expect(timeline.nodes.map(\.planetAsset) == ["JourneyLanding", "JourneyOrbit", "JourneyLaunch"])
+    #expect(timeline.title(for: custom) == "Research presentation")
+    #expect(timeline.current?.id == "custom-abc")
+    #expect(timeline.progress == 0.5)
+    #expect(timeline.milestones.map(\.stage) == [.landing, custom, .launch])
+    #expect(try JSONEncoder().encode(JourneyStage.launch) == Data("\"launch\"".utf8))
+    #expect(try JSONDecoder().decode(JourneyStage.self, from: Data("\"new-stage\"".utf8)).rawValue == "new-stage")
+}
+
+@Test func missingAssignmentsDoNotInventMilestonesOrShowCompletion() {
+    let timeline = JourneyTimeline(milestones: [stage(.launch, .approved)], template: template([.launch, .orbit]))
+    #expect(timeline.nodes.count == 2)
+    #expect(timeline.nodes.last?.milestone == nil)
+    let assigned = JourneyTimeline(milestones: [stage(.launch, .approved), stage(.orbit, .upcoming)],
+                                   template: template([.launch, .orbit]))
+    #expect(assigned.nodes.map(\.id) == timeline.nodes.map(\.id))
+    #expect(timeline.current == nil)
+    #expect(timeline.hasUnassignedStages)
+    #expect(timeline.progress == 0.5)
+    let exempt = JourneyTimeline(milestones: [stage(.launch, .notApplicable)], template: template([.launch]))
+    #expect(exempt.progress == nil)
+}
+
+@Test func projectKeepsItsPublishedVersion() {
+    let project = Project(id: "project", opportunityID: "o", title: "Test", studentIDs: [], supervisorIDs: [],
+                          industryPartnerIDs: [], coordinatorIDs: [], cohortID: "p", journeyTemplateID: "p_v1",
+                          status: .active, createdAt: Date(), completedAt: nil)
+    let original = template([.orbit, .launch])
+    #expect(original.isPublishedVersion(for: project))
+    var newer = original
+    newer.id = "p_v2"
+    newer.version = 2
+    #expect(!newer.isPublishedVersion(for: project))
+    var invalid = original
+    invalid.cohortID = "other"
+    #expect(!invalid.isPublishedVersion(for: project))
+    #expect(!template([.launch, .launch]).isPublishedVersion(for: project))
+}
