@@ -68,7 +68,7 @@ before(async()=>{
   'journeyTemplates/A_v1':{id:'A_v1',version:1,publishedAt:stamp,cohortID:'A',stages},
   'users/publisher':{id:'publisher',status:'active',roles:['industryPartner']},
   'users/otherPublisher':{id:'otherPublisher',status:'active',roles:['industryPartner']},
-  'users/student':{id:'student',status:'active',roles:['student']},
+  'users/student':{id:'student',status:'active',roles:['student'],displayName:'Test applicant'},
   'users/otherStudent':{id:'otherStudent',status:'active',roles:['student']},
   'users/supervisor':{id:'supervisor',status:'active',roles:['supervisor']},
   'users/coordinator':{id:'coordinator',status:'active',roles:['coordinator']},
@@ -214,7 +214,7 @@ test('shortlisting requires the atomic audit and notification and cannot move ba
 });
 
 function respond(id,status,{uid='student',seat=false,event=true,count=1,opportunityID='listing',
- skip=-1,setup=true,projectPatch={},stagePatch={}}={}) {
+ display={displayName:'Test applicant'},slot=true,skip=-1,setup=true,projectPatch={},stagePatch={}}={}) {
  const client=db(uid),batch=writeBatch(client),eventID=id+'_'+status;
  batch.update(doc(client,'applications/'+id),{status,updatedAt:serverTimestamp()});
  if(event) batch.set(doc(client,'applicationEvents/'+eventID),{
@@ -223,6 +223,8 @@ function respond(id,status,{uid='student',seat=false,event=true,count=1,opportun
  });
  if(seat) batch.set(doc(client,'offerSeatCounts/'+opportunityID),{applicationID:id,count:increment(count),updatedAt:serverTimestamp()},{merge:true});
  if(status==='accepted' && setup) {
+  batch.set(doc(client,'projects/'+id+'/studentDisplay/'+uid),display);
+  if(slot) batch.set(doc(client,'activePlacements/'+uid),{projectID:id});
   batch.set(doc(client,'projects/'+id),{id,opportunityID,title,studentIDs:[uid],supervisorIDs:[],
    industryPartnerIDs:['publisher'],coordinatorIDs:[],cohortID:'A',journeyTemplateID:'A_v1',
    status:'active',createdAt:serverTimestamp(),...projectPatch});
@@ -275,6 +277,7 @@ test('concurrent sends reserve the final seat only once; decline frees it and ac
  assert.equal((await ok(read('publisher','offerSeatCounts/'+opportunityID))).data().count,1);
  assert.equal((await ok(read('student','projectMemberships/'+waiting))).data().projectID,waiting);
  await no(read('otherStudent','projectMemberships/'+waiting));
+ await seed({['projects/'+waiting]:{studentIDs:['student'],status:'completed'}});
 });
 
 function releaseExpired(id,opportunityID,{uid='publisher',seat=true,count=-1}={}) {
@@ -308,6 +311,7 @@ test('an offer sent before reservation support still claims a seat on acceptance
  await application('legacy-offer','offered',{offer,opportunityID});
  await no(respond('legacy-offer','accepted',{opportunityID}));
  await ok(respond('legacy-offer','accepted',{opportunityID,seat:true}));
+ await seed({'projects/legacy-offer':{studentIDs:['student'],status:'cancelled'}});
  assert.equal((await ok(read('publisher','offerSeatCounts/'+opportunityID))).data().count,1);
 });
 
@@ -330,7 +334,8 @@ test('acceptance binds the placement to the enrolled student and starts the publ
    where('publishedAt','>',Timestamp.fromMillis(0)),orderBy('publishedAt','desc'),limit(1)));
  assert.equal((await ok(versions('student'))).docs[0].id,'A_v1');
  await no(versions('otherStudent'));
- for(const patch of [{setup:false},{skip:4},{projectPatch:{supervisorIDs:['student']}},{projectPatch:{cohortID:'B'}},
+ for(const patch of [{display:{displayName:'Forged'}},{display:{displayName:'Test applicant',email:'private'}},
+     {setup:false},{slot:false},{skip:4},{projectPatch:{supervisorIDs:['student']}},{projectPatch:{cohortID:'B'}},
      {stagePatch:{status:'approved'}},{stagePatch:{instructions:'Changed'}}]) {
   await no(respond(id,'accepted',{opportunityID,...patch}));
  }
@@ -344,4 +349,21 @@ test('acceptance binds the placement to the enrolled student and starts the publ
  assert.equal(records.docs[0].data().status,'inProgress');
  assert.equal(records.docs[8].data().status,'upcoming');
  await ok(setDoc(doc(db('student'),'users/student/placementOnboarding/'+id),{projectID:id,completedAt:serverTimestamp()}));
+});
+
+test('one active placement blocks other acceptances but permits declines and later placements',async()=>{
+ const opportunityID='next';
+ await seed({'opportunities/next':{id:opportunityID,publisherID:'publisher',title,status:'published',capacity:3},
+  'activePlacements/student':{projectID:'current'},'projects/current':{studentIDs:['student'],status:'active'}});
+ for(const id of ['next-a','next-b','next-c']){
+  await application(id,'submitted',{opportunityID});
+  await ok(decide(id,'offered',{opportunityID}));
+ }
+ await no(respond('next-a','accepted',{opportunityID}));
+ await no(deleteDoc(doc(db('student'),'activePlacements/student')));
+ await no(setDoc(doc(db('student'),'activePlacements/student'),{projectID:'other'}));
+ await ok(respond('next-b','declined',{opportunityID,seat:true,count:-1}));
+ await seed({'projects/current':{studentIDs:['student'],status:'completed'}});
+ const results=await Promise.allSettled(['next-a','next-c'].map(id=>respond(id,'accepted',{opportunityID})));
+ assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
 });

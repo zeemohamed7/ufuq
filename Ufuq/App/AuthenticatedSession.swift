@@ -114,6 +114,16 @@ final class AuthenticatedSession {
         }
     }
 
+    func updateStudentName(_ proposedName: String) async throws {
+        guard role == .student, let uid = account?.id else {
+            throw FirebaseAccountService.ServiceError.accessNotProvisioned
+        }
+        let name = proposedName.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await service.updateDisplayName(name)
+        guard account?.id == uid else { return }
+        account?.displayName = name
+    }
+
     func selectRole(_ selected: UserRole) {
         guard account?.roles.contains(selected) == true else { return }
         role = selected

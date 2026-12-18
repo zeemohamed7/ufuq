@@ -68,9 +68,13 @@ struct StudentPlacementOfferView: View {
             if application.status == .offered {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     if context.date < offer.responseDeadline {
-                        Button(responding == .accepted ? "Accepting…" : "Accept offer") { pending = .accepted }
-                            .buttonStyle(WorkspaceActionStyle(primary: true))
-                            .disabled(responding != nil)
+                        if let reason = store.placementRestriction {
+                            Label(reason, systemImage: "info.circle").font(.subheadline)
+                        } else {
+                            Button(responding == .accepted ? "Accepting…" : "Accept offer") { pending = .accepted }
+                                .buttonStyle(WorkspaceActionStyle(primary: true))
+                                .disabled(responding != nil)
+                        }
                         Button(responding == .declined ? "Declining…" : "Decline offer", role: .destructive) {
                             pending = .declined
                         }

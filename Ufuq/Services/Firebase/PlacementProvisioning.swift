@@ -47,10 +47,21 @@ struct PlacementProvisioning: Sendable {
 
     nonisolated func write(to transaction: Transaction, db: Firestore, student: String) throws {
         let id = project.id
+        let slot = db.collection("activePlacements").document(student)
+        // Include the slot in the transaction read set for simultaneous responses.
+        _ = try transaction.getDocument(slot)
+        let account = try transaction.getDocument(db.collection("users").document(student))
+        let name = (account.get("displayName") as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        transaction.setData(["projectID": id], forDocument: slot)
         let timestamp = FieldValue.serverTimestamp()
         var fields = try Firestore.Encoder().encode(project)
         fields["createdAt"] = timestamp
-        transaction.setData(fields, forDocument: db.collection("projects").document(id))
+        let projectRef = db.collection("projects").document(id)
+        transaction.setData(fields, forDocument: projectRef)
+        if let name, !name.isEmpty, !name.contains("@") {
+            transaction.setData(["displayName": name],
+                                forDocument: projectRef.collection("studentDisplay").document(student))
+        }
         transaction.setData([
             "id": id, "applicationID": id, "projectID": id, "studentID": student, "joinedAt": timestamp
         ], forDocument: db.collection("projectMemberships").document(id))

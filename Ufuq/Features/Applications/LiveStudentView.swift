@@ -97,7 +97,9 @@ struct LiveApplicationForm: View {
             // WorkspacePage supplies the prototype background, content inset and readable width.
             // Explicit groups avoid Form's automatic row separators and vertical padding.
             WorkspacePage(title: editable ? (reviewing ? "Review Application" : "Apply") : (hasOffer ? "Placement Offer" : "Application")) {
-                if editable {
+                if editable, let reason = store.placementRestriction {
+                    Label(reason, systemImage: "info.circle")
+                } else if editable {
                     opportunitySummary.id("application-top")
                     applicantSummary
                     if reviewing {

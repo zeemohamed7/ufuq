@@ -555,6 +555,41 @@ test('directory projections stay cohort-scoped, allowlisted and synchronized ato
 
 });
 
+test('profile rename updates and repairs only assigned student names in the same batch', async () => {
+  const supervisor = 'names-' + fixture;
+  const projects = ['existing-', 'missing-', 'unrelated-'].map(prefix => prefix + fixture);
+  const path = id => `projects/${id}/studentDisplay/${studentUID}`;
+  const project = {cohortID, status:'active', studentIDs:[studentUID], supervisorIDs:[supervisor]};
+  await seed({
+    ['users/'+supervisor]:{roles:['supervisor'],status:'active'},
+    [`supervisorParticipations/${supervisor}_${cohortID}`]:{cohortID,supervisorID:supervisor,status:'active'},
+    ['projects/'+projects[0]]:project, ['projects/'+projects[1]]:project,
+    ['projects/'+projects[2]]:{...project,studentIDs:[]},
+    [path(projects[0])]:{displayName:'Updated Student'}
+  });
+  const client = dbFor(studentUID);
+  const rename = (data, ids = projects.slice(0,2)) => {
+    const batch = writeBatch(client);
+    for (const record of [`users/${studentUID}`,`academicDirectory/${cohortID}/accounts/${studentUID}`,
+      `academicAccountManagement/${cohortID}/accounts/${studentUID}`]) {
+      batch.update(ref(client,record),{displayName:'Student Name',updatedAt:serverTimestamp()});
+    }
+    for (const id of ids) batch.set(ref(client,path(id)),data);
+    return batch.commit();
+  };
+  const name = {displayName:'Student Name'};
+  await assertFails(rename({displayName:'Forged'}));
+  await assertFails(rename({...name,email:studentEmail}));
+  await assertFails(rename(name,projects));
+  assert.equal((await privilegedRead('users/'+studentUID)).data().displayName,'Updated Student');
+  await assertSucceeds(rename(name));
+  for (const id of projects.slice(0,2)) {
+    assert.deepEqual((await assertSucceeds(getDoc(ref(dbFor(supervisor),path(id))))).data(),name);
+  }
+  await assertFails(getDoc(ref(dbFor(supervisor),'users/'+studentUID)));
+  await assertFails(getDoc(ref(dbFor(supervisor),'studentProfiles/'+studentUID)));
+});
+
 test('university registry is direct-get only for coordinators and all client writes are denied', async () => {
   const coordinator = coordinatorDB();
   await assertSucceeds(getDoc(ref(coordinator, `universityAccounts/${studentEmail}`)));

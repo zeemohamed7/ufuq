@@ -7,6 +7,10 @@ struct StudentProfileView: View {
     @State private var viewModel: ProfileViewModel
     @AppStorage(AppearancePreference.storageKey)
     private var appearanceRawValue = AppearancePreference.defaultValue.rawValue
+    @State private var editingName = false
+    @State private var proposedName = ""
+    @State private var savingName = false
+    @State private var nameError: String?
     @State private var showingAppearance = false
 
     init(account: UserAccount) {
@@ -25,6 +29,27 @@ struct StudentProfileView: View {
             signOutCard
         }
         .task { await viewModel.load() }
+        .alert("Edit name", isPresented: $editingName) {
+            TextField("Display name", text: $proposedName).textContentType(.name)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                savingName = true
+                Task {
+                    defer { savingName = false }
+                    do {
+                        try await authentication.updateStudentName(proposedName)
+                        if let account = authentication.account, account.id == viewModel.account.id {
+                            viewModel.refreshName(account.displayName)
+                        }
+                    } catch { nameError = error.localizedDescription }
+                }
+            }
+        } message: {
+            Text("Your coordinator and assigned supervisors will see this name.")
+        }
+        .alert("Couldn’t save name", isPresented: Binding(
+            get: { nameError != nil }, set: { if !$0 { nameError = nil } }
+        )) { Button("OK") {} } message: { Text(nameError ?? "") }
         .sheet(isPresented: $showingAppearance) { AppearancePickerSheet() }
     }
 
@@ -44,6 +69,16 @@ struct StudentProfileView: View {
                 .font(.title2.bold())
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
+            Button {
+                proposedName = viewModel.account.displayName
+                editingName = true
+            } label: {
+                Label(savingName ? "Saving…" : "Edit name", systemImage: "pencil")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+            }
+            .foregroundStyle(UfuqTheme.action)
+            .disabled(savingName)
             Text(viewModel.account.email)
                 .font(.subheadline).foregroundStyle(.secondary)
             if let line = viewModel.studentLine {

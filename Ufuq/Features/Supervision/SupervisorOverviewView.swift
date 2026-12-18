@@ -10,6 +10,7 @@ import UfuqModels
 
 struct SupervisorOverviewView: View {
     let isDemo: Bool
+    var onShowStudents: () -> Void = {}
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
@@ -91,6 +92,7 @@ struct SupervisorOverviewView: View {
         }
         .navigationTitle("Overview")
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(SupervisorNameUpdates(snapshot: $snapshot, enabled: !isDemo && !isLoading))
         .task(id: sessionTaskKey) {
             await load()
         }
@@ -136,12 +138,16 @@ struct SupervisorOverviewView: View {
                 ),
                 spacing: UfuqTheme.compactSpacing
             ) {
-                statisticCard(
-                    title: "Assigned",
-                    value: statValue { "\($0.assignedStudentCount)" },
-                    color: UfuqTheme.ink,
-                    accessibilityHint: nil
-                )
+                Button(action: onShowStudents) {
+                    statisticCard(
+                        title: "Assigned",
+                        value: statValue { "\($0.assignedStudentCount)" },
+                        color: UfuqTheme.ink,
+                        accessibilityHint: "Opens the Students tab"
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
 
                 statisticCard(
                     title: "Review",

@@ -30,7 +30,7 @@ struct ProjectsView: View {
     var body: some View {
         Group {
             if let project = studentProject {
-                JourneyMilestonesView(project: project)
+                JourneyMilestonesView(project: project, inheritsWorkspaceToolbar: true)
             } else {
                 projectList
             }

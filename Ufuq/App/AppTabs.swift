@@ -102,7 +102,11 @@ struct AppTabs: View {
                     destination("Journey") { ProjectsView(initialProjectID: projectToOpenFromLaunch) }
                 }
             case .supervisor:
-                Tab("Overview", systemImage: "house", value: 0) { destination("Overview") { SupervisorOverviewView(isDemo: false) } }
+                Tab("Overview", systemImage: "house", value: 0) {
+                    destination("Overview") {
+                        SupervisorOverviewView(isDemo: false, onShowStudents: { selectedTab = 1 })
+                    }
+                }
                 Tab("Students", systemImage: "person.2", value: 1) { destination("Students") { SupervisionView(isDemo: false) } }
                 Tab("Reviews", systemImage: "checkmark.bubble", value: 2) { destination("Reviews") { ReviewsView(isDemo: false) } }
             case .industryPartner:
@@ -166,7 +170,7 @@ struct AppTabs: View {
             if (authentication.role == .supervisor && (title == "Overview" || title == "Students" || title == "Reviews")) ||
                 (authentication.role == .coordinator && (title == "Overview" || title == "Cohort" || title == "Structure")) {
                 content()
-            } else if title == "Home" || title == "Explore" ||
+            } else if title == "Home" || title == "Explore" || title == "Journey" ||
                         ((title == "Postings" || title == "Applicants") && authentication.role == .industryPartner) {
                 content()
             } else if authentication.role == .coordinator &&
@@ -178,7 +182,7 @@ struct AppTabs: View {
                 } else {
                     ProfileView()
                 }
-            } else if title == "Journey" || (title == "Overview" && authentication.role != .coordinator) {
+            } else if title == "Overview" && authentication.role != .coordinator {
                 ProjectsView()
             } else {
                 FeaturePlaceholder(title: title, symbol: "rectangle.stack",

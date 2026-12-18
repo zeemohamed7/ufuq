@@ -45,7 +45,9 @@ struct MyApplicationsView: View {
                         Text(opportunity.organizationName).font(.subheadline).foregroundStyle(.secondary)
                     }
                     ApplicationDates(application: application, compact: true)
-                    if application.status == .draft, let opportunity {
+                    if application.status == .draft, let reason = store.placementRestriction {
+                        Label(reason, systemImage: "info.circle").font(.subheadline)
+                    } else if application.status == .draft, let opportunity {
                         NavigationLink {
                             LiveApplicationForm(store: store, opportunity: opportunity)
                         } label: {

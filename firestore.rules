@@ -983,19 +983,40 @@ service cloud.firestore {
       allow create: if validSeatChange(0);
       allow update: if validSeatChange(resource.data.count);
     }
+    // A single student-keyed document serializes concurrent acceptances.
+    // Check the linked project's live status so finishing it releases the slot.
+    function placementEnded(link) {
+      let p = get(/databases/$(database)/documents/projects/$(link.projectID)).data;
+      return p.status in ['completed','cancelled'] || !(request.auth.uid in p.studentIDs);
+    }
+    function canApply() {
+      let slot = /databases/$(database)/documents/activePlacements/$(request.auth.uid);
+      return !existsAfter(slot) || placementEnded(getAfter(slot).data);
+    }
+    match /activePlacements/{uid} {
+      function claim() {
+        let d = request.resource.data;
+        let p = getAfter(/databases/$(database)/documents/projects/$(d.projectID)).data;
+        return request.auth.uid == uid && role('student') && d.keys().hasOnly(['projectID']) &&
+          p.createdAt == request.time && p.studentIDs == [uid] && p.status == 'active';
+      }
+      allow get: if request.auth.uid == uid && role('student');
+      allow create: if claim();
+      allow update: if placementEnded(resource.data) && claim();
+    }
     match /applications/{id} {
       allow get: if active() && (!exists(/databases/$(database)/documents/applications/$(id)) || applicationReader(resource.data));
       allow list: if active() && applicationReader(resource.data);
       allow create: if role('student') && request.resource.data.studentID == request.auth.uid && request.resource.data.id == id &&
         id == request.auth.uid + '_' + request.resource.data.opportunityID &&
         request.resource.data.keys().hasOnly(['id','opportunityID','studentID','motivation','relevantExperience','status','createdAt','updatedAt']) &&
-        request.resource.data.status == 'draft' && request.resource.data.motivation is string && request.resource.data.relevantExperience is string &&
+        request.resource.data.status == 'draft' && canApply() && request.resource.data.motivation is string && request.resource.data.relevantExperience is string &&
         request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
         get(/databases/$(database)/documents/opportunities/$(request.resource.data.opportunityID)).data.status == 'published';
-      allow create: if validSubmission(request.resource.data, id) &&
+      allow create: if validSubmission(request.resource.data, id) && canApply() &&
         request.resource.data.createdAt == request.time && submissionRecorded(id);
       function updateDraft(before, after) {
-        return owner(before.studentID) && (after.status == 'draft'
+        return owner(before.studentID) && canApply() && (after.status == 'draft'
           ? (role('student') && after.diff(before).affectedKeys().hasOnly(['motivation','relevantExperience','updatedAt']) &&
              after.motivation is string && after.relevantExperience is string && after.updatedAt == request.time)
           : (after.diff(before).affectedKeys().hasOnly(['snapshot','motivation','relevantExperience','consentedAt','eligibilityConfirmed','status','submittedAt','updatedAt']) &&
@@ -1150,6 +1171,7 @@ service cloud.firestore {
       let uid = request.auth.uid;
       return role('student') && app.status == 'accepted' && app.studentID == uid &&
         app.updatedAt == request.time && app.id == id &&
+        getAfter(/databases/$(database)/documents/activePlacements/$(uid)).data.projectID == id &&
         getAfter(/databases/$(database)/documents/projectMemberships/$(id)).data.joinedAt == request.time &&
         p.keys().hasOnly(['id','opportunityID','title','studentIDs','supervisorIDs','industryPartnerIDs',
           'coordinatorIDs','cohortID','journeyTemplateID','status','createdAt']) &&
@@ -1186,12 +1208,33 @@ service cloud.firestore {
       allow read: if projectReader(resource.data);
       allow update: if validProjectSupervisorAssignment(id);
       match /studentDisplay/{studentID} {
+        // Only the student's exact account name may accompany a new placement.
+        function initialStudentName() {
+          let p = getAfter(/databases/$(database)/documents/projects/$(id)).data;
+          let name = get(/databases/$(database)/documents/users/$(studentID)).data.displayName.trim();
+          return role('student') && request.auth.uid == studentID &&
+            p.createdAt == request.time && p.studentIDs == [studentID] &&
+            name.size() > 0 && !name.matches('.*@.*') &&
+            request.resource.data == {'displayName': name};
+        }
+        // A profile save can also repair missing names on older assignments.
+        function synchronizedStudentName() {
+          let p = get(/databases/$(database)/documents/projects/$(id)).data;
+          let account = getAfter(/databases/$(database)/documents/users/$(studentID)).data;
+          return request.auth.uid == studentID && role('student') &&
+            studentID in p.studentIDs && activeStudentCohort(p.cohortID) &&
+            account.updatedAt == request.time && account.displayName is string &&
+            account.displayName.trim().size() > 0 && !account.displayName.matches('.*@.*') &&
+            request.resource.data == {'displayName': account.displayName.trim()};
+        }
+        allow create: if initialStudentName() || synchronizedStudentName();
+        allow update: if synchronizedStudentName();
         // Name-only trusted projection. Recheck both sides of the live assignment on every read.
         allow get: if role('supervisor') &&
           activeSupervisorCohort(get(/databases/$(database)/documents/projects/$(id)).data.cohortID) &&
           request.auth.uid in get(/databases/$(database)/documents/projects/$(id)).data.supervisorIDs &&
           studentID in get(/databases/$(database)/documents/projects/$(id)).data.studentIDs;
-        allow list, write: if false;
+        allow list, delete: if false;
       }
     }
     match /projectSupervisorAssignmentOperations/{projectID}/actions/{operationID} {
