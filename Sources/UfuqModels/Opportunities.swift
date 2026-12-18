@@ -110,6 +110,7 @@ public struct Application: Codable, Identifiable, Sendable {
     public var studentID: String
     public var snapshot: ApplicantSnapshot?
     public var offer: PlacementOffer?
+    public var offerSeatReserved: Bool?
     public var motivation: String
     public var relevantExperience: String
     public var consentedAt: Date?
@@ -131,13 +132,15 @@ public struct Application: Codable, Identifiable, Sendable {
         createdAt: Date,
         updatedAt: Date,
         eligibilityConfirmed: Bool? = nil,
-        offer: PlacementOffer? = nil
+        offer: PlacementOffer? = nil,
+        offerSeatReserved: Bool? = nil
     ) {
         self.id = id
         self.opportunityID = opportunityID
         self.studentID = studentID
         self.snapshot = snapshot
         self.offer = offer
+        self.offerSeatReserved = offerSeatReserved
         self.motivation = motivation
         self.relevantExperience = relevantExperience
         self.consentedAt = consentedAt

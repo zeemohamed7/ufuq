@@ -282,11 +282,13 @@ final class LiveApplications {
                     "status": response.rawValue, "createdAt": FieldValue.serverTimestamp(),
                     "studentVisibleMessage": accept ? "You accepted the placement offer." : "You declined the placement offer."
                 ], forDocument: event)
-                if accept {
+                // New offers already hold a seat. Older offers reserve one at acceptance.
+                let hasReservation = current.offerSeatReserved == true
+                if (accept && !hasReservation) || (!accept && hasReservation) {
                     transaction.setData([
-                        "applicationID": current.id, "count": FieldValue.increment(Int64(1)),
+                        "applicationID": current.id, "count": FieldValue.increment(Int64(accept ? 1 : -1)),
                         "updatedAt": FieldValue.serverTimestamp()
-                    ], forDocument: seats)
+                    ], forDocument: seats, merge: true)
                 }
                 return nil
             } catch {

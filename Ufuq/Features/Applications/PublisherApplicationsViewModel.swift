@@ -74,8 +74,12 @@ final class PublisherApplicationsViewModel {
         decidingIDs.insert(original.id)
         defer { decidingIDs.remove(original.id) }
         let uid = account.id
+        if action == .offer {
+            try await releaseExpiredOffers(opportunityID: original.opportunityID)
+        }
         let db = Firestore.firestore()
         let reference = db.collection("applications").document(original.id)
+        let seats = db.collection("offerSeatCounts").document(original.opportunityID)
         let listingReference = db.collection("opportunities").document(original.opportunityID)
         let eventID = original.id + "_" + action.status.rawValue
         let event = db.collection("applicationEvents").document(eventID)
@@ -112,9 +116,21 @@ final class PublisherApplicationsViewModel {
                     guard let capacity = listing.capacity, capacity > 0 else {
                         throw Self.failure("Set the placement capacity before sending an offer.")
                     }
+                    let seatDocument = try transaction.getDocument(seats)
+                    let count = seatDocument.data()?["count"] as? Int ?? 0
+                    guard count < capacity else {
+                        throw Self.failure("All placement seats are taken.")
+                    }
+                    transaction.setData([
+                        "applicationID": current.id, "count": FieldValue.increment(Int64(1)),
+                        "updatedAt": FieldValue.serverTimestamp()
+                    ], forDocument: seats, merge: true)
                 }
                 var changes: [String: Any] = ["status": action.status.rawValue, "updatedAt": FieldValue.serverTimestamp()]
-                if action == .offer, let offer { changes["offer"] = try Firestore.Encoder().encode(offer) }
+                if action == .offer, let offer {
+                    changes["offer"] = try Firestore.Encoder().encode(offer)
+                    changes["offerSeatReserved"] = true
+                }
                 transaction.updateData(changes, forDocument: reference)
                 transaction.setData([
                     "id": eventID, "applicationID": current.id, "actorID": uid,
@@ -141,6 +157,42 @@ final class PublisherApplicationsViewModel {
             applications.sort { $0.updatedAt > $1.updatedAt }
         } catch {
             throw Self.failure("Your update was saved, but its status could not be refreshed. Refresh before retrying.")
+        }
+    }
+
+    private func releaseExpiredOffers(opportunityID: String) async throws {
+        let db = Firestore.firestore()
+        let records = try await db.collection("applications")
+            .whereField("opportunityID", isEqualTo: opportunityID)
+            .whereField("status", isEqualTo: ApplicationStatus.offered.rawValue)
+            .getDocuments(source: .server)
+        let seats = db.collection("offerSeatCounts").document(opportunityID)
+        for record in records.documents {
+            let offer = try record.data(as: Application.self)
+            guard offer.offerSeatReserved == true,
+                  let deadline = offer.offer?.responseDeadline, deadline <= Date() else { continue }
+
+            // Re-read in the transaction so a concurrent response or cleanup cannot release twice.
+            let reference = record.reference
+            _ = try await Firestore.firestore().runTransaction { @Sendable transaction, errorPointer in
+                do {
+                    let current = try transaction.getDocument(reference).data(as: Application.self)
+                    guard current.id == reference.documentID, current.opportunityID == opportunityID,
+                          current.status == .offered, current.offerSeatReserved == true,
+                          let deadline = current.offer?.responseDeadline, deadline <= Date() else { return nil }
+                    transaction.updateData([
+                        "offerSeatReserved": false, "updatedAt": FieldValue.serverTimestamp()
+                    ], forDocument: reference)
+                    transaction.setData([
+                        "applicationID": current.id, "count": FieldValue.increment(Int64(-1)),
+                        "updatedAt": FieldValue.serverTimestamp()
+                    ], forDocument: seats, merge: true)
+                    return nil
+                } catch {
+                    errorPointer?.pointee = error as NSError
+                    return nil
+                }
+            }
         }
     }
 

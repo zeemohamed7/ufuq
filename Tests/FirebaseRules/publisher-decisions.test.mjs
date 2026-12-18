@@ -44,12 +44,13 @@ function decisionPayload(id,status,uid='publisher',recipient='student') {
    destination:'application',recordID:id,createdAt:serverTimestamp(),readAt:null}
  };
 }
-async function decide(id,status,{uid='publisher',recipient='student',patch={},eventPatch={},notePatch={},event=true,note=true}={}) {
+async function decide(id,status,{uid='publisher',recipient='student',patch={},eventPatch={},notePatch={},event=true,note=true,seat=status==='offered',opportunityID='listing'}={}) {
  const client=db(uid),batch=writeBatch(client);
  const fields=decisionPayload(id,status,uid,recipient);
- batch.update(doc(client,'applications/'+id),{status,updatedAt:serverTimestamp(),...(status==='offered'?{offer}:{}),...patch});
+ batch.update(doc(client,'applications/'+id),{status,updatedAt:serverTimestamp(),...(status==='offered'?{offer,offerSeatReserved:true}:{}),...patch});
  if(event) batch.set(doc(client,'applicationEvents/'+fields.eventID),{...fields.event,...eventPatch});
  if(note) batch.set(doc(client,'users/'+recipient+'/notifications/'+fields.eventID),{...fields.note,...notePatch});
+ if(seat) batch.set(doc(client,'offerSeatCounts/'+opportunityID),{applicationID:id,count:increment(1),updatedAt:serverTimestamp()},{merge:true});
  return batch.commit();
 }
 before(async()=>{
@@ -66,7 +67,10 @@ before(async()=>{
   'users/coordinator':{id:'coordinator',status:'active',roles:['coordinator']},
   'users/suspended':{id:'suspended',status:'suspended',roles:['industryPartner']},
   'users/self':{id:'self',status:'active',roles:['student','industryPartner']},
-  'opportunities/listing':{id:'listing',publisherID:'publisher',title,status:'published',capacity:1},
+  'opportunities/listing':{id:'listing',publisherID:'publisher',title,status:'published',capacity:100},
+  'opportunities/single-seat':{id:'single-seat',publisherID:'publisher',title,status:'published',capacity:1},
+  'opportunities/expiring-seat':{id:'expiring-seat',publisherID:'publisher',title,status:'published',capacity:1},
+  'opportunities/legacy-seat':{id:'legacy-seat',publisherID:'publisher',title,status:'published',capacity:1},
   'opportunities/closed':{id:'closed',publisherID:'publisher',title,status:'closed'},
   'opportunities/draft':{id:'draft',publisherID:'publisher',title,status:'draft'},
   'opportunities/self':{id:'self',publisherID:'self',title,status:'published'},
@@ -202,14 +206,14 @@ test('shortlisting requires the atomic audit and notification and cannot move ba
  await no(decide(id,'accepted'));
 });
 
-function respond(id,status,{uid='student',seat=status==='accepted',event=true,count=1}={}) {
+function respond(id,status,{uid='student',seat=false,event=true,count=1,opportunityID='listing'}={}) {
  const client=db(uid),batch=writeBatch(client),eventID=id+'_'+status;
  batch.update(doc(client,'applications/'+id),{status,updatedAt:serverTimestamp()});
  if(event) batch.set(doc(client,'applicationEvents/'+eventID),{
   id:eventID,applicationID:id,actorID:uid,status,createdAt:serverTimestamp(),
   studentVisibleMessage:status==='accepted'?'You accepted the placement offer.':'You declined the placement offer.'
  });
- if(seat) batch.set(doc(client,'offerSeatCounts/listing'),{applicationID:id,count:increment(count),updatedAt:serverTimestamp()});
+ if(seat) batch.set(doc(client,'offerSeatCounts/'+opportunityID),{applicationID:id,count:increment(count),updatedAt:serverTimestamp()},{merge:true});
  return batch.commit();
 }
 
@@ -222,25 +226,67 @@ test('offers require terms and a future deadline; only the student can respond t
  await no(decide('capacity-required','offered'));
  await no(respond('terms-required','declined',{uid:'otherStudent'}));
  await no(respond('terms-required','declined',{event:false}));
+ await no(respond('terms-required','declined'));
  await no(respond('terms-required','declined',{seat:true}));
- await ok(respond('terms-required','declined'));
+ await ok(respond('terms-required','declined',{seat:true,count:-1}));
  await no(respond('terms-required','accepted'));
  await application('expired-offer','offered',{offer:{...offer,responseDeadline:stamp}});
  await no(respond('expired-offer','accepted'));
  await no(respond('expired-offer','declined'));
 });
 
-test('acceptance requires exactly one atomic reservation and enforces capacity',async()=>{
- await application('first-seat','offered',{offer});
- await application('second-seat','offered',{offer});
- await no(respond('first-seat','accepted',{seat:false}));
- await no(respond('first-seat','accepted',{event:false}));
- await no(respond('first-seat','accepted',{count:2}));
- await ok(respond('first-seat','accepted'));
- await no(respond('first-seat','accepted'));
- await no(respond('second-seat','accepted'));
- await ok(respond('second-seat','declined'));
- assert.equal((await ok(read('student','applications/first-seat'))).data().status,'accepted');
- assert.equal((await ok(read('student','projectMemberships/first-seat'))).exists(),false);
- await no(read('otherStudent','projectMemberships/first-seat'));
+test('concurrent sends reserve the final seat only once; decline frees it and acceptance keeps it',async()=>{
+ const opportunityID='single-seat';
+ for(const id of ['first-seat','second-seat','third-seat']) await application(id,'submitted',{opportunityID});
+ await no(decide('first-seat','offered',{opportunityID,seat:false}));
+ const ids=['first-seat','second-seat'];
+ const results=await Promise.allSettled(ids.map(id=>decide(id,'offered',{opportunityID})));
+ assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
+ const winner=ids[results.findIndex(result=>result.status==='fulfilled')];
+ const waiting=ids.find(id=>id!==winner);
+ await no(respond(winner,'declined',{opportunityID}));
+ await ok(respond(winner,'declined',{opportunityID,seat:true,count:-1}));
+ await no(respond(winner,'declined',{opportunityID,seat:true,count:-1}));
+ await ok(decide(waiting,'offered',{opportunityID}));
+ await no(respond(waiting,'accepted',{opportunityID,event:false}));
+ await no(respond(waiting,'accepted',{opportunityID,seat:true}));
+ await ok(respond(waiting,'accepted',{opportunityID}));
+ await no(decide('third-seat','offered',{opportunityID}));
+ assert.equal((await ok(read('publisher','offerSeatCounts/'+opportunityID))).data().count,1);
+ assert.equal((await ok(read('student','projectMemberships/'+waiting))).exists(),false);
+ await no(read('otherStudent','projectMemberships/'+waiting));
+});
+
+function releaseExpired(id,opportunityID,{uid='publisher',seat=true,count=-1}={}) {
+ const client=db(uid),batch=writeBatch(client);
+ batch.update(doc(client,'applications/'+id),{offerSeatReserved:false,updatedAt:serverTimestamp()});
+ if(seat) batch.set(doc(client,'offerSeatCounts/'+opportunityID),{applicationID:id,count:increment(count),updatedAt:serverTimestamp()},{merge:true});
+ return batch.commit();
+}
+
+test('only the owning publisher can release an expired reservation, exactly once',async()=>{
+ const opportunityID='expiring-seat';
+ await application('expired-reservation','submitted',{opportunityID});
+ await application('waiting-for-expiry','submitted',{opportunityID});
+ await ok(decide('expired-reservation','offered',{opportunityID}));
+ await no(releaseExpired('expired-reservation',opportunityID));
+ await no(decide('waiting-for-expiry','offered',{opportunityID}));
+ await env.withSecurityRulesDisabled(async ctx=>{
+  await updateDoc(doc(ctx.firestore(),'applications/expired-reservation'),{'offer.responseDeadline':stamp});
+ });
+ await no(releaseExpired('expired-reservation',opportunityID,{uid:'otherPublisher'}));
+ await no(releaseExpired('expired-reservation',opportunityID,{seat:false}));
+ await no(releaseExpired('expired-reservation',opportunityID,{count:1}));
+ await ok(releaseExpired('expired-reservation',opportunityID));
+ await no(releaseExpired('expired-reservation',opportunityID));
+ await no(respond('expired-reservation','accepted',{opportunityID}));
+ await ok(decide('waiting-for-expiry','offered',{opportunityID}));
+});
+
+test('an offer sent before reservation support still claims a seat on acceptance',async()=>{
+ const opportunityID='legacy-seat';
+ await application('legacy-offer','offered',{offer,opportunityID});
+ await no(respond('legacy-offer','accepted',{opportunityID}));
+ await ok(respond('legacy-offer','accepted',{opportunityID,seat:true}));
+ assert.equal((await ok(read('publisher','offerSeatCounts/'+opportunityID))).data().count,1);
 });
