@@ -92,6 +92,7 @@ struct MyApplicationsView: View {
 }
 
 struct ApplicationStatusView: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Bindable var store: LiveApplications
     let applicationID: String
     var showsOffer = true
@@ -108,33 +109,31 @@ struct ApplicationStatusView: View {
             } else if let application {
                 let opportunity = store.opportunities.first { $0.id == application.opportunityID }
                 VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                    Text(application.status.applicationTitle).font(.caption.weight(.semibold))
-                        .foregroundStyle(UfuqTheme.action)
-                    Text(opportunity?.title ?? "Opportunity unavailable").font(.headline)
-                    Text(application.status.studentGuidance).font(.subheadline)
-                    if opportunity == nil {
-                        Text("This listing is no longer available to view. Your application record is retained.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                    Text("Your Application").font(.largeTitle.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Text(opportunity?.title ?? "Opportunity unavailable")
+                        .font(.headline)
+                    Label(application.status.applicationTitle,
+                          systemImage: application.status == .accepted ? "checkmark.circle.fill" : "circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(application.status.indicatorColor)
+                    if application.status != .accepted {
+                        Text(application.status.studentGuidance)
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
-                    ApplicationDates(application: application, compact: false)
+                }
+                if let cv = application.snapshot?.cv {
+                    cvAttachment(cv)
                 }
                 Divider()
-                VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                    Text("Your Application").font(.headline).accessibilityAddTraits(.isHeader)
-                    Text(application.motivation.isEmpty ? "No motivation saved." : application.motivation)
-                    if !application.relevantExperience.isEmpty {
-                        Text("Relevant Experience").font(.subheadline.weight(.semibold))
-                        Text(application.relevantExperience)
-                    }
-                    if let snapshot = application.snapshot {
-                        Text(snapshot.displayName).font(.subheadline)
-                        Text(snapshot.programme).font(.subheadline).foregroundStyle(.secondary)
-                        if let cv = snapshot.cv {
-                            Button { cvPreview = CVPreviewSource(document: cv) } label: {
-                                Label("Preview \(cv.fileName)", systemImage: "eye")
-                            }.frame(minHeight: 44)
-                        }
-                    }
+                applicationAnswer("Motivation", text: application.motivation.isEmpty
+                                  ? "No motivation saved." : application.motivation)
+                if !application.relevantExperience.isEmpty {
+                    Divider()
+                    applicationAnswer("Relevant Experience", text: application.relevantExperience)
+                }
+                if let snapshot = application.snapshot {
+                    Text(snapshot.programme).font(.subheadline).foregroundStyle(.secondary)
                 }
                 if application.status.canWithdraw {
                     WithdrawApplicationButton(store: store, application: application) {
@@ -154,6 +153,37 @@ struct ApplicationStatusView: View {
         } message: {
             Text("You can find this application in History.")
         }
+    }
+
+    private func applicationAnswer(_ title: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(text).lineSpacing(3)
+        }
+    }
+
+    private func cvAttachment(_ cv: UfuqModels.DocumentReference) -> some View {
+        Button { cvPreview = CVPreviewSource(document: cv) } label: {
+            HStack(spacing: UfuqTheme.contentSpacing) {
+                Label(cv.fileName, systemImage: "doc.text")
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: UfuqTheme.compactSpacing)
+                Image(systemName: "eye").accessibilityHidden(true)
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(UfuqTheme.ink)
+            .padding(.horizontal, UfuqTheme.contentSpacing)
+            .frame(minHeight: 52)
+            .background(reduceTransparency ? UfuqTheme.surface : Color.clear,
+                        in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+            .glassEffect(
+                reduceTransparency ? .identity : .regular.interactive(),
+                in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Preview \(cv.fileName)")
     }
 }
 

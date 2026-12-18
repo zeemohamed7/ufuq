@@ -290,3 +290,13 @@ test('an offer sent before reservation support still claims a seat on acceptance
  await ok(respond('legacy-offer','accepted',{opportunityID,seat:true}));
  assert.equal((await ok(read('publisher','offerSeatCounts/'+opportunityID))).data().count,1);
 });
+
+test('accepted students can get their closed posting without opening it to other students',async()=>{
+ const id='student_closed';
+ await application(id,'offered',{opportunityID:'closed',offer});
+ await no(read('student','opportunities/closed'));
+ await application(id,'accepted',{opportunityID:'closed',offer});
+ assert.equal((await ok(read('student','opportunities/closed'))).data().title,title);
+ await no(read('otherStudent','opportunities/closed'));
+ await no(getDocs(query(collection(db('student'),'opportunities'),where('status','==','closed'))));
+});

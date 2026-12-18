@@ -16,16 +16,32 @@ struct StudentPlacementOfferView: View {
         var id: String { title }
     }
 
+    private var opportunity: Opportunity? {
+        store.opportunities.first { $0.id == application.opportunityID }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
             HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
                 VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                    if let title = store.opportunities.first(where: { $0.id == application.opportunityID })?.title {
-                        Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    if let title = opportunity?.title {
+                        Text(title)
+                            .font(application.status == .accepted ? .title.bold() : .title2.bold())
+                            .accessibilityAddTraits(.isHeader)
                     }
-                    Text(application.status.applicationTitle)
+                    if application.status == .accepted {
+                        Label {
+                            Text("Accepted")
+                        } icon: {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(application.status.indicatorColor)
+                        }
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(UfuqTheme.action)
+                    } else {
+                        Text(application.status.applicationTitle)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(UfuqTheme.action)
+                    }
                 }
                 Spacer(minLength: 0)
                 NavigationLink {
@@ -42,7 +58,12 @@ struct StudentPlacementOfferView: View {
                 .foregroundStyle(UfuqTheme.action)
                 .accessibilityLabel("View application")
             }
-            PlacementOfferTermsView(offer: offer)
+            if application.status == .accepted {
+                AcceptedOfferLetter(offer: offer, opportunity: opportunity)
+                AcceptedOfferWorkspace(application: application)
+            } else {
+                PlacementOfferTermsView(offer: offer)
+            }
             if application.status == .offered {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     if context.date < offer.responseDeadline {
@@ -58,10 +79,7 @@ struct StudentPlacementOfferView: View {
                         Text("Response deadline passed").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-            } else if application.status == .accepted {
-                AcceptedOfferWorkspace(application: application)
             }
-
         }
         .alert(pending == .accepted ? "Accept this offer?" : "Decline this offer?", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
@@ -93,6 +111,71 @@ struct StudentPlacementOfferView: View {
                 feedback = Feedback(title: "Unable to respond", message: error.localizedDescription)
             }
         }
+    }
+}
+
+private struct AcceptedOfferLetter: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let offer: PlacementOffer
+    let opportunity: Opportunity?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                Text("Offer Terms").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Text(offer.terms).lineSpacing(3)
+
+                if let opportunity {
+                    Divider()
+                    postingDetails(opportunity)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(UfuqTheme.spacing)
+            .background(
+                reduceTransparency ? UfuqTheme.surface : Color.clear,
+                in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+            )
+            .overlay(alignment: .leading) {
+                Capsule()
+                    .fill(UfuqTheme.action)
+                    .frame(width: 3)
+                    .padding(.vertical, UfuqTheme.compactSpacing)
+                    .padding(.leading, UfuqTheme.compactSpacing)
+                    .accessibilityHidden(true)
+            }
+            .glassEffect(
+                reduceTransparency ? .identity : .regular,
+                in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+            )
+
+            if let description = opportunity?.description, !description.isEmpty {
+                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                    Text("Role Overview").font(.headline).accessibilityAddTraits(.isHeader)
+                    Text(description).font(.subheadline).lineSpacing(3)
+                }
+            }
+        }
+    }
+
+    private func postingDetails(_ opportunity: Opportunity) -> some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text("Placement Details").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            if !opportunity.organizationName.isEmpty {
+                Label(opportunity.organizationName, systemImage: "building.2")
+            }
+            Label([opportunity.arrangement.rawValue.capitalized, opportunity.location]
+                .filter { !$0.isEmpty }.joined(separator: " · "), systemImage: "location")
+            if let start = opportunity.startDate, let end = opportunity.endDate {
+                Label("\(start.formatted(date: .abbreviated, time: .omitted)) – \(end.formatted(date: .abbreviated, time: .omitted))",
+                      systemImage: "calendar")
+            } else if let start = opportunity.startDate {
+                Label("Starts \(start.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")
+            } else if let end = opportunity.endDate {
+                Label("Ends \(end.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")
+            }
+        }
+        .font(.subheadline)
     }
 }
 

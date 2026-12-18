@@ -825,6 +825,13 @@ service cloud.firestore {
     }
     match /opportunities/{id} {
       allow read: if active() && (resource.data.status == 'published' || resource.data.publisherID == request.auth.uid);
+      // Accepted students can still read the original closed posting from their offer.
+      function acceptedApplicant() {
+        let application = get(/databases/$(database)/documents/applications/$(request.auth.uid + '_' + id)).data;
+        return application.studentID == request.auth.uid && application.opportunityID == id &&
+          application.status == 'accepted';
+      }
+      allow get: if resource.data.status == 'closed' && role('student') && acceptedApplicant();
       // Spark-compatible lifecycle: the rules validate every status write.
       allow create: if (role('supervisor') || role('industryPartner')) && request.resource.data.id == id &&
         request.resource.data.publisherID == request.auth.uid && request.resource.data.status == 'draft' && validOpportunity(request.resource.data) &&
