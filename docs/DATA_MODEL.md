@@ -32,11 +32,13 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | applicationEvents | ApplicationEvent | Append-only student-visible status history |
 | projects | Project | opportunityID → opportunities; explicit participant IDs |
 | offerSeatCounts | — | Occupied seats per opportunity, including open reservations and accepted offers |
+| activePlacements | Student placement lookup | ID = student UID. Contains only projectID. Created or replaced atomically during acceptance. |
 | projectMemberships | ProjectMembership | ID = applicationID; links accepted application to project/student |
 | journeyTemplates | JourneyTemplate | Versioned, ordered stage definitions by cohort. Each stage has a stable string key in `stage` and an optional editable `title`. Older templates use built-in titles. |
 | milestones | Milestone | projectID + studentID + stage identifies one stage instance |
 | progressSubmissions | ProgressSubmission | milestoneID → milestones; immutable submitted revisions |
 | submissionReviews | SubmissionReview | submissionID → progressSubmissions; assigned reviewer only |
+| users/{uid}/placementOnboarding | — | ID = projectID; immutable student-owned acknowledgement of one active assigned placement |
 | users/{uid}/savedOpportunities | SavedOpportunity | ID = opportunityID; studentID must equal uid |
 | users/{uid}/notifications | AppNotification | recipientID must equal uid; recordID interpreted by destination |
 | users/{uid}/achievements | EarnedAchievement | Server-awarded recognition with review evidence |
@@ -76,7 +78,11 @@ See [Industry partner onboarding](IP_ONBOARDING.md) for fields, recovery and dep
 - Student list sections group submitted/reviewing/shortlisted/offered applications under Active, draft applications under Drafts, and accepted/rejected/declined/withdrawn applications under History. Accepted applications have completed their application lifecycle; their project work continues in Journey.
 - Withdrawal updates status and server updatedAt together with an immutable applicationEvents record whose ID is `{applicationID}_withdrawn`. Rules enforce the owner, source status, fixed event payload and atomic write. Offered, accepted and terminal applications cannot be withdrawn. Retried withdrawals are idempotent.
 - A CV is required for every application. Incomplete drafts may omit it. On submit, require a CV and consent, and snapshot the shared profile and exact CV version. Enforce the CV requirement in the server-side submission rules even for older opportunities whose cvRequired field is false. Submission records eligibilityConfirmed true and consentedAt/submittedAt server timestamps; rules require a current profile/CV snapshot and an atomic submitted event. Older application records may omit eligibilityConfirmed. Current profile/account reads are restricted to industry partners with a rules-validated applicant relationship. New student applications use the deterministic document ID `{studentUID}_{opportunityID}`, enforced by Firestore rules. The app saves through a transaction and rejects stale draft edits. Before enabling these rules on an existing dataset, trusted staff must reconcile duplicates and migrate any older auto-ID applications to the deterministic ID, updating dependent references atomically. The app can read existing IDs during that migration.
-- On acceptance, create membership exactly once in a trusted transaction, enforce opportunity capacity, and assign a project plus one milestone per stage in the project's published template (seven by default). Group members may share a project but have individual milestones and submissions.
+- While assigned to an active project, a student can browse listings, review applications, withdraw and decline. New drafts, draft changes, submissions and accepting another offer are blocked. A completed or cancelled project releases the slot. For projects created outside the offer flow, maintain the student lookup alongside assignments. Before rollout, preview existing assignments with `node functions/backfill-active-placements.js --project PROJECT_ID` and review conflicts before adding `--apply`.
+- Student acceptance writes the response, event, any legacy seat reservation, project, membership and milestones in one rules-validated transaction. New individual placements use the application ID for both project and membership. Existing shared projects retain their original membership links. The project starts with no supervisors. The coordinator assigns supervision separately.
+- Acceptance requires the student's active enrollment in their profile cohort and a published Journey template. The app queries that cohort by descending publishedAt with a limit of one. Deploy the journeyTemplates composite index in firestore.indexes.json before enabling the updated rules and app. Existing accepted offers without membership are not automatically migrated.
+- Initial milestone IDs are {applicationID}_stage_{stageIndex}. The zero-based stageIndex lets rules check each record against the pinned template, including the next required stage. The template stage key remains the Journey identity. The first stage starts in progress, the rest are upcoming, and reviewerID is empty pending assignment. Each additional stage uses another rules document access, so large templates need testing against Firestore transaction limits.
+- Placement onboarding acknowledgements are stored at `users/{studentUID}/placementOnboarding/{projectID}` with `projectID` and a server `completedAt`. Only the student assigned to a currently active project with active cohort enrollment may create the immutable record. The acknowledgement is separate from project assignment, enrollment and academic progress; publishing a new Journey template does not reset it.
 - Milestones: upcoming → inProgress → pendingReview → approved or changesRequested. Revisions return to pendingReview. Only assigned reviewers approve. Exempt stages require an exemption reason and are excluded from progress.
 - Each submitted revision preserves its prior version and feedback. Draft submissions have nil submittedAt. Reviews are separate append-only records. A review approval and milestone update must be atomic and must refer to the current submission.
 - Progress counts approved applicable stages only. All-exempt/empty journeys display “No applicable stages”, not 100%. Never derive approval from a checklist or uploaded file.
@@ -126,7 +132,7 @@ The initial structures cover the main feature contracts. Meetings, discussion me
 ## Supervisor student display access
 
 `projects/{projectID}/studentDisplay/{studentUID}` contains **only** `displayName`.
-Trusted Functions project/user-write triggers maintain it from `users/{uid}` for
+New placement transactions copy the signed-in student’s trimmed account name when available. Rules require an exact match and reject extra fields. Optional Functions project/user-write triggers maintain it from `users/{uid}` for
 currently assigned active student accounts. Transactions reread current assignments
 and account data, so delayed events do not restore stale names or memberships.
 Supervisors cannot write these projections or read other users' private accounts or
@@ -135,10 +141,9 @@ in that project's `supervisorIDs`, and a target UID currently in `studentIDs`.
 Collection listing is denied. The app gets only the student IDs supplied by its
 existing authorized project query.
 
-Deployment prerequisites (not automatically performed by the app): deploy the new
-Firestore rules and `syncProjectStudentDisplay` / `syncStudentDisplayName` Functions.
+Deploy the updated rules before using the placement flow. Student Profile → Edit name updates the account, academic directory, management and assigned project display names in one Firestore batch. The rules check assignment, active enrolment and the account name after the write. Saving also creates missing name records. Supervisor screens observe individual name records. This flow requires no Cloud Functions. Changes made outside the app require separate synchronization.
 For existing projects, use admin Application Default Credentials to preview the
-one-time backfill, then explicitly apply it:
+one-time backfill, then explicitly apply it. Use `--missing-only` before `--apply` to preserve every existing display record:
 
 ```sh
 node functions/backfill-student-display.js FIREBASE_PROJECT_ID

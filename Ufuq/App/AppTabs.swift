@@ -6,8 +6,90 @@ struct AppTabs: View {
 
     @State private var selectedTab = 0
     @State private var postingExit = OpportunityExitGuard()
+    @State private var studentLaunchState: StudentLaunchState?
+    @State private var projectToOpenFromLaunch: String?
+
+    private struct StudentLaunchState {
+        enum Outcome {
+            case checking
+            case onboarding(Project)
+            case ready
+            case failed(String)
+        }
+
+        let accountID: String
+        let outcome: Outcome
+    }
 
     var body: some View {
+        Group {
+            if authentication.role == .student {
+                studentLaunchContent
+            } else {
+                tabs
+            }
+        }
+        .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") {
+            await prepareStudentLaunch()
+        }
+        .onChange(of: authentication.role) { _, role in
+            if role == .student { studentLaunchState = nil }
+        }
+    }
+
+    @ViewBuilder private var studentLaunchContent: some View {
+        if let accountID = authentication.account?.id,
+           let state = studentLaunchState,
+           state.accountID == accountID {
+            switch state.outcome {
+            case .checking:
+                launchLoading
+            case .onboarding(let project):
+                PlacementOnboardingView(project: project) { startedProject in
+                    projectToOpenFromLaunch = startedProject.id
+                    selectedTab = 2
+                    studentLaunchState = StudentLaunchState(accountID: accountID, outcome: .ready)
+                }
+            case .ready:
+                tabs
+            case .failed(let message):
+                launchFailure(message)
+            }
+        } else {
+            launchLoading
+        }
+    }
+
+    private var launchLoading: some View {
+        ZStack {
+            JourneyAtmosphere()
+            ProgressView("Checking your placement…")
+                .foregroundStyle(UfuqTheme.ink)
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func launchFailure(_ message: String) -> some View {
+        VStack(spacing: UfuqTheme.spacing) {
+            ContentUnavailableView("Unable to Check Your Placement", systemImage: "exclamationmark.triangle",
+                                   description: Text(message))
+            Button("Try again") { Task { await prepareStudentLaunch() } }
+                .buttonStyle(UfuqPrimaryButtonStyle())
+            Button("Continue to Home") {
+                guard let accountID = authentication.account?.id else { return }
+                studentLaunchState = StudentLaunchState(accountID: accountID, outcome: .ready)
+            }
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+        }
+        .padding(24)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { JourneyAtmosphere() }
+        .preferredColorScheme(.dark)
+    }
+
+    private var tabs: some View {
         TabView(selection: Binding(get: { selectedTab }, set: { tab in
             guard tab != selectedTab else { return }
             postingExit.request { selectedTab = tab }
@@ -16,9 +98,15 @@ struct AppTabs: View {
             case .student:
                 Tab("Home", systemImage: "house", value: 0) { destination("Home") { HomeView() } }
                 Tab("Explore", systemImage: "safari", value: 1) { destination("Explore") { DiscoveryView() } }
-                Tab("Journey", systemImage: "point.topleft.down.to.point.bottomright.curvepath", value: 2) { destination("Journey") { ProjectsView() } }
+                Tab("Journey", systemImage: "point.topleft.down.to.point.bottomright.curvepath", value: 2) {
+                    destination("Journey") { ProjectsView(initialProjectID: projectToOpenFromLaunch) }
+                }
             case .supervisor:
-                Tab("Overview", systemImage: "house", value: 0) { destination("Overview") { SupervisorOverviewView(isDemo: false) } }
+                Tab("Overview", systemImage: "house", value: 0) {
+                    destination("Overview") {
+                        SupervisorOverviewView(isDemo: false, onShowStudents: { selectedTab = 1 })
+                    }
+                }
                 Tab("Students", systemImage: "person.2", value: 1) { destination("Students") { SupervisionView(isDemo: false) } }
                 Tab("Reviews", systemImage: "checkmark.bubble", value: 2) { destination("Reviews") { ReviewsView(isDemo: false) } }
             case .industryPartner:
@@ -47,6 +135,34 @@ struct AppTabs: View {
         }
     }
 
+    @MainActor private func prepareStudentLaunch() async {
+        guard authentication.role == .student, let account = authentication.account else { return }
+        studentLaunchState = StudentLaunchState(accountID: account.id, outcome: .checking)
+        projectToOpenFromLaunch = nil
+        do {
+            let projects = try await FirebaseProjectService().projects(uid: account.id, role: .student)
+            guard !Task.isCancelled, authentication.account?.id == account.id,
+                  authentication.role == .student else { return }
+            let acknowledged = try await FirebasePlacementOnboardingService()
+                .acknowledgedProjectIDs(uid: account.id)
+            guard !Task.isCancelled, authentication.account?.id == account.id,
+                  authentication.role == .student else { return }
+            if let pending = PlacementOnboarding.nextUnacknowledgedProject(
+                from: projects,
+                studentID: account.id,
+                acknowledgedProjectIDs: acknowledged
+            ) {
+                studentLaunchState = StudentLaunchState(accountID: account.id, outcome: .onboarding(pending))
+            } else {
+                studentLaunchState = StudentLaunchState(accountID: account.id, outcome: .ready)
+            }
+        } catch {
+            guard !Task.isCancelled, authentication.account?.id == account.id,
+                  authentication.role == .student else { return }
+            studentLaunchState = StudentLaunchState(accountID: account.id, outcome: .failed(error.localizedDescription))
+        }
+    }
+
     @ViewBuilder
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         WorkspaceNavigation(onHome: { postingExit.request { selectedTab = 0 } },
@@ -54,7 +170,7 @@ struct AppTabs: View {
             if (authentication.role == .supervisor && (title == "Overview" || title == "Students" || title == "Reviews")) ||
                 (authentication.role == .coordinator && (title == "Overview" || title == "Cohort" || title == "Structure")) {
                 content()
-            } else if title == "Home" || title == "Explore" ||
+            } else if title == "Home" || title == "Explore" || title == "Journey" ||
                         ((title == "Postings" || title == "Applicants") && authentication.role == .industryPartner) {
                 content()
             } else if authentication.role == .coordinator &&
@@ -66,7 +182,7 @@ struct AppTabs: View {
                 } else {
                     ProfileView()
                 }
-            } else if title == "Journey" || (title == "Overview" && authentication.role != .coordinator) {
+            } else if title == "Overview" && authentication.role != .coordinator {
                 ProjectsView()
             } else {
                 FeaturePlaceholder(title: title, symbol: "rectangle.stack",

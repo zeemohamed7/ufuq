@@ -37,8 +37,6 @@ struct CVDocumentView: View {
             .buttonStyle(UfuqPrimaryButtonStyle())
             .disabled(viewModel.uploadingCV || viewModel.profile == nil)
 
-            Text("Your CV is stored as a link-accessible PDF. Anyone who has the link can open it. Maximum size is 10 MiB.")
-                .font(.footnote).foregroundStyle(.secondary)
         }
         .fileImporter(isPresented: $showPicker, allowedContentTypes: [.pdf]) { result in
             switch result {

@@ -13,7 +13,6 @@ struct SupervisionView: View {
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var requestID = UUID()
     @State private var snapshot: SupervisionSnapshot?
@@ -54,6 +53,7 @@ struct SupervisionView: View {
         }
         .navigationTitle("Students")
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(SupervisorNameUpdates(snapshot: $snapshot, enabled: !isDemo && !isLoading))
         .task(id: sessionTaskKey) {
             await load()
         }
@@ -66,13 +66,10 @@ struct SupervisionView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("Students")
+            Text("Assigned Students")
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            Text("\(supervisorName) · Assigned students")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
 
             if isDemo {
                 Label("Preview data", systemImage: "eye")
@@ -118,90 +115,24 @@ struct SupervisionView: View {
                 )
             }
         } else {
-            studentsTableCard
-        }
-    }
-
-    private var studentsTableCard: some View {
-        UfuqCard {
-            if !dynamicTypeSize.isAccessibilitySize {
-                tableHeaderRow
-                Divider()
-            }
-
-            ForEach(Array(students.enumerated()), id: \.element.id) { index, student in
-                if index > 0 {
-                    Divider()
+            LazyVStack(spacing: UfuqTheme.contentSpacing) {
+                ForEach(students) { student in
+                    StudentProgressCard(
+                        name: student.studentLabel,
+                        status: student.statusLabel,
+                        statusColor: SupervisionToneStyle.color(for: student.statusTone, colorScheme: colorScheme),
+                        project: student.projectTitle,
+                        milestone: student.applicableMilestonesCount == 0
+                            ? student.supportingText : student.currentMilestoneTitle,
+                        approved: student.approvedMilestonesCount,
+                        total: student.applicableMilestonesCount,
+                        dueAt: student.approvedMilestonesCount < student.applicableMilestonesCount
+                            ? student.currentDueAt : nil
+                    ) {
+                        studentActionLink(student)
+                    }
                 }
-                studentRow(student)
             }
-        }
-    }
-
-    private var tableHeaderRow: some View {
-        HStack(alignment: .center, spacing: UfuqTheme.compactSpacing) {
-            Text("Student / Project")
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Text("Status")
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Text("Action")
-                .frame(minWidth: 82, alignment: .trailing)
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-    }
-
-    @ViewBuilder
-    private func studentRow(_ student: AssignedStudentRecord) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                studentIdentityColumn(student)
-                studentStatusColumn(student)
-                studentActionLink(student)
-            }
-            .padding(.vertical, 4)
-        } else {
-            HStack(alignment: .center, spacing: UfuqTheme.compactSpacing) {
-                studentIdentityColumn(student)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                studentStatusColumn(student)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                studentActionLink(student)
-                    .frame(minWidth: 82, alignment: .trailing)
-            }
-            .padding(.vertical, 4)
-        }
-    }
-
-    private func studentIdentityColumn(_ student: AssignedStudentRecord) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(student.studentLabel)
-                .font(.subheadline.weight(.semibold))
-
-            Text(student.projectTitle)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func studentStatusColumn(_ student: AssignedStudentRecord) -> some View {
-        let statusColor = SupervisionToneStyle.color(
-            for: student.statusTone,
-            colorScheme: colorScheme
-        )
-
-        return VStack(alignment: .leading, spacing: 3) {
-            Text(student.statusLabel)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(statusColor)
-
-            Text(student.supportingText)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -219,20 +150,13 @@ struct SupervisionView: View {
                 )
             }
         } label: {
-            HStack(spacing: 4) {
-                Text(student.actionKind == .moodle ? "Moodle" : "Progress")
-                Image(systemName: student.actionKind == .moodle ? "arrow.up.right" : "arrow.right")
-                    .accessibilityHidden(true)
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(UfuqTheme.ink)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            Label(student.actionKind == .moodle ? "Review submission" : "View progress",
+                  systemImage: student.actionKind == .moodle ? "doc.text.magnifyingglass" : "chart.bar")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: student.actionKind == .moodle))
         .accessibilityLabel(
             student.actionKind == .moodle
-                ? "Open Moodle submission for \(student.studentLabel)"
+                ? "Review submission for \(student.studentLabel)"
                 : "View progress for \(student.studentLabel)"
         )
     }

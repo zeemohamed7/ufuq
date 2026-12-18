@@ -64,6 +64,80 @@ test('other collections remain inaccessible, even with a claimed staff role', as
   await assertFails(setDoc(doc(db, 'projects/example'), { studentIDs: ['alice'] }));
 });
 
+test('student can acknowledge their own active assigned placement once', async () => {
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'studentEnrollments/alice_cohort-placement'), {
+      id: 'alice_cohort-placement', studentID: 'alice', cohortID: 'cohort-placement', status: 'active'
+    });
+    await setDoc(doc(db, 'projects/placement-one'), {
+      id: 'placement-one', status: 'active', cohortID: 'cohort-placement', studentIDs: ['alice']
+    });
+  });
+
+  const acknowledgement = doc(alice(), 'users/alice/placementOnboarding/placement-one');
+  await assertSucceeds(setDoc(acknowledgement, {
+    projectID: 'placement-one', completedAt: serverTimestamp()
+  }));
+  assert.equal((await assertSucceeds(getDoc(acknowledgement))).data().projectID, 'placement-one');
+  await assertFails(setDoc(acknowledgement, {
+    projectID: 'placement-one', completedAt: serverTimestamp()
+  }));
+  await assertFails(deleteDoc(acknowledgement));
+});
+
+test('acknowledgement is private to the student and their assigned projects', async () => {
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'users/charlie'), { id: 'charlie', roles: ['student'], status: 'active' });
+    await setDoc(doc(db, 'studentEnrollments/charlie_cohort-placement'), {
+      id: 'charlie_cohort-placement', studentID: 'charlie', cohortID: 'cohort-placement', status: 'active'
+    });
+    await setDoc(doc(db, 'projects/placement-two'), {
+      id: 'placement-two', status: 'active', cohortID: 'cohort-placement', studentIDs: ['alice']
+    });
+    await setDoc(doc(db, 'projects/charlie-placement'), {
+      id: 'charlie-placement', status: 'active', cohortID: 'cohort-placement', studentIDs: ['charlie']
+    });
+  });
+
+  const charlie = environment.authenticatedContext('charlie').firestore();
+  await assertFails(setDoc(doc(charlie, 'users/charlie/placementOnboarding/placement-one'), {
+    projectID: 'placement-one', completedAt: serverTimestamp()
+  }));
+  await assertFails(getDoc(doc(charlie, 'users/alice/placementOnboarding/placement-one')));
+  await assertFails(setDoc(doc(alice(), 'users/alice/placementOnboarding/charlie-placement'), {
+    projectID: 'charlie-placement', completedAt: serverTimestamp()
+  }));
+  await assertSucceeds(setDoc(doc(alice(), 'users/alice/placementOnboarding/placement-two'), {
+    projectID: 'placement-two', completedAt: serverTimestamp()
+  }));
+});
+
+test('acknowledgement requires active project and active cohort access', async () => {
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'studentEnrollments/alice_revoked-cohort'), {
+      id: 'alice_revoked-cohort', studentID: 'alice', cohortID: 'revoked-cohort', status: 'inactive'
+    });
+    for (const [id, status, cohortID] of [
+      ['cancelled-placement', 'cancelled', 'cohort-placement'],
+      ['completed-placement', 'completed', 'cohort-placement'],
+      ['revoked-placement', 'active', 'revoked-cohort']
+    ]) {
+      await setDoc(doc(db, `projects/${id}`), {
+        id, status, cohortID, studentIDs: ['alice']
+      });
+    }
+  });
+
+  for (const id of ['cancelled-placement', 'completed-placement', 'revoked-placement']) {
+    await assertFails(setDoc(doc(alice(), `users/alice/placementOnboarding/${id}`), {
+      projectID: id, completedAt: serverTimestamp()
+    }));
+  }
+});
+
 
 test('missing application can be read before transactional draft creation', async () => {
   await assertSucceeds(getDoc(doc(alice(), 'applications/alice_missing')));

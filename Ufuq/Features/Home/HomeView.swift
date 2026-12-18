@@ -126,7 +126,7 @@ struct HomeView: View {
                              timeline.hasUnassignedStages ? "Awaiting milestone assignment" : timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
                             .font(.subheadline).foregroundStyle(supportingText)
                     }
-                    NavigationLink { JourneyMilestonesView(project: project) } label: {
+                    NavigationLink { PlacementOnboardingView.PlacementJourneyEntryView(project: project) } label: {
                         VStack(alignment: .leading, spacing: 8) {
                             JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
                             HStack {
@@ -207,7 +207,7 @@ struct HomeView: View {
     }
 
     private func journeyLink(_ project: Project) -> some View {
-        NavigationLink { JourneyMilestonesView(project: project) } label: {
+        NavigationLink { PlacementOnboardingView.PlacementJourneyEntryView(project: project) } label: {
             actionLabel("Open CLP journey")
         }.buttonStyle(.plain)
     }

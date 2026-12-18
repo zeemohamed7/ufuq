@@ -746,7 +746,8 @@ private struct LiveOpportunityDetail: View {
             }
             .padding(UfuqTheme.spacing)
         }
-        .background(UfuqAtmosphereBackground())        .navigationTitle("Opportunity Details")
+        .background(UfuqAtmosphereBackground())
+        .navigationTitle("Opportunity Details")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .tabBar)
         .safeAreaInset(edge: .bottom) {
@@ -775,15 +776,33 @@ private struct LiveOpportunityDetail: View {
                 applicationAction
             }
             .padding(.horizontal, UfuqTheme.spacing)
-            .padding(.vertical, UfuqTheme.contentSpacing)
-            .background(.ultraThinMaterial)
+            .padding(.vertical, 10)
+            .background(UfuqTheme.background)
+            .overlay(alignment: .top) { Divider() }
         }
         .task { await load() }
     }
 
     @ViewBuilder
     private var applicationAction: some View {
-        if loaded {
+        if loaded, let reason = store.placementRestriction,
+           (store.application(for: opportunity.id)?.status ?? .draft) == .draft {
+            if store.placementState == .active {
+                Label("Project active", systemImage: "lock.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.action)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(UfuqTheme.action.opacity(0.12), in: Capsule())
+                    .accessibilityLabel(reason)
+            } else if store.placementState == .failed {
+                Button("Retry check") { Task { await load() } }
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .accessibilityHint(reason)
+            } else {
+                ProgressView().accessibilityLabel(reason)
+            }
+        } else if loaded {
             NavigationLink {
                 LiveApplicationForm(store: store, opportunity: opportunity)
             } label: {

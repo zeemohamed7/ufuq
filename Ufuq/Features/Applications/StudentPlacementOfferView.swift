@@ -6,6 +6,7 @@ struct StudentPlacementOfferView: View {
     let store: LiveApplications
     let application: Application
     let offer: PlacementOffer
+    @State private var destination: Project?
     @State private var pending: ApplicationStatus?
     @State private var responding: ApplicationStatus?
     @State private var feedback: Feedback?
@@ -67,9 +68,13 @@ struct StudentPlacementOfferView: View {
             if application.status == .offered {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     if context.date < offer.responseDeadline {
-                        Button(responding == .accepted ? "Accepting…" : "Accept offer") { pending = .accepted }
-                            .buttonStyle(WorkspaceActionStyle(primary: true))
-                            .disabled(responding != nil)
+                        if let reason = store.placementRestriction {
+                            Label(reason, systemImage: "info.circle").font(.subheadline)
+                        } else {
+                            Button(responding == .accepted ? "Accepting…" : "Accept offer") { pending = .accepted }
+                                .buttonStyle(WorkspaceActionStyle(primary: true))
+                                .disabled(responding != nil)
+                        }
                         Button(responding == .declined ? "Declining…" : "Decline offer", role: .destructive) {
                             pending = .declined
                         }
@@ -79,6 +84,13 @@ struct StudentPlacementOfferView: View {
                         Text("Response deadline passed").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+            }
+        }
+        .navigationDestination(isPresented: Binding(
+            get: { destination != nil }, set: { if !$0 { destination = nil } }
+        )) {
+            if let destination {
+                PlacementOnboardingView.PlacementJourneyEntryView(project: destination)
             }
         }
         .alert(pending == .accepted ? "Accept this offer?" : "Decline this offer?", isPresented: Binding(
@@ -103,7 +115,7 @@ struct StudentPlacementOfferView: View {
         Task {
             defer { responding = nil }
             do {
-                try await store.respond(to: application, accept: response == .accepted)
+                destination = try await store.respond(to: application, accept: response == .accepted)
                 if response == .declined {
                     feedback = Feedback(title: "Offer declined", message: "You can find this application in History.")
                 }
@@ -182,18 +194,34 @@ private struct AcceptedOfferLetter: View {
 private struct AcceptedOfferWorkspace: View {
     let application: Application
     @State private var project: Project?
+    @State private var failed = false
+    @State private var loading = true
     var body: some View {
         Group {
             if let project {
                 NavigationLink {
-                    JourneyMilestonesView(project: project)
+                    PlacementOnboardingView.PlacementJourneyEntryView(project: project)
                 } label: {
-                    Label("Open onboarding", systemImage: "arrow.right")
+                    Label("Open placement", systemImage: "arrow.right")
                 }
                 .buttonStyle(WorkspaceActionStyle(primary: true))
+            } else if loading {
+                ProgressView("Checking placement…")
+            } else if failed {
+                Button("Retry loading placement") { Task { await load() } }
+            } else {
+                Text("Your offer is accepted. Your project hasn’t been assigned yet.")
             }
         }
-        .task(id: application.id) { project = try? await assignedProject() }
+        .task(id: application.id) { await load() }
+    }
+
+    private func load() async {
+        loading = true
+        failed = false
+        defer { loading = false }
+        do { project = try await assignedProject() }
+        catch { failed = true }
     }
 
     private func assignedProject() async throws -> Project? {

@@ -14,7 +14,12 @@ final class PublisherApplicationsViewModel {
     private(set) var decidingIDs: Set<String> = []
     private(set) var errorMessage: String?
 
-    init(account: UserAccount) { self.account = account }
+    private let listingID: String?
+
+    init(account: UserAccount, listingID: String? = nil) {
+        self.account = account
+        self.listingID = listingID
+    }
 
     func load() async {
         guard !loading, decidingIDs.isEmpty else { return }
@@ -23,9 +28,15 @@ final class PublisherApplicationsViewModel {
         defer { loading = false }
         do {
             let db = Firestore.firestore()
-            let documents = try await db.collection("opportunities")
-                .whereField("publisherID", isEqualTo: account.id).getDocuments(source: .server)
-            let owned = try documents.documents.map { document in
+            let opportunities = db.collection("opportunities")
+            let documents: [DocumentSnapshot]
+            if let listingID {
+                documents = [try await opportunities.document(listingID).getDocument(source: .server)]
+            } else {
+                documents = try await opportunities.whereField("publisherID", isEqualTo: account.id)
+                    .getDocuments(source: .server).documents
+            }
+            let owned = try documents.map { document in
                 let listing = try document.data(as: Opportunity.self)
                 guard listing.id == document.documentID, listing.publisherID == account.id else {
                     throw Self.failure("An opportunity has invalid ownership metadata.")
