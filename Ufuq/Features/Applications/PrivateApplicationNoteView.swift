@@ -10,12 +10,6 @@ struct PrivateApplicationNoteView: View {
         _store = State(initialValue: PrivateApplicationNoteViewModel(applicationID: applicationID, reviewerID: reviewerID))
     }
 
-    private var buttonTitle: String {
-        if store.loading { return "Loading…" }
-        if store.saving { return "Saving…" }
-        return store.loaded && store.record != nil && !store.hasChanges ? "Saved" : "Save note"
-    }
-
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
@@ -35,10 +29,12 @@ struct PrivateApplicationNoteView: View {
                         else { Task { await store.load() } }
                     }.frame(minHeight: 44).disabled(store.loading || store.saving)
                 }
-                Button(buttonTitle) { Task { await store.save() } }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
-                    .disabled(!store.canSave)
+                if store.hasChanges || store.saving {
+                    Button(store.saving ? "Saving…" : "Save note") { Task { await store.save() } }
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                        .disabled(!store.canSave)
+                }
             }
             .padding(.top, UfuqTheme.compactSpacing)
         } label: {

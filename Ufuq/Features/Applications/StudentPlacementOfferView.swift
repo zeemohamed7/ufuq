@@ -86,9 +86,9 @@ struct StudentPlacementOfferView: View {
             defer { responding = nil }
             do {
                 try await store.respond(to: application, accept: response == .accepted)
-                feedback = response == .accepted
-                    ? Feedback(title: "Offer accepted", message: "Open onboarding once your workspace is assigned.")
-                    : Feedback(title: "Offer declined", message: "You can find this application in History.")
+                if response == .declined {
+                    feedback = Feedback(title: "Offer declined", message: "You can find this application in History.")
+                }
             } catch {
                 feedback = Feedback(title: "Unable to respond", message: error.localizedDescription)
             }
@@ -99,46 +99,30 @@ struct StudentPlacementOfferView: View {
 private struct AcceptedOfferWorkspace: View {
     let application: Application
     @State private var project: Project?
-    @State private var loading = true
-    @State private var errorMessage: String?
-
     var body: some View {
-        if let project {
-            NavigationLink {
-                ProjectWorkspaceView(project: project)
-            } label: {
-                Label("Open onboarding", systemImage: "arrow.right")
-            }
-            .buttonStyle(WorkspaceActionStyle(primary: true))
-        } else {
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Text(errorMessage ?? (loading ? "Checking workspace…" : "Waiting for workspace assignment"))
-                    .font(.subheadline).foregroundStyle(.secondary)
-                if !loading {
-                    Button("Check workspace") { Task { await load() } }.frame(minHeight: 44)
+        Group {
+            if let project {
+                NavigationLink {
+                    ProjectWorkspaceView(project: project)
+                } label: {
+                    Label("Open onboarding", systemImage: "arrow.right")
                 }
+                .buttonStyle(WorkspaceActionStyle(primary: true))
             }
-            .task { await load() }
         }
+        .task(id: application.id) { project = try? await assignedProject() }
     }
 
-    private func load() async {
-        loading = true
-        errorMessage = nil
-        defer { loading = false }
-        do {
-            let db = Firestore.firestore()
-            let link = try await db.collection("projectMemberships").document(application.id).getDocument(source: .server)
-            guard link.exists else { return }
-            let membership = try link.data(as: ProjectMembership.self)
-            guard membership.applicationID == application.id, membership.studentID == application.studentID else { return }
-            let assigned = try await db.collection("projects").document(membership.projectID)
-                .getDocument(source: .server).data(as: Project.self)
-            guard assigned.id == membership.projectID, assigned.opportunityID == application.opportunityID,
-                  assigned.studentIDs.contains(application.studentID), assigned.status == .active else { return }
-            project = assigned
-        } catch {
-            errorMessage = "Couldn’t check your workspace. Try again."
-        }
+    private func assignedProject() async throws -> Project? {
+        let db = Firestore.firestore()
+        let link = try await db.collection("projectMemberships").document(application.id).getDocument(source: .server)
+        guard link.exists else { return nil }
+        let membership = try link.data(as: ProjectMembership.self)
+        guard membership.applicationID == application.id, membership.studentID == application.studentID else { return nil }
+        let assigned = try await db.collection("projects").document(membership.projectID)
+            .getDocument(source: .server).data(as: Project.self)
+        guard assigned.id == membership.projectID, assigned.opportunityID == application.opportunityID,
+              assigned.studentIDs.contains(application.studentID), assigned.status == .active else { return nil }
+        return assigned
     }
 }

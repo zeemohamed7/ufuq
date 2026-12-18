@@ -47,16 +47,8 @@ struct PublisherApplicationsView: View {
                     ? AnyLayout(VStackLayout(spacing: 12))
                     : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
                 layout { statusFilter; opportunityFilter }
-                HStack {
-                    Text("\(records.count) \(records.count == 1 ? "application" : "applications")")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    Spacer()
-                    if filter != .all || !opportunityID.isEmpty || !search.isEmpty {
-                        Button("Reset") { filter = .all; opportunityID = ""; search = "" }
-                            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                            .accessibilityLabel("Reset applicant filters and search")
-                    }
-                }
+                Text("\(records.count) \(records.count == 1 ? "application" : "applications")")
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             if store.loading { ProgressView("Loading applications…") }
             if let error = store.errorMessage {
