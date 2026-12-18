@@ -510,10 +510,38 @@ service cloud.firestore {
         validPlacementOffer(before.get('offer', null)) &&
         after.diff(before).affectedKeys().hasOnly(['status','updatedAt']) && after.updatedAt == request.time;
     }
+    function offerSender(id) {
+      return get(/databases/$(database)/documents/applicationEvents/$(id + '_offered')).data.actorID;
+    }
+    function offerResponseNotificationMatches(note, recipient, recordID, eventID, status) {
+      return note.keys().hasOnly(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+        note.id == eventID && note.recipientID == recipient && note.recordID == recordID &&
+        note.destination == 'application' && note.createdAt == request.time && note.readAt == null &&
+        note.title == (status == 'accepted' ? 'Offer accepted' : 'Offer declined') &&
+        note.message == (status == 'accepted'
+          ? 'A student accepted your placement offer.' : 'A student declined your placement offer.');
+    }
     function offerResponseRecorded(id, status) {
-      let event = getAfter(/databases/$(database)/documents/applicationEvents/$(id + '_' + status)).data;
+      let eventID = id + '_' + status;
+      let event = getAfter(/databases/$(database)/documents/applicationEvents/$(eventID)).data;
+      let sender = offerSender(id);
+      let notePath = /databases/$(database)/documents/users/$(sender)/notifications/$(eventID);
       return event.applicationID == id && event.actorID == request.auth.uid &&
-        event.status == status && event.createdAt == request.time;
+        event.status == status && event.createdAt == request.time &&
+        !exists(notePath) &&
+        offerResponseNotificationMatches(getAfter(notePath).data, sender, id, eventID, status);
+    }
+    function validOfferResponseNotification(recipient, eventID) {
+      let note = request.resource.data;
+      let recordID = note.recordID;
+      let appPath = /databases/$(database)/documents/applications/$(recordID);
+      let before = get(appPath).data;
+      let after = getAfter(appPath).data;
+      // The application write verifies the deadline, actor, audit event and seat changes.
+      return before.status == 'offered' && after.status in ['accepted','declined'] &&
+        after.updatedAt == request.time && before.studentID == request.auth.uid &&
+        eventID == recordID + '_' + after.status && recipient == offerSender(recordID) &&
+        offerResponseNotificationMatches(note, recipient, recordID, eventID, after.status);
     }
     function offerSeatRecorded(application) {
       let seat = getAfter(/databases/$(database)/documents/offerSeatCounts/$(application.opportunityID)).data;
@@ -591,7 +619,7 @@ service cloud.firestore {
           request.resource.data.createdAt == request.time && get(/databases/$(database)/documents/opportunities/$(id)).data.status == 'published';
       }
       match /notifications/{id} {
-        allow create: if validPublisherNotification(uid, id);
+        allow create: if validPublisherNotification(uid, id) || validOfferResponseNotification(uid, id);
         allow read: if owner(uid);
         allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) && request.resource.data.readAt == request.time;
       }

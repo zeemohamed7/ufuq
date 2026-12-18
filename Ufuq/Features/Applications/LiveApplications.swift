@@ -264,6 +264,8 @@ final class LiveApplications {
         let response: ApplicationStatus = accept ? .accepted : .declined
         let event = db.collection("applicationEvents").document(application.id + "_" + response.rawValue)
         let seats = db.collection("offerSeatCounts").document(application.opportunityID)
+        let accounts = db.collection("users")
+        let sentEvent = db.collection("applicationEvents").document(application.id + "_offered")
         _ = try await db.runTransaction { @Sendable transaction, errorPointer in
             do {
                 let current = try transaction.getDocument(reference).data(as: Application.self)
@@ -275,6 +277,13 @@ final class LiveApplications {
                 guard current.status == .offered, current.offer?.isValid(at: Date()) == true else {
                     throw Self.submissionError("This offer is no longer open for a response.")
                 }
+                let sent = try transaction.getDocument(sentEvent).data(as: ApplicationEvent.self)
+                guard sent.id == sentEvent.documentID, sent.applicationID == current.id,
+                      sent.status == .offered, !sent.actorID.isEmpty, sent.actorID != uid else {
+                    throw Self.submissionError("The offer sender could not be verified.")
+                }
+                let notification = accounts.document(sent.actorID)
+                    .collection("notifications").document(event.documentID)
                 transaction.updateData(["status": response.rawValue, "updatedAt": FieldValue.serverTimestamp()],
                                        forDocument: reference)
                 transaction.setData([
@@ -282,6 +291,13 @@ final class LiveApplications {
                     "status": response.rawValue, "createdAt": FieldValue.serverTimestamp(),
                     "studentVisibleMessage": accept ? "You accepted the placement offer." : "You declined the placement offer."
                 ], forDocument: event)
+                transaction.setData([
+                    "id": event.documentID, "recipientID": sent.actorID,
+                    "title": accept ? "Offer accepted" : "Offer declined",
+                    "message": accept ? "A student accepted your placement offer." : "A student declined your placement offer.",
+                    "destination": NotificationDestination.application.rawValue, "recordID": current.id,
+                    "createdAt": FieldValue.serverTimestamp(), "readAt": NSNull()
+                ], forDocument: notification)
                 // New offers already hold a seat. Older offers reserve one at acceptance.
                 let hasReservation = current.offerSeatReserved == true
                 if (accept && !hasReservation) || (!accept && hasReservation) {

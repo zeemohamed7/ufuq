@@ -28,12 +28,19 @@ function cv(uid) {return {
  downloadURL:'https://res.cloudinary.com/hkzrvbvf/raw/upload/v1/cvs/'+uid+'/cv.pdf'
 };}
 async function application(id,status='submitted',patch={}) {
- await seed({['applications/'+id]:{
+ const records={['applications/'+id]:{
   id,studentID:'student',opportunityID:'listing',status,
   snapshot:{displayName:'Test applicant',programme:'Computing',skills:['technology'],cv:cv('student')},
   motivation:'Application statement',relevantExperience:'Project experience',
   submittedAt:stamp,consentedAt:stamp,eligibilityConfirmed:true,createdAt:stamp,updatedAt:stamp,...patch
- }});
+ }};
+ if(status==='offered' && patch.offer) {
+  records['applicationEvents/'+id+'_offered']={
+   id:id+'_offered',applicationID:id,actorID:'publisher',status:'offered',
+   studentVisibleMessage:eventMessage('offered'),createdAt:stamp
+  };
+ }
+ await seed(records);
 }
 function decisionPayload(id,status,uid='publisher',recipient='student') {
  const eventID=id+'_'+status;
@@ -206,12 +213,18 @@ test('shortlisting requires the atomic audit and notification and cannot move ba
  await no(decide(id,'accepted'));
 });
 
-function respond(id,status,{uid='student',seat=false,event=true,count=1,opportunityID='listing'}={}) {
+function respond(id,status,{uid='student',seat=false,event=true,count=1,opportunityID='listing',note=true,recipient='publisher',notePatch={}}={}) {
  const client=db(uid),batch=writeBatch(client),eventID=id+'_'+status;
  batch.update(doc(client,'applications/'+id),{status,updatedAt:serverTimestamp()});
  if(event) batch.set(doc(client,'applicationEvents/'+eventID),{
   id:eventID,applicationID:id,actorID:uid,status,createdAt:serverTimestamp(),
   studentVisibleMessage:status==='accepted'?'You accepted the placement offer.':'You declined the placement offer.'
+ });
+ if(note) batch.set(doc(client,'users/'+recipient+'/notifications/'+eventID),{
+  id:eventID,recipientID:recipient,recordID:id,destination:'application',readAt:null,createdAt:serverTimestamp(),
+  title:status==='accepted'?'Offer accepted':'Offer declined',
+  message:status==='accepted'?'A student accepted your placement offer.':'A student declined your placement offer.',
+  ...notePatch
  });
  if(seat) batch.set(doc(client,'offerSeatCounts/'+opportunityID),{applicationID:id,count:increment(count),updatedAt:serverTimestamp()},{merge:true});
  return batch.commit();
@@ -299,4 +312,26 @@ test('accepted students can get their closed posting without opening it to other
  assert.equal((await ok(read('student','opportunities/closed'))).data().title,title);
  await no(read('otherStudent','opportunities/closed'));
  await no(getDocs(query(collection(db('student'),'opportunities'),where('status','==','closed'))));
+});
+
+test('responses notify only the original sender with the correct unread notification',async()=>{
+ for(const status of ['accepted','declined']) {
+  const id='partner-notification-'+status;
+  await application(id);
+  await ok(decide(id,'offered'));
+  const responseOptions={seat:status==='declined',count:-1};
+  await no(respond(id,status,{...responseOptions,note:false}));
+  await no(respond(id,status,{...responseOptions,recipient:'otherPublisher'}));
+  await no(respond(id,status,{...responseOptions,notePatch:{message:'Forged response'}}));
+  await ok(respond(id,status,responseOptions));
+  const path='users/publisher/notifications/'+id+'_'+status;
+  const note=(await ok(read('publisher',path))).data();
+  assert.equal(note.title,'Offer '+status);
+  assert.equal(note.recordID,id);
+  assert.equal(note.readAt,null);
+  await no(read('student',path));
+  await no(read('otherPublisher',path));
+  await no(respond(id,status,responseOptions));
+  await ok(updateDoc(doc(db('publisher'),path),{readAt:serverTimestamp()}));
+ }
 });
