@@ -3,6 +3,7 @@ import UfuqModels
 
 struct MyApplicationsView: View {
     @Bindable var store: LiveApplications
+    @State private var selectedApplicationID: String?
     @State private var section: ApplicationSection = .active
     @State private var showingWithdrawalSuccess = false
 
@@ -44,15 +45,17 @@ struct MyApplicationsView: View {
                         Text(opportunity.organizationName).font(.subheadline).foregroundStyle(.secondary)
                     }
                     ApplicationDates(application: application, compact: true)
-                    NavigationLink {
-                        if application.status == .draft, let opportunity {
+                    if application.status == .draft, let opportunity {
+                        NavigationLink {
                             LiveApplicationForm(store: store, opportunity: opportunity)
-                        } else {
-                            ApplicationStatusView(store: store, applicationID: application.id)
-                        }
-                    } label: {
-                        Text(application.status.nextActionTitle)
-                    }.buttonStyle(WorkspaceActionStyle(primary: application.status == .draft))
+                        } label: {
+                            Text(application.status.nextActionTitle)
+                        }.buttonStyle(WorkspaceActionStyle(primary: true))
+                    } else {
+                        Button(application.status.nextActionTitle) {
+                            selectedApplicationID = application.id
+                        }.buttonStyle(WorkspaceActionStyle())
+                    }
                     if application.status.canWithdraw {
                         WithdrawApplicationButton(store: store, application: application) {
                             showingWithdrawalSuccess = true
@@ -65,6 +68,10 @@ struct MyApplicationsView: View {
             } label: {
                 Label("Explore opportunities", systemImage: "safari")
             }.buttonStyle(WorkspaceActionStyle())
+        }
+        // Keep the destination alive when acceptance moves the row to History.
+        .navigationDestination(item: $selectedApplicationID) { id in
+            ApplicationStatusView(store: store, applicationID: id)
         }
         .refreshable { await store.load() }
         .alert("Application withdrawn", isPresented: $showingWithdrawalSuccess) {

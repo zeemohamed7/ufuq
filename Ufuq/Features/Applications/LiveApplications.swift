@@ -254,7 +254,7 @@ final class LiveApplications {
         }
     }
 
-    func respond(to application: Application, accept: Bool) async throws {
+    func respond(to application: Application, accept: Bool) async throws -> Project? {
         guard application.studentID == account.id, Auth.auth().currentUser?.uid == account.id else {
             throw failure("Sign in as the applicant to respond.")
         }
@@ -264,6 +264,7 @@ final class LiveApplications {
         let response: ApplicationStatus = accept ? .accepted : .declined
         let event = db.collection("applicationEvents").document(application.id + "_" + response.rawValue)
         let seats = db.collection("offerSeatCounts").document(application.opportunityID)
+        let placement = accept ? try await PlacementProvisioning.prepare(for: application) : nil
         _ = try await db.runTransaction { @Sendable transaction, errorPointer in
             do {
                 let current = try transaction.getDocument(reference).data(as: Application.self)
@@ -275,6 +276,7 @@ final class LiveApplications {
                 guard current.status == .offered, current.offer?.isValid(at: Date()) == true else {
                     throw Self.submissionError("This offer is no longer open for a response.")
                 }
+                try placement?.write(to: transaction, db: reference.firestore, student: uid)
                 transaction.updateData(["status": response.rawValue, "updatedAt": FieldValue.serverTimestamp()],
                                        forDocument: reference)
                 transaction.setData([
@@ -300,6 +302,11 @@ final class LiveApplications {
             let saved = try await reference.getDocument(source: .server).data(as: Application.self)
             applications.removeAll { $0.id == saved.id }
             applications.insert(saved, at: 0)
+            if let placement {
+                return try await db.collection("projects").document(placement.project.id)
+                    .getDocument(source: .server).data(as: Project.self)
+            }
+            return nil
         } catch {
             throw failure("Your response was saved. Refresh the application to see the updated status.")
         }

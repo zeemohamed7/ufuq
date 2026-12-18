@@ -1,0 +1,73 @@
+import FirebaseFirestore
+import Foundation
+import UfuqModels
+
+/// Prepare immutable data before the retryable offer transaction. Rules recheck
+/// enrollment, listing ownership and the template at commit time.
+struct PlacementProvisioning: Sendable {
+    let project: Project
+    let template: JourneyTemplate
+
+    @MainActor
+    static func prepare(for application: Application) async throws -> Self {
+        let db = Firestore.firestore()
+        let uid = application.studentID
+        let profile = try await db.collection("studentProfiles").document(uid).getDocument(source: .server)
+        guard let cohort = profile.get("cohortID") as? String, !cohort.isEmpty, !cohort.contains("/") else {
+            throw problem("Ask your coordinator to check your cohort before accepting.")
+        }
+        let enrollment = try await db.collection("studentEnrollments").document(uid + "_" + cohort)
+            .getDocument(source: .server)
+        guard enrollment.get("status") as? String == "active" else {
+            throw problem("You need an active cohort enrolment to accept this offer.")
+        }
+        let versions = try await db.collection("journeyTemplates")
+            .whereField("cohortID", isEqualTo: cohort)
+            .whereField("publishedAt", isGreaterThan: Timestamp(seconds: 0, nanoseconds: 0))
+            .order(by: "publishedAt", descending: true).limit(to: 1)
+            .getDocuments(source: .server)
+        guard let version = versions.documents.first else {
+            throw problem("Ask your coordinator to publish a CLP structure for your cohort before accepting.")
+        }
+        let template = try FirebaseProjectService.decodeStructure(JourneyTemplate.self, data: version.data())
+        let listing = try await db.collection("opportunities").document(application.opportunityID)
+            .getDocument(source: .server)
+        guard let title = listing.get("title") as? String, let publisher = listing.get("publisherID") as? String else {
+            throw problem("The placement details are unavailable. Please refresh and try again.")
+        }
+        let project = Project(id: application.id, opportunityID: application.opportunityID, title: title,
+                              studentIDs: [uid], supervisorIDs: [], industryPartnerIDs: [publisher],
+                              coordinatorIDs: [], cohortID: cohort, journeyTemplateID: version.documentID,
+                              status: .active, createdAt: Date(), completedAt: nil)
+        guard template.isPublishedVersion(for: project) else {
+            throw problem("Ask your coordinator to check the published CLP structure.")
+        }
+        return Self(project: project, template: template)
+    }
+
+    nonisolated func write(to transaction: Transaction, db: Firestore, student: String) throws {
+        let id = project.id
+        let timestamp = FieldValue.serverTimestamp()
+        var fields = try Firestore.Encoder().encode(project)
+        fields["createdAt"] = timestamp
+        transaction.setData(fields, forDocument: db.collection("projects").document(id))
+        transaction.setData([
+            "id": id, "applicationID": id, "projectID": id, "studentID": student, "joinedAt": timestamp
+        ], forDocument: db.collection("projectMemberships").document(id))
+        for (index, stage) in template.stages.enumerated() {
+            let key = id + "_stage_" + String(index)
+            let milestone = Milestone(id: key, projectID: id, studentID: student, stage: stage.stage,
+                                      instructions: stage.instructions, requiredEvidence: stage.requiredEvidence,
+                                      dueAt: stage.dueDate, moodleURL: nil, reviewerID: "",
+                                      status: index == 0 ? .inProgress : .upcoming,
+                                      exemptionReason: nil, approvedAt: nil)
+            var record = try Firestore.Encoder().encode(milestone)
+            record["stageIndex"] = index
+            transaction.setData(record, forDocument: db.collection("milestones").document(key))
+        }
+    }
+
+    private static func problem(_ message: String) -> NSError {
+        NSError(domain: "Placements", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+}

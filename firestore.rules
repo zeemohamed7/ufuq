@@ -905,13 +905,13 @@ service cloud.firestore {
     }
     match /opportunities/{id} {
       allow read: if active() && (resource.data.status == 'published' || resource.data.publisherID == request.auth.uid);
-      // Accepted students can still read the original closed posting from their offer.
-      function acceptedApplicant() {
+      // Offer holders need the original listing to verify placement details, even after it closes.
+      function offerHolder() {
         let application = get(/databases/$(database)/documents/applications/$(request.auth.uid + '_' + id)).data;
         return application.studentID == request.auth.uid && application.opportunityID == id &&
-          application.status == 'accepted';
+          application.status in ['offered','accepted'];
       }
-      allow get: if resource.data.status == 'closed' && role('student') && acceptedApplicant();
+      allow get: if resource.data.status == 'closed' && role('student') && offerHolder();
       // Spark-compatible lifecycle: the rules validate every status write.
       allow create: if (role('supervisor') || role('industryPartner')) && request.resource.data.id == id &&
         request.resource.data.publisherID == request.auth.uid && request.resource.data.status == 'draft' && validOpportunity(request.resource.data) &&
@@ -1016,7 +1016,8 @@ service cloud.firestore {
           ? validOfferExpiry(before, after) && offerSeatRecorded(before)
           : validOfferResponse(before, after) && offerResponseRecorded(id, after.status) &&
             (after.status == 'accepted'
-              ? (before.get('offerSeatReserved', false) == true || offerSeatRecorded(before))
+              ? (before.get('offerSeatReserved', false) == true || offerSeatRecorded(before)) &&
+                getAfter(/databases/$(database)/documents/projectMemberships/$(id)).data.joinedAt == request.time
               : (before.get('offerSeatReserved', false) == false || offerSeatRecorded(before))));
       }
       function updateApplication(before, after) {
@@ -1140,7 +1141,48 @@ service cloud.firestore {
       let operation = getAfter(/databases/$(database)/documents/projectSupervisorAssignmentOperations/$(projectID)/actions/$(operationID)).data;
       return validSupervisorAssignmentOperation(projectID, operationID, operation);
     }
+    // One application owns one placement. Cross-check all three creates against
+    // the same acceptance commit. Existing projects remain coordinator-managed.
+    function newPlacement(id, p) {
+      let app = getAfter(/databases/$(database)/documents/applications/$(id)).data;
+      let listing = get(/databases/$(database)/documents/opportunities/$(app.opportunityID)).data;
+      let template = get(/databases/$(database)/documents/journeyTemplates/$(p.journeyTemplateID)).data;
+      let uid = request.auth.uid;
+      return role('student') && app.status == 'accepted' && app.studentID == uid &&
+        app.updatedAt == request.time && app.id == id &&
+        getAfter(/databases/$(database)/documents/projectMemberships/$(id)).data.joinedAt == request.time &&
+        p.keys().hasOnly(['id','opportunityID','title','studentIDs','supervisorIDs','industryPartnerIDs',
+          'coordinatorIDs','cohortID','journeyTemplateID','status','createdAt']) &&
+        p.id == id && p.opportunityID == app.opportunityID && p.title == listing.title &&
+        p.studentIDs == [uid] && p.industryPartnerIDs == [listing.publisherID] &&
+        p.supervisorIDs == [] && p.coordinatorIDs == [] && p.status == 'active' &&
+        p.createdAt == request.time && activeStudentCohort(p.cohortID) &&
+        get(/databases/$(database)/documents/studentProfiles/$(uid)).data.cohortID == p.cohortID &&
+        template.id == p.journeyTemplateID && template.cohortID == p.cohortID &&
+        template.publishedAt is timestamp && template.stages.size() > 0 &&
+        !exists(/databases/$(database)/documents/journeyTemplates/$(p.cohortID + '_v' + string(template.version + 1))) &&
+        getAfter(/databases/$(database)/documents/milestones/$(id + '_stage_0')).data.projectID == id;
+    }
+    function initialMilestone(id, m) {
+      let p = getAfter(/databases/$(database)/documents/projects/$(m.projectID)).data;
+      let t = get(/databases/$(database)/documents/journeyTemplates/$(p.journeyTemplateID)).data;
+      let i = m.stageIndex;
+      let stage = t.stages[i];
+      let due = stage.get('dueDate',null);
+      return role('student') && p.createdAt == request.time && p.studentIDs == [request.auth.uid] &&
+        m.keys().hasOnly(['id','projectID','studentID','stage','stageIndex','instructions',
+          'requiredEvidence','dueAt','reviewerID','status']) &&
+        i is int && i >= 0 && id == m.projectID + '_stage_' + string(i) &&
+        // Stage zero is required by the project. Each stage requires its successor.
+        (i + 1 == t.stages.size() ||
+          existsAfter(/databases/$(database)/documents/milestones/$(m.projectID + '_stage_' + string(i + 1)))) &&
+        m.id == id && m.studentID == request.auth.uid && m.stage == stage.stage &&
+        m.instructions == stage.instructions && m.requiredEvidence == stage.requiredEvidence &&
+        m.reviewerID == '' && m.status == (i == 0 ? 'inProgress' : 'upcoming') &&
+        (due is number ? m.dueAt.toMillis() == int((due + 978307200) * 1000) : m.get('dueAt',null) == due);
+    }
     match /projects/{id} {
+      allow create: if newPlacement(id, request.resource.data);
       allow read: if projectReader(resource.data);
       allow update: if validProjectSupervisorAssignment(id);
       match /studentDisplay/{studentID} {
@@ -1156,6 +1198,9 @@ service cloud.firestore {
       allow create: if validSupervisorAssignmentOperation(projectID, operationID, request.resource.data);
     }
     match /projectMemberships/{id} {
+      allow create: if role('student') && request.resource.data == {
+          'id':id, 'applicationID':id, 'projectID':id, 'studentID':request.auth.uid, 'joinedAt':request.time
+        } && getAfter(/databases/$(database)/documents/projects/$(id)).data.createdAt == request.time;
       allow read: if active() && studentRecord(resource.data);
       allow get: if role('student') &&
         get(/databases/$(database)/documents/applications/$(id)).data.studentID == request.auth.uid &&
@@ -1163,7 +1208,10 @@ service cloud.firestore {
         (!exists(/databases/$(database)/documents/projectMemberships/$(id)) ||
           (resource.data.studentID == request.auth.uid && resource.data.applicationID == id));
     }
-    match /milestones/{id} { allow read: if active() && studentRecord(resource.data); }
+    match /milestones/{id} {
+      allow read: if active() && studentRecord(resource.data);
+      allow create: if initialMilestone(id, request.resource.data);
+    }
     match /progressSubmissions/{id} { allow read: if active() && studentRecord(resource.data); }
     match /submissionReviews/{id} {
       allow read: if active() && studentRecord(get(/databases/$(database)/documents/progressSubmissions/$(resource.data.submissionID)).data);
@@ -1172,8 +1220,10 @@ service cloud.firestore {
       allow get: if resource.data.publishedAt is timestamp &&
         (cohort(resource.data.cohortID) || activeStudentCohort(resource.data.cohortID) ||
          activeSupervisorCohort(resource.data.cohortID));
-      // Only coordinators can list their own cohort's versions. Drafts live in a separate collection.
-      allow list: if cohort(resource.data.cohortID);
+      // Student offer setup queries one published version within an active enrolment.
+      allow list: if cohort(resource.data.cohortID) ||
+        (request.query.limit == 1 && activeStudentCohort(resource.data.cohortID) &&
+         resource.data.publishedAt > timestamp.date(1970,1,1));
       allow create: if role('coordinator') && cohort(request.resource.data.cohortID) &&
         request.resource.data.id == id && request.resource.data.version is int &&
         request.resource.data.stages is list && request.resource.data.stages.size() > 0 &&
@@ -1189,7 +1239,7 @@ service cloud.firestore {
         request.resource.data.updatedBy == request.auth.uid;
       allow list, delete: if false;
     }
-    // Project provisioning, milestone reviews, approvals, awards and other notifications need trusted backend actions.
+    // Milestone reviews, approvals, awards and other notifications need trusted backend actions.
     // Unmodelled collections (chat, blockers, meetings, etc.) stay closed.
     match /{document=**} { allow read, write: if false; }
   }
