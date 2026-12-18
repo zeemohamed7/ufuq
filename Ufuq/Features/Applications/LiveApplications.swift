@@ -254,6 +254,55 @@ final class LiveApplications {
         }
     }
 
+    func respond(to application: Application, accept: Bool) async throws {
+        guard application.studentID == account.id, Auth.auth().currentUser?.uid == account.id else {
+            throw failure("Sign in as the applicant to respond.")
+        }
+        let uid = account.id
+        let db = Firestore.firestore()
+        let reference = db.collection("applications").document(application.id)
+        let response: ApplicationStatus = accept ? .accepted : .declined
+        let event = db.collection("applicationEvents").document(application.id + "_" + response.rawValue)
+        let seats = db.collection("offerSeatCounts").document(application.opportunityID)
+        _ = try await db.runTransaction { @Sendable transaction, errorPointer in
+            do {
+                let current = try transaction.getDocument(reference).data(as: Application.self)
+                guard current.id == reference.documentID, current.studentID == uid,
+                      current.opportunityID == application.opportunityID else {
+                    throw Self.submissionError("This application could not be verified.")
+                }
+                if current.status == response { return nil }
+                guard current.status == .offered, current.offer?.isValid(at: Date()) == true else {
+                    throw Self.submissionError("This offer is no longer open for a response.")
+                }
+                transaction.updateData(["status": response.rawValue, "updatedAt": FieldValue.serverTimestamp()],
+                                       forDocument: reference)
+                transaction.setData([
+                    "id": event.documentID, "applicationID": current.id, "actorID": uid,
+                    "status": response.rawValue, "createdAt": FieldValue.serverTimestamp(),
+                    "studentVisibleMessage": accept ? "You accepted the placement offer." : "You declined the placement offer."
+                ], forDocument: event)
+                if accept {
+                    transaction.setData([
+                        "applicationID": current.id, "count": FieldValue.increment(Int64(1)),
+                        "updatedAt": FieldValue.serverTimestamp()
+                    ], forDocument: seats)
+                }
+                return nil
+            } catch {
+                errorPointer?.pointee = error as NSError
+                return nil
+            }
+        }
+        do {
+            let saved = try await reference.getDocument(source: .server).data(as: Application.self)
+            applications.removeAll { $0.id == saved.id }
+            applications.insert(saved, at: 0)
+        } catch {
+            throw failure("Your response was saved. Refresh the application to see the updated status.")
+        }
+    }
+
     nonisolated private static func submissionError(_ message: String) -> NSError {
         NSError(domain: "Applications", code: 5, userInfo: [NSLocalizedDescriptionKey: message])
     }

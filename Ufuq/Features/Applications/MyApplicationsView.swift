@@ -94,14 +94,20 @@ struct MyApplicationsView: View {
 struct ApplicationStatusView: View {
     @Bindable var store: LiveApplications
     let applicationID: String
+    var showsOffer = true
     @State private var cvPreview: CVPreviewSource?
     @State private var showingWithdrawalSuccess = false
 
+    private var application: Application? { store.applications.first { $0.id == applicationID } }
+    private var presentedOffer: PlacementOffer? { showsOffer ? application?.offer : nil }
+
     var body: some View {
-        WorkspacePage(title: "Application Status") {
-            if let application = store.applications.first(where: { $0.id == applicationID }) {
+        WorkspacePage(title: presentedOffer == nil ? "Application Status" : "Placement Offer") {
+            if let application, let offer = presentedOffer {
+                StudentPlacementOfferView(store: store, application: application, offer: offer)
+            } else if let application {
                 let opportunity = store.opportunities.first { $0.id == application.opportunityID }
-                UfuqCard {
+                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                     Text(application.status.applicationTitle).font(.caption.weight(.semibold))
                         .foregroundStyle(UfuqTheme.action)
                     Text(opportunity?.title ?? "Opportunity unavailable").font(.headline)
@@ -112,8 +118,9 @@ struct ApplicationStatusView: View {
                     }
                     ApplicationDates(application: application, compact: false)
                 }
-                UfuqCard {
-                    Text("Your Application").font(.headline)
+                Divider()
+                VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                    Text("Your Application").font(.headline).accessibilityAddTraits(.isHeader)
                     Text(application.motivation.isEmpty ? "No motivation saved." : application.motivation)
                     if !application.relevantExperience.isEmpty {
                         Text("Relevant Experience").font(.subheadline.weight(.semibold))

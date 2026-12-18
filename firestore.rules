@@ -487,15 +487,41 @@ service cloud.firestore {
         after.isActive is bool && reservation.cohortID == id &&
         after.updatedBy == request.auth.uid && after.updatedAt == request.time;
     }
+    function validPlacementOffer(offer) {
+      return offer is map && offer.keys().hasOnly(['terms','responseDeadline']) &&
+        offer.terms is string && offer.terms.trim().size() > 0 && offer.terms.size() <= 5000 &&
+        offer.responseDeadline is timestamp && request.time < offer.responseDeadline;
+    }
+    function offerResponseMessage(status) {
+      return status == 'accepted' ? 'You accepted the placement offer.' : 'You declined the placement offer.';
+    }
+    function validOfferResponse(before, after) {
+      return role('student') && before.studentID == request.auth.uid &&
+        before.status == 'offered' && after.status in ['accepted','declined'] &&
+        validPlacementOffer(before.get('offer', null)) &&
+        after.diff(before).affectedKeys().hasOnly(['status','updatedAt']) && after.updatedAt == request.time;
+    }
+    function offerResponseRecorded(id, status) {
+      let event = getAfter(/databases/$(database)/documents/applicationEvents/$(id + '_' + status)).data;
+      return event.applicationID == id && event.actorID == request.auth.uid &&
+        event.status == status && event.createdAt == request.time;
+    }
+    function offerSeatRecorded(application) {
+      let seat = getAfter(/databases/$(database)/documents/offerSeatCounts/$(application.opportunityID)).data;
+      return seat.applicationID == application.id && seat.updatedAt == request.time;
+    }
     function validPublisherChange(before, after) {
       let listing = get(/databases/$(database)/documents/opportunities/$(before.opportunityID)).data;
       return publisher(before.opportunityID) && before.studentID != request.auth.uid &&
         listing.status in ['published','closed'] &&
         publisherTransition(before.status, after.status) &&
-        after.diff(before).affectedKeys().hasOnly(['status','updatedAt']) &&
         after.updatedAt == request.time &&
-        (after.status != 'offered' || (before.snapshot is map && before.snapshot.cv is map &&
-          cv(before.snapshot.cv, before.studentID)));
+        (after.status == 'offered'
+          ? (after.diff(before).affectedKeys().hasOnly(['status','updatedAt','offer']) &&
+             before.get('offer', null) == null && listing.capacity is int && listing.capacity > 0 &&
+             validPlacementOffer(after.get('offer', null)) &&
+             before.snapshot is map && before.snapshot.cv is map && cv(before.snapshot.cv, before.studentID))
+          : after.diff(before).affectedKeys().hasOnly(['status','updatedAt']));
     }
     function publisherChangeRecorded(id, after) {
       let eventID = id + '_' + after.status;
@@ -837,6 +863,22 @@ service cloud.firestore {
         event.actorID == request.auth.uid && event.status == 'submitted' &&
         event.studentVisibleMessage == 'You submitted this application.' && event.createdAt == request.time;
     }
+    // Only an atomic acceptance can reserve one seat. This document contains no student names.
+    match /offerSeatCounts/{opportunityID} {
+      function validReservation(previousCount) {
+        let seat = request.resource.data;
+        let before = get(/databases/$(database)/documents/applications/$(seat.applicationID)).data;
+        let after = getAfter(/databases/$(database)/documents/applications/$(seat.applicationID)).data;
+        let listing = get(/databases/$(database)/documents/opportunities/$(opportunityID)).data;
+        return role('student') && seat.keys().hasOnly(['applicationID','count','updatedAt']) &&
+          seat.count is int && seat.count == previousCount + 1 && seat.updatedAt == request.time &&
+          before.id == seat.applicationID && before.opportunityID == opportunityID &&
+          listing.capacity is int && seat.count <= listing.capacity &&
+          validOfferResponse(before, after) && after.status == 'accepted';
+      }
+      allow create: if validReservation(0);
+      allow update: if validReservation(resource.data.count);
+    }
     match /applications/{id} {
       allow get: if active() && (!exists(/databases/$(database)/documents/applications/$(id)) || applicationReader(resource.data));
       allow list: if active() && applicationReader(resource.data);
@@ -857,13 +899,17 @@ service cloud.firestore {
       allow update: if resource.data.id == id &&
         validPublisherChange(resource.data, request.resource.data) &&
         publisherChangeRecorded(id, request.resource.data);
+      allow update: if resource.data.id == id &&
+        validOfferResponse(resource.data, request.resource.data) &&
+        offerResponseRecorded(id, request.resource.data.status) &&
+        (request.resource.data.status == 'declined' || offerSeatRecorded(resource.data));
       function withdrawalRecorded() {
         let event = getAfter(/databases/$(database)/documents/applicationEvents/$(id + '_withdrawn')).data;
         return event.applicationID == id && event.actorID == request.auth.uid &&
           event.status == 'withdrawn' && event.createdAt == request.time;
       }
       allow update: if owner(resource.data.studentID) && role('student') &&
-        resource.data.status in ['submitted','reviewing','shortlisted','offered'] &&
+        resource.data.status in ['submitted','reviewing','shortlisted'] &&
         request.resource.data.status == 'withdrawn' &&
         request.resource.data.updatedAt == request.time &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']) &&
@@ -882,6 +928,17 @@ service cloud.firestore {
           event.studentVisibleMessage == publisherEventMessage(after.status) && event.createdAt == request.time;
       }
       allow create: if publisherDecisionEvent();
+      function studentOfferResponse() {
+        let event = request.resource.data;
+        let before = get(/databases/$(database)/documents/applications/$(event.applicationID)).data;
+        let after = getAfter(/databases/$(database)/documents/applications/$(event.applicationID)).data;
+        return event.keys().hasOnly(['id','applicationID','actorID','status','studentVisibleMessage','createdAt']) &&
+          before.id == event.applicationID && id == event.applicationID + '_' + after.status &&
+          event.id == id && event.actorID == request.auth.uid && event.status == after.status &&
+          event.studentVisibleMessage == offerResponseMessage(after.status) && event.createdAt == request.time &&
+          validOfferResponse(before, after);
+      }
+      allow create: if studentOfferResponse();
       // Submission and withdrawal events must accompany their matching state transition.
       function submissionEvent() {
         let applicationID = request.resource.data.applicationID;
@@ -905,7 +962,7 @@ service cloud.firestore {
         request.resource.data.studentVisibleMessage == 'You withdrew this application.' &&
         request.resource.data.createdAt == request.time &&
         get(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.studentID == request.auth.uid &&
-        get(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.status in ['submitted','reviewing','shortlisted','offered'] &&
+        get(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.status in ['submitted','reviewing','shortlisted'] &&
         getAfter(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.status == 'withdrawn' &&
         getAfter(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.updatedAt == request.time;
       allow read: if active() && applicationReader(get(/databases/$(database)/documents/applications/$(resource.data.applicationID)).data);
@@ -984,14 +1041,21 @@ service cloud.firestore {
     match /projectSupervisorAssignmentOperations/{projectID}/actions/{operationID} {
       allow create: if validSupervisorAssignmentOperation(projectID, operationID, request.resource.data);
     }
-    match /projectMemberships/{id} { allow read: if active() && studentRecord(resource.data); }
+    match /projectMemberships/{id} {
+      allow read: if active() && studentRecord(resource.data);
+      allow get: if role('student') &&
+        get(/databases/$(database)/documents/applications/$(id)).data.studentID == request.auth.uid &&
+        get(/databases/$(database)/documents/applications/$(id)).data.status == 'accepted' &&
+        (!exists(/databases/$(database)/documents/projectMemberships/$(id)) ||
+          (resource.data.studentID == request.auth.uid && resource.data.applicationID == id));
+    }
     match /milestones/{id} { allow read: if active() && studentRecord(resource.data); }
     match /progressSubmissions/{id} { allow read: if active() && studentRecord(resource.data); }
     match /submissionReviews/{id} {
       allow read: if active() && studentRecord(get(/databases/$(database)/documents/progressSubmissions/$(resource.data.submissionID)).data);
     }
     match /journeyTemplates/{id} { allow read: if active() && resource.data.publishedAt is timestamp; }
-    // Acceptance/capacity, milestone reviews, approvals, awards and other notifications need trusted backend actions.
+    // Project provisioning, milestone reviews, approvals, awards and other notifications need trusted backend actions.
     // Unmodelled collections (chat, blockers, meetings, etc.) stay closed.
     match /{document=**} { allow read, write: if false; }
   }

@@ -55,7 +55,7 @@ final class PublisherApplicationsViewModel {
         }
     }
 
-    func update(_ original: Application, action: PublisherApplicationAction) async throws {
+    func update(_ original: Application, action: PublisherApplicationAction, offer: PlacementOffer? = nil) async throws {
         guard Auth.auth().currentUser?.uid == account.id else {
             throw Self.failure("Sign in again to review applications.")
         }
@@ -67,6 +67,9 @@ final class PublisherApplicationsViewModel {
         }
         guard action.canApply(to: original.status) else {
             throw Self.failure("This action is no longer available. Refresh the application.")
+        }
+        if action == .offer, offer?.isValid(at: Date()) != true {
+            throw Self.failure("Enter offer terms and a future response deadline.")
         }
         decidingIDs.insert(original.id)
         defer { decidingIDs.remove(original.id) }
@@ -102,11 +105,17 @@ final class PublisherApplicationsViewModel {
                 guard action.canApply(to: current.status), current.updatedAt == original.updatedAt else {
                     throw Self.failure("This application changed on another device. Refresh before making a decision.")
                 }
-                if action == .offer, current.snapshot?.cv == nil {
-                    throw Self.failure("An offer requires a submitted applicant snapshot and CV.")
+                if action == .offer {
+                    guard current.snapshot?.cv != nil else {
+                        throw Self.failure("An offer requires a submitted applicant snapshot and CV.")
+                    }
+                    guard let capacity = listing.capacity, capacity > 0 else {
+                        throw Self.failure("Set the placement capacity before sending an offer.")
+                    }
                 }
-                transaction.updateData(["status": action.status.rawValue, "updatedAt": FieldValue.serverTimestamp()],
-                                       forDocument: reference)
+                var changes: [String: Any] = ["status": action.status.rawValue, "updatedAt": FieldValue.serverTimestamp()]
+                if action == .offer, let offer { changes["offer"] = try Firestore.Encoder().encode(offer) }
+                transaction.updateData(changes, forDocument: reference)
                 transaction.setData([
                     "id": eventID, "applicationID": current.id, "actorID": uid,
                     "status": action.status.rawValue, "studentVisibleMessage": action.eventMessage,

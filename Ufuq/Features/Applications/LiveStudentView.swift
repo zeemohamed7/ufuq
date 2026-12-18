@@ -81,6 +81,7 @@ struct LiveApplicationForm: View {
     private var cvFileName: String? {
         return store.profile?.cv?.fileName
     }
+    private var hasOffer: Bool { store.application(for: opportunity.id)?.offer != nil }
     private var editable: Bool { original == nil || original?.status == .draft }
     private var wordCount: Int { motivation.split(whereSeparator: { $0.isWhitespace }).count }
     private var canReview: Bool {
@@ -95,7 +96,7 @@ struct LiveApplicationForm: View {
         ScrollViewReader { scroll in
             // WorkspacePage supplies the prototype background, content inset and readable width.
             // Explicit groups avoid Form's automatic row separators and vertical padding.
-            WorkspacePage(title: editable ? (reviewing ? "Review Application" : "Apply") : "Application") {
+            WorkspacePage(title: editable ? (reviewing ? "Review Application" : "Apply") : (hasOffer ? "Placement Offer" : "Application")) {
                 if editable {
                     opportunitySummary.id("application-top")
                     applicantSummary
@@ -118,7 +119,12 @@ struct LiveApplicationForm: View {
                     }
                     actions
                 } else if let application = original {
-                    submittedDetails(application)
+                    let current = store.application(for: opportunity.id) ?? application
+                    if let offer = current.offer {
+                        StudentPlacementOfferView(store: store, application: current, offer: offer)
+                    } else {
+                        submittedDetails(current)
+                    }
                 }
                 if saving { ProgressView("Saving draft…").accessibilityLabel("Saving application draft") }
                 if submitting { ProgressView("Submitting application…") }

@@ -5,6 +5,7 @@ struct PublisherApplicationDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Bindable var store: PublisherApplicationsViewModel
     let applicationID: String
+    @State private var composingOffer = false
     @State private var pendingAction: PublisherApplicationAction?
     @State private var feedback: String?
     @State private var feedbackTitle = "Application"
@@ -73,16 +74,24 @@ struct PublisherApplicationDetailView: View {
                         .id(applicationID + ":" + store.account.id)
                     decisionActions(application)
                 }
-                if application.status == .offered {
-                    Text("The student has an offer. Project assignment follows their acceptance.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
+                if let offer = application.offer { PlacementOfferTermsView(offer: offer) }
             } else {
                 ContentUnavailableView("Application Unavailable", systemImage: "doc.text",
                     description: Text("Return to Applicants and refresh your records."))
             }
         }
         .refreshable { await store.load() }
+        .sheet(isPresented: $composingOffer) {
+            if let application {
+                PlacementOfferComposer { offer in
+                    try await store.update(application, action: .offer, offer: offer)
+                } onSent: {
+                    feedbackTitle = "Offer sent"
+                    feedback = "The student was notified."
+                }
+                .id(application.id)
+            }
+        }
         .alert(pendingAction?.title ?? "Update application", isPresented: Binding(
             get: { pendingAction != nil }, set: { if !$0 { pendingAction = nil } }
         )) {
@@ -93,9 +102,7 @@ struct PublisherApplicationDetailView: View {
             }
             Button("Cancel", role: .cancel) { }
         } message: {
-            Text(pendingAction == .offer
-                ? "The student will receive an offer and a notification. They must still accept the offer."
-                : "The student will see that their application was not selected and receive a notification.")
+            Text("The student will see that their application was not selected and receive a notification.")
         }
         .alert(feedbackTitle, isPresented: Binding(
             get: { feedback != nil }, set: { if !$0 { feedback = nil } }
@@ -117,7 +124,7 @@ struct PublisherApplicationDetailView: View {
                 : AnyLayout(HStackLayout(spacing: UfuqTheme.contentSpacing))
             layout {
                 if PublisherApplicationAction.offer.canApply(to: application.status) {
-                    Button(actionLabel(.offer)) { pendingAction = .offer }
+                    Button(actionLabel(.offer)) { composingOffer = true }
                         .buttonStyle(WorkspaceActionStyle(primary: true))
                         .disabled(application.snapshot?.cv == nil || store.loading || store.decidingIDs.contains(applicationID))
                 }

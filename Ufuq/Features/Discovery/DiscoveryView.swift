@@ -634,6 +634,7 @@ private struct LiveOpportunityDetail: View {
     private var keyDeliverables: [String] { ["Deliverables will be confirmed with your supervisor."] }
     private var applyButtonLabel: String {
         guard let application = store.application(for: opportunity.id) else { return "Apply for placement" }
+        if application.offer != nil { return "View offer" }
         return application.status == .draft ? "Apply for placement" : "Review application"
     }
 

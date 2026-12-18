@@ -88,11 +88,28 @@ public struct ApplicantSnapshot: Codable, Sendable {
     }
 }
 
+public struct PlacementOffer: Codable, Sendable {
+    public static let maximumTermsLength = 5_000
+    public var terms: String
+    public var responseDeadline: Date
+
+    public init(terms: String, responseDeadline: Date) {
+        self.terms = terms.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.responseDeadline = responseDeadline
+    }
+
+    public func isValid(at date: Date) -> Bool {
+        let length = terms.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count
+        return length > 0 && length <= Self.maximumTermsLength && responseDeadline > date
+    }
+}
+
 public struct Application: Codable, Identifiable, Sendable {
     public var id: String
     public var opportunityID: String
     public var studentID: String
     public var snapshot: ApplicantSnapshot?
+    public var offer: PlacementOffer?
     public var motivation: String
     public var relevantExperience: String
     public var consentedAt: Date?
@@ -113,12 +130,14 @@ public struct Application: Codable, Identifiable, Sendable {
         submittedAt: Date?,
         createdAt: Date,
         updatedAt: Date,
-        eligibilityConfirmed: Bool? = nil
+        eligibilityConfirmed: Bool? = nil,
+        offer: PlacementOffer? = nil
     ) {
         self.id = id
         self.opportunityID = opportunityID
         self.studentID = studentID
         self.snapshot = snapshot
+        self.offer = offer
         self.motivation = motivation
         self.relevantExperience = relevantExperience
         self.consentedAt = consentedAt

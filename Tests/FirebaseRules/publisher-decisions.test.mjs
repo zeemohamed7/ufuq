@@ -2,10 +2,11 @@ import {readFile} from 'node:fs/promises';
 import {before,after,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeTestEnvironment,assertSucceeds as ok,assertFails as no} from '@firebase/rules-unit-testing';
-import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,writeBatch,query,where,serverTimestamp,Timestamp} from 'firebase/firestore';
+import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,writeBatch,query,where,serverTimestamp,Timestamp,increment} from 'firebase/firestore';
 
 let env;
 const stamp=Timestamp.fromMillis(1700000000000);
+const offer={terms:'Onsite placement, Monday to Thursday',responseDeadline:Timestamp.fromMillis(Date.now()+86400000)};
 const db=uid=>env.authenticatedContext(uid).firestore();
 const read=(uid,path)=>getDoc(doc(db(uid),path));
 const seed=records=>env.withSecurityRulesDisabled(async ctx=>{
@@ -46,7 +47,7 @@ function decisionPayload(id,status,uid='publisher',recipient='student') {
 async function decide(id,status,{uid='publisher',recipient='student',patch={},eventPatch={},notePatch={},event=true,note=true}={}) {
  const client=db(uid),batch=writeBatch(client);
  const fields=decisionPayload(id,status,uid,recipient);
- batch.update(doc(client,'applications/'+id),{status,updatedAt:serverTimestamp(),...patch});
+ batch.update(doc(client,'applications/'+id),{status,updatedAt:serverTimestamp(),...(status==='offered'?{offer}:{}),...patch});
  if(event) batch.set(doc(client,'applicationEvents/'+fields.eventID),{...fields.event,...eventPatch});
  if(note) batch.set(doc(client,'users/'+recipient+'/notifications/'+fields.eventID),{...fields.note,...notePatch});
  return batch.commit();
@@ -65,7 +66,7 @@ before(async()=>{
   'users/coordinator':{id:'coordinator',status:'active',roles:['coordinator']},
   'users/suspended':{id:'suspended',status:'suspended',roles:['industryPartner']},
   'users/self':{id:'self',status:'active',roles:['student','industryPartner']},
-  'opportunities/listing':{id:'listing',publisherID:'publisher',title,status:'published'},
+  'opportunities/listing':{id:'listing',publisherID:'publisher',title,status:'published',capacity:1},
   'opportunities/closed':{id:'closed',publisherID:'publisher',title,status:'closed'},
   'opportunities/draft':{id:'draft',publisherID:'publisher',title,status:'draft'},
   'opportunities/self':{id:'self',publisherID:'self',title,status:'published'},
@@ -199,4 +200,47 @@ test('shortlisting requires the atomic audit and notification and cannot move ba
  await no(decide(id,'reviewing'));
  await no(decide(id,'shortlisted'));
  await no(decide(id,'accepted'));
+});
+
+function respond(id,status,{uid='student',seat=status==='accepted',event=true,count=1}={}) {
+ const client=db(uid),batch=writeBatch(client),eventID=id+'_'+status;
+ batch.update(doc(client,'applications/'+id),{status,updatedAt:serverTimestamp()});
+ if(event) batch.set(doc(client,'applicationEvents/'+eventID),{
+  id:eventID,applicationID:id,actorID:uid,status,createdAt:serverTimestamp(),
+  studentVisibleMessage:status==='accepted'?'You accepted the placement offer.':'You declined the placement offer.'
+ });
+ if(seat) batch.set(doc(client,'offerSeatCounts/listing'),{applicationID:id,count:increment(count),updatedAt:serverTimestamp()});
+ return batch.commit();
+}
+
+test('offers require terms and a future deadline; only the student can respond to an open offer',async()=>{
+ await application('terms-required');
+ await no(decide('terms-required','offered',{patch:{offer:{terms:'  ',responseDeadline:offer.responseDeadline}}}));
+ await no(decide('terms-required','offered',{patch:{offer:{...offer,responseDeadline:stamp}}}));
+ await ok(decide('terms-required','offered'));
+ await application('capacity-required','submitted',{opportunityID:'closed'});
+ await no(decide('capacity-required','offered'));
+ await no(respond('terms-required','declined',{uid:'otherStudent'}));
+ await no(respond('terms-required','declined',{event:false}));
+ await no(respond('terms-required','declined',{seat:true}));
+ await ok(respond('terms-required','declined'));
+ await no(respond('terms-required','accepted'));
+ await application('expired-offer','offered',{offer:{...offer,responseDeadline:stamp}});
+ await no(respond('expired-offer','accepted'));
+ await no(respond('expired-offer','declined'));
+});
+
+test('acceptance requires exactly one atomic reservation and enforces capacity',async()=>{
+ await application('first-seat','offered',{offer});
+ await application('second-seat','offered',{offer});
+ await no(respond('first-seat','accepted',{seat:false}));
+ await no(respond('first-seat','accepted',{event:false}));
+ await no(respond('first-seat','accepted',{count:2}));
+ await ok(respond('first-seat','accepted'));
+ await no(respond('first-seat','accepted'));
+ await no(respond('second-seat','accepted'));
+ await ok(respond('second-seat','declined'));
+ assert.equal((await ok(read('student','applications/first-seat'))).data().status,'accepted');
+ assert.equal((await ok(read('student','projectMemberships/first-seat'))).exists(),false);
+ await no(read('otherStudent','projectMemberships/first-seat'));
 });
