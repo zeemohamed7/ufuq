@@ -12,84 +12,72 @@ import SwiftUI
 struct SupervisorMoodleSubmissionView: View {
     let item: SupervisorMoodleItem
     let isDemo: Bool
+    private let previewFeedbackOverride: SupervisorReviewFeedbackState?
 
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var selectedSubmissionID: String?
+    @State private var feedbackState: SupervisorReviewFeedbackState = .noSubmission
+    @State private var feedbackRequestID = UUID()
+    @State private var feedbackReloadToken = 0
     @State private var showingUnavailableNotice = false
+
+    init(
+        item: SupervisorMoodleItem,
+        isDemo: Bool,
+        previewFeedbackOverride: SupervisorReviewFeedbackState? = nil
+    ) {
+        self.item = item
+        self.isDemo = isDemo
+        self.previewFeedbackOverride = previewFeedbackOverride
+        self._selectedSubmissionID = State(initialValue: item.revisions.first?.id ?? item.submission?.id)
+    }
+
+    private var statusColor: Color {
+        SupervisionToneStyle.color(for: item.statusTone, colorScheme: colorScheme)
+    }
+
+    private var activeSubmission: ProgressSubmissionSummary? {
+        if let selectedSubmissionID,
+           let matched = item.revisions.first(where: { $0.id == selectedSubmissionID }) {
+            return matched
+        }
+        return item.revisions.first ?? item.submission
+    }
+
+    private var feedbackTaskKey: String {
+        "\(item.projectID)#\(item.milestoneID ?? "none")#\(activeSubmission?.id ?? "none")-\(isDemo)-\(feedbackReloadToken)"
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                UfuqCard {
-                    Text(item.studentLabel)
-                        .font(.title3.bold())
+                headerCard
 
-                    Text("\(item.projectTitle) · \(item.stageName)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                moodleActionSection
 
-                    Text(isDemo ? "Submitted on Moodle" : item.statusHeadline)
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.top, 2)
-
-                    if !isDemo {
-                        Text("\(item.milestoneTitle) · \(item.detailsText)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                if let submission = item.submission {
-                    SupervisorSubmissionCard(submission: submission)
-                }
-
-                if let moodleURL = item.moodleURL {
-                    Link(destination: moodleURL) {
-                        HStack(spacing: 6) {
-                            Text("Open Moodle")
-                            Image(systemName: "arrow.up.right")
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                if let submission = activeSubmission {
+                    progressUpdateSection(submission)
+                    submittedEvidenceSection(submission)
                 } else {
-                    Button {
-                        showingUnavailableNotice = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text("Open Moodle")
-                            Image(systemName: "arrow.up.right")
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-
-                    if showingUnavailableNotice {
-                        UfuqCard {
-                            Label("Moodle Link Unavailable", systemImage: "info.circle")
-                                .font(.headline)
-
-                            Text(
-                                isDemo
-                                    ? "No external Moodle submission URL is configured for this preview record."
-                                    : "No external Moodle URL is configured on this milestone record yet."
-                            )
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        }
-                    }
+                    emptySubmissionCard
                 }
+
+                if item.revisions.count > 1 {
+                    previousRevisionsSection
+                }
+
+                supervisorFeedbackSection
 
                 if !isDemo {
-                    UfuqCard {
-                        Label("Review Decision Unavailable", systemImage: "lock.shield")
-                            .font(.headline)
-
-                        Text("Submitting formal review approvals or change requests requires trusted backend actions and is not enabled on client devices.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text("Submitting review decisions is not available yet.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
                 }
             }
             .padding(UfuqTheme.spacing)
+            .padding(.bottom, UfuqTheme.spacing * 2)
             .foregroundStyle(UfuqTheme.ink)
         }
         .background {
@@ -98,6 +86,307 @@ struct SupervisorMoodleSubmissionView: View {
         }
         .navigationTitle("Moodle Submission")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: feedbackTaskKey) {
+            await loadFeedbackForActiveSubmission()
+        }
+    }
+
+    // MARK: - Header & Moodle Action
+
+    private var headerCard: some View {
+        UfuqCard {
+            Text(item.studentLabel)
+                .font(.title3.bold())
+
+            Text("\(item.projectTitle) · \(item.stageName)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            SupervisionStatusBadge(text: item.statusLabel, color: statusColor)
+
+            if let dueAt = item.dueAt {
+                Text("\(item.milestoneTitle) · Due \(dueAt.formatted(.dateTime.day().month(.abbreviated)))")
+                    .font(.subheadline.weight(.semibold))
+            } else {
+                Text(item.milestoneTitle)
+                    .font(.subheadline.weight(.semibold))
+            }
+
+            Text(isDemo ? "Submitted on Moodle" : item.statusHeadline)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var moodleActionSection: some View {
+        if let moodleURL = item.moodleURL {
+            Link(destination: moodleURL) {
+                HStack(spacing: 6) {
+                    Text("Open Moodle")
+                    Image(systemName: "arrow.up.right")
+                        .accessibilityHidden(true)
+                }
+            }
+            .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+        } else {
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                Button {
+                    showingUnavailableNotice.toggle()
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("Open Moodle")
+                        Image(systemName: "arrow.up.right")
+                            .accessibilityHidden(true)
+                    }
+                }
+                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+
+                if showingUnavailableNotice {
+                    Text(
+                        isDemo
+                            ? "No external Moodle submission URL is configured for this preview record."
+                            : "No Moodle link is configured on this milestone yet."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+                }
+            }
+        }
+    }
+
+    // MARK: - Structured Progress Update
+
+    private func progressUpdateSection(_ submission: ProgressSubmissionSummary) -> some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            Text("Progress update")
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+
+            UfuqCard {
+                HStack(alignment: .firstTextBaseline, spacing: UfuqTheme.compactSpacing) {
+                    Text("Revision v\(submission.version)")
+                        .font(.headline)
+
+                    Spacer(minLength: 0)
+
+                    Text("Submitted \(submission.submittedAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                if !submission.completedWork.isEmpty {
+                    labeledSubmissionBlock(title: "Completed work", body: submission.completedWork)
+                }
+
+                if !submission.individualContribution.isEmpty {
+                    labeledSubmissionBlock(title: "Individual contribution", body: submission.individualContribution)
+                }
+
+                if !submission.nextAction.isEmpty {
+                    labeledSubmissionBlock(title: "Next tasks", body: submission.nextAction)
+                }
+
+                if submission.skillCluster != nil || !(submission.skillReflection ?? "").isEmpty {
+                    Divider()
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Skill reflection")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+
+                        if let cluster = submission.skillCluster {
+                            Text(cluster.displayName)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(UfuqTheme.action)
+                        }
+
+                        if let reflection = submission.skillReflection, !reflection.isEmpty {
+                            Text(reflection)
+                                .font(.subheadline)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func labeledSubmissionBlock(title: String, body: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            Text(body)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var emptySubmissionCard: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            Text("Progress update")
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+
+            UfuqCard {
+                Text("No submitted revision yet")
+                    .font(.subheadline.weight(.semibold))
+
+                Text("No submitted progress update has been recorded in Firestore for this milestone yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: - Submitted Evidence
+
+    private func submittedEvidenceSection(_ submission: ProgressSubmissionSummary) -> some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            Text("Evidence")
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+
+            UfuqCard {
+                if submission.evidenceFiles.isEmpty && submission.imageCount == 0 {
+                    Text("No evidence files or images attached to revision v\(submission.version).")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    if !submission.evidenceFiles.isEmpty {
+                        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                            ForEach(Array(submission.evidenceFiles.enumerated()), id: \.element.id) { index, file in
+                                if index > 0 {
+                                    Divider()
+                                }
+                                SupervisorEvidenceFileRow(file: file, fallbackDate: submission.submittedAt)
+                            }
+                        }
+                    }
+
+                    if submission.imageCount > 0 {
+                        if !submission.evidenceFiles.isEmpty {
+                            Divider()
+                        }
+                        Label(
+                            submission.imageCount == 1
+                                ? "1 attached image"
+                                : "\(submission.imageCount) attached images",
+                            systemImage: "photo.on.rectangle"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Previous Revisions
+
+    private var previousRevisionsSection: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            Text("Submitted revisions")
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+
+            UfuqCard {
+                ForEach(Array(item.revisions.enumerated()), id: \.element.id) { index, revision in
+                    if index > 0 {
+                        Divider()
+                    }
+                    let isSelected = revision.id == activeSubmission?.id
+                    Button {
+                        guard !isSelected else { return }
+                        selectedSubmissionID = revision.id
+                    } label: {
+                        HStack(spacing: UfuqTheme.contentSpacing) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(index == 0 ? "Revision v\(revision.version) · Latest" : "Revision v\(revision.version)")
+                                    .font(.subheadline.weight(isSelected ? .bold : .medium))
+                                    .foregroundStyle(isSelected ? UfuqTheme.action : UfuqTheme.ink)
+
+                                Text("Submitted \(revision.submittedAt.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            Spacer(minLength: 0)
+
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .font(.body)
+                                .foregroundStyle(isSelected ? UfuqTheme.action : .secondary)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(isSelected ? "Selected" : "Not selected")
+                }
+            }
+        }
+    }
+
+    // MARK: - Supervisor Feedback
+
+    private var supervisorFeedbackSection: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            Text("Supervisor feedback")
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+
+            UfuqCard {
+                SupervisorFeedbackHistoryContent(
+                    feedbackState: feedbackState,
+                    onRetry: {
+                        feedbackReloadToken += 1
+                    }
+                )
+            }
+        }
+    }
+
+    // MARK: - Feedback Loading
+
+    @MainActor
+    private func loadFeedbackForActiveSubmission() async {
+        let request = UUID()
+        feedbackRequestID = request
+
+        #if DEBUG
+        if let previewFeedbackOverride {
+            feedbackState = previewFeedbackOverride
+            return
+        }
+        if isDemo {
+            guard let submissionID = activeSubmission?.id, !submissionID.isEmpty else {
+                feedbackState = .noSubmission
+                return
+            }
+            feedbackState = .loaded(item.previewFeedbackBySubmissionID[submissionID] ?? [])
+            return
+        }
+        #endif
+
+        guard let submissionID = activeSubmission?.id, !submissionID.isEmpty else {
+            feedbackState = .noSubmission
+            return
+        }
+
+        // Clear any prior revision's feedback immediately while loading the newly selected revision.
+        feedbackState = .loading
+
+        let result = await SupervisorDashboardService().fetchSubmissionReviews(
+            submissionID: submissionID,
+            projectID: item.projectID,
+            milestoneID: item.milestoneID
+        )
+        guard !Task.isCancelled, feedbackRequestID == request else { return }
+        feedbackState = result
     }
 }
 
@@ -368,21 +657,32 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
 }
 
 #if DEBUG
-#Preview("Moodle Submission — Light") {
+#Preview("Moodle Submission (Populated & Revisions) — Dark") {
     NavigationStack {
         SupervisorMoodleSubmissionView(
-            item: SupervisorMoodleItem(queueItem: SupervisionSnapshot.previewSample.queueItems[2]),
+            item: SupervisorMoodleItem(student: SupervisionSnapshot.previewSample.assignedStudents[2]),
             isDemo: true
         )
     }
-    .preferredColorScheme(.light)
+    .preferredColorScheme(.dark)
 }
 
-#Preview("Moodle Submission — Dark") {
+#Preview("Moodle Submission (Empty Submission) — Dark") {
     NavigationStack {
         SupervisorMoodleSubmissionView(
-            item: SupervisorMoodleItem(queueItem: SupervisionSnapshot.previewSample.queueItems[2]),
+            item: SupervisorMoodleItem(queueItem: SupervisionSnapshot.previewSample.queueItems[0]),
             isDemo: true
+        )
+    }
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Moodle Submission (Feedback Error) — Dark") {
+    NavigationStack {
+        SupervisorMoodleSubmissionView(
+            item: SupervisorMoodleItem(student: SupervisionSnapshot.previewSample.assignedStudents[2]),
+            isDemo: false,
+            previewFeedbackOverride: .failed("Unable to reach Firestore.")
         )
     }
     .preferredColorScheme(.dark)

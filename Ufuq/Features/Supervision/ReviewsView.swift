@@ -206,16 +206,15 @@ struct ReviewsView: View {
     private func cardActions(for item: SupervisorQueueItem) -> some View {
         switch item.kind {
         case .needsReview:
-            NavigationLink {
-                SupervisorMoodleSubmissionView(
-                    item: SupervisorMoodleItem(queueItem: item),
-                    isDemo: isDemo
-                )
-            } label: {
-                compactMoodleButtonLabel(title: "Go to Moodle")
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                    needsReviewActionButtons(for: item)
+                }
+            } else {
+                HStack(spacing: UfuqTheme.contentSpacing) {
+                    needsReviewActionButtons(for: item)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Go to Moodle submission for \(item.studentLabel)")
 
         case .revision:
             if dynamicTypeSize.isAccessibilitySize {
@@ -242,17 +241,46 @@ struct ReviewsView: View {
     }
 
     @ViewBuilder
-    private func revisionActionButtons(for item: SupervisorQueueItem) -> some View {
+    private func needsReviewActionButtons(for item: SupervisorQueueItem) -> some View {
+        let submissionActionTitle = (isDemo || item.moodleURL != nil) ? "Go to Moodle" : "Review submission"
         NavigationLink {
             SupervisorMoodleSubmissionView(
                 item: SupervisorMoodleItem(queueItem: item),
                 isDemo: isDemo
             )
         } label: {
-            Text("Go to Moodle")
+            compactMoodleButtonLabel(title: submissionActionTitle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(submissionActionTitle) for \(item.studentLabel)")
+
+        if !isDemo {
+            NavigationLink {
+                SupervisorStudentProgressView(
+                    student: item.asAssignedStudentRecord,
+                    isDemo: isDemo
+                )
+            } label: {
+                compactMoodleButtonLabel(title: "Progress")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("View student progress for \(item.studentLabel)")
+        }
+    }
+
+    @ViewBuilder
+    private func revisionActionButtons(for item: SupervisorQueueItem) -> some View {
+        let submissionActionTitle = (isDemo || item.moodleURL != nil) ? "Go to Moodle" : "Review submission"
+        NavigationLink {
+            SupervisorMoodleSubmissionView(
+                item: SupervisorMoodleItem(queueItem: item),
+                isDemo: isDemo
+            )
+        } label: {
+            Text(submissionActionTitle)
         }
         .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: false))
-        .accessibilityLabel("Go to Moodle submission for \(item.studentLabel)")
+        .accessibilityLabel("\(submissionActionTitle) for \(item.studentLabel)")
 
         NavigationLink {
             SupervisorStudentProgressView(
@@ -361,7 +389,7 @@ struct ReviewsView: View {
     }
 
     private var liveCheckInsUnavailableText: some View {
-        Text("Live check-in schedules require meeting records, which are not connected yet.")
+        Text("Meeting information is not available yet.")
             .font(.subheadline)
             .foregroundStyle(.secondary)
     }

@@ -105,14 +105,7 @@ struct SupervisorProgressEvidenceCard: View {
         if !submission.evidenceFiles.isEmpty {
             VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                 ForEach(submission.evidenceFiles) { file in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(file.displayTitle)
-                            .font(.subheadline.weight(.medium))
-
-                        Text(evidenceMetadataLine(for: file, fallbackDate: submission.submittedAt))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    SupervisorEvidenceFileRow(file: file, fallbackDate: submission.submittedAt)
                 }
             }
         }
@@ -261,11 +254,140 @@ struct SupervisorProgressEvidenceCard: View {
             }
         }
     }
+}
 
-    private func evidenceMetadataLine(for file: EvidenceFileSummary, fallbackDate: Date) -> String {
+// MARK: - Shared Evidence File Row & Feedback History
+
+struct SupervisorEvidenceFileRow: View {
+    let file: EvidenceFileSummary
+    let fallbackDate: Date
+
+    private var metadataLine: String {
         let date = file.uploadedAt ?? fallbackDate
         let dateText = date.formatted(.dateTime.day().month(.abbreviated))
         return "\(file.shortFileTypeLabel) · \(file.formattedByteCount) · Submitted \(dateText)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(file.displayTitle)
+                .font(.subheadline.weight(.medium))
+
+            Text(metadataLine)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct SupervisorFeedbackHistoryContent: View {
+    let feedbackState: SupervisorReviewFeedbackState
+    let onRetry: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        switch feedbackState {
+        case .noSubmission:
+            Text("No submitted revision is selected for feedback review.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+        case .loading:
+            HStack(spacing: UfuqTheme.compactSpacing) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Loading supervisor feedback…")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+        case .loaded(let reviews):
+            if reviews.isEmpty {
+                Text("No supervisor feedback has been recorded for this revision yet.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                    ForEach(Array(reviews.enumerated()), id: \.element.id) { index, review in
+                        if index > 0 {
+                            Divider()
+                        }
+                        reviewEntry(review)
+                    }
+                }
+            }
+
+        case .permissionDenied:
+            Text("Supervisor feedback could not be loaded (permission unavailable).")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+        case .failed(let message):
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                Text("Unable to load supervisor feedback.")
+                    .font(.subheadline.weight(.semibold))
+
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Button("Retry", action: onRetry)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.action)
+                    .frame(minHeight: 44, alignment: .leading)
+            }
+        }
+    }
+
+    private func reviewEntry(_ review: SubmissionReviewSummary) -> some View {
+        let tone: SupervisionTone = review.decision == .approved ? .approved : .revision
+        let badgeColor = SupervisionToneStyle.color(for: tone, colorScheme: colorScheme)
+
+        return VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            HStack(alignment: .center, spacing: UfuqTheme.compactSpacing) {
+                SupervisionStatusBadge(text: review.decisionLabel, color: badgeColor)
+
+                Spacer(minLength: 0)
+
+                Text(review.createdAt.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if !review.feedback.isEmpty {
+                Text(review.feedback)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !review.requestedChanges.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Requested changes")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                    ForEach(Array(review.requestedChanges.enumerated()), id: \.offset) { _, change in
+                        Text("• \(change)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            if !review.verifiedSkills.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Verified skills")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                    Text(review.verifiedSkills.map(\.displayName).joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(UfuqTheme.action)
+                }
+            }
+        }
     }
 }
 
