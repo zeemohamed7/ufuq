@@ -224,6 +224,8 @@ private struct SavedOpportunityCard: View {
                 .foregroundStyle(UfuqTheme.ink)
                 .lineLimit(2)
 
+            OpportunityPhotoBanner(opportunity: opportunity, height: 150, cornerRadius: 14)
+
             VStack(alignment: .leading, spacing: 3) {
                 Text(opportunity.organizationName)
                 Text(detailLine)
