@@ -4,9 +4,10 @@ import UfuqModels
 /// The student's assigned-project journey. All state comes from the existing server-only service.
 struct JourneyMilestonesView: View {
     let project: Project
+    var inheritsWorkspaceToolbar = false
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.workspaceHomeAction) private var goHome
-    @State private var milestones: [Milestone] = []
+    @State private var timeline = JourneyTimeline(milestones: [])
     @State private var loading = true
     @State private var error: String?
     @State private var selectedMilestone: Milestone?
@@ -25,13 +26,15 @@ struct JourneyMilestonesView: View {
                                            description: Text(error))
                     Button("Try again") { Task { await load() } }
                         .buttonStyle(UfuqPrimaryButtonStyle())
-                } else if milestones.isEmpty {
+                    ProjectDetailsSection(project: project)
+                } else if timeline.nodes.isEmpty {
+                    ProjectDetailsSection(project: project)
                     ContentUnavailableView("No Milestones Assigned Yet", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
                                            description: Text("Your milestones will appear here once they are assigned to this project."))
                 } else {
-                    JourneyMilestonesContent(projectTitle: project.title,
+                    JourneyMilestonesContent(project: project,
                                              studentName: authentication.account?.displayName ?? "",
-                                             milestones: milestones) { selectedMilestone = $0 }
+                                             timeline: timeline) { selectedMilestone = $0 }
                 }
             }
             .padding(.horizontal, 24)
@@ -42,33 +45,37 @@ struct JourneyMilestonesView: View {
         }
         .background { JourneyAtmosphere() }
         .foregroundStyle(UfuqTheme.ink)
-        .preferredColorScheme(.dark)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .tabBar)
-        .toolbar { WorkspaceToolbar(onHome: goHome) }
-        .task(id: "\(project.id)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await load() }
+        .toolbar {
+            if !inheritsWorkspaceToolbar { WorkspaceToolbar(onHome: goHome) }
+        }
+        .task(id: "\(project.id)/\(project.journeyTemplateID)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await load() }
         .refreshable { await load() }
         .sheet(item: $selectedMilestone) { milestone in
-            // Reuse the existing read-only milestone/evidence screen; no submission flow is invented.
-            WorkspaceMilestonesPreview(project: project, milestones: [milestone])
-                .preferredColorScheme(.dark)
+            if milestone.stage == .launch {
+                LaunchMilestoneView(milestone: milestone, projectTitle: project.title,
+                                    timeline: timeline, onSubmitted: { await load() })
+            } else {
+                WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline)
+            }
         }
     }
 
     @MainActor private func load() async {
         loading = true
         error = nil
-        milestones = []
+        timeline = JourneyTimeline(milestones: [])
         defer { loading = false }
         guard let account = authentication.account, authentication.role == .student else {
             error = "Sign in as a student to view your journey."
             return
         }
         do {
-            let records = try await FirebaseProjectService().milestones(projectID: project.id, uid: account.id, role: .student)
+            let records = try await FirebaseProjectService().journey(project: project, uid: account.id, role: .student)
             guard !Task.isCancelled, authentication.account?.id == account.id, authentication.role == .student else { return }
-            milestones = records
+            timeline = records
         } catch {
             guard !Task.isCancelled, authentication.account?.id == account.id else { return }
             self.error = error.localizedDescription
@@ -76,22 +83,84 @@ struct JourneyMilestonesView: View {
     }
 }
 
+private struct ProjectDetailsSection: View {
+    let project: Project
+    @Environment(AuthenticatedSession.self) private var authentication
+    @State private var showingBlockerHelp = false
+
+    var body: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                Text("\(project.status.rawValue.capitalized) · Started \(project.createdAt.formatted(date: .abbreviated, time: .omitted))")
+                    .font(.subheadline).foregroundStyle(JourneyAppearance.muted)
+                Divider()
+                Label("Team", systemImage: "person.3")
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                ProjectSupervisorsView(project: project)
+                if let account = authentication.account,
+                   project.studentIDs.contains(account.id), !account.displayName.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(account.displayName).font(.subheadline.weight(.medium))
+                        Text("Student · You").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Text("\(project.studentIDs.count) \(project.studentIDs.count == 1 ? "student" : "students") · \(project.supervisorIDs.count) \(project.supervisorIDs.count == 1 ? "supervisor" : "supervisors")")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Divider()
+                detail("Project brief & files", icon: "doc.text", message: "No files added yet")
+                Divider()
+                detail("Updates & feedback", icon: "bubble.left.and.bubble.right", message: "No updates yet")
+                Divider()
+                detail("Next meeting", icon: "calendar", message: "No meeting scheduled")
+                Button { showingBlockerHelp = true } label: {
+                    Label("Report blocker", systemImage: "flag")
+                }
+                .buttonStyle(WorkspaceActionStyle())
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 12)
+        } label: {
+            Label("Project details", systemImage: "info.circle")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .tint(JourneyAppearance.accent)
+        .padding(.horizontal, 16)
+        .background(UfuqTheme.surface.opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(JourneyAppearance.border) }
+        .alert("Report blocker", isPresented: $showingBlockerHelp) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Contact your supervisor directly. Reports cannot be sent from this screen yet.")
+        }
+    }
+
+    private func detail(_ title: String, icon: String, message: String) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(message).font(.subheadline).foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: icon).foregroundStyle(JourneyAppearance.accent)
+        }
+    }
+}
+
 /// Pure presentation also used for visual verification without bypassing authentication in the app.
 struct JourneyMilestonesContent: View {
-    let projectTitle: String
+    let project: Project
     let studentName: String
-    let milestones: [Milestone]
+    let timeline: JourneyTimeline
     let onSelect: (Milestone) -> Void
-
-    private var timeline: JourneyTimeline { JourneyTimeline(milestones: milestones) }
-    private var reflectionCount: Int {
-        milestones.filter {
-            [.orbit, .firstContact, .checkpoint, .alignment].contains($0.stage) && $0.status != .notApplicable
-        }.count
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
+            if timeline.templateUnavailable {
+                Label("Template unavailable. Showing assigned milestones only.", systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+            }
             summary
             NavigationLink { MeetingsView() } label: {
                 Text("Meet with supervisor")
@@ -103,8 +172,10 @@ struct JourneyMilestonesContent: View {
             .glassEffect(.regular.tint(UfuqTheme.surface.opacity(0.92)).interactive(), in: .rect(cornerRadius: 12))
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(JourneyAppearance.border) }
 
+            ProjectDetailsSection(project: project)
+
             VStack(alignment: .leading, spacing: 14) {
-                Text("Semester Timeline · \(reflectionCount) \(reflectionCount == 1 ? "Reflection" : "Reflections")")
+                Text("Semester Timeline · \(timeline.nodes.count) \(timeline.nodes.count == 1 ? "Stage" : "Stages")")
                     .font(JourneyAppearance.font(19, weight: .semibold, relativeTo: .title3))
                     .accessibilityAddTraits(.isHeader)
                 JourneyStageTimeline(timeline: timeline, onSelect: onSelect)
@@ -114,11 +185,11 @@ struct JourneyMilestonesContent: View {
 
     @ViewBuilder private var summary: some View {
         if let current = timeline.current {
-            Button { onSelect(current) } label: { JourneySummaryCard(projectTitle: projectTitle, studentName: studentName, timeline: timeline) }
+            Button { onSelect(current) } label: { JourneySummaryCard(projectTitle: project.title, studentName: studentName, timeline: timeline) }
                 .buttonStyle(.plain)
                 .accessibilityHint("View the current milestone and its Moodle link")
         } else {
-            JourneySummaryCard(projectTitle: projectTitle, studentName: studentName, timeline: timeline)
+            JourneySummaryCard(projectTitle: project.title, studentName: studentName, timeline: timeline)
         }
     }
 }
@@ -147,7 +218,7 @@ struct JourneySummaryCard: View {
                 .accessibilityLabel("Journey progress")
                 .accessibilityValue(progressText)
             if let current = timeline.current {
-                Text("\(current.stage.summaryTitle) · \(current.status.workspaceTitle)")
+                Text("\(timeline.title(for: current.stage) ?? current.stage.summaryTitle) · \(current.status.workspaceTitle)")
                     .font(JourneyAppearance.font(14, weight: .semibold, relativeTo: .subheadline))
                 let hasMoodle = current.moodleURL?.scheme == "https"
                 let dueText = current.dueAt.map { "Due \($0.formatted(date: .abbreviated, time: .omitted))" }
@@ -157,11 +228,11 @@ struct JourneySummaryCard: View {
                         .font(JourneyAppearance.font(12, relativeTo: .caption))
                         .foregroundStyle(JourneyAppearance.muted)
                 }
-                Text(actionTitle ?? "View \(current.stage.summaryTitle.lowercased()) →")
+                Text(actionTitle ?? "View \((timeline.title(for: current.stage) ?? current.stage.summaryTitle).lowercased()) →")
                     .font(JourneyAppearance.font(12, weight: .medium, relativeTo: .caption))
                     .foregroundStyle(JourneyAppearance.accent)
             } else {
-                Text(timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
+                Text(timeline.hasUnassignedStages ? "Awaiting milestone assignment" : timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
                     .font(JourneyAppearance.font(14, weight: .semibold, relativeTo: .subheadline))
                 if let actionTitle {
                     Text(actionTitle).font(JourneyAppearance.font(12, relativeTo: .caption))
@@ -180,30 +251,49 @@ struct JourneySummaryCard: View {
 /// Shared planetary progress artwork for Journey and the student dashboard.
 struct JourneyPlanetarySummary: View {
     let timeline: JourneyTimeline
-    private let centers: [CGPoint] = [
-        CGPoint(x: 22, y: 76), CGPoint(x: 70, y: 49), CGPoint(x: 118, y: 35),
-        CGPoint(x: 166, y: 30), CGPoint(x: 214, y: 35), CGPoint(x: 262, y: 49), CGPoint(x: 310, y: 76)
-    ]
 
     var body: some View {
         GeometryReader { geometry in
+            let width = geometry.size.width
+            let count = timeline.nodes.count
+            let inset = width * 22 / 332
+            let span = width - 2 * inset
+            let spacing = span / CGFloat(max(1, count - 1))
+            let diameter = min(40, spacing * 0.85)
             ZStack(alignment: .topLeading) {
-                Image("JourneySummaryRoute").resizable().frame(width: geometry.size.width, height: 100)
-                ForEach(Array(JourneyStage.allCases.enumerated()), id: \.element) { index, stage in
-                    let milestone = timeline.milestones.first { $0.stage == stage }
-                    let isCurrent = milestone != nil && milestone?.id == timeline.current?.id
+                if count > 1 {
+                    Image("JourneySummaryRoute").resizable().frame(width: width, height: 100)
+                }
+                ForEach(timeline.nodes) { node in
+                    let t = count == 1 ? 0.5 : CGFloat(node.index) / CGFloat(max(1, count - 1))
+                    let current = node.milestone != nil && node.milestone?.id == timeline.current?.id
+                    let size = current ? diameter * 1.4 : diameter
                     ZStack {
-                        if isCurrent { Image("JourneySummaryHalo").resizable().frame(width: 56, height: 56) }
-                        Image(stage.planetAsset).resizable().scaledToFit()
-                            .frame(width: isCurrent ? 56 : 40, height: isCurrent ? 56 : 40)
-                            .opacity(milestone == nil || milestone?.status == .notApplicable ? 0.3 :
-                                     milestone?.status == .upcoming && !isCurrent ? 0.62 : 1)
+                        if current { Image("JourneySummaryHalo").resizable() }
+                        Image(node.planetAsset).resizable().scaledToFit()
+                            .opacity(node.opacity(current: current))
                     }
-                    .position(x: centers[index].x / 332 * geometry.size.width, y: centers[index].y)
+                    .frame(width: size, height: size)
+                    .position(x: inset + span * t, y: count == 1 ? 50 : 30 + 184 * (t - 0.5) * (t - 0.5))
                 }
             }
+            .frame(width: width, height: 100, alignment: .topLeading)
         }
         .frame(height: 100)
+    }
+}
+
+private extension JourneyTimeline.Node {
+    func opacity(current: Bool) -> Double {
+        guard let milestone, milestone.status != .notApplicable else { return 0.3 }
+        return milestone.status == .upcoming && !current ? 0.64 : 1
+    }
+}
+
+private struct PlanetCenters: PreferenceKey {
+    static var defaultValue: [Int: Anchor<CGPoint>] { [:] }
+    static func reduce(value: inout [Int: Anchor<CGPoint>], nextValue: () -> [Int: Anchor<CGPoint>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
 
@@ -215,67 +305,91 @@ private struct JourneyStageTimeline: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            ForEach(Array(timeline.milestones.enumerated()), id: \.element.id) { index, milestone in
-                let isCurrent = milestone.id == timeline.current?.id
-                Button { onSelect(milestone) } label: {
-                    HStack(spacing: typeSize.isAccessibilitySize ? 8 : 16) {
-                        if index.isMultiple(of: 2) { planet(milestone, current: isCurrent) }
-                        stageCard(milestone, current: isCurrent)
-                        if !index.isMultiple(of: 2) { planet(milestone, current: isCurrent) }
-                    }
-                    .padding(index.isMultiple(of: 2) ? .trailing : .leading, typeSize.isAccessibilitySize ? 0 : 16)
-                    .frame(minHeight: rowHeight + (isCurrent ? 20 : 0))
-                    .contentShape(Rectangle())
+            ForEach(timeline.nodes) { node in
+                let current = node.milestone != nil && node.milestone?.id == timeline.current?.id
+                if let milestone = node.milestone {
+                    Button { onSelect(milestone) } label: { row(node, current: current) }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityHint("View milestone instructions and evidence requirements")
+                } else {
+                    row(node, current: false).accessibilityElement(children: .combine)
                 }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
-                .accessibilityHint("View milestone instructions and evidence requirements")
             }
         }
-        .background {
-            // The supplied route is decorative; real statuses and stage cards remain independent.
-            if timeline.milestones.count == 7 && !typeSize.isAccessibilitySize {
-                Image("JourneyRoute").resizable().accessibilityHidden(true)
+        .backgroundPreferenceValue(PlanetCenters.self) { anchors in
+            GeometryReader { proxy in
+                Path { path in
+                    var previous: CGPoint?
+                    for index in anchors.keys.sorted() {
+                        guard let anchor = anchors[index] else { continue }
+                        let point = proxy[anchor]
+                        if let start = previous {
+                            let mid = (start.y + point.y) / 2
+                            path.addCurve(to: point, control1: CGPoint(x: start.x, y: mid),
+                                          control2: CGPoint(x: point.x, y: mid))
+                        } else { path.move(to: point) }
+                        previous = point
+                    }
+                }
+                .stroke(JourneyAppearance.accent.opacity(0.45),
+                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 6]))
             }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 
-    private func planet(_ milestone: Milestone, current: Bool) -> some View {
-        ZStack {
+    private func row(_ node: JourneyTimeline.Node, current: Bool) -> some View {
+        let leading = node.index.isMultiple(of: 2)
+        return HStack(spacing: typeSize.isAccessibilitySize ? 8 : 16) {
+            if leading { planet(node, current: current) }
+            stageCard(node, current: current)
+            if !leading { planet(node, current: current) }
+        }
+        .padding(leading ? .trailing : .leading, typeSize.isAccessibilitySize ? 0 : 16)
+        .frame(minHeight: rowHeight + (current ? 20 : 0))
+        .contentShape(Rectangle())
+    }
+
+    private func planet(_ node: JourneyTimeline.Node, current: Bool) -> some View {
+        let status = node.milestone?.status
+        return ZStack {
             if current { Image("JourneyHalo").resizable().frame(width: 96, height: 96) }
-            Image(milestone.stage.planetAsset).resizable().scaledToFit()
+            Image(node.planetAsset).resizable().scaledToFit()
                 .frame(width: current ? 116 : 100, height: current ? 116 : 100)
-                .opacity(milestone.status == .notApplicable ? 0.3 : milestone.status == .upcoming && !current ? 0.64 : 1)
-            if milestone.status == .approved || milestone.status == .notApplicable {
-                Image(systemName: milestone.status == .approved ? "checkmark" : "minus")
+                .opacity(node.opacity(current: current))
+            if status == .approved || status == .notApplicable {
+                Image(systemName: status == .approved ? "checkmark" : "minus")
                     .font(.system(size: 11, weight: .semibold))
                     .frame(width: 22, height: 22)
                     .background(UfuqTheme.surface, in: Circle())
-                    .overlay { Circle().strokeBorder(milestone.status == .approved ? UfuqTheme.gold : JourneyAppearance.muted) }
+                    .overlay { Circle().strokeBorder(status == .approved ? UfuqTheme.gold : JourneyAppearance.muted) }
                     .offset(x: 27, y: 26)
             }
         }
         .frame(width: typeSize.isAccessibilitySize ? 64 : 100, height: 116)
         .scaleEffect(typeSize.isAccessibilitySize ? 0.64 : 1)
+        .anchorPreference(key: PlanetCenters.self, value: .center) { [node.index: $0] }
         .accessibilityHidden(true)
     }
 
-    private func stageCard(_ milestone: Milestone, current: Bool) -> some View {
+    private func stageCard(_ node: JourneyTimeline.Node, current: Bool) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("\(milestone.stage.sequence). \(milestone.stage.workspaceTitle)")
+            Text("\(node.index + 1). \(node.title ?? node.stage.workspaceTitle)")
                 .font(JourneyAppearance.font(16, weight: .semibold, relativeTo: .callout))
-            Text(milestone.stage.workspaceName)
+            Text(node.stage.workspaceName)
                 .font(JourneyAppearance.font(12, relativeTo: .caption))
                 .foregroundStyle(JourneyAppearance.muted)
-            Text(milestone.status.workspaceTitle)
+            Text(node.milestone?.status.workspaceTitle ?? "Awaiting assignment")
                 .font(JourneyAppearance.font(12, relativeTo: .caption))
                 .foregroundStyle(JourneyAppearance.muted)
-            if let due = milestone.dueAt {
+            if let due = node.dueDate {
                 Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
                     .font(JourneyAppearance.font(12, relativeTo: .caption))
                     .foregroundStyle(JourneyAppearance.muted)
             }
-            if milestone.status == .notApplicable, let reason = milestone.exemptionReason, !reason.isEmpty {
+            if let milestone = node.milestone, milestone.status == .notApplicable, let reason = milestone.exemptionReason, !reason.isEmpty {
                 Text(reason).font(JourneyAppearance.font(12, relativeTo: .caption)).foregroundStyle(JourneyAppearance.muted)
             }
         }
@@ -306,8 +420,6 @@ struct JourneyAtmosphere: View {
 }
 
 extension JourneyStage {
-    var sequence: Int { (JourneyStage.allCases.firstIndex(of: self) ?? 0) + 1 }
-    var planetAsset: String { "Journey" + rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
     var summaryTitle: String {
         switch self {
         case .orbit: "Reflection 1"

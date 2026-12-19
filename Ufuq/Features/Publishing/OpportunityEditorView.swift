@@ -25,7 +25,7 @@ struct OpportunityEditorView: View {
     }
     private var editable: Bool { editor.editable && !readOnly }
     private var authorized: Bool {
-        (authentication.role == .supervisor || authentication.role == .industryPartner) &&
+        authentication.role == .industryPartner &&
         (editor.record == nil || editor.record?.publisherID == authentication.account?.id)
     }
     private var muted: Color { scheme == .dark ? Color(red: 0.72, green: 0.74, blue: 0.83) : Color(red: 0.30, green: 0.33, blue: 0.41) }

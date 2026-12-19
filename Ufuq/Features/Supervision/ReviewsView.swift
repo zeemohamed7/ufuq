@@ -74,6 +74,7 @@ struct ReviewsView: View {
         }
         .navigationTitle("Reviews")
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(SupervisorNameUpdates(snapshot: $snapshot, enabled: !isDemo && !isLoading))
         .task(id: sessionTaskKey) {
             await load()
         }
@@ -242,17 +243,27 @@ struct ReviewsView: View {
 
     @ViewBuilder
     private func needsReviewActionButtons(for item: SupervisorQueueItem) -> some View {
-        let submissionActionTitle = (isDemo || item.moodleURL != nil) ? "Go to Moodle" : "Review submission"
-        NavigationLink {
-            SupervisorMoodleSubmissionView(
-                item: SupervisorMoodleItem(queueItem: item),
-                isDemo: isDemo
-            )
-        } label: {
-            compactMoodleButtonLabel(title: submissionActionTitle)
+        if !isDemo && item.stageName == JourneyStage.launch.workspaceName {
+            NavigationLink {
+                LaunchProposalReviewView(milestoneID: item.id, onReviewed: { await load() })
+            } label: {
+                compactMoodleButtonLabel(title: "Review proposal")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Review proposal for \(item.studentLabel)")
+        } else {
+            let submissionActionTitle = (isDemo || item.moodleURL != nil) ? "Go to Moodle" : "Review submission"
+            NavigationLink {
+                SupervisorMoodleSubmissionView(
+                    item: SupervisorMoodleItem(queueItem: item),
+                    isDemo: isDemo
+                )
+            } label: {
+                compactMoodleButtonLabel(title: submissionActionTitle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(submissionActionTitle) for \(item.studentLabel)")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(submissionActionTitle) for \(item.studentLabel)")
 
         if !isDemo {
             NavigationLink {

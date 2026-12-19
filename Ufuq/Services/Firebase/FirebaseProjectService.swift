@@ -57,6 +57,43 @@ final class FirebaseProjectService {
         }.sorted { $0.createdAt > $1.createdAt }
     }
 
+    // Older app builds used JSONEncoder's seconds since 1 January 2001.
+    static func decodeStructure<T: Decodable>(_ type: T.Type, data: [String: Any]) throws -> T {
+        var fields = data
+        if let seconds = fields["semesterStartDate"] as? Double {
+            fields["semesterStartDate"] = Timestamp(date: Date(timeIntervalSinceReferenceDate: seconds))
+        }
+        if var stages = fields["stages"] as? [[String: Any]] {
+            for i in stages.indices {
+                if let seconds = stages[i]["dueDate"] as? Double {
+                    stages[i]["dueDate"] = Timestamp(date: Date(timeIntervalSinceReferenceDate: seconds))
+                }
+            }
+            fields["stages"] = stages
+        }
+        return try Firestore.Decoder().decode(type, from: fields)
+    }
+
+    func journey(project: Project, uid: String, role: UserRole) async throws -> JourneyTimeline {
+        let records = try await milestones(projectID: project.id, uid: uid, role: role)
+        guard role == .student, !project.journeyTemplateID.isEmpty,
+              !project.journeyTemplateID.contains("/") else { return JourneyTimeline(milestones: records) }
+
+        // Always read the project's immutable version, never the newest cohort template.
+        do {
+            let document = try await Firestore.firestore().collection("journeyTemplates")
+                .document(project.journeyTemplateID).getDocument(source: .server)
+            guard let data = document.data() else { throw ReadError.invalidRecord }
+            let template = try Self.decodeStructure(JourneyTemplate.self, data: data)
+            guard template.isPublishedVersion(for: project) else { throw ReadError.invalidRecord }
+            return JourneyTimeline(milestones: records, template: template)
+        } catch {
+            try Task.checkCancellation()
+            guard !records.isEmpty else { throw error }
+            return JourneyTimeline(milestones: records, templateUnavailable: true)
+        }
+    }
+
     func milestones(projectID: String, uid: String, role: UserRole) async throws -> [Milestone] {
         var query: Query = Firestore.firestore().collection("milestones").whereField("projectID", isEqualTo: projectID)
         if role == .student { query = query.whereField("studentID", isEqualTo: uid) }

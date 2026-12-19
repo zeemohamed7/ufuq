@@ -14,8 +14,8 @@ extension ApplicationStatus {
 
     public var canWithdraw: Bool {
         switch self {
-        case .submitted, .reviewing, .shortlisted, .offered: true
-        case .draft, .accepted, .rejected, .declined, .withdrawn: false
+        case .submitted, .reviewing, .shortlisted: true
+        case .draft, .offered, .accepted, .rejected, .declined, .withdrawn: false
         }
     }
 }

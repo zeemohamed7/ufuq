@@ -2,27 +2,62 @@ import SwiftUI
 import UfuqModels
 
 struct ProjectsView: View {
+    let initialProjectID: String?
+
+    init(initialProjectID: String? = nil) {
+        self.initialProjectID = initialProjectID
+    }
+
     @Environment(AuthenticatedSession.self) private var authentication
     @State private var projects: [Project] = []
     @State private var loading = true
     @State private var error: String?
+    @State private var acknowledgedProjectIDs: Set<String> = []
+    @State private var onboardingProject: Project?
+    @State private var projectToOpen: Project?
+    @State private var openProjectLink = false
+    @State private var routeAfterOnboarding: Project?
 
     private var studentProject: Project? {
         let active = projects.filter { $0.status == .active }
         guard authentication.role == .student, !loading, error == nil else { return nil }
-        return active.count == 1 ? active.first : projects.count == 1 ? projects.first : nil
+        if active.count == 1, let project = active.first, acknowledgedProjectIDs.contains(project.id) {
+            return project
+        }
+        return active.isEmpty && projects.count == 1 ? projects.first : nil
     }
 
     var body: some View {
         Group {
             if let project = studentProject {
-                ProjectWorkspaceView(project: project)
+                JourneyMilestonesView(project: project, inheritsWorkspaceToolbar: true)
             } else {
                 projectList
             }
         }
-        .task(id: authentication.role) { await load() }
+        .navigationDestination(isPresented: $openProjectLink) {
+            if let projectToOpen {
+                JourneyMilestonesView(project: projectToOpen)
+            }
+        }
+        .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")/\(initialProjectID ?? "")") {
+            await load()
+        }
         .refreshable { await load() }
+        .fullScreenCover(item: $onboardingProject, onDismiss: {
+            guard let routeAfterOnboarding else { return }
+            self.routeAfterOnboarding = nil
+            if !showsJourneyAsRoot(for: routeAfterOnboarding) {
+                projectToOpen = routeAfterOnboarding
+                openProjectLink = true
+            }
+        }) { project in
+            PlacementOnboardingView(project: project) { completedProject in
+                acknowledgedProjectIDs.insert(completedProject.id)
+                routeAfterOnboarding = completedProject
+                onboardingProject = nil
+            }
+        }
     }
 
     private var projectList: some View {
@@ -36,18 +71,43 @@ struct ProjectsView: View {
                 ContentUnavailableView("No Projects Assigned", systemImage: "folder", description: Text("Your projects will appear here once you are assigned to them."))
             } else {
                 ForEach(projects) { project in
-                    NavigationLink {
-                        ProjectWorkspaceView(project: project)
-                    } label: {
-                        UfuqCard {
-                            Text(project.title).font(.headline)
-                            Text(project.status.rawValue.capitalized).font(.subheadline).foregroundStyle(.secondary)
-                            Text("Open project workspace →").font(.subheadline).foregroundStyle(UfuqTheme.action)
+                    if authentication.role == .student,
+                       project.status == .active,
+                       !acknowledgedProjectIDs.contains(project.id) {
+                        Button { onboardingProject = project } label: {
+                            projectCard(project, action: "Review placement welcome →")
                         }
-                    }.buttonStyle(.plain)
+                        .buttonStyle(.plain)
+                    } else {
+                        NavigationLink {
+                            if authentication.role == .student {
+                                JourneyMilestonesView(project: project)
+                            } else {
+                                StaffProjectWorkspaceView(project: project)
+                            }
+                        } label: {
+                            projectCard(project, action: authentication.role == .student
+                                       ? "Open CLP journey →" : "Open project workspace →")
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
         }
+    }
+
+    private func projectCard(_ project: Project, action: String) -> some View {
+        UfuqCard {
+            Text(project.title).font(.headline)
+            Text(project.status.rawValue.capitalized).font(.subheadline).foregroundStyle(.secondary)
+            Text(action).font(.subheadline).foregroundStyle(UfuqTheme.action)
+        }
+    }
+
+    private func showsJourneyAsRoot(for project: Project) -> Bool {
+        let active = projects.filter { $0.status == .active }
+        return active.count == 1 && active.first?.id == project.id &&
+            acknowledgedProjectIDs.contains(project.id)
     }
 
     @MainActor private func load() async {
@@ -60,57 +120,56 @@ struct ProjectsView: View {
             let result = try await FirebaseProjectService().projects(uid: account.id, role: role)
             guard authentication.account?.id == account.id, authentication.role == role else { return }
             projects = result
-        } catch { self.error = error.localizedDescription }
+            if role == .student {
+                acknowledgedProjectIDs = try await FirebasePlacementOnboardingService()
+                    .acknowledgedProjectIDs(uid: account.id)
+                guard authentication.account?.id == account.id, authentication.role == role else { return }
+            }
+            if let initialProjectID,
+               let project = result.first(where: { $0.id == initialProjectID && $0.status == .active }),
+               role == .student,
+               !showsJourneyAsRoot(for: project) {
+                projectToOpen = project
+                openProjectLink = true
+            }
+        } catch {
+            guard authentication.account?.id == account.id, authentication.role == role else { return }
+            self.error = error.localizedDescription
+        }
     }
 }
 
-struct ProjectWorkspaceView: View {
+private struct StaffProjectWorkspaceView: View {
     let project: Project
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var milestones: [Milestone] = []
+    @State private var timeline = JourneyTimeline(milestones: [])
     @State private var loading = true
     @State private var error: String?
     @State private var unavailable: String?
     @State private var showingMilestones = false
 
-    private var timeline: JourneyTimeline { JourneyTimeline(milestones: milestones) }
     private var current: Milestone? { timeline.current }
 
     var body: some View {
-        Group {
-            if authentication.role == .student {
-                projectOverview
-            } else {
-                staffWorkspace
+        staffWorkspace
+            .preferredColorScheme(.dark)
+            .toolbar(.visible, for: .tabBar)
+            .task(id: "\(project.id)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await loadMilestones() }
+            .refreshable { await loadMilestones() }
+            .sheet(isPresented: $showingMilestones) {
+                WorkspaceMilestonesPreview(project: project, milestones: timeline.milestones, timeline: timeline)
             }
-        }
-        .preferredColorScheme(.dark)
-        .toolbar(.visible, for: .tabBar)
-        .task(id: "\(project.id)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await loadMilestones() }
-        .refreshable { await loadMilestones() }
-        .sheet(isPresented: $showingMilestones) { WorkspaceMilestonesPreview(project: project, milestones: milestones) }
-        .alert(unavailable ?? "Unavailable", isPresented: Binding(get: { unavailable != nil }, set: { if !$0 { unavailable = nil } })) {
-            Button("OK", role: .cancel) { unavailable = nil }
-        } message: {
-            if authentication.role == .student {
-                Text("To report a blocker, contact your supervisor directly. Reports cannot be sent from this screen yet.")
-            } else {
+            .alert(unavailable ?? "Unavailable", isPresented: Binding(get: { unavailable != nil }, set: { if !$0 { unavailable = nil } })) {
+                Button("OK", role: .cancel) { unavailable = nil }
+            } message: {
                 Text("This feature is not connected yet. No information has been saved or sent.")
             }
-        }
     }
 
     private var staffWorkspace: some View {
         WorkspacePage(title: "Project Workspace") {
             Text(project.title).font(.headline)
-            if authentication.role == .student && !loading && error == nil {
-                NavigationLink { JourneyMilestonesView(project: project) } label: {
-                    JourneySummaryCard(projectTitle: project.title,
-                                       studentName: authentication.account?.displayName ?? "",
-                                       timeline: timeline, actionTitle: "Open journey map →")
-                }.buttonStyle(.plain)
-            }
             UfuqCard {
                 if loading {
                     ProgressView("Loading milestones…")
@@ -118,11 +177,11 @@ struct ProjectWorkspaceView: View {
                     Text("Unable to load milestones").font(.subheadline.weight(.semibold))
                     Text(error).font(.footnote).foregroundStyle(.secondary)
                     Button("Try again") { Task { await loadMilestones() } }
-                } else if milestones.isEmpty {
+                } else if timeline.nodes.isEmpty {
                     Text("No milestones assigned yet.").foregroundStyle(.secondary)
                 } else {
                     if let current {
-                        Text("CURRENT · \(current.stage.workspaceName.uppercased())")
+                        Text("CURRENT · \((timeline.title(for: current.stage) ?? current.stage.workspaceName).uppercased())")
                             .font(.caption.weight(.semibold)).foregroundStyle(JourneyAppearance.muted)
                         if let due = current.dueAt {
                             Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
@@ -145,7 +204,7 @@ struct ProjectWorkspaceView: View {
                             .buttonStyle(WorkspaceActionStyle())
                     }
                     if current == nil {
-                        Text(timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
+                        Text(timeline.hasUnassignedStages ? "Awaiting milestone assignment" : timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
                     }
                 }
             }
@@ -168,108 +227,21 @@ struct ProjectWorkspaceView: View {
         }
     }
 
-    private var projectOverview: some View {
-        WorkspacePage(title: "Project Overview") {
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Text(project.status == .active ? "Active Project Workspace" : "Project Workspace")
-                    .font(.subheadline).foregroundStyle(UfuqTheme.action)
-                Text(project.title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                Text("\(project.status.rawValue.capitalized) · Started \(project.createdAt.formatted(date: .abbreviated, time: .omitted))")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-
-            UfuqCard {
-                cardHeading("Journey Progress", icon: "point.topleft.down.to.point.bottomright.curvepath")
-                if loading {
-                    ProgressView("Loading journey…")
-                } else if let error {
-                    Text("Unable to Load Journey").font(.headline)
-                    Text(error).font(.subheadline).foregroundStyle(.secondary)
-                    Button("Try again") { Task { await loadMilestones() } }
-                        .buttonStyle(WorkspaceActionStyle())
-                } else if milestones.isEmpty {
-                    Text("No milestones assigned yet.").font(.subheadline).foregroundStyle(.secondary)
-                } else {
-                    if let progress = timeline.progress {
-                        ProgressView(value: progress)
-                            .tint(UfuqTheme.action)
-                            .accessibilityLabel("Journey progress")
-                            .accessibilityValue("\(timeline.approvedCount) of \(timeline.applicableCount) milestones approved")
-                        Text("\(timeline.approvedCount) of \(timeline.applicableCount) milestones approved")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    if let current {
-                        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                            Text(current.status == .upcoming ? "Next stage" : "Current stage")
-                                .font(.caption).foregroundStyle(.secondary)
-                            Text(current.stage.workspaceName).font(.headline)
-                            Text(current.status.workspaceTitle)
-                                .font(.subheadline).foregroundStyle(UfuqTheme.action)
-                            Text(current.dueAt.map { "Due \($0.formatted(date: .abbreviated, time: .omitted))" }
-                                 ?? "No due date set")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        Text(timeline.progress == nil ? "No applicable stages." : "All applicable milestones approved.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                NavigationLink { JourneyMilestonesView(project: project) } label: {
-                    Label("Open full journey", systemImage: "arrow.right")
-                }.buttonStyle(WorkspaceActionStyle())
-            }
-
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: UfuqTheme.contentSpacing),
-                                    count: textSize.isAccessibilitySize ? 1 : 2), alignment: .leading,
-                      spacing: UfuqTheme.contentSpacing) {
-                emptyCard("Project brief & files", icon: "doc.text", message: "No files added yet")
-                emptyCard("Updates & feedback", icon: "bubble.left.and.bubble.right", message: "No updates yet")
-                UfuqCard {
-                    cardHeading("Team", icon: "person.3")
-                    ProjectSupervisorsView(project: project)
-                    Text("\(project.studentIDs.count) students · \(project.supervisorIDs.count) supervisors")
-                        .font(.subheadline)
-                    if let account = authentication.account,
-                       project.studentIDs.contains(account.id), !account.displayName.isEmpty {
-                        Text(account.displayName).font(.subheadline.weight(.medium))
-                        Text("Student · You").font(.caption).foregroundStyle(.secondary)
-                    }
-                }.frame(maxHeight: .infinity, alignment: .top)
-                emptyCard("Next meeting", icon: "calendar", message: "No meeting scheduled")
-            }
-
-            Button { unavailable = "Report blocker" } label: {
-                Label("Report blocker", systemImage: "flag")
-            }.buttonStyle(WorkspaceActionStyle())
-        }
-    }
-
-    private func cardHeading(_ title: String, icon: String) -> some View {
-        Label(title, systemImage: icon)
-            .font(.headline).accessibilityAddTraits(.isHeader)
-    }
-
-    private func emptyCard(_ title: String, icon: String, message: String) -> some View {
-        UfuqCard {
-            cardHeading(title, icon: icon)
-            Text(message).font(.subheadline).foregroundStyle(.secondary)
-        }.frame(maxHeight: .infinity, alignment: .top)
-    }
-
     private func action(_ title: String, icon: String, tint: Color) -> some View {
         Button { unavailable = title } label: { WorkspaceActionTile(title: title, icon: icon, tint: tint) }
     }
 
     @MainActor private func loadMilestones() async {
-        milestones = []; error = nil; loading = true
+        guard authentication.role != .student else { return }
+        timeline = JourneyTimeline(milestones: []); error = nil; loading = true
         defer { loading = false }
         guard let account = authentication.account, let role = authentication.role else {
             error = "Sign in to view milestones."; return
         }
         do {
-            let records = try await FirebaseProjectService().milestones(projectID: project.id, uid: account.id, role: role)
+            let records = try await FirebaseProjectService().journey(project: project, uid: account.id, role: role)
             guard !Task.isCancelled, authentication.account?.id == account.id, authentication.role == role else { return }
-            milestones = records
+            timeline = records
         } catch {
             guard !Task.isCancelled, authentication.account?.id == account.id, authentication.role == role else { return }
             self.error = error.localizedDescription

@@ -81,7 +81,6 @@ struct LiveApplicationForm: View {
     private var cvFileName: String? {
         return store.profile?.cv?.fileName
     }
-    private var editable: Bool { original == nil || original?.status == .draft }
     private var wordCount: Int { motivation.split(whereSeparator: { $0.isWhitespace }).count }
     private var canReview: Bool {
         store.pendingCV == nil && store.profile != nil &&
@@ -92,54 +91,15 @@ struct LiveApplicationForm: View {
     }
 
     var body: some View {
-        ScrollViewReader { scroll in
-            // WorkspacePage supplies the prototype background, content inset and readable width.
-            // Explicit groups avoid Form's automatic row separators and vertical padding.
-            WorkspacePage(title: reviewing && editable ? "Review Application" : "Apply") {
-                opportunitySummary.id("application-top")
-                if editable {
-                    applicantSummary
-                    if reviewing {
-                        reviewDetails
-                        Toggle("I agree to share this application, my profile and selected CV with \(opportunity.organizationName).",
-                               isOn: $sharingConsent)
-                            .font(.subheadline).tint(UfuqTheme.action)
-                    } else {
-                        motivationField
-                        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                            Text("Relevant experience (optional)")
-                            TextField("Describe relevant projects or skills", text: $experience, axis: .vertical)
-                                .lineLimit(3...6)
-                                .padding(UfuqTheme.contentSpacing)
-                                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                                .accessibilityLabel("Relevant experience, optional")
-                        }.font(.subheadline)
-                        eligibilityConfirmation
-                    }
-                    actions
-                } else if let application = original {
-                    UfuqCard {
-                        Text(application.status.applicationTitle).font(.headline)
-                        Text(application.motivation)
-                        if !application.relevantExperience.isEmpty { Text(application.relevantExperience) }
-                        if let snapshot = application.snapshot {
-                            Text(snapshot.displayName)
-                            Text(snapshot.programme)
-                            Text(snapshot.cv?.fileName ?? "No CV shared")
-                            if let cv = snapshot.cv {
-                                // Submitted applications retain the exact CV version shared at submission.
-                                Button("Preview CV") { cvPreview = CVPreviewSource(document: cv) }.frame(minHeight: 44)
-                            }
-                        }
-                        if let date = application.submittedAt { Text("Submitted \(date.formatted())") }
-                    }
+        Group {
+            if let application = original, application.status != .draft {
+                ApplicationStatusView(store: store, applicationID: application.id)
+            } else if let reason = store.placementRestriction {
+                WorkspacePage(title: "Apply") {
+                    Label(reason, systemImage: "info.circle")
                 }
-                if saving { ProgressView("Saving draft…").accessibilityLabel("Saving application draft") }
-                if submitting { ProgressView("Submitting application…") }
-            }
-            .onChange(of: reviewing) { _, _ in
-                sharingConsent = false
-                scroll.scrollTo("application-top", anchor: .top)
+            } else {
+                editor
             }
         }
         // The prototype presents Apply as a focused flow; the four role tabs remain on its parent screens.
@@ -178,12 +138,43 @@ struct LiveApplicationForm: View {
         } message: { Text(message ?? "") }
     }
 
+    private var editor: some View {
+        ScrollViewReader { scroll in
+            WorkspacePage(title: reviewing ? "Review Application" : "Apply") {
+                opportunitySummary.id("application-top")
+                applicantSummary
+                if reviewing {
+                    reviewDetails
+                    Toggle("I agree to share this application, my profile and selected CV with \(opportunity.organizationName).",
+                           isOn: $sharingConsent)
+                        .font(.subheadline).tint(UfuqTheme.action)
+                } else {
+                    motivationField
+                    VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                        Text("Relevant experience (optional)")
+                        TextField("Describe relevant projects or skills", text: $experience, axis: .vertical)
+                            .lineLimit(3...6)
+                            .padding(UfuqTheme.contentSpacing)
+                            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                            .accessibilityLabel("Relevant experience, optional")
+                    }.font(.subheadline)
+                    eligibilityConfirmation
+                }
+                actions
+                if saving { ProgressView("Saving draft…").accessibilityLabel("Saving application draft") }
+                if submitting { ProgressView("Submitting application…") }
+            }
+            .onChange(of: reviewing) { _, _ in
+                sharingConsent = false
+                scroll.scrollTo("application-top", anchor: .top)
+            }
+        }
+    }
+
     private var opportunitySummary: some View {
         UfuqCard {
-            if editable {
-                Text(reviewing ? "STEP 2 OF 2" : "STEP 1 OF 2")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            }
+            Text(reviewing ? "STEP 2 OF 2" : "STEP 1 OF 2")
+                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             Text(opportunity.title).font(.headline)
             Text("\(opportunity.arrangement.rawValue.capitalized) · \(opportunity.location)")
                 .font(.subheadline).foregroundStyle(.secondary)

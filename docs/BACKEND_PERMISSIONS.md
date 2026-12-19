@@ -27,8 +27,8 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 | cohorts | Active users within cohort/student/supervisor scope | Scoped atomic coordinator create/update only; programme and creator remain immutable |
 | studentEnrollments | Student owner; coordinator with cohort access | Student grant creates enrolment. Scoped coordinators may revoke or explicitly restore eligible members |
 | supervisorParticipations | Supervisor owner; coordinator with cohort access | Supervisor grant creates participation. Scoped coordinators may revoke or explicitly restore eligible members |
-| opportunities | Published listings; own listings | Authorized publisher draft create/edit/delete only |
-| applications | Owner; opportunity publisher after submission | Student draft create/edit/delete and validated submission; owner withdrawal with an atomic event; owned-listing publisher review/shortlist/offer/reject with matching atomic event and notification |
+| opportunities | Published listings, partner-owned listings and closed listings for offer holders | Active industry partner owners can create, edit, delete and publish drafts and close published listings |
+| applications | Owner and owning industry partner after submission | Student draft create/edit/delete and validated submission; owner withdrawal with an atomic event; owned-listing publisher review/shortlist/offer/reject with matching atomic event and notification |
 | applicationEvents | Application owner/publisher | Atomic matching submission, withdrawal or publisher decision event only |
 | applicationReviews | Note author with industryPartner role and current listing ownership only | Author create/edit note text only; immutable identity/createdAt; server updatedAt; no delete |
 | projects | Assigned students, supervisors, partners, coordinators; cohort-scoped coordinators | Cohort coordinator may change only supervisorIDs through a matching atomic assignment operation |

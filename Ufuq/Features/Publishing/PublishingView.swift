@@ -21,7 +21,7 @@ struct PublishingView: View {
     @State private var pending: PostingAction?
     @State private var requestID = UUID()
 
-    private var authorized: Bool { authentication.role == .supervisor || authentication.role == .industryPartner }
+    private var authorized: Bool { authentication.role == .industryPartner }
     private var sessionKey: String { "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")" }
     private var visible: [Opportunity] { listings.filter { filter == nil || $0.status == filter } }
 
@@ -57,7 +57,7 @@ struct PublishingView: View {
                 Color.clear.frame(height: 40).accessibilityHidden(true)
             } else {
                 ContentUnavailableView("Publisher Access Required", systemImage: "lock",
-                    description: Text("Sign in as an academic supervisor or industry partner to manage opportunities."))
+                    description: Text("Sign in as an industry partner to manage opportunities."))
             }
         }
         .toolbar(.visible, for: .tabBar)
@@ -131,16 +131,15 @@ struct PublishingView: View {
                 Button {
                     switch listing.status {
                     case .draft: open(listing, editing: true)
-                    case .published: reviewing = listing; showApplicants = true
-                    case .closed: break
+                    case .published, .closed: reviewing = listing; showApplicants = true
                     }
                 } label: {
-                    Text(listing.status == .draft ? "Continue editing" : listing.status == .published ? "Review applicants" : "Reopen")
+                    Text(listing.status == .draft ? "Continue editing" : "Review applicants")
                         .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(listing.status == .published ? UfuqTheme.onAction : UfuqTheme.action)
                         .background(listing.status == .published ? UfuqTheme.action : .clear, in: Capsule())
                         .overlay { Capsule().stroke(UfuqTheme.action.opacity(0.6)) }
-                }.disabled(busy || listing.status == .closed)
+                }.disabled(busy)
                 Menu {
                     Button("Edit", systemImage: "pencil") { open(listing, editing: true) }.disabled(listing.status != .draft)
                     Button("Duplicate", systemImage: "plus.square.on.square") { Task { await duplicate(listing) } }

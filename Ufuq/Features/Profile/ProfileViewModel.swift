@@ -12,7 +12,9 @@ final class ProfileViewModel {
         case failed(String)
     }
 
-    let account: UserAccount
+    private(set) var account: UserAccount
+
+    func refreshName(_ name: String) { account.displayName = name }
     private(set) var profile: StudentProfile?   // nil = no profile document yet
     private(set) var state: LoadState = .loading
 
@@ -50,7 +52,8 @@ final class ProfileViewModel {
     // "ID0001 · Bachelor of ICT", shown under the name (Figma)
     var studentLine: String? {
         guard let profile else { return nil }
-        return "\(profile.studentNumber) · \(profile.programme)"
+        guard let number = profile.studentNumber, !number.isEmpty else { return profile.programme }
+        return "\(number) · \(profile.programme)"
     }
     
     // MARK: - E1diting (for the Edit profile & CV screen)

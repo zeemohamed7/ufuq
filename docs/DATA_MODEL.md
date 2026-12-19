@@ -31,11 +31,14 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | applicationReviews | ApplicationReview | Private reviewer notes; applicationID → applications |
 | applicationEvents | ApplicationEvent | Append-only student-visible status history |
 | projects | Project | opportunityID → opportunities; explicit participant IDs |
+| offerSeatCounts | — | Occupied seats per opportunity, including open reservations and accepted offers |
+| activePlacements | Student placement lookup | ID = student UID. Contains only projectID. Created or replaced atomically during acceptance. |
 | projectMemberships | ProjectMembership | ID = applicationID; links accepted application to project/student |
-| journeyTemplates | JourneyTemplate | Versioned seven-stage definitions by cohort |
+| journeyTemplates | JourneyTemplate | Versioned, ordered stage definitions by cohort. Each stage has a stable string key in `stage` and an optional editable `title`. Older templates use built-in titles. |
 | milestones | Milestone | projectID + studentID + stage identifies one stage instance |
 | progressSubmissions | ProgressSubmission | milestoneID → milestones; immutable submitted revisions |
 | submissionReviews | SubmissionReview | submissionID → progressSubmissions; assigned reviewer only |
+| users/{uid}/placementOnboarding | — | ID = projectID; immutable student-owned acknowledgement of one active assigned placement |
 | users/{uid}/savedOpportunities | SavedOpportunity | ID = opportunityID; studentID must equal uid |
 | users/{uid}/notifications | AppNotification | recipientID must equal uid; recordID interpreted by destination |
 | users/{uid}/achievements | EarnedAchievement | Server-awarded recognition with review evidence |
@@ -65,11 +68,22 @@ See [Industry partner onboarding](IP_ONBOARDING.md) for fields, recovery and dep
 
 - All opportunities are placements/internships; there is no opportunity `type` field.
 - Opportunities: draft → published → closed. Drafts can have missing dates/capacity. Publishing requires nonempty title/description/eligibility/location, positive capacity, valid start/end/deadline ordering and an authorized publisher.
-- Applications: draft → submitted → reviewing → shortlisted → offered → accepted or declined. Review and shortlist are optional: publishers may offer or reject submitted, reviewing or shortlisted applications. Students may withdraw submitted, reviewing, shortlisted or offered applications before acceptance. Offer acceptance means the student has accepted the provider's offer, not simply that the provider selected them.
+- Applications: draft → submitted → reviewing → shortlisted → offered → accepted or declined. Review and shortlist are optional: publishers may offer or reject submitted, reviewing or shortlisted applications. Students may withdraw submitted, reviewing or shortlisted applications. Once an offer is sent, they can accept or decline it before the deadline. Offer acceptance means the student has accepted the provider's offer, not simply that the provider selected them.
+- Partners compose and review offer terms privately in the app. Sending atomically writes immutable `offer.terms` (up to 5,000 characters) and `offer.responseDeadline` to the application, sets Offered, and creates the existing event and student notification. Older offers without terms remain visible.
+- Sending an offer atomically increments `offerSeatCounts/{opportunityID}.count`, capped at the placement capacity, and marks the application `offerSeatReserved: true`. The applicant can accept or decline before the server deadline. Acceptance keeps the reserved seat and decline releases it. Both responses atomically record an event and send an unread in-app notification to the original offer sender. Firestore checks the recipient against the immutable offer event.
+- Before sending another offer, the publisher app releases expired reservations. Firestore verifies the deadline using server time and ties the decrement to clearing that application's reservation flag. Expired offers are ineligible for acceptance even if nobody has reopened the app to release the seat yet.
+- Before deploying this change on an existing dataset, reconcile each opportunity's current counter with actual accepted placements. Add every still-open legacy offer with terms to the count and set its `offerSeatReserved` flag through trusted administration. Resolve outstanding offers above capacity before enabling new sends. Legacy offers without a reservation can still claim a free seat on acceptance.
+- The accepted offer shows the partner's terms and the original posting's placement details when available. An active student with an accepted application at the canonical ID can still fetch that closed posting directly.
+- Acceptance creates the active placement slot, project, membership and initial stages atomically, using the published cohort template. The slot prevents simultaneous active placements across opportunities. Students can still decline another offer.
+- Accepted offers show the onboarding action once trusted provisioning supplies the matching `projectMemberships/{applicationID}` and active project. The client opens the assigned workspace and never grants project membership.
 - Student list sections group submitted/reviewing/shortlisted/offered applications under Active, draft applications under Drafts, and accepted/rejected/declined/withdrawn applications under History. Accepted applications have completed their application lifecycle; their project work continues in Journey.
-- Withdrawal updates status and server updatedAt together with an immutable applicationEvents record whose ID is `{applicationID}_withdrawn`. Rules enforce the owner, source status, fixed event payload and atomic write. Accepted and terminal applications cannot be withdrawn. Retried withdrawals are idempotent.
+- Withdrawal updates status and server updatedAt together with an immutable applicationEvents record whose ID is `{applicationID}_withdrawn`. Rules enforce the owner, source status, fixed event payload and atomic write. Offered, accepted and terminal applications cannot be withdrawn. Retried withdrawals are idempotent.
 - A CV is required for every application. Incomplete drafts may omit it. On submit, require a CV and consent, and snapshot the shared profile and exact CV version. Enforce the CV requirement in the server-side submission rules even for older opportunities whose cvRequired field is false. Submission records eligibilityConfirmed true and consentedAt/submittedAt server timestamps; rules require a current profile/CV snapshot and an atomic submitted event. Older application records may omit eligibilityConfirmed. Current profile/account reads are restricted to industry partners with a rules-validated applicant relationship. New student applications use the deterministic document ID `{studentUID}_{opportunityID}`, enforced by Firestore rules. The app saves through a transaction and rejects stale draft edits. Before enabling these rules on an existing dataset, trusted staff must reconcile duplicates and migrate any older auto-ID applications to the deterministic ID, updating dependent references atomically. The app can read existing IDs during that migration.
-- On acceptance, create membership exactly once in a trusted transaction, enforce opportunity capacity, and assign a project plus a seven-stage milestone set. Group members may share a project but have individual milestones and submissions.
+- While assigned to an active project, a student can browse listings, review applications, withdraw and decline. New drafts, draft changes, submissions and accepting another offer are blocked. A completed or cancelled project releases the slot. For projects created outside the offer flow, maintain the student lookup alongside assignments. Before rollout, preview existing assignments with `node functions/backfill-active-placements.js --project PROJECT_ID` and review conflicts before adding `--apply`.
+- Student acceptance writes the response, event, any legacy seat reservation, project, membership and milestones in one rules-validated transaction. New individual placements use the application ID for both project and membership. Existing shared projects retain their original membership links. The project starts with no supervisors. The coordinator assigns supervision separately.
+- Acceptance requires the student's active enrollment in their profile cohort and a published Journey template. The app queries that cohort by descending publishedAt with a limit of one. Deploy the journeyTemplates composite index in firestore.indexes.json before enabling the updated rules and app. Existing accepted offers without membership are not automatically migrated.
+- Initial milestone IDs are {applicationID}_stage_{stageIndex}. The zero-based stageIndex lets rules check each record against the pinned template, including the next required stage. The template stage key remains the Journey identity. The first stage starts in progress, the rest are upcoming, and reviewerID is empty pending assignment. Each additional stage uses another rules document access, so large templates need testing against Firestore transaction limits.
+- Placement onboarding acknowledgements are stored at `users/{studentUID}/placementOnboarding/{projectID}` with `projectID` and a server `completedAt`. Only the student assigned to a currently active project with active cohort enrollment may create the immutable record. The acknowledgement is separate from project assignment, enrollment and academic progress; publishing a new Journey template does not reset it.
 - Milestones: upcoming → inProgress → pendingReview → approved or changesRequested. Revisions return to pendingReview. Only assigned reviewers approve. Exempt stages require an exemption reason and are excluded from progress.
 - Each submitted revision preserves its prior version and feedback. Draft submissions have nil submittedAt. Reviews are separate append-only records. A review approval and milestone update must be atomic and must refer to the current submission.
 - Progress counts approved applicable stages only. All-exempt/empty journeys display “No applicable stages”, not 100%. Never derive approval from a checklist or uploaded file.
@@ -84,7 +98,7 @@ Use Firebase Authentication for identity and Firestore for app records. Enforce 
 
 Students can edit their own profile and drafts and view their own applications/project records. Verified publishers manage their own opportunities and review applications to those listings. Supervisors and partners access only assigned projects. Coordinators access only their assigned cohorts; this scope must be represented in trusted claims or a protected access collection before deployment.
 
-Keep applicationReviews separate: a student-readable document must never contain private reviewer notes. Notes are readable/writable only by their industryPartner reviewer while that account owns the listing; other roles/partners gain no access. New IDs are `{applicationID}_{reviewerID}`. Notes have a 5,000-character limit, immutable identity/createdAt, and a server updatedAt (optional for legacy records). A publisher reviews the immutable submitted snapshot. An industry partner may also get the current applicant account/profile through `publisherApplicantAccess/{partnerID}/students/{studentID}`, whose application reference is validated on every read against current ownership, submitted consent and non-draft/non-withdrawn status. Unrelated profiles and collection lists remain denied. Protect role changes, offer acceptance/capacity, review approvals, template publishing and achievement awards. Publisher status changes atomically create a fixed-content notification and immutable application event, validated by Firestore rules. Allowed publisher transitions are submitted → reviewing, submitted/reviewing → shortlisted, and submitted/reviewing/shortlisted → offered/rejected; the actor must own a published/closed listing and cannot be the applicant. Other notification creation remains trusted-backend work; recipients update readAt only. No rules are deployed by this package.
+Keep applicationReviews separate: a student-readable document must never contain private reviewer notes. Notes are readable/writable only by their industryPartner reviewer while that account owns the listing; other roles/partners gain no access. New IDs are `{applicationID}_{reviewerID}`. Notes have a 5,000-character limit, immutable identity/createdAt, and a server updatedAt (optional for legacy records). A publisher reviews the immutable submitted snapshot. An industry partner may also get the current applicant account/profile through `publisherApplicantAccess/{partnerID}/students/{studentID}`, whose application reference is validated on every read against current ownership, submitted consent and non-draft/non-withdrawn status. Unrelated profiles and collection lists remain denied. Protect role changes, project provisioning, review approvals, template publishing and achievement awards. Publisher status changes atomically create a fixed-content notification and immutable application event, validated by Firestore rules. Allowed publisher transitions are submitted → reviewing, submitted/reviewing → shortlisted, and submitted/reviewing/shortlisted → offered/rejected; the actor must own a published/closed listing and cannot be the applicant. Other notification creation remains trusted-backend work; recipients update readAt only. No rules are deployed by this package.
 
 ### Academic account access management
 
@@ -119,7 +133,7 @@ The initial structures cover the main feature contracts. Meetings, discussion me
 ## Supervisor student display access
 
 `projects/{projectID}/studentDisplay/{studentUID}` contains **only** `displayName`.
-Trusted Functions project/user-write triggers maintain it from `users/{uid}` for
+New placement transactions copy the signed-in student’s trimmed account name when available. Rules require an exact match and reject extra fields. Optional Functions project/user-write triggers maintain it from `users/{uid}` for
 currently assigned active student accounts. Transactions reread current assignments
 and account data, so delayed events do not restore stale names or memberships.
 Supervisors cannot write these projections or read other users' private accounts or
@@ -128,10 +142,9 @@ in that project's `supervisorIDs`, and a target UID currently in `studentIDs`.
 Collection listing is denied. The app gets only the student IDs supplied by its
 existing authorized project query.
 
-Deployment prerequisites (not automatically performed by the app): deploy the new
-Firestore rules and `syncProjectStudentDisplay` / `syncStudentDisplayName` Functions.
+Deploy the updated rules before using the placement flow. Student Profile → Edit name updates the account, academic directory, management and assigned project display names in one Firestore batch. The rules check assignment, active enrolment and the account name after the write. Saving also creates missing name records. Supervisor screens observe individual name records. This flow requires no Cloud Functions. Changes made outside the app require separate synchronization.
 For existing projects, use admin Application Default Credentials to preview the
-one-time backfill, then explicitly apply it:
+one-time backfill, then explicitly apply it. Use `--missing-only` before `--apply` to preserve every existing display record:
 
 ```sh
 node functions/backfill-student-display.js FIREBASE_PROJECT_ID
@@ -154,9 +167,13 @@ potentially incomplete when any ancillary read fails.
 ## Publisher opportunity management
 
 Manage opportunities queries `opportunities` with `publisherID == authenticated UID`;
-it includes that owner's draft, published and closed records. Industry partners use
-Postings; supervisors use the existing Overview → Manage opportunities shortcut.
+it includes that owner's draft, published and closed records. Only active industry partners can manage
+postings and review applicants. Supervisors retain their assigned project tools.
 There is no opportunity `type`. Students retain the existing published-only query.
+Before rollout, review legacy supervisor listings and outstanding applications.
+Close any remaining published supervisor listings through trusted administration
+to remove them from Explore. New drafts and submissions require an active industry
+partner publisher. Existing projects and offer responses remain unchanged.
 
 Draft creation, editing and deletion use the existing owner/active-publisher rules.
 Incomplete drafts may omit dates and capacity. The editor never supplies ownership,
@@ -211,3 +228,33 @@ Opportunity covers now use the existing optional coverImage metadata. Draft owne
 may attach only validated public JPEG assets in the configured Cloudinary cover
 folder; published/closed images remain immutable. See [Opportunity images](OPPORTUNITY_IMAGES.md)
 for the Spark-compatible public preset, limitations and deployment instructions.
+
+## Launch proposal submissions
+
+Launch accepts one PDF per submitted revision, up to 7 MiB. The app validates
+that the selected file opens as a PDF and encrypts its contents with a fresh
+AES-256-GCM key before uploading a raw JSON envelope to Cloudinary. The private
+`launchProposalPDFs/{submissionID}` document holds the delivery URL and key.
+Previously stored Firestore PDFs remain readable through the same permissions.
+
+Set up a separate unsigned Cloudinary raw upload preset named
+`ufuq_launch_unsigned`, allow JSON files and client-supplied public IDs, and use
+standard upload delivery. Keep the public ID prefix supplied by the app
+(`launch-proposals/`). An alternate preset name can be configured with
+`CloudinaryProposalUploadPreset` in the local CVServiceConfig.plist.
+The preset and the delivery URL carry no decryption key. Cloudinary uploads
+that succeed before a rejected Firestore transaction can leave encrypted
+unreferenced assets for administrative cleanup.
+
+After Cloudinary acknowledges the upload, one Firestore transaction creates both metadata documents and moves the student's Launch
+milestone to `pendingReview`. The milestone tracks `currentSubmissionID` and
+`currentVersion`, which link each revision to its predecessor. There is no
+persisted draft. Existing milestones without these fields start at revision 1.
+
+An active academic supervisor assigned to the project can read the PDF and
+review the current revision. A specific milestone reviewer, when set, further
+limits that access. The decision creates an immutable `submissionReviews`
+record keyed by submission ID and updates the milestone in the same transaction.
+Revision requests require feedback. Approval alone sets `approvedAt` and counts
+toward Journey completion. This flow requires the matching Firestore rules and
+uses neither Storage nor Cloud Functions.

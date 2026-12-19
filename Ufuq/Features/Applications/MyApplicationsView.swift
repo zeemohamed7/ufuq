@@ -3,6 +3,7 @@ import UfuqModels
 
 struct MyApplicationsView: View {
     @Bindable var store: LiveApplications
+    @State private var selectedApplicationID: String?
     @State private var section: ApplicationSection = .active
     @State private var showingWithdrawalSuccess = false
 
@@ -44,15 +45,19 @@ struct MyApplicationsView: View {
                         Text(opportunity.organizationName).font(.subheadline).foregroundStyle(.secondary)
                     }
                     ApplicationDates(application: application, compact: true)
-                    NavigationLink {
-                        if application.status == .draft, let opportunity {
+                    if application.status == .draft, let reason = store.placementRestriction {
+                        Label(reason, systemImage: "info.circle").font(.subheadline)
+                    } else if application.status == .draft, let opportunity {
+                        NavigationLink {
                             LiveApplicationForm(store: store, opportunity: opportunity)
-                        } else {
-                            ApplicationStatusView(store: store, applicationID: application.id)
-                        }
-                    } label: {
-                        Text(application.status.nextActionTitle)
-                    }.buttonStyle(WorkspaceActionStyle(primary: application.status == .draft))
+                        } label: {
+                            Text(application.status.nextActionTitle)
+                        }.buttonStyle(WorkspaceActionStyle(primary: true))
+                    } else {
+                        Button(application.status.nextActionTitle) {
+                            selectedApplicationID = application.id
+                        }.buttonStyle(WorkspaceActionStyle())
+                    }
                     if application.status.canWithdraw {
                         WithdrawApplicationButton(store: store, application: application) {
                             showingWithdrawalSuccess = true
@@ -60,11 +65,10 @@ struct MyApplicationsView: View {
                     }
                 }
             }
-            NavigationLink {
-                LiveStudentView(store: store, explore: true)
-            } label: {
-                Label("Explore opportunities", systemImage: "safari")
-            }.buttonStyle(WorkspaceActionStyle())
+        }
+        // Keep the destination alive when acceptance moves the row to History.
+        .navigationDestination(item: $selectedApplicationID) { id in
+            ApplicationStatusView(store: store, applicationID: id)
         }
         .refreshable { await store.load() }
         .alert("Application withdrawn", isPresented: $showingWithdrawalSuccess) {
@@ -94,40 +98,47 @@ struct MyApplicationsView: View {
 struct ApplicationStatusView: View {
     @Bindable var store: LiveApplications
     let applicationID: String
+    var showsOffer = true
     @State private var cvPreview: CVPreviewSource?
     @State private var showingWithdrawalSuccess = false
 
+    private var application: Application? { store.applications.first { $0.id == applicationID } }
+    private var presentedOffer: PlacementOffer? { showsOffer ? application?.offer : nil }
+
     var body: some View {
-        WorkspacePage(title: "Application Status") {
-            if let application = store.applications.first(where: { $0.id == applicationID }) {
+        WorkspacePage(title: presentedOffer == nil ? "Application Status" : "Placement Offer") {
+            if let application, let offer = presentedOffer {
+                StudentPlacementOfferView(store: store, application: application, offer: offer)
+            } else if let application {
                 let opportunity = store.opportunities.first { $0.id == application.opportunityID }
-                UfuqCard {
-                    Text(application.status.applicationTitle).font(.caption.weight(.semibold))
-                        .foregroundStyle(UfuqTheme.action)
-                    Text(opportunity?.title ?? "Opportunity unavailable").font(.headline)
-                    Text(application.status.studentGuidance).font(.subheadline)
-                    if opportunity == nil {
-                        Text("This listing is no longer available to view. Your application record is retained.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                    Text("Your Application").font(.largeTitle.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Text(opportunity?.title ?? "Opportunity unavailable")
+                        .font(.headline)
+                    Label(application.status.applicationTitle,
+                          systemImage: application.status == .accepted ? "checkmark.circle.fill" : "circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(application.status.indicatorColor)
+                    if application.status != .accepted {
+                        Text(application.status.studentGuidance)
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
-                    ApplicationDates(application: application, compact: false)
                 }
-                UfuqCard {
-                    Text("Your Application").font(.headline)
-                    Text(application.motivation.isEmpty ? "No motivation saved." : application.motivation)
-                    if !application.relevantExperience.isEmpty {
-                        Text("Relevant Experience").font(.subheadline.weight(.semibold))
-                        Text(application.relevantExperience)
+                if let cv = application.snapshot?.cv {
+                    CVAttachmentRow(fileName: cv.fileName) {
+                        cvPreview = CVPreviewSource(document: cv)
                     }
-                    if let snapshot = application.snapshot {
-                        Text(snapshot.displayName).font(.subheadline)
-                        Text(snapshot.programme).font(.subheadline).foregroundStyle(.secondary)
-                        if let cv = snapshot.cv {
-                            Button { cvPreview = CVPreviewSource(document: cv) } label: {
-                                Label("Preview \(cv.fileName)", systemImage: "eye")
-                            }.frame(minHeight: 44)
-                        }
-                    }
+                }
+                Divider()
+                applicationAnswer("Motivation", text: application.motivation.isEmpty
+                                  ? "No motivation saved." : application.motivation)
+                if !application.relevantExperience.isEmpty {
+                    Divider()
+                    applicationAnswer("Relevant Experience", text: application.relevantExperience)
+                }
+                if let snapshot = application.snapshot {
+                    Text(snapshot.programme).font(.subheadline).foregroundStyle(.secondary)
                 }
                 if application.status.canWithdraw {
                     WithdrawApplicationButton(store: store, application: application) {
@@ -146,6 +157,13 @@ struct ApplicationStatusView: View {
             Button("OK", role: .cancel) { }
         } message: {
             Text("You can find this application in History.")
+        }
+    }
+
+    private func applicationAnswer(_ title: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(text).lineSpacing(3)
         }
     }
 }

@@ -605,12 +605,38 @@ struct OpportunityDetailView: View {
     let opportunity: Opportunity
     var savedStore: SavedOpportunitiesStore?
 
+    var body: some View {
+        if let account = authentication.account {
+            LiveOpportunityDetail(
+                account: account, opportunity: opportunity, savedStore: savedStore
+            )
+            .id(account.id)
+        }
+    }
+}
+
+private struct LiveOpportunityDetail: View {
+    @State private var store: LiveApplications
+    @State private var loaded = false
+    let opportunity: Opportunity
+    let savedStore: SavedOpportunitiesStore?
+
+    init(account: UserAccount, opportunity: Opportunity, savedStore: SavedOpportunitiesStore?) {
+        _store = State(initialValue: LiveApplications(account: account))
+        self.opportunity = opportunity
+        self.savedStore = savedStore
+    }
+
     private var isSaved: Bool { savedStore?.isSaved(opportunity.id) ?? false }
 
     private var roleSummaryText: String { opportunity.description }
     private var focusAreas: [String] { opportunity.skillClusters.map(\.rawValue) }
     private var keyDeliverables: [String] { ["Deliverables will be confirmed with your supervisor."] }
-    private var applyButtonLabel: String { "Apply for placement" }
+    private var applyButtonLabel: String {
+        guard let application = store.application(for: opportunity.id) else { return "Apply for placement" }
+        if application.offer != nil { return "View offer" }
+        return application.status == .draft ? "Apply for placement" : "Review application"
+    }
 
     var body: some View {
         ScrollView {
@@ -720,7 +746,8 @@ struct OpportunityDetailView: View {
             }
             .padding(UfuqTheme.spacing)
         }
-        .background(UfuqAtmosphereBackground())        .navigationTitle("Opportunity Details")
+        .background(UfuqAtmosphereBackground())
+        .navigationTitle("Opportunity Details")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .tabBar)
         .safeAreaInset(edge: .bottom) {
@@ -746,55 +773,58 @@ struct OpportunityDetailView: View {
                 .disabled(savedStore == nil || (savedStore?.busyIDs.contains(opportunity.id) ?? false))
                 .accessibilityLabel(isSaved ? "Remove from saved" : "Save opportunity")
 
-                NavigationLink {
-                    if let account = authentication.account {
-                        OpportunityApplicationDestination(account: account, opportunity: opportunity)
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(applyButtonLabel)
-                        Image(systemName: "arrow.right")
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(UfuqPrimaryButtonStyle())
+                applicationAction
             }
             .padding(.horizontal, UfuqTheme.spacing)
-            .padding(.vertical, UfuqTheme.contentSpacing)
-            .background(.ultraThinMaterial)
-        }
-    }
-}
-
-
-/// Load the saved profile and draft before initializing the application editor.
-private struct OpportunityApplicationDestination: View {
-    @State private var store: LiveApplications
-    @State private var loaded = false
-    let opportunity: Opportunity
-
-    init(account: UserAccount, opportunity: Opportunity) {
-        _store = State(initialValue: LiveApplications(account: account))
-        self.opportunity = opportunity
-    }
-
-    var body: some View {
-        Group {
-            if loaded {
-                LiveApplicationForm(store: store, opportunity: opportunity)
-            } else if let error = store.error {
-                ContentUnavailableView {
-                    Label("Unable to Load Application", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(error)
-                } actions: {
-                    Button("Retry") { Task { await load() } }
-                }
-            } else {
-                ProgressView("Loading application…")
-            }
+            .padding(.vertical, 10)
+            .background(UfuqTheme.background)
+            .overlay(alignment: .top) { Divider() }
         }
         .task { await load() }
+    }
+
+    @ViewBuilder
+    private var applicationAction: some View {
+        if loaded, let reason = store.placementRestriction,
+           (store.application(for: opportunity.id)?.status ?? .draft) == .draft {
+            if store.placementState == .active {
+                Label("Project active", systemImage: "lock.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.action)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(UfuqTheme.action.opacity(0.12), in: Capsule())
+                    .accessibilityLabel(reason)
+            } else if store.placementState == .failed {
+                Button("Retry check") { Task { await load() } }
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .accessibilityHint(reason)
+            } else {
+                ProgressView().accessibilityLabel(reason)
+            }
+        } else if loaded {
+            NavigationLink {
+                LiveApplicationForm(store: store, opportunity: opportunity)
+            } label: {
+                HStack(spacing: 6) {
+                    Text(applyButtonLabel)
+                    Image(systemName: "arrow.right").accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(UfuqPrimaryButtonStyle())
+        } else if store.error != nil {
+            Button {
+                Task { await load() }
+            } label: {
+                Text("Retry loading application").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(UfuqPrimaryButtonStyle())
+        } else {
+            ProgressView("Loading application…")
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, minHeight: 48)
+        }
     }
 
     private func load() async {

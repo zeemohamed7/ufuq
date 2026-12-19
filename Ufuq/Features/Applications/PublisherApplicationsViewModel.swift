@@ -14,7 +14,12 @@ final class PublisherApplicationsViewModel {
     private(set) var decidingIDs: Set<String> = []
     private(set) var errorMessage: String?
 
-    init(account: UserAccount) { self.account = account }
+    private let listingID: String?
+
+    init(account: UserAccount, listingID: String? = nil) {
+        self.account = account
+        self.listingID = listingID
+    }
 
     func load() async {
         guard !loading, decidingIDs.isEmpty else { return }
@@ -23,9 +28,15 @@ final class PublisherApplicationsViewModel {
         defer { loading = false }
         do {
             let db = Firestore.firestore()
-            let documents = try await db.collection("opportunities")
-                .whereField("publisherID", isEqualTo: account.id).getDocuments(source: .server)
-            let owned = try documents.documents.map { document in
+            let opportunities = db.collection("opportunities")
+            let documents: [DocumentSnapshot]
+            if let listingID {
+                documents = [try await opportunities.document(listingID).getDocument(source: .server)]
+            } else {
+                documents = try await opportunities.whereField("publisherID", isEqualTo: account.id)
+                    .getDocuments(source: .server).documents
+            }
+            let owned = try documents.map { document in
                 let listing = try document.data(as: Opportunity.self)
                 guard listing.id == document.documentID, listing.publisherID == account.id else {
                     throw Self.failure("An opportunity has invalid ownership metadata.")
@@ -55,7 +66,7 @@ final class PublisherApplicationsViewModel {
         }
     }
 
-    func update(_ original: Application, action: PublisherApplicationAction) async throws {
+    func update(_ original: Application, action: PublisherApplicationAction, offer: PlacementOffer? = nil) async throws {
         guard Auth.auth().currentUser?.uid == account.id else {
             throw Self.failure("Sign in again to review applications.")
         }
@@ -68,11 +79,18 @@ final class PublisherApplicationsViewModel {
         guard action.canApply(to: original.status) else {
             throw Self.failure("This action is no longer available. Refresh the application.")
         }
+        if action == .offer, offer?.isValid(at: Date()) != true {
+            throw Self.failure("Enter offer terms and a future response deadline.")
+        }
         decidingIDs.insert(original.id)
         defer { decidingIDs.remove(original.id) }
         let uid = account.id
+        if action == .offer {
+            try await releaseExpiredOffers(opportunityID: original.opportunityID)
+        }
         let db = Firestore.firestore()
         let reference = db.collection("applications").document(original.id)
+        let seats = db.collection("offerSeatCounts").document(original.opportunityID)
         let listingReference = db.collection("opportunities").document(original.opportunityID)
         let eventID = original.id + "_" + action.status.rawValue
         let event = db.collection("applicationEvents").document(eventID)
@@ -102,11 +120,29 @@ final class PublisherApplicationsViewModel {
                 guard action.canApply(to: current.status), current.updatedAt == original.updatedAt else {
                     throw Self.failure("This application changed on another device. Refresh before making a decision.")
                 }
-                if action == .offer, current.snapshot?.cv == nil {
-                    throw Self.failure("An offer requires a submitted applicant snapshot and CV.")
+                if action == .offer {
+                    guard current.snapshot?.cv != nil else {
+                        throw Self.failure("An offer requires a submitted applicant snapshot and CV.")
+                    }
+                    guard let capacity = listing.capacity, capacity > 0 else {
+                        throw Self.failure("Set the placement capacity before sending an offer.")
+                    }
+                    let seatDocument = try transaction.getDocument(seats)
+                    let count = seatDocument.data()?["count"] as? Int ?? 0
+                    guard count < capacity else {
+                        throw Self.failure("All placement seats are taken.")
+                    }
+                    transaction.setData([
+                        "applicationID": current.id, "count": FieldValue.increment(Int64(1)),
+                        "updatedAt": FieldValue.serverTimestamp()
+                    ], forDocument: seats, merge: true)
                 }
-                transaction.updateData(["status": action.status.rawValue, "updatedAt": FieldValue.serverTimestamp()],
-                                       forDocument: reference)
+                var changes: [String: Any] = ["status": action.status.rawValue, "updatedAt": FieldValue.serverTimestamp()]
+                if action == .offer, let offer {
+                    changes["offer"] = try Firestore.Encoder().encode(offer)
+                    changes["offerSeatReserved"] = true
+                }
+                transaction.updateData(changes, forDocument: reference)
                 transaction.setData([
                     "id": eventID, "applicationID": current.id, "actorID": uid,
                     "status": action.status.rawValue, "studentVisibleMessage": action.eventMessage,
@@ -132,6 +168,42 @@ final class PublisherApplicationsViewModel {
             applications.sort { $0.updatedAt > $1.updatedAt }
         } catch {
             throw Self.failure("Your update was saved, but its status could not be refreshed. Refresh before retrying.")
+        }
+    }
+
+    private func releaseExpiredOffers(opportunityID: String) async throws {
+        let db = Firestore.firestore()
+        let records = try await db.collection("applications")
+            .whereField("opportunityID", isEqualTo: opportunityID)
+            .whereField("status", isEqualTo: ApplicationStatus.offered.rawValue)
+            .getDocuments(source: .server)
+        let seats = db.collection("offerSeatCounts").document(opportunityID)
+        for record in records.documents {
+            let offer = try record.data(as: Application.self)
+            guard offer.offerSeatReserved == true,
+                  let deadline = offer.offer?.responseDeadline, deadline <= Date() else { continue }
+
+            // Re-read in the transaction so a concurrent response or cleanup cannot release twice.
+            let reference = record.reference
+            _ = try await Firestore.firestore().runTransaction { @Sendable transaction, errorPointer in
+                do {
+                    let current = try transaction.getDocument(reference).data(as: Application.self)
+                    guard current.id == reference.documentID, current.opportunityID == opportunityID,
+                          current.status == .offered, current.offerSeatReserved == true,
+                          let deadline = current.offer?.responseDeadline, deadline <= Date() else { return nil }
+                    transaction.updateData([
+                        "offerSeatReserved": false, "updatedAt": FieldValue.serverTimestamp()
+                    ], forDocument: reference)
+                    transaction.setData([
+                        "applicationID": current.id, "count": FieldValue.increment(Int64(-1)),
+                        "updatedAt": FieldValue.serverTimestamp()
+                    ], forDocument: seats, merge: true)
+                    return nil
+                } catch {
+                    errorPointer?.pointee = error as NSError
+                    return nil
+                }
+            }
         }
     }
 

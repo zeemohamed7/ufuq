@@ -102,6 +102,7 @@ struct StructureStageEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
+    @State private var stageTitle: String
     @State private var instructions: String
     @State private var evidenceItems: [String]
     @State private var newEvidenceText = ""
@@ -119,6 +120,7 @@ struct StructureStageEditorSheet: View {
         self.onApply = onApply
         self.onMoveUp = onMoveUp
         self.onMoveDown = onMoveDown
+        self._stageTitle = State(initialValue: payload.stageDefinition.structureTitle)
         self._instructions = State(initialValue: payload.stageDefinition.instructions)
         self._evidenceItems = State(initialValue: payload.stageDefinition.requiredEvidence)
         self._daysAfterStart = State(initialValue: max(0, payload.stageDefinition.daysAfterStart))
@@ -132,7 +134,8 @@ struct StructureStageEditorSheet: View {
             requiredEvidence: evidenceItems,
             daysAfterStart: daysAfterStart,
             reviewerRole: payload.stageDefinition.reviewerRole,
-            dueDate: dueDate
+            dueDate: dueDate,
+            title: stageTitle == payload.stageDefinition.stage.structureTitle ? nil : stageTitle
         ).normalizedCopy()
     }
 
@@ -218,24 +221,38 @@ struct StructureStageEditorSheet: View {
 
     private var stageSummaryCard: some View {
         UfuqCard {
-            HStack(spacing: 8) {
-                ForEach(Array(JourneyStage.allCases.enumerated()), id: \.offset) { index, stage in
-                    Circle()
-                        .fill(stage == payload.stageDefinition.stage ? stageRailColor(index).opacity(0.9) : stageRailColor(index).opacity(0.16))
-                        .overlay { Text("\(index + 1)").font(.caption2.bold()).foregroundStyle(stage == payload.stageDefinition.stage ? UfuqTheme.ink : stageRailColor(index)) }
-                        .frame(width: stage == payload.stageDefinition.stage ? 38 : 32, height: stage == payload.stageDefinition.stage ? 38 : 32)
-                        .overlay { Circle().stroke(stageRailColor(index).opacity(0.7), lineWidth: 1) }
-                    if index < JourneyStage.allCases.count - 1 { Rectangle().fill(UfuqTheme.border).frame(height: 1) }
+            ScrollViewReader { reader in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(0..<payload.totalCount, id: \.self) { index in
+                            let selected = index == payload.index
+                            Text("\(index + 1)")
+                                .font(.caption2.bold())
+                                .foregroundStyle(selected ? UfuqTheme.ink : stageRailColor(index))
+                                .frame(width: selected ? 38 : 32, height: selected ? 38 : 32)
+                                .background(stageRailColor(index).opacity(selected ? 0.9 : 0.16), in: Circle())
+                                .overlay { Circle().stroke(stageRailColor(index).opacity(0.7)) }
+                                .id(index)
+                            if index < payload.totalCount - 1 {
+                                Rectangle().fill(UfuqTheme.border).frame(width: 5, height: 1)
+                            }
+                        }
+                    }
                 }
+                .onAppear { reader.scrollTo(payload.index, anchor: .center) }
             }
-            .frame(maxWidth: .infinity)
 
             Text("\(payload.stageDefinition.stage.structureStageName) · Stage \(payload.index + 1) of \(payload.totalCount)")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(stageRailColor(payload.index))
 
-            Text(payload.stageDefinition.stage.structureTitle)
-                .font(.title3.bold())
+            if payload.isEditable {
+                TextField("Stage title", text: $stageTitle, axis: .vertical)
+                    .font(.title3.bold())
+                    .accessibilityLabel("Stage title")
+            } else {
+                Text(payload.stageDefinition.structureTitle).font(.title3.bold())
+            }
 
             Text(scheduleSummaryLine)
                 .font(.subheadline)
@@ -251,7 +268,7 @@ struct StructureStageEditorSheet: View {
     }
 
     private func stageRailColor(_ index: Int) -> Color {
-        switch index {
+        switch index % 7 {
         case 0: return UfuqTheme.action
         case 1: return Color(red: 0.48, green: 0.62, blue: 1)
         case 2: return Color(red: 0.35, green: 0.67, blue: 1)
@@ -411,6 +428,7 @@ struct StructureStageEditorSheet: View {
                     Divider()
                 }
                 Button {
+                    stageTitle = baseline.structureTitle
                     instructions = baseline.instructions
                     evidenceItems = baseline.requiredEvidence
                     daysAfterStart = baseline.daysAfterStart
@@ -461,8 +479,12 @@ struct StructureStageEditorSheet: View {
     private func applyChanges() {
         appendEvidenceItem()
         let cleaned = workingDefinition
+        guard !stageTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            validationMessage = "Enter a stage title."
+            return
+        }
         guard !cleaned.instructions.isEmpty else {
-            validationMessage = "Enter guidance instructions for \(cleaned.stage.structureTitle) before applying changes."
+            validationMessage = "Enter guidance instructions for \(cleaned.structureTitle) before applying changes."
             return
         }
         onApply(cleaned)

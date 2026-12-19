@@ -35,7 +35,7 @@ struct SupervisorQueueItem: Identifiable, Hashable {
 
     let id: String
     let studentID: String
-    let studentLabel: String
+    var studentLabel: String
     let projectID: String
     let projectTitle: String
     let milestoneTitle: String
@@ -155,7 +155,7 @@ struct AssignedStudentRecord: Identifiable, Hashable {
 
     let id: String
     let studentID: String
-    let studentLabel: String
+    var studentLabel: String
     let projectID: String
     let projectTitle: String
     let statusLabel: String
@@ -340,8 +340,8 @@ struct SupervisionSnapshot {
     let followUpCount: Int
     let totalMilestonesCount: Int
     let nextCheckpointDate: Date?
-    let queueItems: [SupervisorQueueItem]
-    let assignedStudents: [AssignedStudentRecord]
+    var queueItems: [SupervisorQueueItem]
+    var assignedStudents: [AssignedStudentRecord]
     var warnings: [String] = []
     var isLoadingDetails = false
 }
@@ -814,7 +814,7 @@ final class SupervisorDashboardService {
             return SupervisorQueueItem(
                 id: milestone.id,
                 studentID: milestone.studentID,
-                studentLabel: names[studentKey] ?? Self.studentIdentifierLabel(for: milestone.studentID),
+                studentLabel: names[studentKey] ?? "Assigned student",
                 projectID: milestone.projectID,
                 projectTitle: projectTitle,
                 milestoneTitle: milestone.stage.workspaceTitle,
@@ -915,7 +915,7 @@ final class SupervisorDashboardService {
                     AssignedStudentRecord(
                         id: key,
                         studentID: studentID,
-                        studentLabel: names[key] ?? Self.studentIdentifierLabel(for: studentID),
+                        studentLabel: names[key] ?? "Assigned student",
                         projectID: project.id,
                         projectTitle: project.title,
                         statusLabel: loadingProjects.contains(project.id) ? "Loading progress" : unavailableProjects.contains(project.id) ? "Progress unavailable" : focus.statusLabel,
@@ -1114,11 +1114,6 @@ final class SupervisorDashboardService {
             submittedAt: submittedAt,
             previousSubmissionID: submission.previousSubmissionID
         )
-    }
-
-    private static func studentIdentifierLabel(for studentID: String) -> String {
-        let short = String(studentID.prefix(6))
-        return short.isEmpty ? "Assigned student" : "Student · \(short)"
     }
 
     private static func validHTTPSURL(_ url: URL?) -> URL? {
@@ -1477,3 +1472,54 @@ extension SupervisorMoodleItem {
     }
 }
 #endif
+
+
+// Observe only individual name records while a supervisor screen is visible.
+// The initial snapshot still supplies the roster and all progress data.
+struct SupervisorNameUpdates: ViewModifier {
+    @Binding var snapshot: SupervisionSnapshot?
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        let students = enabled ? snapshot?.assignedStudents ?? [] : []
+        return content.task(id: students.map(\.id)) {
+            guard !students.isEmpty else { return }
+            let (updates, continuation) = AsyncStream<(String, String)>.makeStream()
+            let listeners = students.map { student in
+                let key = student.id
+                return Firestore.firestore().collection("projects").document(student.projectID)
+                    .collection("studentDisplay").document(student.studentID)
+                    .addSnapshotListener { document, error in
+                        guard error != nil || document?.metadata.isFromCache == false else { return }
+                        let name = (document?.get("displayName") as? String)?
+                            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        continuation.yield((key, name.isEmpty ? "Assigned student" : name))
+                    }
+            }
+            defer {
+                listeners.forEach { $0.remove() }
+                continuation.finish()
+            }
+            for await (key, name) in updates {
+                guard !Task.isCancelled, var current = snapshot,
+                      let index = current.assignedStudents.firstIndex(where: { $0.id == key }),
+                      current.assignedStudents[index].studentLabel != name else { continue }
+                current.assignedStudents[index].studentLabel = name
+                let title = current.assignedStudents[index].projectTitle
+                if !current.assignedStudents.contains(where: {
+                    $0.projectTitle == title && $0.studentLabel == "Assigned student"
+                }) {
+                    let warning = SupervisorDataLoader.missingNameWarning(projectTitle: title)
+                    current.warnings.removeAll { $0 == warning }
+                }
+                for i in current.queueItems.indices {
+                    let item = current.queueItems[i]
+                    if "\(item.projectID)#\(item.studentID)" == key {
+                        current.queueItems[i].studentLabel = name
+                    }
+                }
+                snapshot = current
+            }
+        }
+    }
+}

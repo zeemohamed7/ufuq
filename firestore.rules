@@ -38,7 +38,7 @@ service cloud.firestore {
         projectReader(get(/databases/$(database)/documents/projects/$(d.projectID)).data)) || projectStaff(d.projectID);
     }
     function publisher(id) {
-      return (role('supervisor') || role('industryPartner')) &&
+      return role('industryPartner') &&
         get(/databases/$(database)/documents/opportunities/$(id)).data.publisherID == request.auth.uid;
     }
     function applicationReader(a) {
@@ -496,15 +496,82 @@ service cloud.firestore {
         after.isActive is bool && reservation.cohortID == id &&
         after.updatedBy == request.auth.uid && after.updatedAt == request.time;
     }
+    function validPlacementOffer(offer) {
+      return offer is map && offer.keys().hasOnly(['terms','responseDeadline']) &&
+        offer.terms is string && offer.terms.trim().size() > 0 && offer.terms.size() <= 5000 &&
+        offer.responseDeadline is timestamp && request.time < offer.responseDeadline;
+    }
+    function offerResponseMessage(status) {
+      return status == 'accepted' ? 'You accepted the placement offer.' : 'You declined the placement offer.';
+    }
+    function validOfferResponse(before, after) {
+      return before.status == 'offered' && after.status in ['accepted','declined'] &&
+        role('student') && before.studentID == request.auth.uid &&
+        validPlacementOffer(before.get('offer', null)) &&
+        after.diff(before).affectedKeys().hasOnly(['status','updatedAt']) && after.updatedAt == request.time;
+    }
+    function offerSender(id) {
+      return get(/databases/$(database)/documents/applicationEvents/$(id + '_offered')).data.actorID;
+    }
+    function offerResponseNotificationMatches(note, recipient, recordID, eventID, status) {
+      return note.keys().hasOnly(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+        note.id == eventID && note.recipientID == recipient && note.recordID == recordID &&
+        note.destination == 'application' && note.createdAt == request.time && note.readAt == null &&
+        note.title == (status == 'accepted' ? 'Offer accepted' : 'Offer declined') &&
+        note.message == (status == 'accepted'
+          ? 'A student accepted your placement offer.' : 'A student declined your placement offer.');
+    }
+    function offerResponseRecorded(id, status) {
+      let eventID = id + '_' + status;
+      let event = getAfter(/databases/$(database)/documents/applicationEvents/$(eventID)).data;
+      let sender = offerSender(id);
+      let notePath = /databases/$(database)/documents/users/$(sender)/notifications/$(eventID);
+      return event.applicationID == id && event.actorID == request.auth.uid &&
+        event.status == status && event.createdAt == request.time &&
+        !exists(notePath) &&
+        offerResponseNotificationMatches(getAfter(notePath).data, sender, id, eventID, status);
+    }
+    function validOfferResponseNotification(recipient, eventID) {
+      let note = request.resource.data;
+      let recordID = note.recordID;
+      let appPath = /databases/$(database)/documents/applications/$(recordID);
+      let before = get(appPath).data;
+      let after = getAfter(appPath).data;
+      // The application write verifies the deadline, actor, audit event and seat changes.
+      return before.status == 'offered' && after.status in ['accepted','declined'] &&
+        after.updatedAt == request.time && before.studentID == request.auth.uid &&
+        eventID == recordID + '_' + after.status && recipient == offerSender(recordID) &&
+        offerResponseNotificationMatches(note, recipient, recordID, eventID, after.status);
+    }
+    function offerSeatRecorded(application) {
+      let seat = getAfter(/databases/$(database)/documents/offerSeatCounts/$(application.opportunityID)).data;
+      return seat.applicationID == application.id && seat.updatedAt == request.time;
+    }
+    function validOfferExpiry(before, after) {
+      return before.status == 'offered' && before.get('offerSeatReserved', false) == true &&
+        before.offer.responseDeadline is timestamp && before.offer.responseDeadline <= request.time &&
+        after.offerSeatReserved == false && after.updatedAt == request.time &&
+        after.diff(before).affectedKeys().hasOnly(['offerSeatReserved','updatedAt']) &&
+        publisher(before.opportunityID);
+    }
+    // The application write enforces ownership and validates the offer and seat.
+    // Companion documents only need to verify the matching publisher transition.
+    function recordedPublisherTransition(before, after) {
+      return request.auth != null && publisherTransition(before.status, after.status) &&
+        after.updatedAt == request.time;
+    }
     function validPublisherChange(before, after) {
       let listing = get(/databases/$(database)/documents/opportunities/$(before.opportunityID)).data;
-      return publisher(before.opportunityID) && before.studentID != request.auth.uid &&
-        listing.status in ['published','closed'] &&
-        publisherTransition(before.status, after.status) &&
-        after.diff(before).affectedKeys().hasOnly(['status','updatedAt']) &&
-        after.updatedAt == request.time &&
-        (after.status != 'offered' || (before.snapshot is map && before.snapshot.cv is map &&
-          cv(before.snapshot.cv, before.studentID)));
+      return recordedPublisherTransition(before, after) &&
+        before.studentID != request.auth.uid && listing.publisherID == request.auth.uid &&
+        role('industryPartner') && listing.status in ['published','closed'] &&
+        (after.status == 'offered'
+          ? (after.diff(before).affectedKeys().hasOnly(['status','updatedAt','offer','offerSeatReserved']) &&
+             after.offerSeatReserved == true &&
+             before.get('offer', null) == null && listing.capacity is int && listing.capacity > 0 &&
+             validPlacementOffer(after.get('offer', null)) &&
+             before.snapshot is map && before.snapshot.cv is map && cv(before.snapshot.cv, before.studentID))
+          : after.diff(before).affectedKeys().hasOnly(['status','updatedAt']));
     }
     function publisherChangeRecorded(id, after) {
       let eventID = id + '_' + after.status;
@@ -525,18 +592,14 @@ service cloud.firestore {
       let note = request.resource.data;
       let before = get(/databases/$(database)/documents/applications/$(note.recordID)).data;
       let after = getAfter(/databases/$(database)/documents/applications/$(note.recordID)).data;
-      let event = getAfter(/databases/$(database)/documents/applicationEvents/$(id)).data;
       let listing = get(/databases/$(database)/documents/opportunities/$(before.opportunityID)).data;
       return note.keys().hasOnly(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
         note.id == id && before.id == note.recordID &&
         id == note.recordID + '_' + after.status && note.destination == 'application' &&
         recipientID == before.studentID && note.recipientID == recipientID &&
-        validPublisherChange(before, after) && note.createdAt == request.time && note.readAt == null &&
+        recordedPublisherTransition(before, after) && note.createdAt == request.time && note.readAt == null &&
         note.title == publisherNotificationTitle(after.status) &&
-        note.message == publisherNotificationMessage(after.status, listing.title) &&
-        event.id == id && event.applicationID == note.recordID && event.actorID == request.auth.uid &&
-        event.status == after.status && event.createdAt == request.time &&
-        event.studentVisibleMessage == publisherEventMessage(after.status);
+        note.message == publisherNotificationMessage(after.status, listing.title);
     }
     match /users/{uid} {
       // Existence probe for first provisioning only. Existing account documents stay private.
@@ -556,7 +619,7 @@ service cloud.firestore {
           request.resource.data.createdAt == request.time && get(/databases/$(database)/documents/opportunities/$(id)).data.status == 'published';
       }
       match /notifications/{id} {
-        allow create: if validPublisherNotification(uid, id);
+        allow create: if validPublisherNotification(uid, id) || validOfferResponseNotification(uid, id);
         allow read: if owner(uid);
         allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) && request.resource.data.readAt == request.time;
       }
@@ -564,6 +627,19 @@ service cloud.firestore {
       match /recommendations/{id} {
         allow read: if owner(uid);
         allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dismissedAt']) && request.resource.data.dismissedAt == request.time;
+      }
+      match /placementOnboarding/{projectID} {
+        function assignedActivePlacement() {
+          let project = get(/databases/$(database)/documents/projects/$(projectID)).data;
+          return project.id == projectID && project.status == 'active' &&
+            request.auth.uid in project.studentIDs && activeStudentCohort(project.cohortID);
+        }
+        allow read: if owner(uid) && role('student');
+        allow create: if owner(uid) && role('student') && assignedActivePlacement() &&
+          request.resource.data.keys().hasOnly(['projectID','completedAt']) &&
+          request.resource.data.projectID == projectID &&
+          request.resource.data.completedAt == request.time;
+        allow update, delete: if false;
       }
     }
     // IP-onboarding-only exception: coordinators may provision one reviewed partner
@@ -856,9 +932,17 @@ service cloud.firestore {
       allow create: if academicParticipationProvisioned(id, request.resource.data);
     }
     match /opportunities/{id} {
-      allow read: if active() && (resource.data.status == 'published' || resource.data.publisherID == request.auth.uid);
+      allow read: if active() && (resource.data.status == 'published' ||
+        (role('industryPartner') && resource.data.publisherID == request.auth.uid));
+      // Offer holders need the original listing to verify placement details, even after it closes.
+      function offerHolder() {
+        let application = get(/databases/$(database)/documents/applications/$(request.auth.uid + '_' + id)).data;
+        return application.studentID == request.auth.uid && application.opportunityID == id &&
+          application.status in ['offered','accepted'];
+      }
+      allow get: if resource.data.status == 'closed' && role('student') && offerHolder();
       // Spark-compatible lifecycle: the rules validate every status write.
-      allow create: if (role('supervisor') || role('industryPartner')) && request.resource.data.id == id &&
+      allow create: if role('industryPartner') && request.resource.data.id == id &&
         request.resource.data.publisherID == request.auth.uid && request.resource.data.status == 'draft' && validOpportunity(request.resource.data) &&
         request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
         request.resource.data.keys().hasOnly(['id','publisherID','title','organizationName','description','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','supervisorID','skillClusters','coverImage','status','createdAt','updatedAt']) &&
@@ -875,6 +959,10 @@ service cloud.firestore {
     }
     // Submission is an owner-requested transition validated on the Firestore server.
     // It cannot grant a publisher decision, membership, role or achievement.
+    function acceptsApplications(listing) {
+      let partner = get(/databases/$(database)/documents/users/$(listing.publisherID)).data;
+      return listing.status == 'published' && partner.status == 'active' && 'industryPartner' in partner.roles;
+    }
     function validSubmission(d, id) {
       let uid = request.auth.uid;
       let profile = get(/databases/$(database)/documents/studentProfiles/$(uid)).data;
@@ -882,7 +970,7 @@ service cloud.firestore {
       let listing = get(/databases/$(database)/documents/opportunities/$(d.opportunityID)).data;
       return role('student') && d.keys().hasOnly(['id','opportunityID','studentID','snapshot','motivation','relevantExperience','consentedAt','eligibilityConfirmed','status','submittedAt','createdAt','updatedAt']) &&
         d.id == id && d.studentID == uid && id == uid + '_' + d.opportunityID &&
-        d.status == 'submitted' && listing.status == 'published' &&
+        d.status == 'submitted' && acceptsApplications(listing) &&
         (listing.get('applicationDeadline', null) == null || listing.applicationDeadline > request.time) &&
         d.motivation is string && d.motivation == d.motivation.trim() &&
         d.motivation.size() > 0 && d.motivation.size() <= 10000 &&
@@ -904,37 +992,96 @@ service cloud.firestore {
         event.actorID == request.auth.uid && event.status == 'submitted' &&
         event.studentVisibleMessage == 'You submitted this application.' && event.createdAt == request.time;
     }
+    // Count open reservations and accepted placements together. Each change is bound to one application.
+    match /offerSeatCounts/{opportunityID} {
+      function validSeatChange(previousCount) {
+        let seat = request.resource.data;
+        let before = get(/databases/$(database)/documents/applications/$(seat.applicationID)).data;
+        let after = getAfter(/databases/$(database)/documents/applications/$(seat.applicationID)).data;
+        let listing = get(/databases/$(database)/documents/opportunities/$(opportunityID)).data;
+        // The matching application update checks the actor, deadline and event.
+        return seat.keys().hasOnly(['applicationID','count','updatedAt']) &&
+          seat.count is int && seat.count >= 0 && seat.updatedAt == request.time &&
+          before.id == seat.applicationID && before.opportunityID == opportunityID &&
+          after.updatedAt == request.time &&
+          ((seat.count == previousCount + 1 && listing.capacity is int && seat.count <= listing.capacity &&
+            ((before.status in ['submitted','reviewing','shortlisted'] && after.status == 'offered' &&
+              after.offerSeatReserved == true) ||
+             (before.status == 'offered' && after.status == 'accepted' &&
+              before.get('offerSeatReserved', false) == false))) ||
+           (seat.count == previousCount - 1 && before.status == 'offered' && before.offerSeatReserved == true &&
+            (after.status == 'declined' || (after.status == 'offered' && after.offerSeatReserved == false))));
+      }
+      allow get: if publisher(opportunityID);
+      allow create: if validSeatChange(0);
+      allow update: if validSeatChange(resource.data.count);
+    }
+    // A single student-keyed document serializes concurrent acceptances.
+    // Check the linked project's live status so finishing it releases the slot.
+    function placementEnded(link) {
+      let p = get(/databases/$(database)/documents/projects/$(link.projectID)).data;
+      return p.status in ['completed','cancelled'] || !(request.auth.uid in p.studentIDs);
+    }
+    function canApply() {
+      let slot = /databases/$(database)/documents/activePlacements/$(request.auth.uid);
+      return !existsAfter(slot) || placementEnded(getAfter(slot).data);
+    }
+    match /activePlacements/{uid} {
+      function claim() {
+        let d = request.resource.data;
+        let p = getAfter(/databases/$(database)/documents/projects/$(d.projectID)).data;
+        return request.auth.uid == uid && role('student') && d.keys().hasOnly(['projectID']) &&
+          p.createdAt == request.time && p.studentIDs == [uid] && p.status == 'active';
+      }
+      allow get: if request.auth.uid == uid && role('student');
+      allow create: if claim();
+      allow update: if placementEnded(resource.data) && claim();
+    }
     match /applications/{id} {
       allow get: if active() && (!exists(/databases/$(database)/documents/applications/$(id)) || applicationReader(resource.data));
       allow list: if active() && applicationReader(resource.data);
       allow create: if role('student') && request.resource.data.studentID == request.auth.uid && request.resource.data.id == id &&
         id == request.auth.uid + '_' + request.resource.data.opportunityID &&
         request.resource.data.keys().hasOnly(['id','opportunityID','studentID','motivation','relevantExperience','status','createdAt','updatedAt']) &&
-        request.resource.data.status == 'draft' && request.resource.data.motivation is string && request.resource.data.relevantExperience is string &&
+        request.resource.data.status == 'draft' && canApply() && request.resource.data.motivation is string && request.resource.data.relevantExperience is string &&
         request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
-        get(/databases/$(database)/documents/opportunities/$(request.resource.data.opportunityID)).data.status == 'published';
-      allow update: if owner(resource.data.studentID) && role('student') && resource.data.status == 'draft' &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['motivation','relevantExperience','updatedAt']) &&
-        request.resource.data.motivation is string && request.resource.data.relevantExperience is string && request.resource.data.updatedAt == request.time;
-      allow create: if validSubmission(request.resource.data, id) &&
+        acceptsApplications(get(/databases/$(database)/documents/opportunities/$(request.resource.data.opportunityID)).data);
+      allow create: if validSubmission(request.resource.data, id) && canApply() &&
         request.resource.data.createdAt == request.time && submissionRecorded(id);
-      allow update: if owner(resource.data.studentID) && resource.data.status == 'draft' &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['snapshot','motivation','relevantExperience','consentedAt','eligibilityConfirmed','status','submittedAt','updatedAt']) &&
-        validSubmission(request.resource.data, id) && submissionRecorded(id);
-      allow update: if resource.data.id == id &&
-        validPublisherChange(resource.data, request.resource.data) &&
-        publisherChangeRecorded(id, request.resource.data);
+      function updateDraft(before, after) {
+        return owner(before.studentID) && canApply() && (after.status == 'draft'
+          ? (role('student') && after.diff(before).affectedKeys().hasOnly(['motivation','relevantExperience','updatedAt']) &&
+             after.motivation is string && after.relevantExperience is string && after.updatedAt == request.time)
+          : (after.diff(before).affectedKeys().hasOnly(['snapshot','motivation','relevantExperience','consentedAt','eligibilityConfirmed','status','submittedAt','updatedAt']) &&
+             validSubmission(after, id) && submissionRecorded(id)));
+      }
       function withdrawalRecorded() {
         let event = getAfter(/databases/$(database)/documents/applicationEvents/$(id + '_withdrawn')).data;
         return event.applicationID == id && event.actorID == request.auth.uid &&
           event.status == 'withdrawn' && event.createdAt == request.time;
       }
-      allow update: if owner(resource.data.studentID) && role('student') &&
-        resource.data.status in ['submitted','reviewing','shortlisted','offered'] &&
-        request.resource.data.status == 'withdrawn' &&
-        request.resource.data.updatedAt == request.time &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']) &&
-        withdrawalRecorded();
+      function withdrawApplication(before, after) {
+        return before.status in ['submitted','reviewing','shortlisted'] &&
+          owner(before.studentID) && role('student') && after.updatedAt == request.time &&
+          after.diff(before).affectedKeys().hasOnly(['status','updatedAt']) && withdrawalRecorded();
+      }
+      function updateOffer(before, after) {
+        return before.id == id && (after.status == 'offered'
+          ? validOfferExpiry(before, after) && offerSeatRecorded(before)
+          : validOfferResponse(before, after) && offerResponseRecorded(id, after.status) &&
+            (after.status == 'accepted'
+              ? (before.get('offerSeatReserved', false) == true || offerSeatRecorded(before)) &&
+                getAfter(/databases/$(database)/documents/projectMemberships/$(id)).data.joinedAt == request.time
+              : (before.get('offerSeatReserved', false) == false || offerSeatRecorded(before))));
+      }
+      function updateApplication(before, after) {
+        return before.status == 'draft' ? updateDraft(before, after)
+          : after.status == 'withdrawn' ? withdrawApplication(before, after)
+          : before.status == 'offered' ? updateOffer(before, after)
+          : before.id == id && validPublisherChange(before, after) && publisherChangeRecorded(id, after) &&
+            (after.status != 'offered' || offerSeatRecorded(before));
+      }
+      allow update: if updateApplication(resource.data, request.resource.data);
       allow delete: if owner(resource.data.studentID) && resource.data.status == 'draft';
     }
     match /applicationEvents/{id} {
@@ -945,10 +1092,21 @@ service cloud.firestore {
         return event.keys().hasOnly(['id','applicationID','actorID','status','studentVisibleMessage','createdAt']) &&
           before.id == event.applicationID && event.id == id &&
           id == event.applicationID + '_' + after.status && event.actorID == request.auth.uid &&
-          validPublisherChange(before, after) && event.status == after.status &&
+          recordedPublisherTransition(before, after) && event.status == after.status &&
           event.studentVisibleMessage == publisherEventMessage(after.status) && event.createdAt == request.time;
       }
       allow create: if publisherDecisionEvent();
+      function studentOfferResponse() {
+        let event = request.resource.data;
+        let before = get(/databases/$(database)/documents/applications/$(event.applicationID)).data;
+        let after = getAfter(/databases/$(database)/documents/applications/$(event.applicationID)).data;
+        return event.keys().hasOnly(['id','applicationID','actorID','status','studentVisibleMessage','createdAt']) &&
+          before.id == event.applicationID && id == event.applicationID + '_' + after.status &&
+          event.id == id && event.actorID == request.auth.uid && event.status == after.status &&
+          event.studentVisibleMessage == offerResponseMessage(after.status) && event.createdAt == request.time &&
+          validOfferResponse(before, after);
+      }
+      allow create: if studentOfferResponse();
       // Submission and withdrawal events must accompany their matching state transition.
       function submissionEvent() {
         let applicationID = request.resource.data.applicationID;
@@ -972,7 +1130,7 @@ service cloud.firestore {
         request.resource.data.studentVisibleMessage == 'You withdrew this application.' &&
         request.resource.data.createdAt == request.time &&
         get(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.studentID == request.auth.uid &&
-        get(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.status in ['submitted','reviewing','shortlisted','offered'] &&
+        get(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.status in ['submitted','reviewing','shortlisted'] &&
         getAfter(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.status == 'withdrawn' &&
         getAfter(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.updatedAt == request.time;
       allow read: if active() && applicationReader(get(/databases/$(database)/documents/applications/$(resource.data.applicationID)).data);
@@ -1037,33 +1195,194 @@ service cloud.firestore {
       let operation = getAfter(/databases/$(database)/documents/projectSupervisorAssignmentOperations/$(projectID)/actions/$(operationID)).data;
       return validSupervisorAssignmentOperation(projectID, operationID, operation);
     }
+    // One application owns one placement. Cross-check all three creates against
+    // the same acceptance commit. Existing projects remain coordinator-managed.
+    function newPlacement(id, p) {
+      let app = getAfter(/databases/$(database)/documents/applications/$(id)).data;
+      let listing = get(/databases/$(database)/documents/opportunities/$(app.opportunityID)).data;
+      let template = get(/databases/$(database)/documents/journeyTemplates/$(p.journeyTemplateID)).data;
+      let uid = request.auth.uid;
+      return role('student') && app.status == 'accepted' && app.studentID == uid &&
+        app.updatedAt == request.time && app.id == id &&
+        getAfter(/databases/$(database)/documents/activePlacements/$(uid)).data.projectID == id &&
+        getAfter(/databases/$(database)/documents/projectMemberships/$(id)).data.joinedAt == request.time &&
+        p.keys().hasOnly(['id','opportunityID','title','studentIDs','supervisorIDs','industryPartnerIDs',
+          'coordinatorIDs','cohortID','journeyTemplateID','status','createdAt']) &&
+        p.id == id && p.opportunityID == app.opportunityID && p.title == listing.title &&
+        p.studentIDs == [uid] && p.industryPartnerIDs == [listing.publisherID] &&
+        p.supervisorIDs == [] && p.coordinatorIDs == [] && p.status == 'active' &&
+        p.createdAt == request.time && activeStudentCohort(p.cohortID) &&
+        get(/databases/$(database)/documents/studentProfiles/$(uid)).data.cohortID == p.cohortID &&
+        template.id == p.journeyTemplateID && template.cohortID == p.cohortID &&
+        template.publishedAt is timestamp && template.stages.size() > 0 &&
+        !exists(/databases/$(database)/documents/journeyTemplates/$(p.cohortID + '_v' + string(template.version + 1))) &&
+        getAfter(/databases/$(database)/documents/milestones/$(id + '_stage_0')).data.projectID == id;
+    }
+    function initialMilestone(id, m) {
+      let p = getAfter(/databases/$(database)/documents/projects/$(m.projectID)).data;
+      let t = get(/databases/$(database)/documents/journeyTemplates/$(p.journeyTemplateID)).data;
+      let i = m.stageIndex;
+      let stage = t.stages[i];
+      let due = stage.get('dueDate',null);
+      return role('student') && p.createdAt == request.time && p.studentIDs == [request.auth.uid] &&
+        m.keys().hasOnly(['id','projectID','studentID','stage','stageIndex','instructions',
+          'requiredEvidence','dueAt','reviewerID','status']) &&
+        i is int && i >= 0 && id == m.projectID + '_stage_' + string(i) &&
+        // Stage zero is required by the project. Each stage requires its successor.
+        (i + 1 == t.stages.size() ||
+          existsAfter(/databases/$(database)/documents/milestones/$(m.projectID + '_stage_' + string(i + 1)))) &&
+        m.id == id && m.studentID == request.auth.uid && m.stage == stage.stage &&
+        m.instructions == stage.instructions && m.requiredEvidence == stage.requiredEvidence &&
+        m.reviewerID == '' && m.status == (i == 0 ? 'inProgress' : 'upcoming') &&
+        (due is number ? m.dueAt.toMillis() == int((due + 978307200) * 1000) : m.get('dueAt',null) == due);
+    }
     match /projects/{id} {
+      allow create: if newPlacement(id, request.resource.data);
       allow read: if projectReader(resource.data);
       allow update: if validProjectSupervisorAssignment(id);
       match /studentDisplay/{studentID} {
+        // Only the student's exact account name may accompany a new placement.
+        function initialStudentName() {
+          let p = getAfter(/databases/$(database)/documents/projects/$(id)).data;
+          let name = get(/databases/$(database)/documents/users/$(studentID)).data.displayName.trim();
+          return role('student') && request.auth.uid == studentID &&
+            p.createdAt == request.time && p.studentIDs == [studentID] &&
+            name.size() > 0 && !name.matches('.*@.*') &&
+            request.resource.data == {'displayName': name};
+        }
+        // A profile save can also repair missing names on older assignments.
+        function synchronizedStudentName() {
+          let p = get(/databases/$(database)/documents/projects/$(id)).data;
+          let account = getAfter(/databases/$(database)/documents/users/$(studentID)).data;
+          return request.auth.uid == studentID && role('student') &&
+            studentID in p.studentIDs && activeStudentCohort(p.cohortID) &&
+            account.updatedAt == request.time && account.displayName is string &&
+            account.displayName.trim().size() > 0 && !account.displayName.matches('.*@.*') &&
+            request.resource.data == {'displayName': account.displayName.trim()};
+        }
+        allow create: if initialStudentName() || synchronizedStudentName();
+        allow update: if synchronizedStudentName();
         // Name-only trusted projection. Recheck both sides of the live assignment on every read.
         allow get: if role('supervisor') &&
           activeSupervisorCohort(get(/databases/$(database)/documents/projects/$(id)).data.cohortID) &&
           request.auth.uid in get(/databases/$(database)/documents/projects/$(id)).data.supervisorIDs &&
           studentID in get(/databases/$(database)/documents/projects/$(id)).data.studentIDs;
-        allow list, write: if false;
+        allow list, delete: if false;
       }
     }
     match /projectSupervisorAssignmentOperations/{projectID}/actions/{operationID} {
       allow create: if validSupervisorAssignmentOperation(projectID, operationID, request.resource.data);
     }
-    match /projectMemberships/{id} { allow read: if active() && studentRecord(resource.data); }
-    match /milestones/{id} { allow read: if active() && studentRecord(resource.data); }
-    match /progressSubmissions/{id} { allow read: if active() && studentRecord(resource.data); }
+    match /projectMemberships/{id} {
+      allow create: if role('student') && request.resource.data == {
+          'id':id, 'applicationID':id, 'projectID':id, 'studentID':request.auth.uid, 'joinedAt':request.time
+        } && getAfter(/databases/$(database)/documents/projects/$(id)).data.createdAt == request.time;
+      allow read: if active() && studentRecord(resource.data);
+      allow get: if role('student') &&
+        get(/databases/$(database)/documents/applications/$(id)).data.studentID == request.auth.uid &&
+        get(/databases/$(database)/documents/applications/$(id)).data.status == 'accepted' &&
+        (!exists(/databases/$(database)/documents/projectMemberships/$(id)) ||
+          (resource.data.studentID == request.auth.uid && resource.data.applicationID == id));
+    }
+    function launchSubmission(id, before, next) {
+      let sid = next.currentSubmissionID;
+      let sp = /databases/$(database)/documents/progressSubmissions/$(sid);
+      let pdf = getAfter(/databases/$(database)/documents/launchProposalPDFs/$(sid)).data;
+      let sub = getAfter(sp).data;
+      let file = sub.evidence[0];
+      return role('student') && before.studentID == request.auth.uid &&
+        before.status in ['inProgress', 'changesRequested'] && next.status == 'pendingReview' &&
+        next.diff(before).affectedKeys().hasOnly(['status','currentSubmissionID','currentVersion']) &&
+        sid.matches('[A-Za-z0-9_-]{1,128}') && !exists(sp) &&
+        next.currentVersion == before.get('currentVersion', 0) + 1 &&
+        sub.keys().hasOnly(['id','projectID','milestoneID','studentID','version','previousSubmissionID',
+          'completedWork','nextAction','individualContribution','evidence','images','createdAt','submittedAt']) &&
+        sub.id == sid && sub.milestoneID == id && sub.projectID == before.projectID &&
+        sub.studentID == before.studentID && sub.version == next.currentVersion &&
+        sub.get('previousSubmissionID', null) == before.get('currentSubmissionID', null) &&
+        sub.completedWork == '' && sub.nextAction == '' && sub.individualContribution == '' &&
+        sub.images == [] && sub.createdAt == request.time && sub.submittedAt == request.time &&
+        sub.evidence.size() == 1 &&
+        file.keys().hasOnly(['id','storagePath','fileName','contentType','byteCount','uploadedBy','uploadedAt']) &&
+        file.id == sid && file.storagePath == 'launchProposalPDFs/' + sid &&
+        file.fileName is string &&
+        file.fileName.size() > 0 && file.fileName.size() <= 255 &&
+        file.contentType == 'application/pdf' && file.uploadedBy == request.auth.uid &&
+        file.uploadedAt is timestamp &&
+        file.byteCount is int && file.byteCount > 0 && file.byteCount <= 7340032 &&
+        pdf.keys().hasOnly(['encryptedURL','key']) && pdf.key is bytes && pdf.key.size() == 32 &&
+        pdf.encryptedURL is string &&
+        pdf.encryptedURL.matches('https://res[.]cloudinary[.]com/[A-Za-z0-9_-]+/raw/upload/v[0-9]+/launch-proposals/' + sid + '[.]json');
+    }
+    function launchReviewer(project, milestone) {
+      return request.auth.uid in project.supervisorIDs && activeSupervisorCohort(project.cohortID) &&
+        (milestone.get('reviewerID', '') == '' || milestone.reviewerID == request.auth.uid);
+    }
+    function launchDecision(id, before, next, project) {
+      let sid = before.currentSubmissionID;
+      let rp = /databases/$(database)/documents/submissionReviews/$(sid);
+      let review = getAfter(rp).data;
+      return before.status == 'pendingReview' && launchReviewer(project, before) && !exists(rp) &&
+        next.diff(before).affectedKeys().hasOnly(['status','approvedAt']) &&
+        review.keys().hasOnly(['id','submissionID','reviewerID','decision','feedback',
+          'requestedChanges','verifiedSkills','createdAt']) &&
+        review.id == sid && review.submissionID == sid && review.reviewerID == request.auth.uid &&
+        review.createdAt == request.time && review.requestedChanges == [] && review.verifiedSkills == [] &&
+        review.feedback is string && review.feedback.size() <= 5000 &&
+        ((review.decision == 'approved' && next.status == 'approved' && next.approvedAt == request.time) ||
+         (review.decision == 'changesRequested' && next.status == 'changesRequested' &&
+          review.feedback.matches('(?s).*[^[:space:]].*') &&
+          next.get('approvedAt', null) == before.get('approvedAt', null)));
+    }
+    function launchUpdate(id, before, next) {
+      let project = get(/databases/$(database)/documents/projects/$(before.projectID)).data;
+      return before.stage == 'launch' && project.status == 'active' &&
+        before.studentID in project.studentIDs &&
+        ((projectReader(project) && launchSubmission(id, before, next)) ||
+         launchDecision(id, before, next, project));
+    }
+    function launchChild(id, submission, expectedStatus) {
+      let path = /databases/$(database)/documents/milestones/$(submission.milestoneID);
+      let before = get(path).data;
+      let next = getAfter(path).data;
+      return before.stage == 'launch' && before.status != next.status &&
+        next.currentSubmissionID == id && next.status == expectedStatus;
+    }
+    function launchPDFReader(id) {
+      let sub = get(/databases/$(database)/documents/progressSubmissions/$(id)).data;
+      let project = get(/databases/$(database)/documents/projects/$(sub.projectID)).data;
+      let milestone = get(/databases/$(database)/documents/milestones/$(sub.milestoneID)).data;
+      return sub.studentID in project.studentIDs &&
+        ((request.auth.uid == sub.studentID && activeStudentCohort(project.cohortID)) ||
+         launchReviewer(project, milestone));
+    }
+    match /milestones/{id} {
+      allow read: if active() && studentRecord(resource.data);
+      allow create: if initialMilestone(id, request.resource.data);
+      allow update: if launchUpdate(id, resource.data, request.resource.data);
+    }
+    match /progressSubmissions/{id} {
+      allow read: if active() && studentRecord(resource.data);
+      allow create: if launchChild(id, request.resource.data, 'pendingReview');
+    }
+    match /launchProposalPDFs/{id} {
+      allow get: if active() && launchPDFReader(id);
+      allow create: if !exists(/databases/$(database)/documents/progressSubmissions/$(id)) &&
+        launchChild(id, getAfter(/databases/$(database)/documents/progressSubmissions/$(id)).data, 'pendingReview');
+    }
     match /submissionReviews/{id} {
       allow read: if active() && studentRecord(get(/databases/$(database)/documents/progressSubmissions/$(resource.data.submissionID)).data);
+      allow create: if launchChild(id, get(/databases/$(database)/documents/progressSubmissions/$(id)).data,
+        request.resource.data.decision == 'approved' ? 'approved' : 'changesRequested');
     }
     match /journeyTemplates/{id} {
       allow get: if resource.data.publishedAt is timestamp &&
         (cohort(resource.data.cohortID) || activeStudentCohort(resource.data.cohortID) ||
          activeSupervisorCohort(resource.data.cohortID));
-      // Only coordinators can list their own cohort's versions. Drafts live in a separate collection.
-      allow list: if cohort(resource.data.cohortID);
+      // Student offer setup queries one published version within an active enrolment.
+      allow list: if cohort(resource.data.cohortID) ||
+        (request.query.limit == 1 && activeStudentCohort(resource.data.cohortID) &&
+         resource.data.publishedAt > timestamp.date(1970,1,1));
       allow create: if role('coordinator') && cohort(request.resource.data.cohortID) &&
         request.resource.data.id == id && request.resource.data.version is int &&
         request.resource.data.stages is list && request.resource.data.stages.size() > 0 &&
@@ -1079,7 +1398,7 @@ service cloud.firestore {
         request.resource.data.updatedBy == request.auth.uid;
       allow list, delete: if false;
     }
-    // Acceptance/capacity, milestone reviews, approvals, awards and other notifications need trusted backend actions.
+    // Milestone reviews, approvals, awards and other notifications need trusted backend actions.
     // Unmodelled collections (chat, blockers, meetings, etc.) stay closed.
     match /{document=**} { allow read, write: if false; }
   }

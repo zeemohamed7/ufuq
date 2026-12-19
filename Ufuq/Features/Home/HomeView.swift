@@ -8,14 +8,13 @@ struct HomeView: View {
     @State private var programme = ""
     @State private var project: Project?
     @State private var activeProjectCount = 0
-    @State private var milestones: [Milestone] = []
+    @State private var timeline = JourneyTimeline(milestones: [])
     @State private var loading = true
     @State private var projectError: String?
     @State private var milestoneError: String?
     @State private var selectedMilestone: Milestone?
     @State private var loadID = UUID()
 
-    private var timeline: JourneyTimeline { JourneyTimeline(milestones: milestones) }
     private var studentName: String { authentication.account?.displayName ?? "" }
     private let supportingText = Color(red: 0.76, green: 0.79, blue: 0.86)
     private var initials: String {
@@ -45,7 +44,7 @@ struct HomeView: View {
         .refreshable { await load(); await loadProgramme() }
         .sheet(item: $selectedMilestone) { milestone in
             if let project {
-                WorkspaceMilestonesPreview(project: project, milestones: [milestone])
+                WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline)
             }
         }
     }
@@ -116,18 +115,18 @@ struct HomeView: View {
                 } else {
                     if let current = timeline.current {
                         milestoneHeading(current)
-                        Text(current.stage.workspaceTitle)
+                        Text(timeline.title(for: current.stage) ?? current.stage.workspaceTitle)
                             .font(.title.bold()).accessibilityAddTraits(.isHeader)
                         Text(project.title + milestonePosition(current))
                             .font(.headline).foregroundStyle(supportingText)
                     } else {
                         Text("ACTIVE PROJECT").font(.subheadline.bold()).foregroundStyle(UfuqTheme.gold)
                         Text(project.title).font(.title.bold())
-                        Text(milestones.isEmpty ? "No milestones assigned yet" :
-                             timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
+                        Text(timeline.nodes.isEmpty ? "No milestones assigned yet" :
+                             timeline.hasUnassignedStages ? "Awaiting milestone assignment" : timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
                             .font(.subheadline).foregroundStyle(supportingText)
                     }
-                    NavigationLink { JourneyMilestonesView(project: project) } label: {
+                    NavigationLink { PlacementOnboardingView.PlacementJourneyEntryView(project: project) } label: {
                         VStack(alignment: .leading, spacing: 8) {
                             JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
                             HStack {
@@ -139,18 +138,18 @@ struct HomeView: View {
                     }.buttonStyle(.plain).accessibilityHint("Open full journey")
                     if let current = timeline.current {
                         Button { selectedMilestone = current } label: {
-                            Text("View \(current.stage.summaryTitle.lowercased())")
+                            Text("View \((timeline.title(for: current.stage) ?? current.stage.summaryTitle).lowercased())")
                         }.buttonStyle(HomeActionButtonStyle(emphasis: .primary))
                     }
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .center, spacing: 16) {
-                        workspaceLink(project)
+                        journeyLink(project)
                         Spacer(minLength: 0)
                         advisorLabel(project)
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        workspaceLink(project)
+                        journeyLink(project)
                         advisorLabel(project)
                     }
                 }
@@ -202,14 +201,14 @@ struct HomeView: View {
     }
 
     private func milestonePosition(_ milestone: Milestone) -> String {
-        let applicable = timeline.milestones.filter { $0.status != .notApplicable }
-        guard let index = applicable.firstIndex(where: { $0.id == milestone.id }) else { return "" }
+        let applicable = timeline.nodes.filter { $0.milestone?.status != .notApplicable }
+        guard let index = applicable.firstIndex(where: { $0.stage == milestone.stage }) else { return "" }
         return " · Milestone \(index + 1) of \(applicable.count)"
     }
 
-    private func workspaceLink(_ project: Project) -> some View {
-        NavigationLink { ProjectWorkspaceView(project: project) } label: {
-            actionLabel("Open project workspace")
+    private func journeyLink(_ project: Project) -> some View {
+        NavigationLink { PlacementOnboardingView.PlacementJourneyEntryView(project: project) } label: {
+            actionLabel("Open CLP journey")
         }.buttonStyle(.plain)
     }
 
@@ -430,7 +429,7 @@ struct HomeView: View {
         loading = true
         project = nil
         activeProjectCount = 0
-        milestones = []
+        timeline = JourneyTimeline(milestones: [])
         selectedMilestone = nil
         projectError = nil
         milestoneError = nil
@@ -452,9 +451,9 @@ struct HomeView: View {
             guard let currentProject = active.first else { return }
             project = currentProject
             do {
-                let records = try await service.milestones(projectID: currentProject.id, uid: account.id, role: .student)
+                let records = try await service.journey(project: currentProject, uid: account.id, role: .student)
                 guard isCurrentRequest() else { return }
-                milestones = records
+                timeline = records
             } catch {
                 guard isCurrentRequest() else { return }
                 milestoneError = error.localizedDescription

@@ -25,8 +25,11 @@ struct PublisherApplicationsView: View {
     @State private var opportunityID = ""
     @State private var search = ""
 
-    init(account: UserAccount) {
-        _store = State(initialValue: PublisherApplicationsViewModel(account: account))
+    private let listing: Opportunity?
+
+    init(account: UserAccount, listing: Opportunity? = nil) {
+        self.listing = listing
+        _store = State(initialValue: PublisherApplicationsViewModel(account: account, listingID: listing?.id))
     }
 
     private var records: [Application] {
@@ -46,17 +49,14 @@ struct PublisherApplicationsView: View {
                 let layout = dynamicTypeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(spacing: 12))
                     : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-                layout { statusFilter; opportunityFilter }
-                HStack {
-                    Text("\(records.count) \(records.count == 1 ? "application" : "applications")")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    Spacer()
-                    if filter != .all || !opportunityID.isEmpty || !search.isEmpty {
-                        Button("Reset") { filter = .all; opportunityID = ""; search = "" }
-                            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                            .accessibilityLabel("Reset applicant filters and search")
-                    }
+                if let listing {
+                    Text(store.listings.first?.title ?? listing.title).font(.title2.bold())
+                    statusFilter
+                } else {
+                    layout { statusFilter; opportunityFilter }
                 }
+                Text("\(records.count) \(records.count == 1 ? "application" : "applications")")
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             if store.loading { ProgressView("Loading applications…") }
             if let error = store.errorMessage {

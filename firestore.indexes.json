@@ -1,6 +1,14 @@
 {
   "indexes": [
     {
+      "collectionGroup": "journeyTemplates",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "cohortID", "order": "ASCENDING"},
+        {"fieldPath": "publishedAt", "order": "DESCENDING"}
+      ]
+    },
+    {
       "collectionGroup": "projects",
       "queryScope": "COLLECTION",
       "fields": [
