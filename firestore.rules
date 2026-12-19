@@ -38,7 +38,7 @@ service cloud.firestore {
         projectReader(get(/databases/$(database)/documents/projects/$(d.projectID)).data)) || projectStaff(d.projectID);
     }
     function publisher(id) {
-      return (role('supervisor') || role('industryPartner')) &&
+      return role('industryPartner') &&
         get(/databases/$(database)/documents/opportunities/$(id)).data.publisherID == request.auth.uid;
     }
     function applicationReader(a) {
@@ -536,7 +536,7 @@ service cloud.firestore {
       let listing = get(/databases/$(database)/documents/opportunities/$(before.opportunityID)).data;
       return recordedPublisherTransition(before, after) &&
         before.studentID != request.auth.uid && listing.publisherID == request.auth.uid &&
-        (role('industryPartner') || role('supervisor')) && listing.status in ['published','closed'] &&
+        role('industryPartner') && listing.status in ['published','closed'] &&
         (after.status == 'offered'
           ? (after.diff(before).affectedKeys().hasOnly(['status','updatedAt','offer','offerSeatReserved']) &&
              after.offerSeatReserved == true &&
@@ -904,7 +904,8 @@ service cloud.firestore {
       allow create: if academicParticipationProvisioned(id, request.resource.data);
     }
     match /opportunities/{id} {
-      allow read: if active() && (resource.data.status == 'published' || resource.data.publisherID == request.auth.uid);
+      allow read: if active() && (resource.data.status == 'published' ||
+        (role('industryPartner') && resource.data.publisherID == request.auth.uid));
       // Offer holders need the original listing to verify placement details, even after it closes.
       function offerHolder() {
         let application = get(/databases/$(database)/documents/applications/$(request.auth.uid + '_' + id)).data;
@@ -913,7 +914,7 @@ service cloud.firestore {
       }
       allow get: if resource.data.status == 'closed' && role('student') && offerHolder();
       // Spark-compatible lifecycle: the rules validate every status write.
-      allow create: if (role('supervisor') || role('industryPartner')) && request.resource.data.id == id &&
+      allow create: if role('industryPartner') && request.resource.data.id == id &&
         request.resource.data.publisherID == request.auth.uid && request.resource.data.status == 'draft' && validOpportunity(request.resource.data) &&
         request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
         request.resource.data.keys().hasOnly(['id','publisherID','title','organizationName','description','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','supervisorID','skillClusters','coverImage','status','createdAt','updatedAt']) &&
@@ -930,6 +931,10 @@ service cloud.firestore {
     }
     // Submission is an owner-requested transition validated on the Firestore server.
     // It cannot grant a publisher decision, membership, role or achievement.
+    function acceptsApplications(listing) {
+      let partner = get(/databases/$(database)/documents/users/$(listing.publisherID)).data;
+      return listing.status == 'published' && partner.status == 'active' && 'industryPartner' in partner.roles;
+    }
     function validSubmission(d, id) {
       let uid = request.auth.uid;
       let profile = get(/databases/$(database)/documents/studentProfiles/$(uid)).data;
@@ -937,7 +942,7 @@ service cloud.firestore {
       let listing = get(/databases/$(database)/documents/opportunities/$(d.opportunityID)).data;
       return role('student') && d.keys().hasOnly(['id','opportunityID','studentID','snapshot','motivation','relevantExperience','consentedAt','eligibilityConfirmed','status','submittedAt','createdAt','updatedAt']) &&
         d.id == id && d.studentID == uid && id == uid + '_' + d.opportunityID &&
-        d.status == 'submitted' && listing.status == 'published' &&
+        d.status == 'submitted' && acceptsApplications(listing) &&
         (listing.get('applicationDeadline', null) == null || listing.applicationDeadline > request.time) &&
         d.motivation is string && d.motivation == d.motivation.trim() &&
         d.motivation.size() > 0 && d.motivation.size() <= 10000 &&
@@ -1012,7 +1017,7 @@ service cloud.firestore {
         request.resource.data.keys().hasOnly(['id','opportunityID','studentID','motivation','relevantExperience','status','createdAt','updatedAt']) &&
         request.resource.data.status == 'draft' && canApply() && request.resource.data.motivation is string && request.resource.data.relevantExperience is string &&
         request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
-        get(/databases/$(database)/documents/opportunities/$(request.resource.data.opportunityID)).data.status == 'published';
+        acceptsApplications(get(/databases/$(database)/documents/opportunities/$(request.resource.data.opportunityID)).data);
       allow create: if validSubmission(request.resource.data, id) && canApply() &&
         request.resource.data.createdAt == request.time && submissionRecorded(id);
       function updateDraft(before, after) {

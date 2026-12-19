@@ -401,3 +401,12 @@ test('an active project blocks new and resumed applications until it ends',async
  await ok(updateDoc(target,{motivation:'Edit',updatedAt:serverTimestamp()}));
  await ok(sendApplication({opportunity:'fresh'}));
 });
+
+test('legacy supervisor opportunities cannot receive new applications or drafts',async()=>{
+ const opportunity='legacy-supervisor';
+ await submissionFixture(opportunity,{publisherID:'t'});
+ await no(sendApplication({opportunity}));
+ const id=submissionUID+'_'+opportunity;
+ await no(setDoc(doc(db(submissionUID),'applications',id),{id,opportunityID:opportunity,studentID:submissionUID,
+  motivation:'Draft',relevantExperience:'',status:'draft',createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));
+});

@@ -4,7 +4,6 @@ import UfuqModels
 struct PublisherApplicationDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(AuthenticatedSession.self) private var authentication
-    @State private var cvPreview: CVPreviewSource?
     @Bindable var store: PublisherApplicationsViewModel
     let applicationID: String
     @State private var composingOffer = false
@@ -28,23 +27,7 @@ struct PublisherApplicationDetailView: View {
                             .frame(width: 8, height: 8).accessibilityHidden(true)
                         Text(application.status.publisherTitle).font(.subheadline.weight(.semibold))
                     }
-                    if authentication.role == .supervisor, let snapshot = application.snapshot,
-                       application.status != .withdrawn {
-                        Text(snapshot.programme).font(.subheadline)
-                        if !snapshot.skills.isEmpty {
-                            Text(snapshot.skills.map(\.applicationTitle).joined(separator: " · "))
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        if let cv = snapshot.cv {
-                            if cv.downloadURL != nil {
-                                Button { cvPreview = CVPreviewSource(document: cv) } label: {
-                                    Label(cv.fileName, systemImage: "doc.text")
-                                }.buttonStyle(WorkspaceActionStyle())
-                            } else {
-                                Text("Submitted CV preview unavailable.").font(.footnote)
-                            }
-                        }
-                    } else if authentication.role == .industryPartner,
+                    if authentication.role == .industryPartner,
                               [.submitted, .reviewing, .shortlisted, .offered, .accepted, .rejected, .declined].contains(application.status) {
                         NavigationLink {
                             PublisherApplicantProfileView(store: store, applicationID: applicationID)
@@ -102,9 +85,6 @@ struct PublisherApplicationDetailView: View {
             }
         }
         .refreshable { await store.load() }
-        .sheet(item: $cvPreview) { source in
-            CVPreviewSheet(source: source, uid: store.account.id)
-        }
         .sheet(isPresented: $composingOffer) {
             if let application {
                 PlacementOfferComposer { offer in

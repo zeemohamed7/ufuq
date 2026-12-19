@@ -166,9 +166,13 @@ potentially incomplete when any ancillary read fails.
 ## Publisher opportunity management
 
 Manage opportunities queries `opportunities` with `publisherID == authenticated UID`;
-it includes that owner's draft, published and closed records. Industry partners use
-Postings; supervisors use the existing Overview → Manage opportunities shortcut.
+it includes that owner's draft, published and closed records. Only active industry partners can manage
+postings and review applicants. Supervisors retain their assigned project tools.
 There is no opportunity `type`. Students retain the existing published-only query.
+Before rollout, review legacy supervisor listings and outstanding applications.
+Close any remaining published supervisor listings through trusted administration
+to remove them from Explore. New drafts and submissions require an active industry
+partner publisher. Existing projects and offer responses remain unchanged.
 
 Draft creation, editing and deletion use the existing owner/active-publisher rules.
 Incomplete drafts may omit dates and capacity. The editor never supplies ownership,

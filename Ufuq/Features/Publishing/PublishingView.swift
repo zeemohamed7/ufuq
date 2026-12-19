@@ -21,7 +21,7 @@ struct PublishingView: View {
     @State private var pending: PostingAction?
     @State private var requestID = UUID()
 
-    private var authorized: Bool { authentication.role == .supervisor || authentication.role == .industryPartner }
+    private var authorized: Bool { authentication.role == .industryPartner }
     private var sessionKey: String { "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")" }
     private var visible: [Opportunity] { listings.filter { filter == nil || $0.status == filter } }
 
@@ -57,7 +57,7 @@ struct PublishingView: View {
                 Color.clear.frame(height: 40).accessibilityHidden(true)
             } else {
                 ContentUnavailableView("Publisher Access Required", systemImage: "lock",
-                    description: Text("Sign in as an academic supervisor or industry partner to manage opportunities."))
+                    description: Text("Sign in as an industry partner to manage opportunities."))
             }
         }
         .toolbar(.visible, for: .tabBar)

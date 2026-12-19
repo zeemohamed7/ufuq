@@ -7,7 +7,7 @@ struct OpportunityApplicantsView: View {
 
     var body: some View {
         if let account = authentication.account, account.id == listing.publisherID,
-           authentication.role == .supervisor || authentication.role == .industryPartner {
+           authentication.role == .industryPartner {
             PublisherApplicationsView(account: account, listing: listing)
                 .id(account.id + ":" + listing.id)
                 .toolbar(.visible, for: .tabBar)
