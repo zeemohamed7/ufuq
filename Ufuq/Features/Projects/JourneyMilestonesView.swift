@@ -45,7 +45,6 @@ struct JourneyMilestonesView: View {
         }
         .background { JourneyAtmosphere() }
         .foregroundStyle(UfuqTheme.ink)
-        .preferredColorScheme(.dark)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .tabBar)
@@ -55,9 +54,12 @@ struct JourneyMilestonesView: View {
         .task(id: "\(project.id)/\(project.journeyTemplateID)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await load() }
         .refreshable { await load() }
         .sheet(item: $selectedMilestone) { milestone in
-            // Reuse the existing read-only milestone/evidence screen; no submission flow is invented.
-            WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline)
-                .preferredColorScheme(.dark)
+            if milestone.stage == .launch {
+                LaunchMilestoneView(milestone: milestone, projectTitle: project.title,
+                                    timeline: timeline, onSubmitted: { await load() })
+            } else {
+                WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline)
+            }
         }
     }
 

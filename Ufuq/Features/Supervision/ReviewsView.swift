@@ -207,16 +207,25 @@ struct ReviewsView: View {
     private func cardActions(for item: SupervisorQueueItem) -> some View {
         switch item.kind {
         case .needsReview:
-            NavigationLink {
-                SupervisorMoodleSubmissionView(
-                    item: SupervisorMoodleItem(queueItem: item),
-                    isDemo: isDemo
-                )
-            } label: {
-                compactMoodleButtonLabel(title: "Go to Moodle")
+            if !isDemo && item.stageName == JourneyStage.launch.workspaceName {
+                NavigationLink {
+                    LaunchProposalReviewView(milestoneID: item.id, onReviewed: { await load() })
+                } label: {
+                    compactMoodleButtonLabel(title: "Review proposal")
+                }
+                .buttonStyle(.plain)
+            } else {
+                NavigationLink {
+                    SupervisorMoodleSubmissionView(
+                        item: SupervisorMoodleItem(queueItem: item),
+                        isDemo: isDemo
+                    )
+                } label: {
+                    compactMoodleButtonLabel(title: "Go to Moodle")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Go to Moodle submission for \(item.studentLabel)")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Go to Moodle submission for \(item.studentLabel)")
 
         case .revision:
             if dynamicTypeSize.isAccessibilitySize {

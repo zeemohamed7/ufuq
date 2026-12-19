@@ -1284,13 +1284,96 @@ service cloud.firestore {
         (!exists(/databases/$(database)/documents/projectMemberships/$(id)) ||
           (resource.data.studentID == request.auth.uid && resource.data.applicationID == id));
     }
+    function launchSubmission(id, before, next) {
+      let sid = next.currentSubmissionID;
+      let sp = /databases/$(database)/documents/progressSubmissions/$(sid);
+      let pdf = getAfter(/databases/$(database)/documents/launchProposalPDFs/$(sid)).data;
+      let sub = getAfter(sp).data;
+      let file = sub.evidence[0];
+      return role('student') && before.studentID == request.auth.uid &&
+        before.status in ['inProgress', 'changesRequested'] && next.status == 'pendingReview' &&
+        next.diff(before).affectedKeys().hasOnly(['status','currentSubmissionID','currentVersion']) &&
+        sid.matches('[A-Za-z0-9_-]{1,128}') && !exists(sp) &&
+        next.currentVersion == before.get('currentVersion', 0) + 1 &&
+        sub.keys().hasOnly(['id','projectID','milestoneID','studentID','version','previousSubmissionID',
+          'completedWork','nextAction','individualContribution','evidence','images','createdAt','submittedAt']) &&
+        sub.id == sid && sub.milestoneID == id && sub.projectID == before.projectID &&
+        sub.studentID == before.studentID && sub.version == next.currentVersion &&
+        sub.get('previousSubmissionID', null) == before.get('currentSubmissionID', null) &&
+        sub.completedWork == '' && sub.nextAction == '' && sub.individualContribution == '' &&
+        sub.images == [] && sub.createdAt == request.time && sub.submittedAt == request.time &&
+        sub.evidence.size() == 1 &&
+        file.keys().hasOnly(['id','storagePath','fileName','contentType','byteCount','uploadedBy','uploadedAt']) &&
+        file.id == sid && file.storagePath == 'launchProposalPDFs/' + sid &&
+        file.fileName is string &&
+        file.fileName.size() > 0 && file.fileName.size() <= 255 &&
+        file.contentType == 'application/pdf' && file.uploadedBy == request.auth.uid &&
+        file.uploadedAt is timestamp &&
+        file.byteCount is int && file.byteCount > 0 && file.byteCount <= 7340032 &&
+        pdf.keys().hasOnly(['encryptedURL','key']) && pdf.key is bytes && pdf.key.size() == 32 &&
+        pdf.encryptedURL is string &&
+        pdf.encryptedURL.matches('https://res[.]cloudinary[.]com/[A-Za-z0-9_-]+/raw/upload/v[0-9]+/launch-proposals/' + sid + '[.]json');
+    }
+    function launchReviewer(project, milestone) {
+      return request.auth.uid in project.supervisorIDs && activeSupervisorCohort(project.cohortID) &&
+        (milestone.get('reviewerID', '') == '' || milestone.reviewerID == request.auth.uid);
+    }
+    function launchDecision(id, before, next, project) {
+      let sid = before.currentSubmissionID;
+      let rp = /databases/$(database)/documents/submissionReviews/$(sid);
+      let review = getAfter(rp).data;
+      return before.status == 'pendingReview' && launchReviewer(project, before) && !exists(rp) &&
+        next.diff(before).affectedKeys().hasOnly(['status','approvedAt']) &&
+        review.keys().hasOnly(['id','submissionID','reviewerID','decision','feedback',
+          'requestedChanges','verifiedSkills','createdAt']) &&
+        review.id == sid && review.submissionID == sid && review.reviewerID == request.auth.uid &&
+        review.createdAt == request.time && review.requestedChanges == [] && review.verifiedSkills == [] &&
+        review.feedback is string && review.feedback.size() <= 5000 &&
+        ((review.decision == 'approved' && next.status == 'approved' && next.approvedAt == request.time) ||
+         (review.decision == 'changesRequested' && next.status == 'changesRequested' &&
+          review.feedback.matches('(?s).*[^[:space:]].*') &&
+          next.get('approvedAt', null) == before.get('approvedAt', null)));
+    }
+    function launchUpdate(id, before, next) {
+      let project = get(/databases/$(database)/documents/projects/$(before.projectID)).data;
+      return before.stage == 'launch' && project.status == 'active' &&
+        before.studentID in project.studentIDs &&
+        ((projectReader(project) && launchSubmission(id, before, next)) ||
+         launchDecision(id, before, next, project));
+    }
+    function launchChild(id, submission, expectedStatus) {
+      let path = /databases/$(database)/documents/milestones/$(submission.milestoneID);
+      let before = get(path).data;
+      let next = getAfter(path).data;
+      return before.stage == 'launch' && before.status != next.status &&
+        next.currentSubmissionID == id && next.status == expectedStatus;
+    }
+    function launchPDFReader(id) {
+      let sub = get(/databases/$(database)/documents/progressSubmissions/$(id)).data;
+      let project = get(/databases/$(database)/documents/projects/$(sub.projectID)).data;
+      let milestone = get(/databases/$(database)/documents/milestones/$(sub.milestoneID)).data;
+      return sub.studentID in project.studentIDs &&
+        ((request.auth.uid == sub.studentID && activeStudentCohort(project.cohortID)) ||
+         launchReviewer(project, milestone));
+    }
     match /milestones/{id} {
       allow read: if active() && studentRecord(resource.data);
       allow create: if initialMilestone(id, request.resource.data);
+      allow update: if launchUpdate(id, resource.data, request.resource.data);
     }
-    match /progressSubmissions/{id} { allow read: if active() && studentRecord(resource.data); }
+    match /progressSubmissions/{id} {
+      allow read: if active() && studentRecord(resource.data);
+      allow create: if launchChild(id, request.resource.data, 'pendingReview');
+    }
+    match /launchProposalPDFs/{id} {
+      allow get: if active() && launchPDFReader(id);
+      allow create: if !exists(/databases/$(database)/documents/progressSubmissions/$(id)) &&
+        launchChild(id, getAfter(/databases/$(database)/documents/progressSubmissions/$(id)).data, 'pendingReview');
+    }
     match /submissionReviews/{id} {
       allow read: if active() && studentRecord(get(/databases/$(database)/documents/progressSubmissions/$(resource.data.submissionID)).data);
+      allow create: if launchChild(id, get(/databases/$(database)/documents/progressSubmissions/$(id)).data,
+        request.resource.data.decision == 'approved' ? 'approved' : 'changesRequested');
     }
     match /journeyTemplates/{id} {
       allow get: if resource.data.publishedAt is timestamp &&

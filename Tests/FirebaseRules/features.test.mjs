@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {before,after,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeTestEnvironment,assertSucceeds as ok,assertFails as no} from '@firebase/rules-unit-testing';
-import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteField, deleteDoc,query,where,serverTimestamp,Timestamp,writeBatch,runTransaction} from 'firebase/firestore';
+import {Bytes,doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteField, deleteDoc,query,where,serverTimestamp,Timestamp,writeBatch,runTransaction} from 'firebase/firestore';
 import {ref,uploadBytes,getBytes,deleteObject,updateMetadata} from 'firebase/storage';
 let env;
 const stamp=Timestamp.fromMillis(1700000000000);
@@ -30,7 +30,7 @@ before(async()=>{
   'opportunities/pub':{publisherID:'ip',status:'published'},'opportunities/draft':{publisherID:'ip',status:'draft'},
   'applications/a':{studentID:'s',opportunityID:'pub',status:'submitted'},'applications/draft':{studentID:'s',opportunityID:'pub',status:'draft'},
   'applicationReviews/r':{id:'r',applicationID:'a',reviewerID:'ip',internalNote:'Private',createdAt:stamp},'applicationEvents/e':{applicationID:'a'},
-  'progressSubmissions/sub':{projectID:'p',studentID:'s'},'submissionReviews/r':{submissionID:'sub'},
+  'progressSubmissions/sub':{projectID:'p',studentID:'s',milestoneID:'m'},'submissionReviews/r':{submissionID:'sub'},
   'journeyTemplates/public':{cohortID:'cohort1',publishedAt:stamp},'journeyTemplates/draft':{publishedAt:null},
   'users/s/notifications/n':{title:'Notice',readAt:null},'users/s/recommendations/r':{dismissedAt:null},'users/s/achievements/a':{studentID:'s'}
  });
@@ -167,6 +167,12 @@ test('application drafts private; submission and decisions remain server-only',a
 });
 test('submission feedback reads and server-only review writes',async()=>{
  await ok(read('s','submissionReviews/r'));await no(read('other','submissionReviews/r'));await ok(read('t','submissionReviews/r'));
+ const history=uid=>getDocs(query(collection(db(uid),'progressSubmissions'),where('projectID','==','p'),where('studentID','==','s'),where('milestoneID','==','m')));
+ const reviews=uid=>getDocs(query(collection(db(uid),'submissionReviews'),where('submissionID','==','sub')));
+ assert.equal((await ok(history('s'))).size,1);
+ assert.equal((await ok(reviews('s'))).size,1);
+ await no(history('other'));
+ await no(reviews('other'));
  await no(setDoc(doc(db('t'),'submissionReviews/new'),{submissionID:'sub',decision:'approved'}));
  await no(setDoc(doc(db('s'),'progressSubmissions/new'),{projectID:'p',studentID:'s'}));
 });
@@ -417,4 +423,48 @@ test('legacy supervisor opportunities cannot receive new applications or drafts'
  const id=submissionUID+'_'+opportunity;
  await no(setDoc(doc(db(submissionUID),'applications',id),{id,opportunityID:opportunity,studentID:submissionUID,
   motivation:'Draft',relevantExperience:'',status:'draft',createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));
+});
+
+test('Launch proposals submit atomically and only the assigned supervisor can decide on the current revision', async()=>{
+ await seed({
+  'projects/launch-project':{studentIDs:['s','other'],supervisorIDs:['t'],industryPartnerIDs:['ip'],cohortID:'cohort1',status:'active'},
+  'milestones/launch-test':{projectID:'launch-project',studentID:'s',stage:'launch',status:'inProgress',reviewerID:''}
+ });
+ const milestone='milestones/launch-test';
+ const submit=(uid,id,version,previous,includePDF=true,assetPatch={})=>{
+  const client=db(uid), batch=writeBatch(client);
+  batch.update(doc(client,milestone),{status:'pendingReview',currentSubmissionID:id,currentVersion:version});
+  batch.set(doc(client,'progressSubmissions/'+id),{id,projectID:'launch-project',milestoneID:'launch-test',
+   studentID:'s',version,...(previous?{previousSubmissionID:previous}:{}),
+   completedWork:'',nextAction:'',individualContribution:'',images:[],createdAt:serverTimestamp(),submittedAt:serverTimestamp(),
+   evidence:[{id,storagePath:'launchProposalPDFs/'+id,fileName:'Proposal.pdf',contentType:'application/pdf',byteCount:4,uploadedBy:'s',uploadedAt:stamp}]});
+  if(includePDF) batch.set(doc(client,'launchProposalPDFs/'+id),{encryptedURL:"https://res.cloudinary.com/test/raw/upload/v123/launch-proposals/"+id+".json",key:Bytes.fromUint8Array(new Uint8Array(32)),...assetPatch});
+  return batch.commit();
+ };
+ const decide=(uid,id,decision,feedback='')=>{
+  const client=db(uid), batch=writeBatch(client);
+  batch.update(doc(client,milestone),{status:decision,...(decision==='approved'?{approvedAt:serverTimestamp()}: {})});
+  batch.set(doc(client,'submissionReviews/'+id),{id,submissionID:id,reviewerID:uid,decision,feedback,requestedChanges:[],verifiedSkills:[],createdAt:serverTimestamp()});
+  return batch.commit();
+ };
+ await no(submit('other','launch-r1',1));
+ await no(submit('s','launch-r1',1,null,false));
+ await no(submit('s','launch-r1',1,null,true,{encryptedURL:'https://example.test/proposal.pdf'}));
+ await no(submit('s','launch-r1',1,null,true,{key:Bytes.fromUint8Array(new Uint8Array(16))}));
+ await ok(submit('s','launch-r1',1));
+ await no(submit('s','launch-r2',2,'launch-r1'));
+ await ok(read('s','launchProposalPDFs/launch-r1'));
+ await ok(read('t','launchProposalPDFs/launch-r1'));
+ await no(read('other','launchProposalPDFs/launch-r1'));
+ await no(read('ip','launchProposalPDFs/launch-r1'));
+ await no(decide('s','launch-r1','approved'));
+ await no(decide('ip','launch-r1','approved'));
+ await no(decide('t','launch-r1','changesRequested'));
+ await ok(decide('t','launch-r1','changesRequested','Clarify the project scope.'));
+ await no(submit('s','launch-r2',3,'launch-r1'));
+ await ok(submit('s','launch-r2',2,'launch-r1'));
+ await no(decide('t','launch-r1','approved'));
+ await ok(decide('t','launch-r2','approved'));
+ assert.equal((await ok(read('s',milestone))).data().status,'approved');
+ await no(submit('s','launch-r3',3,'launch-r2'));
 });
