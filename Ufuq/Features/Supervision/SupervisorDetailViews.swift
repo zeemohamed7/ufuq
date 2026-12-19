@@ -475,8 +475,18 @@ struct SupervisorStudentProgressView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var feedbackState: SupervisorReviewFeedbackState = .noSubmission
-    @State private var showingRequestUnavailable = false
+    @State private var requestState: SupervisorProgressUpdateRequestState
     @State private var feedbackReloadToken = 0
+
+    init(
+        student: AssignedStudentRecord,
+        isDemo: Bool,
+        initialRequestState: SupervisorProgressUpdateRequestState = .idle
+    ) {
+        self.student = student
+        self.isDemo = isDemo
+        self._requestState = State(initialValue: initialRequestState)
+    }
 
     private var statusColor: Color {
         SupervisionToneStyle.color(for: student.statusTone, colorScheme: colorScheme)
@@ -535,20 +545,9 @@ struct SupervisorStudentProgressView: View {
     }
 
     private var requestProgressUpdateSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Button {
-                showingRequestUnavailable.toggle()
-            } label: {
-                Text("Request progress update")
-            }
-            .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-
-            if showingRequestUnavailable {
-                Text("Sending progress update requests is not available yet.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
-            }
+        SupervisorProgressUpdateRequestSection(state: requestState) {
+            // Phase 4A: runtime interactions honestly indicate backend integration is pending.
+            requestState = (requestState == .unavailable) ? .idle : .unavailable
         }
     }
 
@@ -817,6 +816,52 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
             item: SupervisorMoodleItem(student: SupervisionSnapshot.previewSample.assignedStudents[2]),
             isDemo: false,
             previewFeedbackOverride: .failed("Unable to reach Firestore.")
+        )
+    }
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Student Notified Confirmation — Dark") {
+    let sampleStudent = SupervisionSnapshot.previewSample.assignedStudents[2]
+    ZStack {
+        UfuqSupervisionBackground().ignoresSafeArea()
+        SupervisorProgressUpdateNotifiedOverlay(
+            studentName: sampleStudent.studentLabel,
+            projectTitle: sampleStudent.projectTitle,
+            onDone: {}
+        )
+    }
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Request Progress Update (Loading) — Dark") {
+    NavigationStack {
+        SupervisorStudentProgressView(
+            student: SupervisionSnapshot.previewSample.assignedStudents[2],
+            isDemo: true,
+            initialRequestState: .sending
+        )
+    }
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Request Progress Update (Unavailable) — Dark") {
+    NavigationStack {
+        SupervisorStudentProgressView(
+            student: SupervisionSnapshot.previewSample.assignedStudents[2],
+            isDemo: true,
+            initialRequestState: .unavailable
+        )
+    }
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Request Progress Update (Error) — Dark") {
+    NavigationStack {
+        SupervisorStudentProgressView(
+            student: SupervisionSnapshot.previewSample.assignedStudents[2],
+            isDemo: true,
+            initialRequestState: .failed("Unable to reach Firestore.")
         )
     }
     .preferredColorScheme(.dark)

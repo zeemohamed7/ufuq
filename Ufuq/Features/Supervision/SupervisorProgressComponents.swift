@@ -919,13 +919,61 @@ struct SupervisorReviewDecisionCard: View {
     }
 }
 
-// MARK: - 6. Review Confirmation Overlay (Preview-Only Reference in Phase 3A)
+// MARK: - 6. Shared Confirmation Alert Overlays (Preview-Only Until Backend Connects)
+
+struct SupervisorConfirmationAlertOverlay: View {
+    let title: String
+    let message: String
+    var buttonTitle: String = "Done"
+    let onDone: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ZStack {
+            Color.black
+                .opacity(colorScheme == .dark ? 0.66 : 0.48)
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                Text(title)
+                    .font(.title3.bold())
+                    .foregroundStyle(UfuqTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
+
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button(action: onDone) {
+                    Text(buttonTitle)
+                }
+                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                .padding(.top, UfuqTheme.compactSpacing)
+            }
+            .padding(UfuqTheme.spacing)
+            .frame(maxWidth: 360, alignment: .leading)
+            .background(
+                UfuqTheme.surface,
+                in: RoundedRectangle(cornerRadius: UfuqTheme.radius)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: UfuqTheme.radius)
+                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .padding(.horizontal, UfuqTheme.spacing)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+        }
+    }
+}
 
 struct SupervisorReviewConfirmationOverlay: View {
     let decision: ReviewDecision
     let onDone: () -> Void
-
-    @Environment(\.colorScheme) private var colorScheme
 
     private var titleText: String {
         switch decision {
@@ -946,43 +994,112 @@ struct SupervisorReviewConfirmationOverlay: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black
-                .opacity(colorScheme == .dark ? 0.66 : 0.48)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
+        SupervisorConfirmationAlertOverlay(
+            title: titleText,
+            message: messageText,
+            onDone: onDone
+        )
+    }
+}
 
-            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                Text(titleText)
-                    .font(.title3.bold())
-                    .foregroundStyle(UfuqTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
+struct SupervisorProgressUpdateNotifiedOverlay: View {
+    let studentName: String
+    let projectTitle: String
+    let onDone: () -> Void
 
-                Text(messageText)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+    private var messageText: String {
+        let trimmedStudent = studentName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedProject = projectTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let studentDisplay = trimmedStudent.isEmpty ? "The student" : trimmedStudent
+        let projectDisplay = trimmedProject.isEmpty ? "this project" : trimmedProject
+        return "\(studentDisplay) has received a request to update progress for \(projectDisplay)."
+    }
 
-                Button(action: onDone) {
-                    Text("Done")
+    var body: some View {
+        SupervisorConfirmationAlertOverlay(
+            title: "Student has been notified",
+            message: messageText,
+            onDone: onDone
+        )
+    }
+}
+
+// MARK: - 7. Request Progress Update Section (Phase 4A — UI States Only)
+
+enum SupervisorProgressUpdateRequestState: Equatable {
+    case idle
+    case sending
+    case unavailable
+    case failed(String)
+}
+
+struct SupervisorProgressUpdateRequestSection: View {
+    let state: SupervisorProgressUpdateRequestState
+    let onRequestTap: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Button(action: onRequestTap) {
+                if state == .sending {
+                    HStack(spacing: UfuqTheme.compactSpacing) {
+                        ProgressView()
+                            .tint(colorScheme == .dark ? UfuqTheme.background : UfuqTheme.surface)
+                        Text("Sending request…")
+                    }
+                } else {
+                    Text("Request progress update")
                 }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-                .padding(.top, UfuqTheme.compactSpacing)
             }
-            .padding(UfuqTheme.spacing)
-            .frame(maxWidth: 360, alignment: .leading)
-            .background(
-                UfuqTheme.surface,
-                in: RoundedRectangle(cornerRadius: UfuqTheme.radius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
+            .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+            .disabled(state == .sending)
+            .accessibilityHint("Backend integration for sending progress update requests is pending.")
+
+            switch state {
+            case .idle, .sending:
+                EmptyView()
+
+            case .unavailable:
+                HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
+                    Image(systemName: "lock.shield")
+                        .font(.caption)
+                        .foregroundStyle(UfuqTheme.action)
+                        .accessibilityHidden(true)
+
+                    Text("Sending progress update requests is not available yet. Backend notification permissions are pending.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 4)
+                .accessibilityElement(children: .combine)
+
+            case .failed(let message):
+                UfuqCard {
+                    HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme))
+                            .accessibilityHidden(true)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Unable to send progress update request")
+                                .font(.subheadline.weight(.semibold))
+
+                            Text(message)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    Button("Try again", action: onRequestTap)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(UfuqTheme.action)
+                        .frame(minHeight: 44, alignment: .leading)
+                }
             }
-            .padding(.horizontal, UfuqTheme.spacing)
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
         }
     }
 }
