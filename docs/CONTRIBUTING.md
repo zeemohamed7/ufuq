@@ -52,7 +52,7 @@ Keep these tabs in the documented order:
 | Industry partner | Overview, Postings, Applicants, Profile |
 | Coordinator | Overview, Cohort, Structure, Profile |
 
-Saved / alerts contains Saved and Notifications segments. Supervisor publishing and project tools remain accessible from Home. Unimplemented destinations are placeholders, not working backend features.
+Saved / alerts contains Saved and Notifications segments. Industry partners manage opportunities under Postings. Supervisors access meetings and project tools from Overview. Unimplemented destinations are placeholders, not working backend features.
 
 On a fresh app launch, the adaptive light/dark splash uses the supplied Figma logo and brand text. After two seconds (or Continue to sign in), it opens Sign in. Explore demo instead opens the temporary role selector. Demo Profile returns to Sign in. The splash respects Reduce Motion; it does not represent a network loading state.
 

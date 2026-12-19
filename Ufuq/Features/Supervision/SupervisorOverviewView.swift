@@ -636,19 +636,6 @@ struct SupervisorOverviewView: View {
             Divider()
 
             NavigationLink {
-                PublishingView()
-            } label: {
-                WorkspaceRow(
-                    title: "Manage opportunities",
-                    subtitle: "Open your opportunity postings.",
-                    symbol: "square.and.pencil"
-                )
-            }
-            .buttonStyle(.plain)
-
-            Divider()
-
-            NavigationLink {
                 ProjectsView()
             } label: {
                 WorkspaceRow(
