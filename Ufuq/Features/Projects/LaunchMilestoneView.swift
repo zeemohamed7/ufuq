@@ -6,7 +6,6 @@ import UfuqModels
 
 struct LaunchMilestoneView: View {
     let milestone: Milestone
-    let projectTitle: String
     let timeline: JourneyTimeline
     let onSubmitted: () async -> Void
     @State private var showingPicker = false
@@ -28,7 +27,6 @@ struct LaunchMilestoneView: View {
     var body: some View {
         NavigationStack {
             WorkspacePage(title: "Stage details", usesAtmosphere: false) {
-                Text(projectTitle).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 MilestoneDetails(milestone: displayedMilestone,
                                  node: timeline.nodes.first { $0.milestone?.id == milestone.id },
                                  count: timeline.nodes.count, submitsInApp: true)
@@ -81,6 +79,7 @@ struct LaunchMilestoneView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(submitting) }
             }
+            .toolbarBackground(.hidden, for: .navigationBar)
             .interactiveDismissDisabled(submitting)
             .fileImporter(isPresented: $showingPicker, allowedContentTypes: [.pdf]) { result in
                 Task {
@@ -97,6 +96,7 @@ struct LaunchMilestoneView: View {
                 ProposalPDFPreview(submission: revision.submission)
             }
         }
+        .presentationBackground(UfuqTheme.background)
         .presentationDragIndicator(.visible)
     }
 

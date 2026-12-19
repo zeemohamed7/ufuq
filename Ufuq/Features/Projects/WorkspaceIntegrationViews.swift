@@ -5,20 +5,24 @@ struct WorkspaceMilestonesPreview: View {
     let project: Project
     let milestones: [Milestone]
     let timeline: JourneyTimeline
+    var isStudentStage = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                    Text(project.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    if milestones.count != 1 {
+                        Text(project.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    }
                     if milestones.isEmpty {
                         ContentUnavailableView("No milestones assigned", systemImage: "calendar")
                     }
                     ForEach(milestones) { milestone in
-                        MilestoneDetails(milestone: milestone,
-                            node: timeline.nodes.first { $0.milestone?.id == milestone.id },
-                            count: timeline.nodes.count)
+                        let node = timeline.nodes.first { $0.milestone?.id == milestone.id }
+                        MilestoneDetails(milestone: milestone, node: node, count: timeline.nodes.count,
+                            showUpcoming: !isStudentStage || node?.id == timeline.nextUpcomingStageID,
+                            awaitingPriorReview: isStudentStage && (node.map { timeline.awaitsPriorReview(for: $0) } ?? false))
                     }
                 }
                 .padding(UfuqTheme.spacing)
@@ -26,10 +30,12 @@ struct WorkspaceMilestonesPreview: View {
             .background(UfuqTheme.background)
             .navigationTitle(milestones.count == 1 ? "Stage details" : "Milestones")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .presentationBackground(UfuqTheme.background)
         .presentationDragIndicator(.visible)
     }
 }
@@ -39,6 +45,8 @@ struct MilestoneDetails: View {
     let node: JourneyTimeline.Node?
     let count: Int
     var submitsInApp = false
+    var showUpcoming = true
+    var awaitingPriorReview = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
 
@@ -79,7 +87,11 @@ struct MilestoneDetails: View {
                     }
                 }
             }
-            if !submitsInApp, let url = milestone.moodleURL, url.scheme == "https" {
+            if awaitingPriorReview, milestone.status == .upcoming {
+                Label("Available after supervisor feedback on the previous stages.", systemImage: "lock")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else if !submitsInApp, !awaitingPriorReview, let url = milestone.moodleURL, url.scheme == "https" {
                 Link(destination: url) { Label("Open Moodle", systemImage: "arrow.up.right.square") }
                     .buttonStyle(UfuqPrimaryButtonStyle())
             }
@@ -101,9 +113,11 @@ struct MilestoneDetails: View {
                     }
                     Text(node?.title ?? milestone.stage.workspaceTitle)
                         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    HStack(spacing: 6) {
-                        Circle().fill(statusColor).frame(width: 8, height: 8)
-                        Text(milestone.status.workspaceTitle).font(.subheadline.weight(.semibold))
+                    if milestone.status != .upcoming || showUpcoming {
+                        HStack(spacing: 6) {
+                            Circle().fill(statusColor).frame(width: 8, height: 8)
+                            Text(milestone.status.workspaceTitle).font(.subheadline.weight(.semibold))
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

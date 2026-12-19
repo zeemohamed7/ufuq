@@ -55,10 +55,9 @@ struct JourneyMilestonesView: View {
         .refreshable { await load() }
         .sheet(item: $selectedMilestone) { milestone in
             if milestone.stage == .launch {
-                LaunchMilestoneView(milestone: milestone, projectTitle: project.title,
-                                    timeline: timeline, onSubmitted: { await load() })
+                LaunchMilestoneView(milestone: milestone, timeline: timeline, onSubmitted: { await load() })
             } else {
-                WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline)
+                WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline, isStudentStage: true)
             }
         }
     }
@@ -381,9 +380,11 @@ private struct JourneyStageTimeline: View {
             Text(node.stage.workspaceName)
                 .font(JourneyAppearance.font(12, relativeTo: .caption))
                 .foregroundStyle(JourneyAppearance.muted)
-            Text(node.milestone?.status.workspaceTitle ?? "Awaiting assignment")
-                .font(JourneyAppearance.font(12, relativeTo: .caption))
-                .foregroundStyle(JourneyAppearance.muted)
+            if node.milestone?.status != .upcoming || node.id == timeline.nextUpcomingStageID {
+                Text(node.milestone?.status.workspaceTitle ?? "Awaiting assignment")
+                    .font(JourneyAppearance.font(12, relativeTo: .caption))
+                    .foregroundStyle(JourneyAppearance.muted)
+            }
             if let due = node.dueDate {
                 Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
                     .font(JourneyAppearance.font(12, relativeTo: .caption))
@@ -427,6 +428,22 @@ extension JourneyStage {
         case .checkpoint: "Reflection 3"
         case .alignment: "Reflection 4"
         default: workspaceTitle
+        }
+    }
+}
+
+
+extension JourneyTimeline {
+    var nextUpcomingStageID: String? {
+        nodes.first { $0.milestone?.status == .upcoming }?.id
+    }
+
+    func awaitsPriorReview(for node: Node) -> Bool {
+        nodes.prefix { $0.id != node.id }.contains { preceding in
+            // A decision or exemption clears the review gate.
+            preceding.milestone?.status != .approved &&
+            preceding.milestone?.status != .changesRequested &&
+            preceding.milestone?.status != .notApplicable
         }
     }
 }
