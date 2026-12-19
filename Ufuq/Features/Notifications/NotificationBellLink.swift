@@ -2,7 +2,7 @@ import FirebaseFirestore
 import SwiftUI
 import UfuqModels
 
-/// Read-only listener for the current student's unread notifications.
+/// Read-only listener for the signed-in user's unread notifications.
 struct NotificationBellLink: View {
     @Environment(AuthenticatedSession.self) private var authentication
     @State private var unreadCount: Int?
@@ -36,7 +36,8 @@ struct NotificationBellLink: View {
 
     private func observeUnread() {
         stopObserving()
-        guard authentication.role == .student, let uid = authentication.account?.id else { return }
+        guard let role = authentication.role, [.student, .industryPartner, .supervisor].contains(role),
+              let uid = authentication.account?.id else { return }
         let key = UUID().uuidString
         activeKey = key
         listener = Firestore.firestore().collection("users").document(uid).collection("notifications")

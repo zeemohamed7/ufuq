@@ -16,10 +16,15 @@ struct PlacementProvisioning: Sendable {
         guard let cohort = profile.get("cohortID") as? String, !cohort.isEmpty, !cohort.contains("/") else {
             throw problem("Ask your coordinator to check your cohort before accepting.")
         }
-        let enrollment = try await db.collection("studentEnrollments").document(uid + "_" + cohort)
-            .getDocument(source: .server)
-        guard enrollment.get("status") as? String == "active" else {
-            throw problem("You need an active cohort enrolment to accept this offer.")
+        let enrollments = try await db.collection("studentEnrollments")
+            .whereField("studentID", isEqualTo: uid)
+            .getDocuments(source: .server)
+        guard enrollments.documents.contains(where: {
+            $0.documentID == uid + "_" + cohort &&
+                $0.get("cohortID") as? String == cohort &&
+                $0.get("status") as? String == "active"
+        }) else {
+            throw problem("Ask your coordinator to enrol you in your active CLP cohort before accepting this offer.")
         }
         let versions = try await db.collection("journeyTemplates")
             .whereField("cohortID", isEqualTo: cohort)

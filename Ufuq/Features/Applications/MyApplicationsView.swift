@@ -65,11 +65,6 @@ struct MyApplicationsView: View {
                     }
                 }
             }
-            NavigationLink {
-                LiveStudentView(store: store, explore: true)
-            } label: {
-                Label("Explore opportunities", systemImage: "safari")
-            }.buttonStyle(WorkspaceActionStyle())
         }
         // Keep the destination alive when acceptance moves the row to History.
         .navigationDestination(item: $selectedApplicationID) { id in
@@ -101,7 +96,6 @@ struct MyApplicationsView: View {
 }
 
 struct ApplicationStatusView: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Bindable var store: LiveApplications
     let applicationID: String
     var showsOffer = true
@@ -132,7 +126,9 @@ struct ApplicationStatusView: View {
                     }
                 }
                 if let cv = application.snapshot?.cv {
-                    cvAttachment(cv)
+                    CVAttachmentRow(fileName: cv.fileName) {
+                        cvPreview = CVPreviewSource(document: cv)
+                    }
                 }
                 Divider()
                 applicationAnswer("Motivation", text: application.motivation.isEmpty
@@ -169,30 +165,6 @@ struct ApplicationStatusView: View {
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             Text(text).lineSpacing(3)
         }
-    }
-
-    private func cvAttachment(_ cv: UfuqModels.DocumentReference) -> some View {
-        Button { cvPreview = CVPreviewSource(document: cv) } label: {
-            HStack(spacing: UfuqTheme.contentSpacing) {
-                Label(cv.fileName, systemImage: "doc.text")
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: UfuqTheme.compactSpacing)
-                Image(systemName: "eye").accessibilityHidden(true)
-            }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(UfuqTheme.ink)
-            .padding(.horizontal, UfuqTheme.contentSpacing)
-            .frame(minHeight: 52)
-            .background(reduceTransparency ? UfuqTheme.surface : Color.clear,
-                        in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-            .glassEffect(
-                reduceTransparency ? .identity : .regular.interactive(),
-                in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Preview \(cv.fileName)")
     }
 }
 

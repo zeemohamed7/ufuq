@@ -5,8 +5,9 @@ struct AlertsView: View {
     @Environment(AuthenticatedSession.self) private var authentication
 
     var body: some View {
-        if let account = authentication.account, authentication.role == .student {
-            StudentNotificationsView(account: account).id(account.id)
+        if let account = authentication.account, let role = authentication.role,
+           [.student, .industryPartner, .supervisor].contains(role) {
+            RoleNotificationsView(account: account, role: role).id("\(account.id):\(role.rawValue)")
         } else {
             FeaturePlaceholder(title: "Notifications", symbol: "bell",
                 message: "Notifications for this role are not available yet.")
@@ -14,10 +15,12 @@ struct AlertsView: View {
     }
 }
 
-private struct StudentNotificationsView: View {
+private struct RoleNotificationsView: View {
+    let role: UserRole
     @State private var store: NotificationsViewModel
 
-    init(account: UserAccount) {
+    init(account: UserAccount, role: UserRole) {
+        self.role = role
         _store = State(initialValue: NotificationsViewModel(account: account))
     }
 
@@ -32,7 +35,7 @@ private struct StudentNotificationsView: View {
                 }
             } else if !store.loading && store.items.isEmpty {
                 ContentUnavailableView("No Notifications Yet", systemImage: "bell",
-                    description: Text("Updates to your applications will appear here."))
+                    description: Text(role == .student ? "Updates to your applications will appear here." : "Student responses to your offers will appear here."))
             }
             ForEach(store.items) { notification in
                 NavigationLink {
@@ -68,10 +71,49 @@ private struct StudentNotificationsView: View {
     @ViewBuilder
     private func notificationDestination(_ item: AppNotification) -> some View {
         if item.destination == .application {
-            StudentApplicationStatusDestination(account: store.account, applicationID: item.recordID)
+            if role == .student {
+                StudentApplicationStatusDestination(account: store.account, applicationID: item.recordID)
+            } else {
+                PublisherResponseDestination(account: store.account, applicationID: item.recordID)
+            }
         } else {
             ContentUnavailableView("Destination Unavailable", systemImage: "bell",
                 description: Text("This notification's destination is not connected yet."))
         }
+    }
+}
+
+private struct PublisherResponseDestination: View {
+    @State private var store: PublisherApplicationsViewModel
+    @State private var loaded = false
+    let applicationID: String
+
+    init(account: UserAccount, applicationID: String) {
+        _store = State(initialValue: PublisherApplicationsViewModel(account: account))
+        self.applicationID = applicationID
+    }
+
+    var body: some View {
+        Group {
+            if loaded {
+                PublisherApplicationDetailView(store: store, applicationID: applicationID)
+            } else if let error = store.errorMessage {
+                ContentUnavailableView {
+                    Label("Unable to Load Application", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Retry") { Task { await load() } }
+                }
+            } else {
+                ProgressView("Loading application…")
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        await store.load()
+        loaded = store.errorMessage == nil
     }
 }
