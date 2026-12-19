@@ -32,6 +32,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | applicationEvents | ApplicationEvent | Append-only student-visible status history |
 | projects | Project | opportunityID → opportunities; explicit participant IDs |
 | offerSeatCounts | — | Occupied seats per opportunity, including open reservations and accepted offers |
+| activePlacements | — | ID = student UID; points to the current project |
 | projectMemberships | ProjectMembership | ID = applicationID; links accepted application to project/student |
 | journeyTemplates | JourneyTemplate | Versioned, ordered stage definitions by cohort. Each stage has a stable string key in `stage` and an optional editable `title`. Older templates use built-in titles. |
 | milestones | Milestone | projectID + studentID + stage identifies one stage instance |
@@ -72,6 +73,7 @@ See [Industry partner onboarding](IP_ONBOARDING.md) for fields, recovery and dep
 - Before sending another offer, the publisher app releases expired reservations. Firestore verifies the deadline using server time and ties the decrement to clearing that application's reservation flag. Expired offers are ineligible for acceptance even if nobody has reopened the app to release the seat yet.
 - Before deploying this change on an existing dataset, reconcile each opportunity's current counter with actual accepted placements. Add every still-open legacy offer with terms to the count and set its `offerSeatReserved` flag through trusted administration. Resolve outstanding offers above capacity before enabling new sends. Legacy offers without a reservation can still claim a free seat on acceptance.
 - The accepted offer shows the partner's terms and the original posting's placement details when available. An active student with an accepted application at the canonical ID can still fetch that closed posting directly.
+- Acceptance creates the active placement slot, project, membership and initial stages atomically, using the published cohort template. The slot prevents simultaneous active placements across opportunities. Students can still decline another offer.
 - Accepted offers show the onboarding action once trusted provisioning supplies the matching `projectMemberships/{applicationID}` and active project. The client opens the assigned workspace and never grants project membership.
 - Student list sections group submitted/reviewing/shortlisted/offered applications under Active, draft applications under Drafts, and accepted/rejected/declined/withdrawn applications under History. Accepted applications have completed their application lifecycle; their project work continues in Journey.
 - Withdrawal updates status and server updatedAt together with an immutable applicationEvents record whose ID is `{applicationID}_withdrawn`. Rules enforce the owner, source status, fixed event payload and atomic write. Offered, accepted and terminal applications cannot be withdrawn. Retried withdrawals are idempotent.

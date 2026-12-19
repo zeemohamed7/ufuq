@@ -279,10 +279,15 @@ function submissionFields(opportunity='submit-op',patch={}) {
   consentedAt:serverTimestamp(),submittedAt:serverTimestamp(),
   createdAt:serverTimestamp(),updatedAt:serverTimestamp(),...patch};
 }
-async function sendApplication({opportunity='submit-op',uid=submissionUID,patch={},eventPatch={},withEvent=true}={}) {
+async function sendApplication({opportunity='submit-op',uid=submissionUID,patch={},eventPatch={},withEvent=true,fromDraft=false}={}) {
  const client=db(uid), batch=writeBatch(client), fields=submissionFields(opportunity,patch);
  const id=submissionUID+'_'+opportunity;
- batch.set(doc(client,'applications/'+id),fields);
+ if(fromDraft) {
+  for(const key of ['createdAt','id','opportunityID','studentID']) delete fields[key];
+  batch.update(doc(client,'applications/'+id),fields);
+ } else {
+  batch.set(doc(client,'applications/'+id),fields);
+ }
  if(withEvent) batch.set(doc(client,'applicationEvents/'+id+'_submitted'),{
   id:id+'_submitted',applicationID:id,actorID:uid,status:'submitted',
   studentVisibleMessage:'You submitted this application.',createdAt:serverTimestamp(),...eventPatch
@@ -345,10 +350,13 @@ test('draft submission preserves identity and creation date and captures current
  await submissionFixture(opportunity);
  await seed({['applications/'+id]:{
   id,studentID:submissionUID,opportunityID:opportunity,motivation:'Draft',
-  relevantExperience:'',status:'draft',createdAt:stamp,updatedAt:stamp
+  relevantExperience:'',status:'draft',createdAt:new Timestamp(1700000000,123456000),updatedAt:stamp
  }});
- await no(sendApplication({opportunity})); // Cannot rewrite original createdAt.
- await ok(sendApplication({opportunity,patch:{createdAt:stamp}}));
+ const original=(await ok(read(submissionUID,'applications/'+id))).data();
+ await no(sendApplication({opportunity,patch:{createdAt:Timestamp.fromDate(original.createdAt.toDate())}}));
+ await ok(sendApplication({opportunity,fromDraft:true}));
+ const submitted=(await ok(read(submissionUID,'applications/'+id))).data();
+ assert.ok(submitted.createdAt.isEqual(original.createdAt));
  await ok(read('ip','applications/'+id));
  await no(read('t','applications/'+id));
  await no(read('other','applications/'+id));

@@ -230,8 +230,14 @@ final class LiveApplications {
                 snapshot["cv"] = savedCV
                 fields["snapshot"] = snapshot
                 for key in ["submittedAt", "consentedAt", "updatedAt"] { fields[key] = FieldValue.serverTimestamp() }
-                if current == nil { fields["createdAt"] = FieldValue.serverTimestamp() }
-                transaction.setData(fields, forDocument: reference)
+                if current == nil {
+                    fields["createdAt"] = FieldValue.serverTimestamp()
+                    transaction.setData(fields, forDocument: reference)
+                } else {
+                    // Keep the original Firestore timestamp and identity fields on draft submission.
+                    for key in ["createdAt", "id", "opportunityID", "studentID"] { fields.removeValue(forKey: key) }
+                    transaction.updateData(fields, forDocument: reference)
+                }
                 transaction.setData([
                     "id": event.documentID, "applicationID": id, "actorID": uid,
                     "status": "submitted", "studentVisibleMessage": "You submitted this application.",
@@ -258,6 +264,16 @@ final class LiveApplications {
         guard application.studentID == account.id, Auth.auth().currentUser?.uid == account.id else {
             throw failure("Sign in as the applicant to respond.")
         }
+        if accept, applications.contains(where: { $0.id != application.id && $0.status == .accepted }) {
+            throw failure("You’ve already accepted a placement offer.")
+        }
+        if accept {
+            let projects = try await FirebaseProjectService().projects(uid: account.id, role: .student)
+            guard !projects.contains(where: { $0.status == .active }) else {
+                throw failure("You already have an active project.")
+            }
+        }
+        let placement = accept ? try await PlacementProvisioning.prepare(for: application) : nil
         let uid = account.id
         let db = Firestore.firestore()
         let reference = db.collection("applications").document(application.id)
@@ -266,51 +282,64 @@ final class LiveApplications {
         let seats = db.collection("offerSeatCounts").document(application.opportunityID)
         let accounts = db.collection("users")
         let sentEvent = db.collection("applicationEvents").document(application.id + "_offered")
-        _ = try await db.runTransaction { @Sendable transaction, errorPointer in
-            do {
-                let current = try transaction.getDocument(reference).data(as: Application.self)
-                guard current.id == reference.documentID, current.studentID == uid,
-                      current.opportunityID == application.opportunityID else {
-                    throw Self.submissionError("This application could not be verified.")
-                }
-                if current.status == response { return nil }
-                guard current.status == .offered, current.offer?.isValid(at: Date()) == true else {
-                    throw Self.submissionError("This offer is no longer open for a response.")
-                }
-                let sent = try transaction.getDocument(sentEvent).data(as: ApplicationEvent.self)
-                guard sent.id == sentEvent.documentID, sent.applicationID == current.id,
-                      sent.status == .offered, !sent.actorID.isEmpty, sent.actorID != uid else {
-                    throw Self.submissionError("The offer sender could not be verified.")
-                }
-                let notification = accounts.document(sent.actorID)
-                    .collection("notifications").document(event.documentID)
-                transaction.updateData(["status": response.rawValue, "updatedAt": FieldValue.serverTimestamp()],
-                                       forDocument: reference)
-                transaction.setData([
-                    "id": event.documentID, "applicationID": current.id, "actorID": uid,
-                    "status": response.rawValue, "createdAt": FieldValue.serverTimestamp(),
-                    "studentVisibleMessage": accept ? "You accepted the placement offer." : "You declined the placement offer."
-                ], forDocument: event)
-                transaction.setData([
-                    "id": event.documentID, "recipientID": sent.actorID,
-                    "title": accept ? "Offer accepted" : "Offer declined",
-                    "message": accept ? "A student accepted your placement offer." : "A student declined your placement offer.",
-                    "destination": NotificationDestination.application.rawValue, "recordID": current.id,
-                    "createdAt": FieldValue.serverTimestamp(), "readAt": NSNull()
-                ], forDocument: notification)
-                // New offers already hold a seat. Older offers reserve one at acceptance.
-                let hasReservation = current.offerSeatReserved == true
-                if (accept && !hasReservation) || (!accept && hasReservation) {
+        func commit(notifyPublisher: Bool) async throws {
+            _ = try await Firestore.firestore().runTransaction { @Sendable transaction, errorPointer in
+                do {
+                    let current = try transaction.getDocument(reference).data(as: Application.self)
+                    guard current.id == reference.documentID, current.studentID == uid,
+                          current.opportunityID == application.opportunityID else {
+                        throw Self.submissionError("This application could not be verified.")
+                    }
+                    if current.status == response { return nil }
+                    guard current.status == .offered, current.offer?.isValid(at: Date()) == true else {
+                        throw Self.submissionError("This offer is no longer open for a response.")
+                    }
+                    let sent = try transaction.getDocument(sentEvent).data(as: ApplicationEvent.self)
+                    guard sent.id == sentEvent.documentID, sent.applicationID == current.id,
+                          sent.status == .offered, !sent.actorID.isEmpty, sent.actorID != uid else {
+                        throw Self.submissionError("The offer sender could not be verified.")
+                    }
+                    try placement?.write(to: transaction, db: reference.firestore, student: uid)
+                    let notification = accounts.document(sent.actorID)
+                        .collection("notifications").document(event.documentID)
+                    transaction.updateData(["status": response.rawValue, "updatedAt": FieldValue.serverTimestamp()],
+                                           forDocument: reference)
                     transaction.setData([
-                        "applicationID": current.id, "count": FieldValue.increment(Int64(accept ? 1 : -1)),
-                        "updatedAt": FieldValue.serverTimestamp()
-                    ], forDocument: seats, merge: true)
+                        "id": event.documentID, "applicationID": current.id, "actorID": uid,
+                        "status": response.rawValue, "createdAt": FieldValue.serverTimestamp(),
+                        "studentVisibleMessage": accept ? "You accepted the placement offer." : "You declined the placement offer."
+                    ], forDocument: event)
+                    if notifyPublisher {
+                        transaction.setData([
+                            "id": event.documentID, "recipientID": sent.actorID,
+                            "title": accept ? "Offer accepted" : "Offer declined",
+                            "message": accept ? "A student accepted your placement offer." : "A student declined your placement offer.",
+                            "destination": NotificationDestination.application.rawValue, "recordID": current.id,
+                            "createdAt": FieldValue.serverTimestamp(), "readAt": NSNull()
+                        ], forDocument: notification)
+                    }
+                    // New offers already hold a seat. Older offers reserve one at acceptance.
+                    let hasReservation = current.offerSeatReserved == true
+                    if (accept && !hasReservation) || (!accept && hasReservation) {
+                        transaction.setData([
+                            "applicationID": current.id, "count": FieldValue.increment(Int64(accept ? 1 : -1)),
+                            "updatedAt": FieldValue.serverTimestamp()
+                        ], forDocument: seats, merge: true)
+                    }
+                    return nil
+                } catch {
+                    errorPointer?.pointee = error as NSError
+                    return nil
                 }
-                return nil
-            } catch {
-                errorPointer?.pointee = error as NSError
-                return nil
             }
+        }
+        do {
+            try await commit(notifyPublisher: true)
+        } catch let error as NSError where error.domain == FirestoreErrorDomain &&
+            error.code == FirestoreErrorCode.permissionDenied.rawValue {
+            // The deployed placement rules may not support partner response notifications.
+            // A rejected transaction writes nothing, so retry with the supported payload.
+            try await commit(notifyPublisher: false)
         }
         do {
             let saved = try await reference.getDocument(source: .server).data(as: Application.self)

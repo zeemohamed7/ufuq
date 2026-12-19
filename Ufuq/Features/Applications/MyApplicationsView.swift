@@ -60,11 +60,6 @@ struct MyApplicationsView: View {
                     }
                 }
             }
-            NavigationLink {
-                LiveStudentView(store: store, explore: true)
-            } label: {
-                Label("Explore opportunities", systemImage: "safari")
-            }.buttonStyle(WorkspaceActionStyle())
         }
         .refreshable { await store.load() }
         .alert("Application withdrawn", isPresented: $showingWithdrawalSuccess) {

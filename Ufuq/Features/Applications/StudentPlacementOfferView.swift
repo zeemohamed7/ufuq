@@ -67,9 +67,14 @@ struct StudentPlacementOfferView: View {
             if application.status == .offered {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     if context.date < offer.responseDeadline {
-                        Button(responding == .accepted ? "Accepting…" : "Accept offer") { pending = .accepted }
-                            .buttonStyle(WorkspaceActionStyle(primary: true))
-                            .disabled(responding != nil)
+                        if store.applications.contains(where: { $0.id != application.id && $0.status == .accepted }) {
+                            Text("You’ve already accepted a placement offer.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        } else {
+                            Button(responding == .accepted ? "Accepting…" : "Accept offer") { pending = .accepted }
+                                .buttonStyle(WorkspaceActionStyle(primary: true))
+                                .disabled(responding != nil)
+                        }
                         Button(responding == .declined ? "Declining…" : "Decline offer", role: .destructive) {
                             pending = .declined
                         }
@@ -193,7 +198,26 @@ private struct AcceptedOfferWorkspace: View {
                 .buttonStyle(WorkspaceActionStyle(primary: true))
             }
         }
-        .task(id: application.id) { project = try? await assignedProject() }
+        .task(id: application.id) {
+            for await exists in membershipUpdates() {
+                if Task.isCancelled { return }
+                project = exists ? try? await assignedProject() : nil
+            }
+        }
+    }
+
+    private func membershipUpdates() -> AsyncStream<Bool> {
+        let link = Firestore.firestore().collection("projectMemberships").document(application.id)
+        return AsyncStream { continuation in
+            let listener = link.addSnapshotListener(includeMetadataChanges: true) { snapshot, error in
+                if error != nil {
+                    continuation.finish()
+                } else if let snapshot, !snapshot.metadata.isFromCache {
+                    continuation.yield(snapshot.exists)
+                }
+            }
+            continuation.onTermination = { _ in listener.remove() }
+        }
     }
 
     private func assignedProject() async throws -> Project? {
