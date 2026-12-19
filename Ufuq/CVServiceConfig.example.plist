@@ -6,5 +6,7 @@
     <string>hkzrvbvf</string>
     <key>CloudinaryUploadPreset</key>
     <string>ufuq_cv_unsigned</string>
+    <key>CloudinaryProposalUploadPreset</key>
+    <string>ufuq_launch_unsigned</string>
 </dict>
 </plist>

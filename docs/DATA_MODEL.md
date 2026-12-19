@@ -228,3 +228,33 @@ Opportunity covers now use the existing optional coverImage metadata. Draft owne
 may attach only validated public JPEG assets in the configured Cloudinary cover
 folder; published/closed images remain immutable. See [Opportunity images](OPPORTUNITY_IMAGES.md)
 for the Spark-compatible public preset, limitations and deployment instructions.
+
+## Launch proposal submissions
+
+Launch accepts one PDF per submitted revision, up to 7 MiB. The app validates
+that the selected file opens as a PDF and encrypts its contents with a fresh
+AES-256-GCM key before uploading a raw JSON envelope to Cloudinary. The private
+`launchProposalPDFs/{submissionID}` document holds the delivery URL and key.
+Previously stored Firestore PDFs remain readable through the same permissions.
+
+Set up a separate unsigned Cloudinary raw upload preset named
+`ufuq_launch_unsigned`, allow JSON files and client-supplied public IDs, and use
+standard upload delivery. Keep the public ID prefix supplied by the app
+(`launch-proposals/`). An alternate preset name can be configured with
+`CloudinaryProposalUploadPreset` in the local CVServiceConfig.plist.
+The preset and the delivery URL carry no decryption key. Cloudinary uploads
+that succeed before a rejected Firestore transaction can leave encrypted
+unreferenced assets for administrative cleanup.
+
+After Cloudinary acknowledges the upload, one Firestore transaction creates both metadata documents and moves the student's Launch
+milestone to `pendingReview`. The milestone tracks `currentSubmissionID` and
+`currentVersion`, which link each revision to its predecessor. There is no
+persisted draft. Existing milestones without these fields start at revision 1.
+
+An active academic supervisor assigned to the project can read the PDF and
+review the current revision. A specific milestone reviewer, when set, further
+limits that access. The decision creates an immutable `submissionReviews`
+record keyed by submission ID and updates the milestone in the same transaction.
+Revision requests require feedback. Approval alone sets `approvedAt` and counts
+toward Journey completion. This flow requires the matching Firestore rules and
+uses neither Storage nor Cloud Functions.

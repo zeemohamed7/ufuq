@@ -101,7 +101,7 @@ struct CVPreviewSheet: View {
     }
 }
 
-private struct CVPDFView: UIViewRepresentable {
+struct CVPDFView: UIViewRepresentable {
     let document: PDFDocument
 
     func makeUIView(context: Context) -> PDFView {

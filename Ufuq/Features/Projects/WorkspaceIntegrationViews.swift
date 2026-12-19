@@ -34,10 +34,11 @@ struct WorkspaceMilestonesPreview: View {
     }
 }
 
-private struct MilestoneDetails: View {
+struct MilestoneDetails: View {
     let milestone: Milestone
     let node: JourneyTimeline.Node?
     let count: Int
+    var submitsInApp = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
 
@@ -62,7 +63,7 @@ private struct MilestoneDetails: View {
             }
             UfuqCard {
                 sectionTitle("What to do", icon: "text.alignleft", tint: UfuqTheme.action)
-                Text(milestone.instructions.isEmpty ? "No instructions provided." : milestone.instructions)
+                Text(milestone.instructions.isEmpty ? "No instructions provided." : instructions)
                     .lineSpacing(4).textSelection(.enabled)
                 Divider().padding(.vertical, UfuqTheme.compactSpacing)
                 sectionTitle("What to submit", icon: "doc.on.doc", tint: scheme == .dark ? .cyan : .blue)
@@ -78,11 +79,16 @@ private struct MilestoneDetails: View {
                     }
                 }
             }
-            if let url = milestone.moodleURL, url.scheme == "https" {
+            if !submitsInApp, let url = milestone.moodleURL, url.scheme == "https" {
                 Link(destination: url) { Label("Open Moodle", systemImage: "arrow.up.right.square") }
                     .buttonStyle(UfuqPrimaryButtonStyle())
             }
         }
+    }
+
+    private var instructions: String {
+        guard submitsInApp else { return milestone.instructions }
+        return milestone.instructions.replacingOccurrences(of: "for supervisor review in Moodle.", with: "for supervisor review in Ufuq.")
     }
 
     private var header: some View {

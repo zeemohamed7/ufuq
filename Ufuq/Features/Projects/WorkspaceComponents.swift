@@ -23,6 +23,7 @@ struct WorkspaceBackground: View {
 
 struct WorkspacePage<Content: View>: View {
     let title: String
+    var usesAtmosphere = true
     @ViewBuilder var content: Content
     var body: some View {
         ScrollView {
@@ -31,7 +32,9 @@ struct WorkspacePage<Content: View>: View {
                 .frame(maxWidth: 650)
                 .frame(maxWidth: .infinity)
         }
-        .background { WorkspaceBackground() }
+        .background {
+            if usesAtmosphere { WorkspaceBackground() } else { UfuqTheme.background }
+        }
         .foregroundStyle(UfuqTheme.ink)
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
     }
