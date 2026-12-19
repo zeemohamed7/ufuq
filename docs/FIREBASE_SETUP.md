@@ -29,7 +29,7 @@ For a coordinator, create a test email/password user in Firebase Authentication.
 
 The optional avatar field may be omitted. Do not store passwords in Firestore. Clients cannot assign roles except through the narrowly scoped, registry-validated academic access transaction. A missing, inactive or malformed account must not enter the live workspace.
 
-For each student or academic supervisor demonstration identity:
+For students and academic supervisors, use the [CSV importer](../README.md#import-university-accounts) to prepare Firebase Authentication and the registry together. The following manual equivalent explains the records the app expects:
 
 1. Ensure the synthetic account already exists in Firebase Authentication. Copy the Auth UID. Do not use real student data.
 2. Through trusted developer administration, add `universityAccounts/{normalizedEmail}` with `id` equal to the Auth UID, `normalizedEmail` in lowercase/trimmed form, `permittedRole` set to exactly `student` or `supervisor`, `isEnabled` set to `true`, and a trusted `displayName`. This is the simulated university registry; it is not editable or listable by clients. There is no `eligibleCohortIDs` field.

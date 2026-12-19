@@ -807,118 +807,34 @@ struct CoordinatorCohortStudentCard: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var statusHeaderColor: Color {
-        switch record.statusKind {
-        case .onTrack:
-            return SupervisionToneStyle.color(for: .approved, colorScheme: colorScheme)
-        case .noSupervisor, .checkpointOverdue:
-            return .secondary
-        case .noProject, .statusUnavailable:
-            return .secondary
-        }
-    }
-
     var body: some View {
-        UfuqCard {
-            HStack(alignment: .top, spacing: 12) {
-                Text(initials)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background(Color.indigo.opacity(0.55), in: Circle())
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Button(action: onViewStudent) {
-                        Text(record.student.label)
-                            .font(.headline.bold())
-                            .foregroundStyle(UfuqTheme.ink)
-                            .multilineTextAlignment(.leading)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(record.student.label), view student details")
-                    Text(record.student.displayIdentifier)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer(minLength: 4)
-                Label(record.statusHeaderText, systemImage: "circle.fill")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(statusHeaderColor)
-                    .labelStyle(.titleOnly)
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(record.projectTitle ?? "No project assigned yet")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(UfuqTheme.ink)
-
-                Text(milestoneProgressLine)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
-            progressSegments
-
-            Text(record.supervisorDisplay == "No supervisor assigned" ? "No supervisor yet" : "Supervisor · \(record.supervisorDisplay)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.top, 2)
-
+        StudentProgressCard(
+            name: record.student.label,
+            identifier: record.student.displayIdentifier,
+            onViewStudent: onViewStudent,
+            status: record.statusHeaderText,
+            statusColor: SupervisionToneStyle.color(for: record.statusTone, colorScheme: colorScheme),
+            project: record.projectTitle ?? "No project assigned yet",
+            milestone: milestoneSummary,
+            approved: record.approvedMilestonesCount,
+            total: record.statusKind == .statusUnavailable ? 0 : record.applicableMilestonesCount,
+            dueAt: record.currentDueAt,
+            supervisor: record.supervisorDisplay == "No supervisor assigned"
+                ? "No supervisor yet" : "Supervisor · \(record.supervisorDisplay)"
+        ) {
             actionArea
         }
-        .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(statusHeaderColor)
-                .frame(width: 4)
-                .padding(.vertical, 8)
-        }
     }
 
-    private var initials: String {
-        record.student.label.split(separator: " ").prefix(2).compactMap { $0.first }.map(String.init).joined().uppercased()
-    }
-
-    private var progressSegments: some View {
-        HStack(spacing: 4) {
-            ForEach(0..<max(1, record.applicableMilestonesCount), id: \.self) { index in
-                Capsule()
-                    .fill(index < record.approvedMilestonesCount ? UfuqTheme.action : UfuqTheme.border)
-                    .frame(height: 5)
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private var identityAndProjectLine: String {
-        if let projectTitle = record.projectTitle, !projectTitle.isEmpty {
-            return "\(record.student.displayIdentifier) · \(projectTitle)"
-        }
-        return "\(record.student.displayIdentifier) · No project assigned yet"
-    }
-
-    private var milestoneProgressLine: String {
+    private var milestoneSummary: String {
         switch record.statusKind {
         case .noProject:
-            if let programme = record.student.programme, !programme.isEmpty {
-                return programme
-            }
+            if let programme = record.student.programme, !programme.isEmpty { return programme }
             return "Awaiting placement in an active cohort project"
-
         case .statusUnavailable:
             return "\(record.currentStageName) · Milestone progress not yet verified"
-
-        case .noSupervisor, .checkpointOverdue, .onTrack:
-            let approvalPart = record.applicableMilestonesCount > 0
-                ? "\(record.approvedMilestonesCount)/\(record.applicableMilestonesCount) approved"
-                : "No applicable stages"
-
-            if let dueAt = record.currentDueAt,
-               record.statusKind == .checkpointOverdue {
-                let dueString = dueAt.formatted(.dateTime.day().month(.abbreviated))
-                return "\(record.currentStageName) · \(approvalPart) · Due \(dueString)"
-            }
-            return "\(record.currentStageName) · \(approvalPart)"
+        default:
+            return record.applicableMilestonesCount > 0 ? record.currentStageName : "No applicable stages"
         }
     }
 

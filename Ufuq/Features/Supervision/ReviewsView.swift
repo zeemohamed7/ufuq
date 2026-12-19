@@ -74,6 +74,7 @@ struct ReviewsView: View {
         }
         .navigationTitle("Reviews")
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(SupervisorNameUpdates(snapshot: $snapshot, enabled: !isDemo && !isLoading))
         .task(id: sessionTaskKey) {
             await load()
         }

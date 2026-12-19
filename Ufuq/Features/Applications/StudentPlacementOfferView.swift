@@ -6,6 +6,7 @@ struct StudentPlacementOfferView: View {
     let store: LiveApplications
     let application: Application
     let offer: PlacementOffer
+    @State private var destination: Project?
     @State private var pending: ApplicationStatus?
     @State private var responding: ApplicationStatus?
     @State private var feedback: Feedback?
@@ -67,7 +68,9 @@ struct StudentPlacementOfferView: View {
             if application.status == .offered {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     if context.date < offer.responseDeadline {
-                        if store.applications.contains(where: { $0.id != application.id && $0.status == .accepted }) {
+                        if let reason = store.placementRestriction {
+                            Label(reason, systemImage: "info.circle").font(.subheadline)
+                        } else if store.applications.contains(where: { $0.id != application.id && $0.status == .accepted }) {
                             Text("You’ve already accepted a placement offer.")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         } else {
@@ -84,6 +87,13 @@ struct StudentPlacementOfferView: View {
                         Text("Response deadline passed").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+            }
+        }
+        .navigationDestination(isPresented: Binding(
+            get: { destination != nil }, set: { if !$0 { destination = nil } }
+        )) {
+            if let destination {
+                PlacementOnboardingView.PlacementJourneyEntryView(project: destination)
             }
         }
         .alert(pending == .accepted ? "Accept this offer?" : "Decline this offer?", isPresented: Binding(
@@ -108,7 +118,7 @@ struct StudentPlacementOfferView: View {
         Task {
             defer { responding = nil }
             do {
-                try await store.respond(to: application, accept: response == .accepted)
+                destination = try await store.respond(to: application, accept: response == .accepted)
                 if response == .declined {
                     feedback = Feedback(title: "Offer declined", message: "You can find this application in History.")
                 }
@@ -187,37 +197,32 @@ private struct AcceptedOfferLetter: View {
 private struct AcceptedOfferWorkspace: View {
     let application: Application
     @State private var project: Project?
+    @State private var failed = false
+    @State private var loading = true
     var body: some View {
         Group {
             if let project {
                 NavigationLink {
-                    JourneyMilestonesView(project: project)
+                    PlacementOnboardingView.PlacementJourneyEntryView(project: project)
                 } label: {
-                    Label("Open onboarding", systemImage: "arrow.right")
+                    Label("Open placement", systemImage: "arrow.right")
                 }
                 .buttonStyle(WorkspaceActionStyle(primary: true))
+            } else if loading {
+                ProgressView("Checking placement…")
+            } else if failed {
+                Button("Retry loading placement") { Task { await load() } }
             }
         }
-        .task(id: application.id) {
-            for await exists in membershipUpdates() {
-                if Task.isCancelled { return }
-                project = exists ? try? await assignedProject() : nil
-            }
-        }
+        .task(id: application.id) { await load() }
     }
 
-    private func membershipUpdates() -> AsyncStream<Bool> {
-        let link = Firestore.firestore().collection("projectMemberships").document(application.id)
-        return AsyncStream { continuation in
-            let listener = link.addSnapshotListener(includeMetadataChanges: true) { snapshot, error in
-                if error != nil {
-                    continuation.finish()
-                } else if let snapshot, !snapshot.metadata.isFromCache {
-                    continuation.yield(snapshot.exists)
-                }
-            }
-            continuation.onTermination = { _ in listener.remove() }
-        }
+    private func load() async {
+        loading = true
+        failed = false
+        defer { loading = false }
+        do { project = try await assignedProject() }
+        catch { failed = true }
     }
 
     private func assignedProject() async throws -> Project? {

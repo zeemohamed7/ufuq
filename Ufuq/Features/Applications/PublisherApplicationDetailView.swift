@@ -3,6 +3,7 @@ import UfuqModels
 
 struct PublisherApplicationDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(AuthenticatedSession.self) private var authentication
     @Bindable var store: PublisherApplicationsViewModel
     let applicationID: String
     @State private var composingOffer = false
@@ -26,7 +27,8 @@ struct PublisherApplicationDetailView: View {
                             .frame(width: 8, height: 8).accessibilityHidden(true)
                         Text(application.status.publisherTitle).font(.subheadline.weight(.semibold))
                     }
-                    if [.submitted, .reviewing, .shortlisted, .offered, .accepted, .rejected, .declined].contains(application.status) {
+                    if authentication.role == .industryPartner,
+                              [.submitted, .reviewing, .shortlisted, .offered, .accepted, .rejected, .declined].contains(application.status) {
                         NavigationLink {
                             PublisherApplicantProfileView(store: store, applicationID: applicationID)
                         } label: {
@@ -70,8 +72,10 @@ struct PublisherApplicationDetailView: View {
                     Text("You cannot review your own application.").font(.subheadline).foregroundStyle(.secondary)
                 } else if let listing, listing.status != .draft {
                     Divider()
-                    PrivateApplicationNoteView(applicationID: applicationID, reviewerID: store.account.id)
-                        .id(applicationID + ":" + store.account.id)
+                    if authentication.role == .industryPartner {
+                        PrivateApplicationNoteView(applicationID: applicationID, reviewerID: store.account.id)
+                            .id(applicationID + ":" + store.account.id)
+                    }
                     decisionActions(application)
                 }
                 if let offer = application.offer { PlacementOfferTermsView(offer: offer) }

@@ -13,6 +13,32 @@ final class LiveApplications {
     private(set) var withdrawingIDs: Set<String> = []
     private(set) var submittingIDs: Set<String> = []
     private(set) var pendingCV: UfuqModels.DocumentReference?
+    enum PlacementState { case checking, available, active, failed }
+    private(set) var placementState: PlacementState = .checking
+
+    var placementRestriction: String? {
+        switch placementState {
+        case .checking: "Checking placement status…"
+        case .available: nil
+        case .active: "You already have an active project. You can apply again when it ends."
+        case .failed: "Couldn’t check your placement. Refresh to try again."
+        }
+    }
+
+    private func checkPlacement() async {
+        do {
+            let projects = try await FirebaseProjectService().projects(uid: account.id, role: .student)
+            placementState = projects.contains { $0.status == .active } ? .active : .available
+        } catch {
+            placementState = .failed
+        }
+    }
+
+    private func requireAvailablePlacement() async throws {
+        await checkPlacement()
+        if let placementRestriction { throw failure(placementRestriction) }
+    }
+
     var busy = false
     var error: String?
     let account: UserAccount
@@ -24,6 +50,7 @@ final class LiveApplications {
         busy = true
         error = nil
         defer { busy = false }
+        await checkPlacement()
         do {
             let db = Firestore.firestore()
             let listings = try await db.collection("opportunities")
@@ -102,6 +129,7 @@ final class LiveApplications {
 
     func saveDraft(opportunity: Opportunity, original: Application?, motivation: String,
                    experience: String) async throws -> Application {
+        try await requireAvailablePlacement()
         let id = original?.id ?? "\(account.id)_\(opportunity.id)"
         let now = Date()
         // Drafts store editable text only. Profile/CV snapshots and consent belong to trusted submission.
@@ -144,6 +172,7 @@ final class LiveApplications {
 
     func submit(opportunity: Opportunity, original: Application?, motivation: String,
                 experience: String, eligibility: Bool, consent: Bool) async throws -> Application {
+        try await requireAvailablePlacement()
         if let message = ApplicationSubmissionValidation.message(
             motivation: motivation, experience: experience, consent: consent,
             eligibility: eligibility, hasCV: profile?.cv != nil,
@@ -260,19 +289,14 @@ final class LiveApplications {
         }
     }
 
-    func respond(to application: Application, accept: Bool) async throws {
+    func respond(to application: Application, accept: Bool) async throws -> Project? {
         guard application.studentID == account.id, Auth.auth().currentUser?.uid == account.id else {
             throw failure("Sign in as the applicant to respond.")
         }
         if accept, applications.contains(where: { $0.id != application.id && $0.status == .accepted }) {
             throw failure("You’ve already accepted a placement offer.")
         }
-        if accept {
-            let projects = try await FirebaseProjectService().projects(uid: account.id, role: .student)
-            guard !projects.contains(where: { $0.status == .active }) else {
-                throw failure("You already have an active project.")
-            }
-        }
+        if accept { try await requireAvailablePlacement() }
         let placement = accept ? try await PlacementProvisioning.prepare(for: application) : nil
         let uid = account.id
         let db = Firestore.firestore()
@@ -345,6 +369,12 @@ final class LiveApplications {
             let saved = try await reference.getDocument(source: .server).data(as: Application.self)
             applications.removeAll { $0.id == saved.id }
             applications.insert(saved, at: 0)
+            if let placement {
+                placementState = .active
+                return try await db.collection("projects").document(placement.project.id)
+                    .getDocument(source: .server).data(as: Project.self)
+            }
+            return nil
         } catch {
             throw failure("Your response was saved. Refresh the application to see the updated status.")
         }

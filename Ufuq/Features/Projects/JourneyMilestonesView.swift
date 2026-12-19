@@ -4,6 +4,7 @@ import UfuqModels
 /// The student's assigned-project journey. All state comes from the existing server-only service.
 struct JourneyMilestonesView: View {
     let project: Project
+    var inheritsWorkspaceToolbar = false
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.workspaceHomeAction) private var goHome
     @State private var timeline = JourneyTimeline(milestones: [])
@@ -48,7 +49,9 @@ struct JourneyMilestonesView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .tabBar)
-        .toolbar { WorkspaceToolbar(onHome: goHome) }
+        .toolbar {
+            if !inheritsWorkspaceToolbar { WorkspaceToolbar(onHome: goHome) }
+        }
         .task(id: "\(project.id)/\(project.journeyTemplateID)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await load() }
         .refreshable { await load() }
         .sheet(item: $selectedMilestone) { milestone in

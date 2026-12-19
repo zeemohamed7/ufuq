@@ -14,7 +14,7 @@ final class FirebaseAccountService {
         var errorDescription: String? {
             switch self {
             case .invalidDisplayName:
-                "Enter a display name between 1 and 120 characters."
+                "Enter a name of up to 120 characters without an @ symbol."
             case .invalidAcademicDirectory:
                 "Your academic directory projection is invalid. Contact your coordinator."
             case .missingAccountField(let field): "Your Ufuq account record is missing the required field ‘\(field)’. Ask your coordinator to complete your account setup."
@@ -72,7 +72,7 @@ final class FirebaseAccountService {
             throw ServiceError.accessNotProvisioned
         }
         let displayName = proposedName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !displayName.isEmpty, displayName.count <= 120 else {
+        guard !displayName.isEmpty, !displayName.contains("@"), displayName.count <= 120 else {
             throw ServiceError.invalidDisplayName
         }
 
@@ -127,6 +127,14 @@ final class FirebaseAccountService {
                 "displayName": displayName,
                 "updatedAt": now
             ], forDocument: managementRef)
+        }
+        if roles.contains("student") {
+            let projects = try await FirebaseProjectService().projects(uid: user.uid, role: .student)
+            for project in projects {
+                let display = db.collection("projects").document(project.id)
+                    .collection("studentDisplay").document(user.uid)
+                batch.setData(["displayName": displayName], forDocument: display)
+            }
         }
         try await batch.commit()
     }

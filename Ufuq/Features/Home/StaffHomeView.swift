@@ -17,10 +17,6 @@ struct StaffHomeView: View {
                             WorkspaceRow(title: "Meetings", subtitle: "Open supervision meeting tools.", symbol: "calendar")
                         }.buttonStyle(.plain)
                         Divider()
-                        NavigationLink { PublishingView() } label: {
-                            WorkspaceRow(title: "Manage opportunities", subtitle: "Open your opportunity postings.", symbol: "square.and.pencil")
-                        }.buttonStyle(.plain)
-                        Divider()
                     }
                     NavigationLink { ProjectsView() } label: {
                         WorkspaceRow(title: "Project workspaces", subtitle: "Open project and collaboration tools.", symbol: "folder")

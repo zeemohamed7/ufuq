@@ -25,6 +25,10 @@ public struct SupervisorDataSnapshot: Sendable {
 /// Assignments are authoritative; ancillary read failures never remove them.
 @MainActor
 public enum SupervisorDataLoader {
+    public static func missingNameWarning(projectTitle: String) -> String {
+        "\(projectTitle): a student's display name is not available yet."
+    }
+
     public static func load(
         projects: [Project],
         names: (Project) async throws -> [String: String],
@@ -42,7 +46,7 @@ public enum SupervisorDataLoader {
                     if let name = resolved[studentID]?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
                         snapshot.names["\(project.id)#\(studentID)"] = name
                     } else {
-                        snapshot.warnings.append("\(project.title): a student's display name is not available yet.")
+                        snapshot.warnings.append(missingNameWarning(projectTitle: project.title))
                     }
                 }
             } catch {

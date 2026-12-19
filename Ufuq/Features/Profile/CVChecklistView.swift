@@ -24,8 +24,6 @@ struct CVChecklistView: View {
                     point("Leave out private details such as your home address or ID numbers")
                 }
             }
-            Text("Your CV is stored as a link-accessible PDF. Anyone who has the link can open it.")
-                .font(.footnote).foregroundStyle(.secondary)
             NavigationLink {
                 CVDocumentView(viewModel: viewModel)
             } label: {

@@ -389,3 +389,32 @@ test('submission accepts exactly 250 words and rejects a stale profile snapshot'
  await seed({['studentProfiles/'+submissionUID]:{id:submissionUID,programme:'Changed',skills:[],cv:null}});
  await no(sendApplication({opportunity:'stale-submit'}));
 });
+
+test('an active project blocks new and resumed applications until it ends',async()=>{
+ const client=db(submissionUID), opportunity='paused', id=submissionUID+'_'+opportunity;
+ await submissionFixture(opportunity);
+ await submissionFixture('fresh');
+ const target=doc(client,'applications/'+id);
+ const draft={id,studentID:submissionUID,opportunityID:opportunity,motivation:'Draft',relevantExperience:'',
+  status:'draft',createdAt:serverTimestamp(),updatedAt:serverTimestamp()};
+ await ok(setDoc(target,draft));
+ await seed({'activePlacements/submitter':{projectID:'existing'},
+  'projects/existing':{studentIDs:[submissionUID],status:'active'}});
+ await no(setDoc(doc(client,'applications/submitter_fresh'),{...draft,id:'submitter_fresh',opportunityID:'fresh'}));
+ await no(updateDoc(target,{motivation:'Edit',updatedAt:serverTimestamp()}));
+ await no(sendApplication({opportunity:'fresh'}));
+ await no(sendApplication({opportunity,patch:{createdAt:(await getDoc(target)).data().createdAt}}));
+ await ok(getDoc(target));
+ await seed({'projects/existing':{studentIDs:[submissionUID],status:'cancelled'}});
+ await ok(updateDoc(target,{motivation:'Edit',updatedAt:serverTimestamp()}));
+ await ok(sendApplication({opportunity:'fresh'}));
+});
+
+test('legacy supervisor opportunities cannot receive new applications or drafts',async()=>{
+ const opportunity='legacy-supervisor';
+ await submissionFixture(opportunity,{publisherID:'t'});
+ await no(sendApplication({opportunity}));
+ const id=submissionUID+'_'+opportunity;
+ await no(setDoc(doc(db(submissionUID),'applications',id),{id,opportunityID:opportunity,studentID:submissionUID,
+  motivation:'Draft',relevantExperience:'',status:'draft',createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));
+});

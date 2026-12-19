@@ -408,3 +408,18 @@ test('responses notify only the original sender with the correct unread notifica
   await ok(updateDoc(doc(db('publisher'),path),{readAt:serverTimestamp()}));
  }
 });
+
+test('legacy supervisor publishers cannot read applicants or make decisions',async()=>{
+ const opportunityID='tutor-assistant';
+ await seed({['opportunities/'+opportunityID]:{id:opportunityID,publisherID:'supervisor',title,status:'published',capacity:2}});
+ for(const status of ['reviewing','shortlisted','offered','rejected']) {
+  const id='supervisor-'+status;
+  await application(id,'submitted',{opportunityID});
+  await no(read('supervisor','applications/'+id));
+  await no(read('publisher','applications/'+id));
+  await no(decide(id,status,{uid:'publisher',opportunityID}));
+  await no(decide(id,status,{uid:'supervisor',opportunityID}));
+  assert.equal((await ok(read('student','applications/'+id))).data().status,'submitted');
+ }
+ await no(read('supervisor','studentProfiles/student'));
+});

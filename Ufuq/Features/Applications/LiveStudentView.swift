@@ -94,6 +94,10 @@ struct LiveApplicationForm: View {
         Group {
             if let application = original, application.status != .draft {
                 ApplicationStatusView(store: store, applicationID: application.id)
+            } else if let reason = store.placementRestriction {
+                WorkspacePage(title: "Apply") {
+                    Label(reason, systemImage: "info.circle")
+                }
             } else {
                 editor
             }
