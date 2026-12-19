@@ -96,7 +96,7 @@ final class FirebasePlacementOnboardingService {
         }
     }
 
-    func opportunity(for project: Project) async throws -> Opportunity? {
+    func opportunity(for project: Project, includeClosed: Bool = false) async throws -> Opportunity? {
         guard FirebaseBootstrap.status == .ready else {
             throw FirebaseAccountService.ServiceError.notConfigured
         }
@@ -111,7 +111,7 @@ final class FirebasePlacementOnboardingService {
             guard document.exists else { return nil }
             let opportunity = try document.data(as: Opportunity.self)
             guard opportunity.id == project.opportunityID,
-                  opportunity.status == .published else {
+                  opportunity.status == .published || (includeClosed && opportunity.status == .closed) else {
                 return nil
             }
             return opportunity

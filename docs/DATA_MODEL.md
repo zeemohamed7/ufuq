@@ -258,3 +258,24 @@ record keyed by submission ID and updates the milestone in the same transaction.
 Revision requests require feedback. Approval alone sets `approvedAt` and counts
 toward Journey completion. This flow requires the matching Firestore rules and
 uses neither Storage nor Cloud Functions.
+
+
+## Biweekly reflections
+
+Orbit, First Contact, Checkpoint and Alignment accept in-app reflection entries
+with work completed, individual contribution and next steps. Each answer is
+required. First Contact and Checkpoint require a supporting PDF; Orbit and
+Alignment accept one optionally. Files use the encrypted Cloudinary workflow
+already used by Launch. Students submit directly without persisted drafts.
+
+Each reflection submission stores the student's Launch milestone ID as
+`launchMilestoneID`. Rules require it to belong to the same student and project
+and to have a supervisor decision. Approval or a request for revision unlocks
+all four reflections. A Launch revision awaiting review keeps the unlock because
+its existence requires a prior revision request. No earlier reflection decision
+is required to submit another reflection.
+
+Each submitted revision and decision uses the existing immutable records and
+atomic milestone transitions. Assigned academic supervisors review the current
+revision from Reviews. Industry partners cannot read submission or review
+records. Deploy the matching Firestore rules before testing this flow live.

@@ -51,7 +51,8 @@ struct MilestoneDetails: View {
     @Environment(\.colorScheme) private var scheme
 
     private var statusColor: Color {
-        switch milestone.status {
+        if milestone.isLaunchOverdue(dueDate: node?.dueDate) { return UfuqTheme.destructive }
+        return switch milestone.status {
         case .approved: .green
         case .changesRequested: UfuqTheme.destructive
         case .pendingReview: .orange
@@ -100,7 +101,7 @@ struct MilestoneDetails: View {
 
     private var instructions: String {
         guard submitsInApp else { return milestone.instructions }
-        return milestone.instructions.replacingOccurrences(of: "for supervisor review in Moodle.", with: "for supervisor review in Ufuq.")
+        return milestone.instructions.replacingOccurrences(of: " in Moodle.", with: " in Ufuq.")
     }
 
     private var header: some View {
@@ -116,7 +117,7 @@ struct MilestoneDetails: View {
                     if milestone.status != .upcoming || showUpcoming {
                         HStack(spacing: 6) {
                             Circle().fill(statusColor).frame(width: 8, height: 8)
-                            Text(milestone.status.workspaceTitle).font(.subheadline.weight(.semibold))
+                            Text(milestone.stageStatusTitle(dueDate: node?.dueDate)).font(.subheadline.weight(.semibold))
                         }
                     }
                 }
@@ -196,5 +197,17 @@ extension MilestoneStatus {
         case .pendingReview: "Pending review"
         case .notApplicable: "Not applicable"
         }
+    }
+}
+
+
+extension Milestone {
+    func isLaunchOverdue(dueDate: Date? = nil) -> Bool {
+        guard stage == .launch, status == .inProgress, let deadline = dueAt ?? dueDate else { return false }
+        return deadline < .now
+    }
+
+    func stageStatusTitle(dueDate: Date? = nil) -> String {
+        isLaunchOverdue(dueDate: dueDate) ? "Overdue" : status.workspaceTitle
     }
 }

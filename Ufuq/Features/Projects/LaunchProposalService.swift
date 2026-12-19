@@ -8,39 +8,54 @@ import UfuqModels
 enum LaunchProposalService {
     static let maximumSize = 7 * 1024 * 1024
 
-    static func submit(file: CVFile, milestone: Milestone) async throws {
-        guard file.data.count <= maximumSize else { throw Failure("Choose a PDF of 7 MiB or smaller.") }
+    struct Reflection: Sendable {
+        let launchID: String
+        let completedWork: String
+        let nextAction: String
+        let individualContribution: String
+    }
+
+    static func submit(file: CVFile?, milestone: Milestone, reflection: Reflection? = nil) async throws {
+        guard (file?.data.count ?? 0) <= maximumSize else { throw Failure("Choose a PDF of 7 MiB or smaller.") }
         let db = Firestore.firestore()
         let milestoneRef = db.collection("milestones").document(milestone.id)
         let submission = db.collection("progressSubmissions").document()
         let pdf = db.collection("launchProposalPDFs").document(submission.documentID)
         let sid = submission.documentID
-        let asset = try await upload(file.data, id: sid)
+        let asset: CloudinaryAsset?
+        if let file { asset = try await upload(file.data, id: sid) } else { asset = nil }
         let timestamp = FieldValue.serverTimestamp()
         let selectedAt = Timestamp(date: Date())
         _ = try await db.runTransaction { @Sendable transaction, error in
             do {
                 let snapshot = try transaction.getDocument(milestoneRef)
                 let state = snapshot.data() ?? [:]
-                guard ["inProgress", "changesRequested"].contains(state["status"] as? String ?? "") else {
-                    throw Failure("This proposal is no longer open for submission.")
+                let status = state["status"] as? String
+                guard status == "inProgress" || status == "changesRequested" ||
+                      (reflection != nil && status == "upcoming") else {
+                    throw Failure("This stage is no longer open for submission.")
                 }
                 let version = (state["currentVersion"] as? Int ?? 0) + 1
                 var record: [String: Any] = [
                     "id": sid, "projectID": milestone.projectID, "milestoneID": milestone.id,
                     "studentID": milestone.studentID, "version": version,
-                    "completedWork": "", "nextAction": "", "individualContribution": "", "images": [],
-                    "createdAt": timestamp, "submittedAt": timestamp,
-                    "evidence": [[
+                    "completedWork": reflection?.completedWork ?? "",
+                    "nextAction": reflection?.nextAction ?? "",
+                    "individualContribution": reflection?.individualContribution ?? "",
+                    "images": [], "evidence": [], "createdAt": timestamp, "submittedAt": timestamp
+                ]
+                if let reflection { record["launchMilestoneID"] = reflection.launchID }
+                if let previous = state["currentSubmissionID"] as? String {
+                    record["previousSubmissionID"] = previous
+                }
+                if let file, let asset {
+                    record["evidence"] = [[
                         "id": sid, "storagePath": "launchProposalPDFs/" + sid, "fileName": file.name,
                         "contentType": "application/pdf", "byteCount": file.data.count,
                         "uploadedBy": milestone.studentID, "uploadedAt": selectedAt
                     ]]
-                ]
-                if let previous = state["currentSubmissionID"] as? String {
-                    record["previousSubmissionID"] = previous
+                    transaction.setData(["encryptedURL": asset.url.absoluteString, "key": asset.key], forDocument: pdf)
                 }
-                transaction.setData(["encryptedURL": asset.url.absoluteString, "key": asset.key], forDocument: pdf)
                 transaction.setData(record, forDocument: submission)
                 transaction.updateData(["status": "pendingReview", "currentSubmissionID": sid, "currentVersion": version],
                                        forDocument: milestoneRef)
@@ -56,7 +71,7 @@ enum LaunchProposalService {
         let snapshot = try await db.collection("milestones").document(milestoneID).getDocument(source: .server)
         guard snapshot.data()?["status"] as? String == "pendingReview",
               let sid = snapshot.data()?["currentSubmissionID"] as? String else {
-            throw Failure("There’s no current in-app proposal awaiting review.")
+            throw Failure("There’s no current submission awaiting review.")
         }
         return try await db.collection("progressSubmissions").document(sid)
             .getDocument(source: .server).data(as: ProgressSubmission.self)
