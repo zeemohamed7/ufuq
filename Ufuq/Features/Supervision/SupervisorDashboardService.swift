@@ -351,6 +351,7 @@ struct SupervisionSnapshot {
 struct SupervisorMoodleItem: Hashable {
     let projectID: String
     let milestoneID: String?
+    let milestoneStatus: MilestoneStatus?
     let studentLabel: String
     let projectTitle: String
     let stageName: String
@@ -368,6 +369,7 @@ struct SupervisorMoodleItem: Hashable {
     init(
         projectID: String = "",
         milestoneID: String? = nil,
+        milestoneStatus: MilestoneStatus? = nil,
         studentLabel: String,
         projectTitle: String,
         stageName: String,
@@ -384,6 +386,7 @@ struct SupervisorMoodleItem: Hashable {
     ) {
         self.projectID = projectID
         self.milestoneID = milestoneID
+        self.milestoneStatus = milestoneStatus
         self.studentLabel = studentLabel
         self.projectTitle = projectTitle
         self.stageName = stageName
@@ -407,9 +410,15 @@ struct SupervisorMoodleItem: Hashable {
 
     init(queueItem: SupervisorQueueItem) {
         let groupedPreviewFeedback = Dictionary(grouping: queueItem.previewFeedback, by: \.submissionID)
+        let resolvedStatus: MilestoneStatus? = switch queueItem.kind {
+        case .needsReview: .pendingReview
+        case .revision: .changesRequested
+        case .overdue: nil
+        }
         self.init(
             projectID: queueItem.projectID,
             milestoneID: queueItem.id,
+            milestoneStatus: resolvedStatus,
             studentLabel: queueItem.studentLabel,
             projectTitle: queueItem.projectTitle,
             stageName: queueItem.stageName,
@@ -433,6 +442,7 @@ struct SupervisorMoodleItem: Hashable {
         self.init(
             projectID: student.projectID,
             milestoneID: student.currentMilestoneID,
+            milestoneStatus: student.currentMilestoneStatus,
             studentLabel: student.studentLabel,
             projectTitle: student.projectTitle,
             stageName: student.currentStageName,
@@ -449,6 +459,116 @@ struct SupervisorMoodleItem: Hashable {
             revisions: student.revisions,
             previewFeedbackBySubmissionID: groupedPreviewFeedback
         )
+    }
+}
+
+// MARK: - Local Review Decision Validation (Phase 3A)
+
+struct SupervisorReviewDecisionDraft: Equatable {
+    let decision: ReviewDecision
+    let feedback: String
+    let requestedChanges: [String]
+    let verifiedSkills: [SkillCluster]
+}
+
+enum SupervisorReviewValidationError: LocalizedError, Equatable {
+    case emptyFeedback
+    case feedbackTooLong(limit: Int)
+    case missingRequestedChanges
+    case tooManyRequestedChanges(limit: Int)
+    case requestedChangeTooLong(limit: Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyFeedback:
+            return "Enter supervisor feedback before submitting a review decision."
+        case .feedbackTooLong(let limit):
+            return "Supervisor feedback must be \(limit) characters or fewer."
+        case .missingRequestedChanges:
+            return "Add at least one required change when requesting revisions."
+        case .tooManyRequestedChanges(let limit):
+            return "You can list up to \(limit) required changes per review."
+        case .requestedChangeTooLong(let limit):
+            return "Each required change must be \(limit) characters or fewer."
+        }
+    }
+}
+
+enum SupervisorReviewValidator {
+    static let maxFeedbackLength = 5_000
+    static let maxRequestedChangesCount = 20
+    static let maxRequestedChangeLength = 300
+
+    static func validate(
+        decision: ReviewDecision,
+        rawFeedback: String,
+        rawRequestedChanges: [String],
+        pendingChangeInput: String = "",
+        selectedSkills: [SkillCluster]
+    ) -> Result<SupervisorReviewDecisionDraft, SupervisorReviewValidationError> {
+        let feedback = rawFeedback.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !feedback.isEmpty else {
+            return .failure(.emptyFeedback)
+        }
+        guard feedback.count <= maxFeedbackLength else {
+            return .failure(.feedbackTooLong(limit: maxFeedbackLength))
+        }
+
+        switch decision {
+        case .approved:
+            let uniqueSkills = deduplicatedSkills(selectedSkills)
+            return .success(
+                SupervisorReviewDecisionDraft(
+                    decision: .approved,
+                    feedback: feedback,
+                    requestedChanges: [],
+                    verifiedSkills: uniqueSkills
+                )
+            )
+
+        case .changesRequested:
+            var combined = rawRequestedChanges
+            let pendingTrimmed = pendingChangeInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !pendingTrimmed.isEmpty {
+                combined.append(pendingTrimmed)
+            }
+
+            var seen: Set<String> = []
+            var cleanedChanges: [String] = []
+            for item in combined {
+                let trimmed = item.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                guard trimmed.count <= maxRequestedChangeLength else {
+                    return .failure(.requestedChangeTooLong(limit: maxRequestedChangeLength))
+                }
+                let key = trimmed.lowercased()
+                if seen.insert(key).inserted {
+                    cleanedChanges.append(trimmed)
+                }
+            }
+
+            guard !cleanedChanges.isEmpty else {
+                return .failure(.missingRequestedChanges)
+            }
+            guard cleanedChanges.count <= maxRequestedChangesCount else {
+                return .failure(.tooManyRequestedChanges(limit: maxRequestedChangesCount))
+            }
+
+            // Exclude verified skills when requesting changes.
+            return .success(
+                SupervisorReviewDecisionDraft(
+                    decision: .changesRequested,
+                    feedback: feedback,
+                    requestedChanges: cleanedChanges,
+                    verifiedSkills: []
+                )
+            )
+        }
+    }
+
+    static func deduplicatedSkills(_ skills: [SkillCluster]) -> [SkillCluster] {
+        let uniqueSet = Set(skills)
+        return SkillCluster.allCases.filter { uniqueSet.contains($0) }
     }
 }
 
@@ -1327,6 +1447,32 @@ extension SupervisionSnapshot {
             nextCheckpointDate: checkpointDate,
             queueItems: items,
             assignedStudents: assignedStudents
+        )
+    }
+}
+
+extension SupervisorMoodleItem {
+    /// Preview item representing an eligible latest submitted revision (`v2`) with `pendingReview` status and an older revision (`v1`).
+    static var previewPendingReview: SupervisorMoodleItem {
+        let baseStudent = SupervisionSnapshot.previewSample.assignedStudents[2]
+        let groupedPreviewFeedback = Dictionary(grouping: baseStudent.previewFeedback, by: \.submissionID)
+        return SupervisorMoodleItem(
+            projectID: baseStudent.projectID,
+            milestoneID: baseStudent.currentMilestoneID,
+            milestoneStatus: .pendingReview,
+            studentLabel: baseStudent.studentLabel,
+            projectTitle: baseStudent.projectTitle,
+            stageName: baseStudent.currentStageName,
+            milestoneTitle: baseStudent.currentMilestoneTitle,
+            statusLabel: "Needs review",
+            statusTone: .review,
+            statusHeadline: "Pending supervisor review",
+            detailsText: baseStudent.supportingText,
+            dueAt: baseStudent.currentDueAt,
+            moodleURL: baseStudent.moodleURL,
+            submission: baseStudent.latestSubmission,
+            revisions: baseStudent.revisions,
+            previewFeedbackBySubmissionID: groupedPreviewFeedback
         )
     }
 }

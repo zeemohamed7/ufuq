@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UfuqModels
 
 // MARK: - Shared Moodle Submission Detail View
 
@@ -13,6 +14,11 @@ struct SupervisorMoodleSubmissionView: View {
     let item: SupervisorMoodleItem
     let isDemo: Bool
     private let previewFeedbackOverride: SupervisorReviewFeedbackState?
+    private let previewInitialDecision: ReviewDecision
+    private let previewInitialFeedback: String
+    private let previewInitialRequestedChanges: [String]
+    private let previewInitialSelectedSkills: [SkillCluster]
+    private let previewInitialValidationError: SupervisorReviewValidationError?
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -25,12 +31,25 @@ struct SupervisorMoodleSubmissionView: View {
     init(
         item: SupervisorMoodleItem,
         isDemo: Bool,
-        previewFeedbackOverride: SupervisorReviewFeedbackState? = nil
+        previewFeedbackOverride: SupervisorReviewFeedbackState? = nil,
+        initialSelectedSubmissionID: String? = nil,
+        previewInitialDecision: ReviewDecision = .approved,
+        previewInitialFeedback: String = "",
+        previewInitialRequestedChanges: [String] = [],
+        previewInitialSelectedSkills: [SkillCluster] = [],
+        previewInitialValidationError: SupervisorReviewValidationError? = nil
     ) {
         self.item = item
         self.isDemo = isDemo
         self.previewFeedbackOverride = previewFeedbackOverride
-        self._selectedSubmissionID = State(initialValue: item.revisions.first?.id ?? item.submission?.id)
+        self.previewInitialDecision = previewInitialDecision
+        self.previewInitialFeedback = previewInitialFeedback
+        self.previewInitialRequestedChanges = previewInitialRequestedChanges
+        self.previewInitialSelectedSkills = previewInitialSelectedSkills
+        self.previewInitialValidationError = previewInitialValidationError
+        self._selectedSubmissionID = State(
+            initialValue: initialSelectedSubmissionID ?? item.revisions.first?.id ?? item.submission?.id
+        )
     }
 
     private var statusColor: Color {
@@ -43,6 +62,23 @@ struct SupervisorMoodleSubmissionView: View {
             return matched
         }
         return item.revisions.first ?? item.submission
+    }
+
+    private var isViewingLatestRevision: Bool {
+        guard let activeID = activeSubmission?.id,
+              let latestID = (item.revisions.first ?? item.submission)?.id else {
+            return false
+        }
+        return activeID == latestID
+    }
+
+    /// Only the latest submitted revision of a `pendingReview` milestone is eligible for review decisions.
+    private var isEligibleForReviewDecision: Bool {
+        item.milestoneStatus == .pendingReview && activeSubmission != nil && isViewingLatestRevision
+    }
+
+    private var isViewingHistoricalRevision: Bool {
+        activeSubmission != nil && item.revisions.count > 1 && !isViewingLatestRevision
     }
 
     private var feedbackTaskKey: String {
@@ -69,17 +105,13 @@ struct SupervisorMoodleSubmissionView: View {
 
                 supervisorFeedbackSection
 
-                if !isDemo {
-                    Text("Submitting review decisions is not available yet.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
-                }
+                reviewDecisionSection
             }
             .padding(UfuqTheme.spacing)
             .padding(.bottom, UfuqTheme.spacing * 2)
             .foregroundStyle(UfuqTheme.ink)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background {
             UfuqSupervisionBackground()
                 .ignoresSafeArea()
@@ -346,6 +378,51 @@ struct SupervisorMoodleSubmissionView: View {
                         feedbackReloadToken += 1
                     }
                 )
+            }
+        }
+    }
+
+    // MARK: - Review Decision Section
+
+    @ViewBuilder
+    private var reviewDecisionSection: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            Text("Review decision")
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+
+            if isEligibleForReviewDecision, let submission = activeSubmission {
+                SupervisorReviewDecisionCard(
+                    submissionVersion: submission.version,
+                    initialDecision: previewInitialDecision,
+                    initialFeedback: previewInitialFeedback,
+                    initialRequestedChanges: previewInitialRequestedChanges,
+                    initialSelectedSkills: previewInitialSelectedSkills,
+                    initialValidationError: previewInitialValidationError
+                )
+                .id(submission.id)
+            } else if isViewingHistoricalRevision, let submission = activeSubmission {
+                UfuqCard {
+                    Text("Historical revision v\(submission.version) (read-only)")
+                        .font(.subheadline.weight(.semibold))
+
+                    Text("Review decisions can only be submitted on the latest pending revision.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                UfuqCard {
+                    Text("Review decision unavailable")
+                        .font(.subheadline.weight(.semibold))
+
+                    Text(
+                        activeSubmission == nil
+                            ? "A submitted progress update is required before submitting a review decision."
+                            : "Review decisions are only available for milestones awaiting review."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -657,12 +734,69 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
 }
 
 #if DEBUG
-#Preview("Moodle Submission (Populated & Revisions) — Dark") {
+#Preview("Review Composer (Approve Milestone) — Dark") {
     NavigationStack {
         SupervisorMoodleSubmissionView(
-            item: SupervisorMoodleItem(student: SupervisionSnapshot.previewSample.assignedStudents[2]),
-            isDemo: true
+            item: .previewPendingReview,
+            isDemo: true,
+            previewInitialDecision: .approved,
+            previewInitialFeedback: "Clear navigation prototype and strong alignment with placement objectives.",
+            previewInitialSelectedSkills: [.problemSolving, .communication]
         )
+    }
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Review Composer (Request Changes) — Dark") {
+    NavigationStack {
+        SupervisorMoodleSubmissionView(
+            item: .previewPendingReview,
+            isDemo: true,
+            previewInitialDecision: .changesRequested,
+            previewInitialFeedback: "Please expand the usability test notes and clarify your individual contribution.",
+            previewInitialRequestedChanges: ["Attach usability test summary", "Clarify individual contribution"]
+        )
+    }
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Review Composer (Invalid Feedback) — Dark") {
+    NavigationStack {
+        SupervisorMoodleSubmissionView(
+            item: .previewPendingReview,
+            isDemo: true,
+            previewInitialDecision: .changesRequested,
+            previewInitialFeedback: "   ",
+            previewInitialValidationError: .emptyFeedback
+        )
+    }
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Historical Revision (Read-Only) — Dark") {
+    let pendingItem = SupervisorMoodleItem.previewPendingReview
+    NavigationStack {
+        SupervisorMoodleSubmissionView(
+            item: pendingItem,
+            isDemo: true,
+            initialSelectedSubmissionID: pendingItem.revisions.last?.id
+        )
+    }
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Milestone Approved Confirmation — Dark") {
+    ZStack {
+        UfuqSupervisionBackground().ignoresSafeArea()
+        SupervisorReviewConfirmationOverlay(decision: .approved, onDone: {})
+    }
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Changes Requested Confirmation — Dark") {
+    ZStack {
+        UfuqSupervisionBackground().ignoresSafeArea()
+        SupervisorReviewConfirmationOverlay(decision: .changesRequested, onDone: {})
     }
     .preferredColorScheme(.dark)
 }

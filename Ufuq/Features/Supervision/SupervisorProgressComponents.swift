@@ -517,6 +517,476 @@ struct SupervisorOutlineActionButtonStyle: ButtonStyle {
     }
 }
 
+// MARK: - 5. Review Decision Composer Card (Phase 3A — Local Validation Only)
+
+struct SupervisorReviewDecisionCard: View {
+    let submissionVersion: Int
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    @State private var decision: ReviewDecision
+    @State private var feedbackText: String
+    @State private var requestedChanges: [String]
+    @State private var pendingChangeText = ""
+    @State private var selectedSkills: Set<SkillCluster>
+    @State private var validationError: SupervisorReviewValidationError?
+    @State private var showingBackendUnavailable = false
+
+    init(
+        submissionVersion: Int,
+        initialDecision: ReviewDecision = .approved,
+        initialFeedback: String = "",
+        initialRequestedChanges: [String] = [],
+        initialSelectedSkills: [SkillCluster] = [],
+        initialValidationError: SupervisorReviewValidationError? = nil
+    ) {
+        self.submissionVersion = submissionVersion
+        self._decision = State(initialValue: initialDecision)
+        self._feedbackText = State(initialValue: initialFeedback)
+        self._requestedChanges = State(initialValue: initialRequestedChanges)
+        self._selectedSkills = State(
+            initialValue: initialDecision == .approved ? Set(initialSelectedSkills) : []
+        )
+        self._validationError = State(initialValue: initialValidationError)
+    }
+
+    private var trimmedFeedbackLength: Int {
+        feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).count
+    }
+
+    private var isFeedbackOverLimit: Bool {
+        trimmedFeedbackLength > SupervisorReviewValidator.maxFeedbackLength
+    }
+
+    var body: some View {
+        UfuqCard {
+            Text("Decision for revision v\(submissionVersion)")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+
+            decisionSelector
+
+            feedbackInputSection
+
+            if decision == .changesRequested {
+                requiredChangesSection
+            } else {
+                verifiedSkillsSection
+            }
+
+            if let validationError {
+                HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme))
+                        .accessibilityHidden(true)
+
+                    Text(validationError.localizedDescription)
+                        .font(.caption)
+                        .foregroundStyle(SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+
+            if showingBackendUnavailable {
+                HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
+                    Image(systemName: "lock.shield")
+                        .font(.caption)
+                        .foregroundStyle(UfuqTheme.action)
+                        .accessibilityHidden(true)
+
+                    Text("Inputs are valid, but submitting review decisions is not available until backend permissions are connected.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+
+            Button {
+                validateAndAttemptSubmit()
+            } label: {
+                Text("Submit decision")
+            }
+            .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+            .accessibilityHint("Validates feedback locally. Live submission requires backend permissions.")
+
+            Text("Submitting review decisions is not available until backend permissions are connected.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: - Decision Selector
+
+    private var decisionSelector: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: 4) {
+                    decisionPill(.approved, title: "Approve milestone")
+                    decisionPill(.changesRequested, title: "Request changes")
+                }
+            } else {
+                HStack(spacing: 4) {
+                    decisionPill(.approved, title: "Approve milestone")
+                    decisionPill(.changesRequested, title: "Request changes")
+                }
+            }
+        }
+        .padding(4)
+        .background(
+            UfuqTheme.background.opacity(colorScheme == .dark ? 0.55 : 0.7),
+            in: RoundedRectangle(cornerRadius: 14)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(UfuqTheme.border, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func decisionPill(_ option: ReviewDecision, title: String) -> some View {
+        let isSelected = decision == option
+        return Button {
+            selectDecision(option)
+        } label: {
+            Text(title)
+                .font(.caption.weight(isSelected ? .bold : .semibold))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(isSelected ? UfuqTheme.action : UfuqTheme.ink.opacity(0.82))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(UfuqTheme.action.opacity(colorScheme == .dark ? 0.22 : 0.14))
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func selectDecision(_ newDecision: ReviewDecision) {
+        decision = newDecision
+        if newDecision == .changesRequested {
+            // Clear verified skills when requesting changes.
+            selectedSkills.removeAll()
+        }
+        validationError = nil
+        showingBackendUnavailable = false
+    }
+
+    // MARK: - Feedback Input
+
+    private var feedbackInputSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Supervisor feedback")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                Spacer(minLength: UfuqTheme.compactSpacing)
+
+                Text("\(trimmedFeedbackLength)/\(SupervisorReviewValidator.maxFeedbackLength)")
+                    .font(.caption2)
+                    .foregroundStyle(
+                        isFeedbackOverLimit
+                            ? SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme)
+                            : .secondary
+                    )
+            }
+
+            TextField(
+                "Write constructive feedback for the student",
+                text: $feedbackText,
+                axis: .vertical
+            )
+            .font(.subheadline)
+            .lineLimit(3...8)
+            .padding(UfuqTheme.contentSpacing)
+            .background(
+                UfuqTheme.background.opacity(colorScheme == .dark ? 0.55 : 0.7),
+                in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+                    .strokeBorder(
+                        isFeedbackOverLimit
+                            ? SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme)
+                            : UfuqTheme.border,
+                        lineWidth: 1
+                    )
+                    .allowsHitTesting(false)
+            }
+            .accessibilityLabel("Supervisor feedback")
+            .onChange(of: feedbackText) { _, _ in
+                validationError = nil
+                showingBackendUnavailable = false
+            }
+        }
+    }
+
+    // MARK: - Required Changes Input
+
+    private var requiredChangesSection: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text("Required changes")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            if !requestedChanges.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(requestedChanges.enumerated()), id: \.offset) { index, change in
+                        HStack(spacing: UfuqTheme.compactSpacing) {
+                            Text("• \(change)")
+                                .font(.subheadline)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                            Button {
+                                requestedChanges.remove(at: index)
+                                validationError = nil
+                                showingBackendUnavailable = false
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .foregroundStyle(UfuqTheme.destructive)
+                                    .frame(minWidth: 44, minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove required change: \(change)")
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: UfuqTheme.compactSpacing) {
+                TextField("Add a required change", text: $pendingChangeText)
+                    .font(.subheadline)
+                    .submitLabel(.done)
+                    .onSubmit {
+                        appendRequestedChange()
+                    }
+                    .padding(.horizontal, UfuqTheme.contentSpacing)
+                    .frame(minHeight: 44)
+                    .background(
+                        UfuqTheme.background.opacity(colorScheme == .dark ? 0.55 : 0.7),
+                        in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+                            .strokeBorder(UfuqTheme.border, lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                    .accessibilityLabel("Add a required change")
+                    .onChange(of: pendingChangeText) { _, _ in
+                        validationError = nil
+                        showingBackendUnavailable = false
+                    }
+
+                Button("Add") {
+                    appendRequestedChange()
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(UfuqTheme.action)
+                .frame(minWidth: 48, minHeight: 44)
+                .disabled(pendingChangeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
+    private func appendRequestedChange() {
+        let trimmed = pendingChangeText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if trimmed.count > SupervisorReviewValidator.maxRequestedChangeLength {
+            validationError = .requestedChangeTooLong(limit: SupervisorReviewValidator.maxRequestedChangeLength)
+            return
+        }
+        if requestedChanges.count >= SupervisorReviewValidator.maxRequestedChangesCount {
+            validationError = .tooManyRequestedChanges(limit: SupervisorReviewValidator.maxRequestedChangesCount)
+            return
+        }
+        let exists = requestedChanges.contains { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
+        if !exists {
+            requestedChanges.append(trimmed)
+        }
+        pendingChangeText = ""
+        validationError = nil
+        showingBackendUnavailable = false
+    }
+
+    // MARK: - Verified Skills Selection (Approve Milestone Only)
+
+    private var verifiedSkillsSection: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text("Verified skills (optional)")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            LazyVGrid(
+                columns: Array(
+                    repeating: GridItem(.flexible(), spacing: UfuqTheme.compactSpacing),
+                    count: dynamicTypeSize.isAccessibilitySize ? 1 : 2
+                ),
+                spacing: UfuqTheme.compactSpacing
+            ) {
+                ForEach(SkillCluster.allCases, id: \.self) { cluster in
+                    skillChip(cluster)
+                }
+            }
+        }
+    }
+
+    private func skillChip(_ cluster: SkillCluster) -> some View {
+        let isSelected = selectedSkills.contains(cluster)
+        return Button {
+            if isSelected {
+                selectedSkills.remove(cluster)
+            } else {
+                selectedSkills.insert(cluster)
+            }
+            showingBackendUnavailable = false
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.caption)
+                    .foregroundStyle(isSelected ? UfuqTheme.action : .secondary)
+                    .accessibilityHidden(true)
+
+                Text(cluster.displayName)
+                    .font(.caption.weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? UfuqTheme.action : UfuqTheme.ink)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+                    .fill(
+                        isSelected
+                            ? UfuqTheme.action.opacity(colorScheme == .dark ? 0.20 : 0.12)
+                            : UfuqTheme.background.opacity(colorScheme == .dark ? 0.50 : 0.65)
+                    )
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+                    .strokeBorder(
+                        isSelected ? UfuqTheme.action.opacity(0.45) : UfuqTheme.border,
+                        lineWidth: 1
+                    )
+                    .allowsHitTesting(false)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+    }
+
+    // MARK: - Local Validation Only
+
+    private func validateAndAttemptSubmit() {
+        let result = SupervisorReviewValidator.validate(
+            decision: decision,
+            rawFeedback: feedbackText,
+            rawRequestedChanges: requestedChanges,
+            pendingChangeInput: pendingChangeText,
+            selectedSkills: Array(selectedSkills)
+        )
+
+        switch result {
+        case .failure(let error):
+            validationError = error
+            showingBackendUnavailable = false
+        case .success(let validatedDraft):
+            if decision == .changesRequested {
+                requestedChanges = validatedDraft.requestedChanges
+                pendingChangeText = ""
+                selectedSkills.removeAll()
+            } else {
+                selectedSkills = Set(validatedDraft.verifiedSkills)
+            }
+            validationError = nil
+            // Phase 3A: never write to Firestore or simulate a successful submission at runtime.
+            showingBackendUnavailable = true
+        }
+    }
+}
+
+// MARK: - 6. Review Confirmation Overlay (Preview-Only Reference in Phase 3A)
+
+struct SupervisorReviewConfirmationOverlay: View {
+    let decision: ReviewDecision
+    let onDone: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var titleText: String {
+        switch decision {
+        case .approved:
+            return "Milestone approved"
+        case .changesRequested:
+            return "Changes requested"
+        }
+    }
+
+    private var messageText: String {
+        switch decision {
+        case .approved:
+            return "The student has been notified and their milestone progress is updated."
+        case .changesRequested:
+            return "The student has been notified to submit a revised update."
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black
+                .opacity(colorScheme == .dark ? 0.66 : 0.48)
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                Text(titleText)
+                    .font(.title3.bold())
+                    .foregroundStyle(UfuqTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
+
+                Text(messageText)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button(action: onDone) {
+                    Text("Done")
+                }
+                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                .padding(.top, UfuqTheme.compactSpacing)
+            }
+            .padding(UfuqTheme.spacing)
+            .frame(maxWidth: 360, alignment: .leading)
+            .background(
+                UfuqTheme.surface,
+                in: RoundedRectangle(cornerRadius: UfuqTheme.radius)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: UfuqTheme.radius)
+                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .padding(.horizontal, UfuqTheme.spacing)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+        }
+    }
+}
+
 #if DEBUG
 extension SupervisorCheckInInfo {
     static var previewSample: SupervisorCheckInInfo {
