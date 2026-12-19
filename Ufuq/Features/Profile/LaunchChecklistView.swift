@@ -27,7 +27,7 @@ struct LaunchChecklistView: View {
             } else {
                 summaryCard
                 stepsList
-                actions
+                consentCard
             }
         }
     }
@@ -100,6 +100,19 @@ struct LaunchChecklistView: View {
                         .foregroundStyle(UfuqTheme.action)
                 }
             }
+            if !step.isReady, step.kind != .cvReview {
+                NavigationLink {
+                    if step.kind == .cv {
+                        CVDocumentView(viewModel: viewModel)
+                    } else {
+                        EditProfileView(viewModel: viewModel)
+                    }
+                } label: {
+                    Text(step.kind == .cv ? "Upload now →" : "Complete now →")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(UfuqTheme.action)
+                }
+            }
         }
         .accessibilityElement(children: .contain)
     }
@@ -130,21 +143,20 @@ struct LaunchChecklistView: View {
         }
     }
 
-    private var actions: some View {
-        VStack(spacing: UfuqTheme.compactSpacing) {
+    private var consentCard: some View {
+        UfuqCard {
+            Text("You control your recommendations").font(.headline)
+            Text("Choose whether Ufuq can use your profile for opportunity matching.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            Text(viewModel.profile?.recommendationConsent == true ? "Currently on" : "Currently off")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(UfuqTheme.action)
             NavigationLink {
                 EditProfileView(viewModel: viewModel)
             } label: {
-                Text("Edit profile")
-            }
-            .buttonStyle(WorkspaceActionStyle())
-            if viewModel.profile?.cv == nil {
-                NavigationLink {
-                    CVDocumentView(viewModel: viewModel)
-                } label: {
-                    Text("Upload CV")
-                }
-                .buttonStyle(WorkspaceActionStyle())
+                Text("Change in Edit profile →")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.action)
             }
         }
     }
