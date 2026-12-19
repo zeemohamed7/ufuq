@@ -207,11 +207,13 @@ struct ReviewsView: View {
     private func cardActions(for item: SupervisorQueueItem) -> some View {
         switch item.kind {
         case .needsReview:
-            if !isDemo && item.stageName == JourneyStage.launch.workspaceName {
+            let isReflection = JourneyStage.defaults.contains { $0.isBiweeklyReflection && $0.workspaceName == item.stageName }
+            if !isDemo && (item.stageName == JourneyStage.launch.workspaceName || isReflection) {
                 NavigationLink {
-                    LaunchProposalReviewView(milestoneID: item.id, onReviewed: { await load() })
+                    LaunchProposalReviewView(milestoneID: item.id, title: item.milestoneTitle,
+                                             isReflection: isReflection, onReviewed: { await load() })
                 } label: {
-                    compactMoodleButtonLabel(title: "Review proposal")
+                    compactMoodleButtonLabel(title: isReflection ? "Review reflection" : "Review proposal")
                 }
                 .buttonStyle(.plain)
             } else {

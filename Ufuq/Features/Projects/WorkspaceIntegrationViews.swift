@@ -5,20 +5,24 @@ struct WorkspaceMilestonesPreview: View {
     let project: Project
     let milestones: [Milestone]
     let timeline: JourneyTimeline
+    var isStudentStage = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                    Text(project.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    if milestones.count != 1 {
+                        Text(project.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    }
                     if milestones.isEmpty {
                         ContentUnavailableView("No milestones assigned", systemImage: "calendar")
                     }
                     ForEach(milestones) { milestone in
-                        MilestoneDetails(milestone: milestone,
-                            node: timeline.nodes.first { $0.milestone?.id == milestone.id },
-                            count: timeline.nodes.count)
+                        let node = timeline.nodes.first { $0.milestone?.id == milestone.id }
+                        MilestoneDetails(milestone: milestone, node: node, count: timeline.nodes.count,
+                            showUpcoming: !isStudentStage || node?.id == timeline.nextUpcomingStageID,
+                            awaitingPriorReview: isStudentStage && (node.map { timeline.awaitsPriorReview(for: $0) } ?? false))
                     }
                 }
                 .padding(UfuqTheme.spacing)
@@ -26,10 +30,12 @@ struct WorkspaceMilestonesPreview: View {
             .background(UfuqTheme.background)
             .navigationTitle(milestones.count == 1 ? "Stage details" : "Milestones")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .presentationBackground(UfuqTheme.background)
         .presentationDragIndicator(.visible)
     }
 }
@@ -39,11 +45,14 @@ struct MilestoneDetails: View {
     let node: JourneyTimeline.Node?
     let count: Int
     var submitsInApp = false
+    var showUpcoming = true
+    var awaitingPriorReview = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
 
     private var statusColor: Color {
-        switch milestone.status {
+        if milestone.isLaunchOverdue(dueDate: node?.dueDate) { return UfuqTheme.destructive }
+        return switch milestone.status {
         case .approved: .green
         case .changesRequested: UfuqTheme.destructive
         case .pendingReview: .orange
@@ -79,7 +88,11 @@ struct MilestoneDetails: View {
                     }
                 }
             }
-            if !submitsInApp, let url = milestone.moodleURL, url.scheme == "https" {
+            if awaitingPriorReview, milestone.status == .upcoming {
+                Label("Available after supervisor feedback on the previous stages.", systemImage: "lock")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else if !submitsInApp, !awaitingPriorReview, let url = milestone.moodleURL, url.scheme == "https" {
                 Link(destination: url) { Label("Open Moodle", systemImage: "arrow.up.right.square") }
                     .buttonStyle(UfuqPrimaryButtonStyle())
             }
@@ -88,7 +101,7 @@ struct MilestoneDetails: View {
 
     private var instructions: String {
         guard submitsInApp else { return milestone.instructions }
-        return milestone.instructions.replacingOccurrences(of: "for supervisor review in Moodle.", with: "for supervisor review in Ufuq.")
+        return milestone.instructions.replacingOccurrences(of: " in Moodle.", with: " in Ufuq.")
     }
 
     private var header: some View {
@@ -101,9 +114,11 @@ struct MilestoneDetails: View {
                     }
                     Text(node?.title ?? milestone.stage.workspaceTitle)
                         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    HStack(spacing: 6) {
-                        Circle().fill(statusColor).frame(width: 8, height: 8)
-                        Text(milestone.status.workspaceTitle).font(.subheadline.weight(.semibold))
+                    if milestone.status != .upcoming || showUpcoming {
+                        HStack(spacing: 6) {
+                            Circle().fill(statusColor).frame(width: 8, height: 8)
+                            Text(milestone.stageStatusTitle(dueDate: node?.dueDate)).font(.subheadline.weight(.semibold))
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -182,5 +197,17 @@ extension MilestoneStatus {
         case .pendingReview: "Pending review"
         case .notApplicable: "Not applicable"
         }
+    }
+}
+
+
+extension Milestone {
+    func isLaunchOverdue(dueDate: Date? = nil) -> Bool {
+        guard stage == .launch, status == .inProgress, let deadline = dueAt ?? dueDate else { return false }
+        return deadline < .now
+    }
+
+    func stageStatusTitle(dueDate: Date? = nil) -> String {
+        isLaunchOverdue(dueDate: dueDate) ? "Overdue" : status.workspaceTitle
     }
 }

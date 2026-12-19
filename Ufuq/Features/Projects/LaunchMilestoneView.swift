@@ -6,9 +6,11 @@ import UfuqModels
 
 struct LaunchMilestoneView: View {
     let milestone: Milestone
-    let projectTitle: String
     let timeline: JourneyTimeline
     let onSubmitted: () async -> Void
+    @State private var completedWork = ""
+    @State private var nextAction = ""
+    @State private var individualContribution = ""
     @State private var showingPicker = false
     @State private var selectedFile: CVFile?
     @State private var submitting = false
@@ -25,39 +27,43 @@ struct LaunchMilestoneView: View {
         var id: String { submission.id }
     }
 
+    private var isReflection: Bool { milestone.stage.isBiweeklyReflection }
+    private var reviewedLaunch: Milestone? {
+        timeline.milestones.first {
+            $0.stage == .launch && ($0.status == .approved || $0.status == .changesRequested ||
+                                    ($0.currentVersion ?? 0) > 1)
+        }
+    }
+    private var evidenceRequired: Bool {
+        !isReflection || milestone.stage == .firstContact || milestone.stage == .checkpoint
+    }
+    private var openForSubmission: Bool {
+        !submitted && (milestone.status == .inProgress || milestone.status == .changesRequested ||
+                       (isReflection && milestone.status == .upcoming))
+    }
+    private var validReflection: Bool {
+        [completedWork, nextAction, individualContribution].allSatisfy {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.utf8.count <= 5000
+        }
+    }
+
     var body: some View {
         NavigationStack {
             WorkspacePage(title: "Stage details", usesAtmosphere: false) {
-                Text(projectTitle).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 MilestoneDetails(milestone: displayedMilestone,
                                  node: timeline.nodes.first { $0.milestone?.id == milestone.id },
-                                 count: timeline.nodes.count, submitsInApp: true)
-                if !submitted && (milestone.status == .inProgress || milestone.status == .changesRequested) {
-                    section("Project proposal PDF") {
-                        if let selectedFile {
-                            Label(selectedFile.name, systemImage: "doc")
-                                .font(.subheadline)
-                        }
-                        Button {
-                            showingPicker = true
-                        } label: {
-                            Label(selectedFile == nil ? "Choose proposal PDF" : "Replace PDF",
-                                  systemImage: "arrow.up.doc")
-                        }
-                        .buttonStyle(WorkspaceActionStyle(primary: selectedFile == nil))
-                        .disabled(submitting)
-                        Text("PDF up to 7 MiB").font(.caption).foregroundStyle(.secondary)
-                        Button(submitting ? "Submitting…" : "Submit proposal") {
-                            guard let selectedFile else { return }
-                            Task { await submit(selectedFile) }
-                        }
-                        .buttonStyle(UfuqPrimaryButtonStyle())
-                        .disabled(submitting || selectedFile == nil)
-                        if let submissionError {
-                            Text(submissionError).font(.subheadline).foregroundStyle(UfuqTheme.destructive)
-                        }
+                                 count: timeline.nodes.count, submitsInApp: true,
+                                 showUpcoming: milestone.id == timeline.nodes.first { $0.id == timeline.nextUpcomingStageID }?.milestone?.id)
+                if openForSubmission {
+                    if isReflection && reviewedLaunch == nil {
+                        Label("Available after supervisor feedback on Launch.", systemImage: "lock")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        submissionForm
                     }
                 }
+
                 UfuqCard {
                     Label("Submission history", systemImage: "clock.arrow.circlepath")
                         .font(.headline)
@@ -81,6 +87,7 @@ struct LaunchMilestoneView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(submitting) }
             }
+            .toolbarBackground(.hidden, for: .navigationBar)
             .interactiveDismissDisabled(submitting)
             .fileImporter(isPresented: $showingPicker, allowedContentTypes: [.pdf]) { result in
                 Task {
@@ -97,21 +104,61 @@ struct LaunchMilestoneView: View {
                 ProposalPDFPreview(submission: revision.submission)
             }
         }
+        .presentationBackground(UfuqTheme.background)
         .presentationDragIndicator(.visible)
+    }
+
+    private var submissionForm: some View {
+        UfuqCard {
+            if isReflection {
+                Text("Your reflection").font(.headline).accessibilityAddTraits(.isHeader)
+                reflectionField("Work completed", text: $completedWork)
+                reflectionField("Your contribution", text: $individualContribution)
+                reflectionField("Next steps", text: $nextAction)
+            }
+            Text(isReflection ? (evidenceRequired ? "Supporting evidence PDF" : "Supporting evidence PDF (optional)") : "Project proposal PDF")
+                .font(.headline)
+            if let selectedFile {
+                Label(selectedFile.name, systemImage: "doc").font(.subheadline)
+                if !evidenceRequired {
+                    Button("Remove PDF") { self.selectedFile = nil }
+                        .disabled(submitting)
+                }
+            }
+            Button {
+                showingPicker = true
+            } label: {
+                Label(selectedFile == nil ? "Choose PDF" : "Replace PDF", systemImage: "arrow.up.doc")
+            }
+            .buttonStyle(WorkspaceActionStyle(primary: !isReflection && selectedFile == nil))
+            .disabled(submitting)
+            Text("PDF up to 7 MiB").font(.caption).foregroundStyle(.secondary)
+            Button(submitting ? "Submitting…" : (isReflection ? "Submit reflection" : "Submit proposal")) {
+                Task { await submit() }
+            }
+            .buttonStyle(UfuqPrimaryButtonStyle())
+            .disabled(submitting || (evidenceRequired && selectedFile == nil) || (isReflection && !validReflection))
+            if let submissionError {
+                Text(submissionError).font(.subheadline).foregroundStyle(UfuqTheme.destructive)
+            }
+        }
+    }
+
+    private func reflectionField(_ title: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold))
+            TextField(title, text: text, axis: .vertical)
+                .accessibilityLabel(title)
+                .lineLimit(3...6)
+                .textFieldStyle(.roundedBorder)
+                .disabled(submitting)
+        }
     }
 
     private var displayedMilestone: Milestone {
         var value = milestone
         if submitted { value.status = .pendingReview }
         return value
-    }
-
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Divider().padding(.bottom, 6)
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            content()
-        }
     }
 
     private func revisionDetails(_ revision: Revision) -> some View {
@@ -121,8 +168,8 @@ struct LaunchMilestoneView: View {
                 Text(submittedAt.formatted(date: .abbreviated, time: .shortened))
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if !revision.submission.completedWork.isEmpty {
-                Text(revision.submission.completedWork).textSelection(.enabled)
+            if isReflection {
+                ReflectionResponses(submission: revision.submission)
             }
             if let file = revision.submission.evidence.first {
                 Button {
@@ -154,13 +201,19 @@ struct LaunchMilestoneView: View {
         .padding(.vertical, 6)
     }
 
-    private func submit(_ file: CVFile) async {
-        guard !submitting else { return }
+    private func submit() async {
+        guard !submitting, !evidenceRequired || selectedFile != nil else { return }
+        var reflection: LaunchProposalService.Reflection?
+        if isReflection {
+            guard let reviewedLaunch, validReflection else { return }
+            reflection = .init(launchID: reviewedLaunch.id, completedWork: completedWork,
+                               nextAction: nextAction, individualContribution: individualContribution)
+        }
         submitting = true
         submissionError = nil
         defer { submitting = false }
         do {
-            try await LaunchProposalService.submit(file: file, milestone: milestone)
+            try await LaunchProposalService.submit(file: selectedFile, milestone: milestone, reflection: reflection)
             submitted = true
             selectedFile = nil
             await loadHistory()
@@ -248,6 +301,26 @@ private struct ProposalPDFPreview: View {
         } catch {
             guard !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
+        }
+    }
+}
+
+
+struct ReflectionResponses: View {
+    let submission: ProgressSubmission
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            response("Work completed", text: submission.completedWork)
+            response("Your contribution", text: submission.individualContribution)
+            response("Next steps", text: submission.nextAction)
+        }
+    }
+
+    private func response(_ title: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.bold())
+            Text(text).textSelection(.enabled)
         }
     }
 }

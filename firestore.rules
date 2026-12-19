@@ -1284,26 +1284,18 @@ service cloud.firestore {
         (!exists(/databases/$(database)/documents/projectMemberships/$(id)) ||
           (resource.data.studentID == request.auth.uid && resource.data.applicationID == id));
     }
-    function launchSubmission(id, before, next) {
-      let sid = next.currentSubmissionID;
-      let sp = /databases/$(database)/documents/progressSubmissions/$(sid);
+    function reflectionStage(stage) {
+      return stage in ['orbit', 'firstContact', 'checkpoint', 'alignment'];
+    }
+    function launchFeedbackRecorded(reflection, launchID) {
+      let launch = get(/databases/$(database)/documents/milestones/$(launchID)).data;
+      return launch.stage == 'launch' && launch.projectID == reflection.projectID &&
+        launch.studentID == reflection.studentID &&
+        (launch.status in ['approved', 'changesRequested'] || launch.get('currentVersion', 0) > 1);
+    }
+    function validStagePDF(sid, file) {
       let pdf = getAfter(/databases/$(database)/documents/launchProposalPDFs/$(sid)).data;
-      let sub = getAfter(sp).data;
-      let file = sub.evidence[0];
-      return role('student') && before.studentID == request.auth.uid &&
-        before.status in ['inProgress', 'changesRequested'] && next.status == 'pendingReview' &&
-        next.diff(before).affectedKeys().hasOnly(['status','currentSubmissionID','currentVersion']) &&
-        sid.matches('[A-Za-z0-9_-]{1,128}') && !exists(sp) &&
-        next.currentVersion == before.get('currentVersion', 0) + 1 &&
-        sub.keys().hasOnly(['id','projectID','milestoneID','studentID','version','previousSubmissionID',
-          'completedWork','nextAction','individualContribution','evidence','images','createdAt','submittedAt']) &&
-        sub.id == sid && sub.milestoneID == id && sub.projectID == before.projectID &&
-        sub.studentID == before.studentID && sub.version == next.currentVersion &&
-        sub.get('previousSubmissionID', null) == before.get('currentSubmissionID', null) &&
-        sub.completedWork == '' && sub.nextAction == '' && sub.individualContribution == '' &&
-        sub.images == [] && sub.createdAt == request.time && sub.submittedAt == request.time &&
-        sub.evidence.size() == 1 &&
-        file.keys().hasOnly(['id','storagePath','fileName','contentType','byteCount','uploadedBy','uploadedAt']) &&
+      return file.keys().hasOnly(['id','storagePath','fileName','contentType','byteCount','uploadedBy','uploadedAt']) &&
         file.id == sid && file.storagePath == 'launchProposalPDFs/' + sid &&
         file.fileName is string &&
         file.fileName.size() > 0 && file.fileName.size() <= 255 &&
@@ -1314,11 +1306,48 @@ service cloud.firestore {
         pdf.encryptedURL is string &&
         pdf.encryptedURL.matches('https://res[.]cloudinary[.]com/[A-Za-z0-9_-]+/raw/upload/v[0-9]+/launch-proposals/' + sid + '[.]json');
     }
+    function reflectionText(value) {
+      return value is string && value.size() <= 5000 && value.matches('(?s).*[^[:space:]].*');
+    }
+    function validReflection(before, sub) {
+      return sub.launchMilestoneID is string &&
+        sub.launchMilestoneID.size() <= 1500 && sub.launchMilestoneID.matches('[A-Za-z0-9_-]+') &&
+        launchFeedbackRecorded(before, sub.launchMilestoneID) &&
+        reflectionText(sub.completedWork) && reflectionText(sub.nextAction) &&
+        reflectionText(sub.individualContribution) &&
+        (sub.evidence.size() == 1 ||
+          (sub.evidence == [] && before.stage in ['orbit', 'alignment']));
+    }
+    function stageSubmission(id, before, next) {
+      let sid = next.currentSubmissionID;
+      let sp = /databases/$(database)/documents/progressSubmissions/$(sid);
+      let sub = getAfter(sp).data;
+      return role('student') && before.studentID == request.auth.uid &&
+        (before.status in ['inProgress', 'changesRequested'] ||
+          (reflectionStage(before.stage) && before.status == 'upcoming')) &&
+        next.status == 'pendingReview' &&
+        next.diff(before).affectedKeys().hasOnly(['status','currentSubmissionID','currentVersion']) &&
+        sid.matches('[A-Za-z0-9_-]{1,128}') && !exists(sp) &&
+        next.currentVersion == before.get('currentVersion', 0) + 1 &&
+        sub.keys().hasOnly(['id','projectID','milestoneID','studentID','version','previousSubmissionID',
+          'completedWork','nextAction','individualContribution','evidence','images','createdAt','submittedAt',
+          'launchMilestoneID']) &&
+        sub.id == sid && sub.milestoneID == id && sub.projectID == before.projectID &&
+        sub.studentID == before.studentID && sub.version == next.currentVersion &&
+        sub.get('previousSubmissionID', null) == before.get('currentSubmissionID', null) &&
+        sub.images == [] && sub.createdAt == request.time && sub.submittedAt == request.time &&
+        sub.evidence is list &&
+        ((before.stage == 'launch' && !('launchMilestoneID' in sub) &&
+          sub.completedWork == '' && sub.nextAction == '' && sub.individualContribution == '' &&
+          sub.evidence.size() == 1) ||
+          (reflectionStage(before.stage) && validReflection(before, sub))) &&
+        (sub.evidence == [] || validStagePDF(sid, sub.evidence[0]));
+    }
     function launchReviewer(project, milestone) {
       return request.auth.uid in project.supervisorIDs && activeSupervisorCohort(project.cohortID) &&
         (milestone.get('reviewerID', '') == '' || milestone.reviewerID == request.auth.uid);
     }
-    function launchDecision(id, before, next, project) {
+    function launchDecision(before, next, project) {
       let sid = before.currentSubmissionID;
       let rp = /databases/$(database)/documents/submissionReviews/$(sid);
       let review = getAfter(rp).data;
@@ -1336,16 +1365,16 @@ service cloud.firestore {
     }
     function launchUpdate(id, before, next) {
       let project = get(/databases/$(database)/documents/projects/$(before.projectID)).data;
-      return before.stage == 'launch' && project.status == 'active' &&
+      return (before.stage == 'launch' || reflectionStage(before.stage)) && project.status == 'active' &&
         before.studentID in project.studentIDs &&
-        ((projectReader(project) && launchSubmission(id, before, next)) ||
-         launchDecision(id, before, next, project));
+        ((projectReader(project) && stageSubmission(id, before, next)) ||
+         launchDecision(before, next, project));
     }
     function launchChild(id, submission, expectedStatus) {
       let path = /databases/$(database)/documents/milestones/$(submission.milestoneID);
       let before = get(path).data;
       let next = getAfter(path).data;
-      return before.stage == 'launch' && before.status != next.status &&
+      return (before.stage == 'launch' || reflectionStage(before.stage)) && before.status != next.status &&
         next.currentSubmissionID == id && next.status == expectedStatus;
     }
     function launchPDFReader(id) {
@@ -1362,16 +1391,17 @@ service cloud.firestore {
       allow update: if launchUpdate(id, resource.data, request.resource.data);
     }
     match /progressSubmissions/{id} {
-      allow read: if active() && studentRecord(resource.data);
+      allow read: if active() && !role('industryPartner') && studentRecord(resource.data);
       allow create: if launchChild(id, request.resource.data, 'pendingReview');
     }
     match /launchProposalPDFs/{id} {
       allow get: if active() && launchPDFReader(id);
       allow create: if !exists(/databases/$(database)/documents/progressSubmissions/$(id)) &&
+        getAfter(/databases/$(database)/documents/progressSubmissions/$(id)).data.evidence.size() == 1 &&
         launchChild(id, getAfter(/databases/$(database)/documents/progressSubmissions/$(id)).data, 'pendingReview');
     }
     match /submissionReviews/{id} {
-      allow read: if active() && studentRecord(get(/databases/$(database)/documents/progressSubmissions/$(resource.data.submissionID)).data);
+      allow read: if active() && !role('industryPartner') && studentRecord(get(/databases/$(database)/documents/progressSubmissions/$(resource.data.submissionID)).data);
       allow create: if launchChild(id, get(/databases/$(database)/documents/progressSubmissions/$(id)).data,
         request.resource.data.decision == 'approved' ? 'approved' : 'changesRequested');
     }

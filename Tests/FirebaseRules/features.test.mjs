@@ -428,7 +428,10 @@ test('legacy supervisor opportunities cannot receive new applications or drafts'
 test('Launch proposals submit atomically and only the assigned supervisor can decide on the current revision', async()=>{
  await seed({
   'projects/launch-project':{studentIDs:['s','other'],supervisorIDs:['t'],industryPartnerIDs:['ip'],cohortID:'cohort1',status:'active'},
-  'milestones/launch-test':{projectID:'launch-project',studentID:'s',stage:'launch',status:'inProgress',reviewerID:''}
+  'milestones/launch-test':{projectID:'launch-project',studentID:'s',stage:'launch',status:'inProgress',reviewerID:''},
+  'milestones/other-launch':{projectID:'launch-project',studentID:'other',stage:'launch',status:'approved',reviewerID:''},
+  ...Object.fromEntries(['orbit','firstContact','checkpoint','alignment'].map(stage=>['milestones/'+stage,
+   {projectID:'launch-project',studentID:'s',stage,status:'upcoming',reviewerID:''}]))
  });
  const milestone='milestones/launch-test';
  const submit=(uid,id,version,previous,includePDF=true,assetPatch={})=>{
@@ -441,9 +444,22 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
   if(includePDF) batch.set(doc(client,'launchProposalPDFs/'+id),{encryptedURL:"https://res.cloudinary.com/test/raw/upload/v123/launch-proposals/"+id+".json",key:Bytes.fromUint8Array(new Uint8Array(32)),...assetPatch});
   return batch.commit();
  };
- const decide=(uid,id,decision,feedback='')=>{
+ const reflect=(stage,id,launchID='launch-test',evidence=false)=>{
+  const client=db('s'), batch=writeBatch(client);
+  batch.update(doc(client,'milestones/'+stage),{status:'pendingReview',currentSubmissionID:id,currentVersion:1});
+  batch.set(doc(client,'progressSubmissions/'+id),{id,projectID:'launch-project',milestoneID:stage,
+   studentID:'s',version:1,launchMilestoneID:launchID,
+   completedWork:'Built the first screen.',nextAction:'Test the screen.',individualContribution:'Designed the UI.',
+   images:[],createdAt:serverTimestamp(),submittedAt:serverTimestamp(),
+   evidence:evidence?[{id,storagePath:'launchProposalPDFs/'+id,fileName:'Evidence.pdf',contentType:'application/pdf',
+    byteCount:4,uploadedBy:'s',uploadedAt:stamp}]:[]});
+  if(evidence) batch.set(doc(client,'launchProposalPDFs/'+id),{encryptedURL:'https://res.cloudinary.com/test/raw/upload/v123/launch-proposals/'+id+'.json',
+   key:Bytes.fromUint8Array(new Uint8Array(32))});
+  return batch.commit();
+ };
+ const decide=(uid,id,decision,feedback='',target=milestone)=>{
   const client=db(uid), batch=writeBatch(client);
-  batch.update(doc(client,milestone),{status:decision,...(decision==='approved'?{approvedAt:serverTimestamp()}: {})});
+  batch.update(doc(client,target),{status:decision,...(decision==='approved'?{approvedAt:serverTimestamp()}: {})});
   batch.set(doc(client,'submissionReviews/'+id),{id,submissionID:id,reviewerID:uid,decision,feedback,requestedChanges:[],verifiedSkills:[],createdAt:serverTimestamp()});
   return batch.commit();
  };
@@ -453,6 +469,8 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
  await no(submit('s','launch-r1',1,null,true,{key:Bytes.fromUint8Array(new Uint8Array(16))}));
  await ok(submit('s','launch-r1',1));
  await no(submit('s','launch-r2',2,'launch-r1'));
+ await no(reflect('orbit','reflection-r1'));
+ await no(reflect('orbit','reflection-r1','other-launch'));
  await ok(read('s','launchProposalPDFs/launch-r1'));
  await ok(read('t','launchProposalPDFs/launch-r1'));
  await no(read('other','launchProposalPDFs/launch-r1'));
@@ -461,8 +479,17 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
  await no(decide('ip','launch-r1','approved'));
  await no(decide('t','launch-r1','changesRequested'));
  await ok(decide('t','launch-r1','changesRequested','Clarify the project scope.'));
+ await ok(reflect('orbit','reflection-r1'));
+ await no(read('ip','progressSubmissions/reflection-r1'));
+ await no(decide('ip','reflection-r1','approved','','milestones/orbit'));
+ await ok(decide('t','reflection-r1','approved','','milestones/orbit'));
+ await no(reflect('firstContact','reflection-r2'));
+ await ok(reflect('firstContact','reflection-r2','launch-test',true));
  await no(submit('s','launch-r2',3,'launch-r1'));
  await ok(submit('s','launch-r2',2,'launch-r1'));
+ await no(reflect('checkpoint','reflection-r3'));
+ await ok(reflect('checkpoint','reflection-r3','launch-test',true));
+ await ok(reflect('alignment','reflection-r4'));
  await no(decide('t','launch-r1','approved'));
  await ok(decide('t','launch-r2','approved'));
  assert.equal((await ok(read('s',milestone))).data().status,'approved');
