@@ -20,6 +20,10 @@ private struct RoleNotificationsView: View {
     @State private var store: NotificationsViewModel
     @State private var filter: Filter = .all
     @State private var markingAll = false
+    @AppStorage(NotificationPreferenceCategory.clpDeadlines.storageKey) private var clpDeadlines = true
+    @AppStorage(NotificationPreferenceCategory.supervisorFeedback.storageKey) private var supervisorFeedback = true
+    @AppStorage(NotificationPreferenceCategory.applications.storageKey) private var applications = true
+    @AppStorage(NotificationPreferenceCategory.recommendations.storageKey) private var recommendations = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum Filter: String, CaseIterable {
@@ -37,23 +41,49 @@ private struct RoleNotificationsView: View {
         _store = State(initialValue: NotificationsViewModel(account: account))
     }
 
-    private var unreadCount: Int { store.items.filter { $0.readAt == nil }.count }
+    private var preferenceFilter: NotificationPreferenceFilter {
+        NotificationPreferenceFilter(
+            clpDeadlines: clpDeadlines,
+            supervisorFeedback: supervisorFeedback,
+            applications: applications,
+            recommendations: recommendations
+        )
+    }
+
+    private var preferredItems: [AppNotification] {
+        store.items.filter { preferenceFilter.allows($0) }
+    }
+
+    private var hiddenCount: Int {
+        store.items.count - preferredItems.count
+    }
+
+    private var unreadCount: Int {
+        preferredItems.filter { $0.readAt == nil }.count
+    }
 
     private var visibleItems: [AppNotification] {
-        filter == .unread ? store.items.filter { $0.readAt == nil } : store.items
+        filter == .unread ? preferredItems.filter { $0.readAt == nil } : preferredItems
     }
 
     private func items(in group: DayGroup) -> [AppNotification] {
         visibleItems.filter { Calendar.current.isDateInToday($0.createdAt) == (group == .today) }
     }
 
-    /// Marks each unread notification as read through the view model, one at a time,
+    private func enableAllPreferences() {
+        clpDeadlines = true
+        supervisorFeedback = true
+        applications = true
+        recommendations = true
+    }
+
+    /// Marks each visible unread notification as read through the view model, one at a time,
     /// because the Firestore rules only allow updating readAt on one document per write.
     private func markAllAsRead() async {
         guard !markingAll else { return }
         markingAll = true
         defer { markingAll = false }
-        for item in store.items where item.readAt == nil {
+        for item in preferredItems where item.readAt == nil {
             await store.markRead(item)
         }
     }
@@ -72,11 +102,39 @@ private struct RoleNotificationsView: View {
                     Button("Retry") { Task { await store.load() } }.frame(minHeight: 44)
                 }
             } else if !store.loading && store.items.isEmpty {
-                ContentUnavailableView("No Notifications Yet", systemImage: "bell",
-                    description: Text(role == .student ? "Updates to your applications will appear here." : "Student responses to your offers will appear here."))
-            }
+                ContentUnavailableView {
+                    Label("No Notifications Yet", systemImage: "bell")
+                } description: {
+                    Text(role == .student ? "Updates to your applications will appear here." : "Student responses to your offers will appear here.")
+                } actions: {
+                    if !preferenceFilter.allEnabled {
+                        NavigationLink("Notification settings") {
+                            NotificationSettingsView()
+                        }
+                        .buttonStyle(.bordered)
+                        .frame(minHeight: 44)
+                    }
+                }
+            } else if !store.loading && preferredItems.isEmpty {
+                ContentUnavailableView {
+                    Label("Notifications hidden by preferences", systemImage: "line.3.horizontal.decrease.circle")
+                } description: {
+                    Text("\(hiddenCount) \(hiddenCount == 1 ? "notification is" : "notifications are") hidden by your Notification settings.")
+                } actions: {
+                    Button("Show all types") {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { enableAllPreferences() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(UfuqTheme.action)
+                    .frame(minHeight: 44)
 
-            if !store.items.isEmpty && visibleItems.isEmpty {
+                    NavigationLink("Notification settings") {
+                        NotificationSettingsView()
+                    }
+                    .buttonStyle(.bordered)
+                    .frame(minHeight: 44)
+                }
+            } else if !preferredItems.isEmpty && visibleItems.isEmpty {
                 ContentUnavailableView {
                     Label("No unread notifications", systemImage: "bell.slash")
                 } description: {
@@ -102,6 +160,10 @@ private struct RoleNotificationsView: View {
                 }
             }
 
+            if hiddenCount > 0 && !preferredItems.isEmpty {
+                hiddenByPreferencesBanner
+            }
+
             if store.canLoadMore {
                 Button("Load earlier notifications") { Task { await store.load(reset: false) } }
                     .buttonStyle(WorkspaceActionStyle()).disabled(store.loading)
@@ -117,10 +179,43 @@ private struct RoleNotificationsView: View {
                 } label: {
                     Image(systemName: "gearshape")
                         .foregroundStyle(UfuqTheme.ink)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel("Notification settings")
             }
         }
+    }
+
+    private var hiddenByPreferencesBanner: some View {
+        UfuqCard {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: UfuqTheme.contentSpacing) {
+                    hiddenNoticeText
+                    Spacer(minLength: UfuqTheme.compactSpacing)
+                    settingsNoticeLink
+                }
+
+                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                    hiddenNoticeText
+                    settingsNoticeLink
+                }
+            }
+        }
+    }
+
+    private var hiddenNoticeText: some View {
+        Text("\(hiddenCount) \(hiddenCount == 1 ? "notification" : "notifications") hidden by preferences")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+    }
+
+    private var settingsNoticeLink: some View {
+        NavigationLink("Settings") {
+            NotificationSettingsView()
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(UfuqTheme.action)
+        .frame(minHeight: 44)
     }
 
     // MARK: - All / Unread switcher
@@ -177,10 +272,7 @@ private struct RoleNotificationsView: View {
     // MARK: - One notification (Figma card: icon, title, time and dot, message)
 
     private func iconName(for item: AppNotification) -> String {
-        if item.destination == .application { return "doc.text" }
-        if item.destination == .milestone { return "list.clipboard" }
-        if item.destination == .opportunity { return "sparkles" }
-        return "person"
+        NotificationPreferenceCategory.category(for: item).systemImage
     }
 
     private func timeText(for date: Date) -> String {
