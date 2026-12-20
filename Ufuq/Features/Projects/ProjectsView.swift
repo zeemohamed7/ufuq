@@ -80,7 +80,7 @@ struct ProjectsView: View {
                         .buttonStyle(.plain)
                     } else {
                         NavigationLink {
-                            if authentication.role == .student {
+                            if authentication.role == .student || authentication.role == .supervisor {
                                 JourneyMilestonesView(project: project)
                             } else {
                                 StaffProjectWorkspaceView(project: project)
@@ -219,16 +219,6 @@ private struct StaffProjectWorkspaceView: View {
             WorkspaceSection(title: "Quick Actions") {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
                     action("Microsoft Teams", icon: "person.3.fill", tint: UfuqTheme.action)
-                    if authentication.role == .supervisor {
-                        NavigationLink {
-                            ProjectDiscussionView(projectID: project.id)
-                        } label: {
-                            WorkspaceActionTile(title: "Project discussion",
-                                                icon: "bubble.left.and.bubble.right", tint: UfuqTheme.action)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Open project discussion for \(project.title)")
-                    }
                     action("Report a blocker", icon: "flag.fill", tint: .red)
                     action("Project brief", icon: "doc", tint: .blue)
                 }.buttonStyle(.plain)

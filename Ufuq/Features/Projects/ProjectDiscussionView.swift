@@ -3,6 +3,10 @@ import UfuqModels
 
 struct ProjectDiscussionView: View {
     let projectID: String
+    var studentID: String?
+    @State private var timeline = JourneyTimeline(milestones: [])
+    @State private var showingProgress = false
+    @Environment(\.scenePhase) private var scenePhase
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -24,8 +28,12 @@ struct ProjectDiscussionView: View {
     var body: some View {
         ScrollViewReader { proxy in
             VStack(spacing: 0) {
-                if let project = viewModel.project {
-                    projectHeader(project)
+                if viewModel.project?.status == .active, !viewModel.accessRevoked {
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        if let checkpoint = timeline.urgentCheckpoint(at: context.date) {
+                            checkpointBanner(checkpoint.node, days: checkpoint.days)
+                        }
+                    }
                 }
                 if let loadError = viewModel.loadError, !viewModel.messages.isEmpty {
                     inlineError(loadError, actionTitle: "Try again") {
@@ -33,17 +41,36 @@ struct ProjectDiscussionView: View {
                     }
                 }
                 conversation(proxy: proxy)
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                composer
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if viewModel.canSend || viewModel.sendError != nil {
+                    composer
+                } else if let project = viewModel.project, project.status != .active {
+                    Text("Discussion closed").font(.footnote).foregroundStyle(.secondary).padding()
+                }
             }
             .background { JourneyAtmosphere() }
             .foregroundStyle(UfuqTheme.ink)
             .preferredColorScheme(.dark)
-            .navigationTitle("Discussion")
+            .toolbar(.hidden, for: .tabBar)
+            .navigationTitle(viewModel.project?.title ?? "Project discussion")
+            .task(id: viewModel.project?.id) {
+                timeline = JourneyTimeline(milestones: [])
+                guard let project = viewModel.project, project.status == .active,
+                      let account = authentication.account, let role = authentication.role else { return }
+                if let loaded = try? await FirebaseProjectService().journey(
+                    project: project, uid: account.id, role: role, studentID: studentID
+                ), !Task.isCancelled { timeline = loaded }
+            }
+            .sheet(isPresented: $showingProgress) {
+                if let project = viewModel.project {
+                    WorkspaceMilestonesPreview(project: project, milestones: timeline.milestones, timeline: timeline, showsProgress: true)
+                }
+            }
+            .onChange(of: viewModel.messages.last?.createdAt) { markRead() }
+            .onChange(of: scenePhase) { markRead() }
+            .onChange(of: showingProgress) { markRead() }
             .navigationBarTitleDisplayMode(.inline)
             .task(id: sessionKey) {
-                draft = ""
                 isNearBottom = true
                 await viewModel.start(
                     projectID: projectID,
@@ -51,6 +78,7 @@ struct ProjectDiscussionView: View {
                     role: authentication.role
                 )
             }
+            .onChange(of: sessionKey) { draft = "" }
             .onDisappear { viewModel.stop() }
         }
     }
@@ -74,7 +102,7 @@ struct ProjectDiscussionView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                LazyVStack(alignment: .leading, spacing: 4) {
                     if viewModel.canLoadMore || viewModel.isLoadingOlder {
                         Button {
                             Task { await viewModel.loadOlder() }
@@ -100,8 +128,8 @@ struct ProjectDiscussionView: View {
                         switch entry.content {
                         case .date(let title):
                             dateSeparator(title)
-                        case .message(let message):
-                            messageRow(message)
+                        case .message(let message, let first, let last):
+                            messageRow(message, first: first, last: last)
                         }
                     }
                     if let namesError = viewModel.namesError {
@@ -118,7 +146,11 @@ struct ProjectDiscussionView: View {
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.top, for: .alignment)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { old, new in
+                if new < old && isNearBottom { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+            }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentSize.height - geometry.visibleRect.maxY < 140
             } action: { _, nearBottom in
@@ -138,13 +170,16 @@ struct ProjectDiscussionView: View {
     private var entries: [ProjectDiscussionEntry] {
         var result: [ProjectDiscussionEntry] = []
         var previousDate: Date?
-        for message in viewModel.messages {
+        let messages = viewModel.messages
+        for (index, message) in messages.enumerated() {
             if let date = message.createdAt,
                previousDate.map({ !Calendar.current.isDate($0, inSameDayAs: date) }) ?? true {
                 result.append(.date(id: "date-\(Calendar.current.startOfDay(for: date).timeIntervalSince1970)",
                                     title: dateTitle(date)))
             }
-            result.append(.message(message))
+            let first = index == 0 || !message.continues(messages[index - 1])
+            let last = index == messages.count - 1 || !messages[index + 1].continues(message)
+            result.append(ProjectDiscussionEntry(id: "message-" + message.id, content: .message(message, first, last)))
             if let date = message.createdAt { previousDate = date }
         }
         return result
@@ -190,22 +225,17 @@ struct ProjectDiscussionView: View {
                     .disabled(viewModel.isSending)
                 }
             }
-            if let project = viewModel.project, project.status != .active {
-                Text("Messaging is closed for this project.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
             HStack(alignment: .bottom, spacing: UfuqTheme.compactSpacing) {
-                TextField("Write a message…", text: $draft, axis: .vertical)
+                TextField("Message", text: $draft, axis: .vertical)
                     .lineLimit(1...5)
                     .focused($composerFocused)
                     .font(.body)
                     .padding(.horizontal, UfuqTheme.contentSpacing)
                     .padding(.vertical, 11)
-                    .frame(minHeight: 48)
-                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                    .frame(minHeight: 44)
+                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 22))
                     .overlay {
-                        RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+                        RoundedRectangle(cornerRadius: 22)
                             .strokeBorder(UfuqTheme.border)
                     }
                     .accessibilityLabel("Message")
@@ -221,7 +251,7 @@ struct ProjectDiscussionView: View {
                                 .accessibilityHidden(true)
                         }
                     }
-                    .frame(width: 48, height: 48)
+                    .frame(width: 44, height: 44)
                     .foregroundStyle(UfuqTheme.onAction)
                     .background(UfuqTheme.action, in: Circle())
                     .contentShape(Circle())
@@ -255,149 +285,63 @@ struct ProjectDiscussionView: View {
             viewModel.canSend && !viewModel.isSending && !viewModel.isLoading
     }
 
-    private func projectHeader(_ project: Project) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(project.title)
-                .font(.headline)
-                .lineLimit(2)
-                .accessibilityAddTraits(.isHeader)
-            Text(participantSummary(project))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, UfuqTheme.spacing)
-        .padding(.vertical, UfuqTheme.contentSpacing)
-        .background(UfuqTheme.surface.opacity(0.72))
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(UfuqTheme.border).frame(height: 1)
-        }
+    private func markRead() {
+        guard scenePhase == .active, !showingProgress, !viewModel.accessRevoked,
+              let account = authentication.account, viewModel.project?.id == projectID,
+              let latest = viewModel.messages.last?.createdAt else { return }
+        DiscussionReadState.markRead(latest, projectID: projectID, accountID: account.id)
     }
 
-    private func participantSummary(_ project: Project) -> String {
-        let students = Set(project.studentIDs).count
-        let supervisors = Set(project.supervisorIDs).count
-        let total = students + supervisors
-        let participantText = "\(total) \(total == 1 ? "participant" : "participants")"
-        let studentText = "\(students) \(students == 1 ? "student" : "students")"
-        let supervisorText = "\(supervisors) \(supervisors == 1 ? "supervisor" : "supervisors")"
-        return "\(participantText) · \(studentText) · \(supervisorText)"
+    private func checkpointBanner(_ node: JourneyTimeline.Node, days: Int) -> some View {
+        let tint = days < 0 ? UfuqTheme.destructive : UfuqTheme.gold
+        let status = days < 0 ? "Overdue" : days == 0 ? "Due today" : days == 1 ? "Due tomorrow" : "Due in \(days) days"
+        return Button {
+            composerFocused = false
+            showingProgress = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "pin.fill")
+                Text(node.title ?? node.stage.workspaceTitle).foregroundStyle(UfuqTheme.ink).lineLimit(2)
+                Spacer(minLength: 4)
+                Text(status).bold()
+                Image(systemName: "chevron.right").font(.caption)
+            }
+            .font(.subheadline).foregroundStyle(tint)
+            .padding(.horizontal, 16).frame(minHeight: 46)
+            .background(tint.opacity(0.1))
+        }
+        .buttonStyle(.plain).accessibilityHint("View milestone progress")
     }
 
-    @ViewBuilder
-    private func messageRow(_ message: ProjectMessage) -> some View {
-        let identity = identity(for: message)
-        HStack(alignment: .bottom, spacing: UfuqTheme.compactSpacing) {
-            if !identity.isCurrentUser {
-                initialsAvatar(identity.initials, outgoing: false)
-            } else {
-                Spacer(minLength: 24)
+    private func messageRow(_ message: ProjectMessage, first: Bool, last: Bool) -> some View {
+        let own = message.senderID == authentication.account?.id
+        let supervisor = viewModel.project?.supervisorIDs.contains(message.senderID) == true
+        let role = supervisor ? "Supervisor" : viewModel.project?.studentIDs.contains(message.senderID) == true ? "Student" : "Former member"
+        let name = supervisor ? viewModel.project?.supervisorDisplayName(for: message.senderID) : viewModel.studentNames[message.senderID]
+        return VStack(alignment: own ? .trailing : .leading, spacing: 4) {
+            if first && !own {
+                Text(name.map { "\($0) · \(role)" } ?? role)
+                    .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
             }
-            VStack(alignment: identity.isCurrentUser ? .trailing : .leading, spacing: 5) {
-                HStack(spacing: 5) {
-                    Text(identity.name)
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
-                    Text(identity.roleLabel)
-                        .font(.caption2)
-                        .foregroundStyle(identity.isCurrentUser
-                                         ? UfuqTheme.onAction.opacity(0.78) : UfuqTheme.ink.opacity(0.65))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(identity.isCurrentUser ? UfuqTheme.onAction : UfuqTheme.ink)
-                Text(message.text)
-                    .font(.body)
-                    .lineSpacing(3)
-                    .textSelection(.enabled)
-                    .foregroundStyle(identity.isCurrentUser ? UfuqTheme.onAction : UfuqTheme.ink)
-                    .frame(maxWidth: .infinity, alignment: identity.isCurrentUser ? .trailing : .leading)
-                HStack(spacing: 4) {
-                    if let createdAt = message.createdAt {
-                        Text(createdAt.formatted(date: .omitted, time: .shortened))
-                    } else {
-                        Text("Sending…")
-                    }
-                }
-                .font(.caption2)
-                .foregroundStyle(identity.isCurrentUser
-                                 ? UfuqTheme.onAction.opacity(0.78) : UfuqTheme.ink.opacity(0.65))
-            }
-            .padding(.horizontal, UfuqTheme.contentSpacing)
-            .padding(.vertical, UfuqTheme.contentSpacing)
-            .frame(maxWidth: 340, alignment: identity.isCurrentUser ? .trailing : .leading)
-            .background {
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(identity.isCurrentUser ? UfuqTheme.action : UfuqTheme.surface)
-                    .overlay {
-                        if !identity.isCurrentUser {
-                            RoundedRectangle(cornerRadius: 18).strokeBorder(UfuqTheme.border)
-                        }
-                    }
-            }
-            if identity.isCurrentUser {
-                initialsAvatar(identity.initials, outgoing: true)
-            } else {
-                Spacer(minLength: 24)
+            Text(message.text)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(own ? UfuqTheme.onAction : UfuqTheme.ink)
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(own ? UfuqTheme.action : UfuqTheme.surface, in: UnevenRoundedRectangle(
+                    topLeadingRadius: !own && !first ? 5 : 18,
+                    bottomLeadingRadius: own ? 18 : 5,
+                    bottomTrailingRadius: own ? 5 : 18,
+                    topTrailingRadius: own && !first ? 5 : 18))
+            if last {
+                Text(message.createdAt?.formatted(date: .omitted, time: .shortened) ?? "Sending…")
+                    .font(.caption2).foregroundStyle(.secondary)
             }
         }
+        .padding(.top, first ? 8 : 0)
+        .padding(own ? .leading : .trailing, 44)
+        .frame(maxWidth: .infinity, alignment: own ? .trailing : .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(identity.name), \(identity.roleLabel), \(message.text)")
-        .accessibilityValue(message.createdAt?.formatted(date: .abbreviated, time: .shortened) ?? "Sending")
-    }
-
-    private func identity(for message: ProjectMessage) -> MessageIdentity {
-        guard let project = viewModel.project else {
-            return MessageIdentity(name: "Project member", roleLabel: "", initials: "PM", isCurrentUser: false)
-        }
-        let isCurrentUser = message.senderID == authentication.account?.id
-        let role: UserRole?
-        if project.studentIDs.contains(message.senderID) {
-            role = .student
-        } else if project.supervisorIDs.contains(message.senderID) {
-            role = .supervisor
-        } else {
-            role = nil
-        }
-        guard let role else {
-            return MessageIdentity(name: "Former project member", roleLabel: "", initials: "FP",
-                                   isCurrentUser: isCurrentUser)
-        }
-
-        let currentName = isCurrentUser ? displayableName(authentication.account?.displayName) : nil
-        let resolvedName: String?
-        if role == .student {
-            resolvedName = currentName ?? displayableName(viewModel.studentNames[message.senderID])
-        } else {
-            resolvedName = currentName ?? displayableName(project.supervisorDisplayName(for: message.senderID))
-        }
-        let fallback = role == .student ? "Student" : "Academic supervisor"
-        let name = resolvedName ?? (isCurrentUser ? "You" : fallback)
-        let roleName = role == .student ? "Student" : "Academic supervisor"
-        let roleLabel = isCurrentUser ? "\(roleName) · You" : roleName
-        return MessageIdentity(name: name, roleLabel: roleLabel, initials: Self.initials(for: name),
-                               isCurrentUser: isCurrentUser)
-    }
-
-    private func displayableName(_ value: String?) -> String? {
-        guard let name = value?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !name.isEmpty, !name.contains("@") else { return nil }
-        return name
-    }
-
-    private static func initials(for name: String) -> String {
-        let parts = name.split(whereSeparator: \.isWhitespace)
-        let letters = parts.prefix(2).compactMap(\.first)
-        return letters.isEmpty ? "?" : String(letters).uppercased()
-    }
-
-    private func initialsAvatar(_ initials: String, outgoing: Bool) -> some View {
-        Text(initials)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(outgoing ? UfuqTheme.onAction : UfuqTheme.action)
-            .frame(width: 32, height: 32)
-            .background(outgoing ? UfuqTheme.accent : UfuqTheme.surface, in: Circle())
-            .overlay { Circle().strokeBorder(UfuqTheme.border) }
-            .accessibilityHidden(true)
     }
 
     private func dateSeparator(_ title: String) -> some View {
@@ -434,7 +378,8 @@ struct ProjectDiscussionView: View {
 
     private func sendDraft() {
         Task {
-            if await viewModel.sendDraft(draft) {
+            let submitted = draft
+            if await viewModel.sendDraft(submitted), draft == submitted {
                 draft = ""
                 composerFocused = true
             }
@@ -450,17 +395,10 @@ struct ProjectDiscussionView: View {
     }
 }
 
-private struct MessageIdentity {
-    let name: String
-    let roleLabel: String
-    let initials: String
-    let isCurrentUser: Bool
-}
-
 private struct ProjectDiscussionEntry: Identifiable {
     enum Content {
         case date(String)
-        case message(ProjectMessage)
+        case message(ProjectMessage, Bool, Bool)
     }
 
     let id: String
@@ -470,7 +408,4 @@ private struct ProjectDiscussionEntry: Identifiable {
         Self(id: id, content: .date(title))
     }
 
-    static func message(_ message: ProjectMessage) -> Self {
-        Self(id: "message-\(message.id)", content: .message(message))
-    }
 }

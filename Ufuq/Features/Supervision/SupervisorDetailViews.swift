@@ -153,13 +153,7 @@ struct SupervisorStudentProgressView: View {
                 }
 
                 if !isDemo {
-                    NavigationLink {
-                        ProjectDiscussionView(projectID: student.projectID)
-                    } label: {
-                        Label("Project discussion", systemImage: "bubble.left.and.bubble.right")
-                    }
-                    .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: false))
-                    .accessibilityLabel("Open project discussion for \(student.projectTitle)")
+                    ProjectDiscussionCard(projectID: student.projectID, studentID: student.studentID)
                 }
 
                 evidenceSection

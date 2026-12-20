@@ -21,3 +21,16 @@ public struct ProjectMessage: Codable, Identifiable, Hashable, Sendable {
         return trimmed
     }
 }
+
+extension ProjectMessage {
+    public func continues(_ previous: Self?, calendar: Calendar = .current) -> Bool {
+        guard let previous, senderID == previous.senderID,
+              let date = createdAt, let earlier = previous.createdAt else { return false }
+        return calendar.isDate(date, inSameDayAs: earlier)
+    }
+
+    public func isUnread(by accountID: String, since lastRead: Date?) -> Bool {
+        guard senderID != accountID, let createdAt else { return false }
+        return lastRead.map { createdAt > $0 } ?? true
+    }
+}

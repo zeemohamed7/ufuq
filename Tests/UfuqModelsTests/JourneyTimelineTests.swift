@@ -113,3 +113,22 @@ func timelineUsesTemplateLengthAndRepeatsOnlyArtwork(count: Int) {
     #expect(!invalid.isPublishedVersion(for: project))
     #expect(!template([.launch, .launch]).isPublishedVersion(for: project))
 }
+
+@Test func pinnedDeadlineUsesCalendarDaysAndOnlyActionableWork() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    let now = Date(timeIntervalSince1970: 43200)
+    func days(_ offset: Int, _ status: MilestoneStatus = .inProgress) -> Int? {
+        let due = calendar.date(byAdding: .day, value: offset, to: now)?.addingTimeInterval(3600)
+        return JourneyTimeline(milestones: [stage(.launch, status, due: due)])
+            .urgentCheckpoint(at: now, calendar: calendar)?.days
+    }
+    #expect(days(-2) == -2)
+    #expect(days(0) == 0)
+    #expect(days(3) == 3)
+    #expect(days(4) == nil)
+    for status in [MilestoneStatus.approved, .notApplicable, .pendingReview] {
+        #expect(days(-1, status) == nil)
+    }
+    #expect(JourneyTimeline(milestones: [stage(.launch, .inProgress)]).urgentCheckpoint(at: now) == nil)
+}
