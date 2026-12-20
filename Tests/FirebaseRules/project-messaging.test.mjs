@@ -393,6 +393,23 @@ const decision = status => ({ status, updatedAt: serverTimestamp() });
 
 const scheduled = id => ({ ...request(id), status: 'accepted', scheduledBySupervisor: true });
 
+test('only supervisors can attach Teams invitations when scheduling or accepting online meetings', async () => {
+  const id = 'invite-link';
+  const student = meeting(ids.student, id);
+  const supervisor = meeting(ids.supervisor, id);
+  const teamsLink = 'https://teams.microsoft.com/meet/123?p=abc';
+  await assertFails(setDoc(student, { ...request(id), teamsLink }));
+  await assertFails(setDoc(supervisor, { ...scheduled(id), mode: 'campus', teamsLink }));
+  await assertSucceeds(setDoc(student, request(id)));
+  await assertFails(updateDoc(supervisor, { ...decision('declined'), teamsLink }));
+  await assertFails(updateDoc(supervisor, { ...decision('accepted'), teamsLink: 'https://teams.microsoft.com.other.org/meet/12' }));
+  await assertSucceeds(updateDoc(supervisor, { ...decision('accepted'), teamsLink }));
+  assert.equal((await getDoc(student)).data().teamsLink, teamsLink);
+  await assertFails(updateDoc(student, { ...decision('cancelled'), teamsLink: 'https://teams.live.com/meet/123' }));
+  await assertSucceeds(updateDoc(student, decision('cancelled')));
+  await assertSucceeds(setDoc(meeting(ids.supervisor, 'linked'), { ...scheduled('linked'), teamsLink }));
+});
+
 test('only assigned supervisors can schedule directly and cancel their own scheduled meetings', async () => {
   const id = 'scheduled';
   const supervisor = meeting(ids.supervisor, id);

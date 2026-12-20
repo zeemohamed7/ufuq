@@ -195,6 +195,7 @@ private struct MeetingRequestSheet: View {
     @State private var startsAt = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
     @State private var mode = MeetingRequest.Mode.teams
     @State private var agenda = ""
+    @State private var link = MeetingLinkInput()
     @State private var saving = false
     @State private var failed = false
     @State private var id = UUID().uuidString
@@ -253,6 +254,7 @@ private struct MeetingRequestSheet: View {
                             Text("Choose a future date and time.").font(.footnote).foregroundStyle(UfuqTheme.destructive)
                         }
                         field("Where") { location }
+                        if scheduling && mode == .teams { MeetingLinkField(input: $link) }
                         VStack(spacing: 8) {
                             UfuqTextArea(label: "Agenda", prompt: "What would you like to discuss?",
                                          text: $agenda, focus: $typing)
@@ -271,7 +273,7 @@ private struct MeetingRequestSheet: View {
                 Task { await send() }
             }
             .buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
-            .disabled(saving || !participants.contains(participantID) || MeetingRequest.validated(agenda) == nil || startsAt <= .now)
+            .disabled(saving || (mode == .teams && link.invalid) || !participants.contains(participantID) || MeetingRequest.validated(agenda) == nil || startsAt <= .now)
             .padding(.horizontal, 20).padding(.vertical, 12)
         }
         .foregroundStyle(UfuqTheme.ink)
@@ -359,7 +361,7 @@ private struct MeetingRequestSheet: View {
         defer { saving = false }
         do {
             try await FirebaseMeetingService().send(id: id, project: project, uid: uid, role: role, participant: participantID,
-                                                    startsAt: startsAt, mode: mode, agenda: agenda)
+                                                    startsAt: startsAt, mode: mode, agenda: agenda, teamsLink: link.value)
             sent()
         } catch { failed = true }
     }
@@ -384,6 +386,29 @@ private struct MeetingCounter: View {
     }
 }
 
+private struct MeetingLinkInput {
+    var text = ""
+    var value: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var invalid: Bool { !value.isEmpty && MeetingRequest.teamsURL(value) == nil }
+}
+
+private struct MeetingLinkField: View {
+    @Binding var input: MeetingLinkInput
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Teams link (optional)").font(.subheadline.bold())
+            TextField("Paste the meeting link", text: $input.text)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                .padding(14).meetingField()
+            if input.invalid {
+                Text("Enter a Teams meeting link from teams.microsoft.com or teams.live.com.")
+                    .font(.footnote).foregroundStyle(UfuqTheme.destructive)
+            }
+        }
+    }
+}
+
 private struct MeetingDetailSheet: View {
     let request: MeetingRequest
     let uid: String
@@ -399,43 +424,147 @@ private struct MeetingDetailSheet: View {
     @State private var cancelling = false
     @FocusState private var typing: Bool
 
+    @State private var link = MeetingLinkInput()
+    @Environment(\.openURL) private var openURL
+    @State private var openFailed = false
+
+    private var initials: String {
+        participant.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
+    }
+
+    private var canReview: Bool {
+        active && request.canChange(to: .accepted, uid: uid, role: role, at: .now)
+    }
+
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            Text("Meeting details").font(.headline).accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 62).frame(maxWidth: .infinity, minHeight: 44)
+                .overlay(alignment: .trailing) {
+                    Button("Done") { dismiss() }.font(.headline).foregroundStyle(UfuqTheme.action)
+                        .frame(minWidth: 44, minHeight: 44).disabled(saving)
+                }.padding(.horizontal, 20).padding(.top, 20)
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(participant).font(.title2.bold())
-                    Text(title).foregroundStyle(.secondary)
-                    Label(request.startsAt.formatted(date: .long, time: .shortened), systemImage: "calendar")
-                    Label(request.modeTitle, systemImage: request.mode == .teams ? "video" : "building.2")
-                    request.badge(at: .now, active: active)
-                    Divider()
-                    Text("Agenda").font(.headline)
-                    Text(request.agenda).textSelection(.enabled)
-                    if let response = request.reply {
-                        Text("Supervisor note").font(.headline)
-                        Text(response).textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 24) {
+                    identity
+                    schedule
+                    statusBanner
+                    section("Agenda", request.agenda)
+                    if let response = request.reply { section("Supervisor note", response) }
+                    if canReview {
+                        if request.mode == .teams { MeetingLinkField(input: $link) }
+                        VStack(spacing: 8) {
+                            UfuqTextArea(label: "Reply", prompt: "Add meeting details or suggest another time",
+                                         text: $reply, focus: $typing, optional: true)
+                            MeetingCounter(text: reply)
+                        }
                     }
-                    if active && request.canChange(to: .accepted, uid: uid, role: role, at: .now) {
-                        UfuqTextArea(label: "Reply", prompt: "Add meeting details or suggest another time",
-                                     text: $reply, focus: $typing, optional: true)
-                        MeetingCounter(text: reply)
-                        Button("Accept") { Task { await change(.accepted) } }
-                            .buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
-                        Button("Decline", role: .destructive) { Task { await change(.declined) } }
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    } else if active && request.canChange(to: .cancelled, uid: uid, role: role, at: .now) {
-                        Button("Cancel meeting", role: .destructive) { cancelling = true }.frame(minHeight: 44)
-                            .confirmationDialog("Cancel this meeting?", isPresented: $cancelling, titleVisibility: .visible) {
-                                Button("Cancel meeting", role: .destructive) { Task { await change(.cancelled) } }
-                            }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(20).disabled(saving)
+            }.scrollDismissesKeyboard(.interactively)
+            actions
+        }
+        .foregroundStyle(UfuqTheme.ink)
+        .background(UfuqTheme.background.ignoresSafeArea())
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(saving)
+    }
+
+    private var identity: some View {
+        HStack(spacing: 14) {
+            Text(initials).font(.headline).foregroundStyle(UfuqTheme.action)
+                .frame(width: 52, height: 52).background(UfuqTheme.accent.opacity(0.24), in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(participant).font(.title2.bold())
+                Text(title).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var schedule: some View {
+        HStack(spacing: 16) {
+            VStack(spacing: 0) {
+                Text(request.startsAt, format: .dateTime.month(.abbreviated))
+                    .textCase(.uppercase).font(.footnote.bold()).foregroundStyle(UfuqTheme.action)
+                Text(request.startsAt, format: .dateTime.day()).font(.title.bold())
+            }
+            .frame(minWidth: 68, minHeight: 68)
+            .background(UfuqTheme.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: 16))
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(UfuqTheme.action.opacity(0.3)) }
+            VStack(alignment: .leading, spacing: 7) {
+                Text("\(request.startsAt.formatted(.dateTime.weekday(.abbreviated))) · \(request.startsAt.formatted(date: .omitted, time: .shortened))")
+                    .font(.title3.bold())
+                HStack {
+                    Image(systemName: request.mode == .teams ? "video" : "building.2").foregroundStyle(.mint)
+                    Text(request.modeTitle).foregroundStyle(.secondary)
+                }.font(.subheadline.weight(.medium))
+            }
+        }.accessibilityElement(children: .combine)
+    }
+
+    private var statusBanner: some View {
+        let pending = request.status == .pending && active && request.startsAt > .now
+        let tint: Color = pending ? UfuqTheme.gold : request.status == .accepted && active ? .green : .secondary
+        return VStack(alignment: .leading, spacing: 2) {
+            request.badge(at: .now, active: active)
+            if pending {
+                Text(role == .student ? "Waiting for \(participant) to confirm" : "Waiting for your decision")
+                    .font(.footnote).padding(.leading, 13)
+            }
+        }
+        .foregroundStyle(tint).padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(tint.opacity(0.4)) }
+    }
+
+    private func section(_ label: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(label.uppercased()).font(.footnote.bold()).foregroundStyle(.secondary)
+            Text(text).font(.body).textSelection(.enabled)
+        }
+    }
+
+    private var actions: some View {
+        VStack(spacing: 8) {
+            if failed { Text("Couldn’t update. Refresh meetings and try again.").foregroundStyle(UfuqTheme.destructive) }
+            if saving { ProgressView() }
+            if canReview {
+                Button("Accept") { Task { await change(.accepted) } }
+                    .buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
+                    .disabled(link.invalid)
+                Button("Decline", role: .destructive) { Task { await change(.declined) } }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            } else if active && request.mode == .teams &&
+                        (request.status == .accepted || (request.status == .pending && request.startsAt > .now)) {
+                joinButton
+            }
+            if active && request.canChange(to: .cancelled, uid: uid, role: role, at: .now) {
+                Button("Cancel meeting", role: .destructive) { cancelling = true }
+                    .font(.headline).foregroundStyle(UfuqTheme.destructive).frame(minHeight: 44)
+                    .confirmationDialog("Cancel this meeting?", isPresented: $cancelling, titleVisibility: .visible) {
+                        Button("Cancel meeting", role: .destructive) { Task { await change(.cancelled) } }
                     }
-                    if saving { ProgressView() }
-                    if failed { Text("Couldn’t update. Refresh meetings and try again.").foregroundStyle(UfuqTheme.destructive) }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding().disabled(saving)
-            }.background { WorkspaceBackground() }
-            .navigationTitle("Meeting details").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(saving) } }
-        }.interactiveDismissDisabled(saving)
+            }
+        }.disabled(saving).padding(.horizontal, 20).padding(.top, 12)
+        .frame(maxWidth: .infinity).overlay(alignment: .top) { Divider() }
+    }
+
+    private var joinButton: some View {
+        let url = request.status == .accepted ? MeetingRequest.teamsURL(request.teamsLink) : nil
+        return VStack(spacing: 6) {
+            Button {
+                if let url { openURL(url) { opened in openFailed = !opened } }
+            } label: {
+                Label("Join on Teams", systemImage: "video")
+            }.buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule()).disabled(url == nil)
+            if request.status == .pending {
+                Text("Available once \(participant) confirms")
+            } else if url == nil {
+                Text("No Teams link was provided.")
+            } else if openFailed {
+                Text("Couldn’t open Teams. Try again.")
+            }
+        }.font(.footnote).foregroundStyle(.secondary)
     }
 
     private func change(_ status: MeetingRequest.Status) async {
@@ -445,7 +574,7 @@ private struct MeetingDetailSheet: View {
         failed = false
         defer { saving = false }
         do {
-            try await FirebaseMeetingService().change(request, to: status, reply: reply, uid: uid, role: role)
+            try await FirebaseMeetingService().change(request, to: status, reply: reply, teamsLink: link.value, uid: uid, role: role)
             done("Meeting \(status.rawValue)")
         } catch { failed = true }
     }

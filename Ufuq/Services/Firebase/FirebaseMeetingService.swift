@@ -60,7 +60,7 @@ struct FirebaseMeetingService {
     }
 
     func send(id: String, project: Project, uid: String, role: UserRole, participant: String,
-              startsAt: Date, mode: MeetingRequest.Mode, agenda: String) async throws {
+              startsAt: Date, mode: MeetingRequest.Mode, agenda: String, teamsLink: String) async throws {
         let student = role == .student ? uid : participant
         let supervisor = role == .supervisor ? uid : participant
         guard role == .student || role == .supervisor, student != supervisor,
@@ -73,11 +73,15 @@ struct FirebaseMeetingService {
             "createdAt": FieldValue.serverTimestamp(), "status": role == .supervisor ? "accepted" : "pending"
         ]
         if role == .supervisor { fields["scheduledBySupervisor"] = true }
+        if role == .supervisor && mode == .teams && !teamsLink.isEmpty {
+            guard MeetingRequest.teamsURL(teamsLink) != nil else { throw FirebaseProjectService.ReadError.invalidRecord }
+            fields["teamsLink"] = teamsLink
+        }
         try await collection(project.id).document(id).setData(fields)
     }
 
     func change(_ item: MeetingRequest, to status: MeetingRequest.Status,
-                reply: String, uid: String, role: UserRole) async throws {
+                reply: String, teamsLink: String, uid: String, role: UserRole) async throws {
         guard item.canChange(to: status, uid: uid, role: role, at: .now) else {
             throw FirebaseProjectService.ReadError.assignmentUnavailable
         }
@@ -85,6 +89,10 @@ struct FirebaseMeetingService {
         if role == .supervisor, !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             guard let text = MeetingRequest.validated(reply) else { throw FirebaseProjectService.ReadError.invalidRecord }
             fields["reply"] = text
+        }
+        if status == .accepted && item.mode == .teams && !teamsLink.isEmpty {
+            guard MeetingRequest.teamsURL(teamsLink) != nil else { throw FirebaseProjectService.ReadError.invalidRecord }
+            fields["teamsLink"] = teamsLink
         }
         try await collection(item.projectID).document(item.id).updateData(fields)
     }

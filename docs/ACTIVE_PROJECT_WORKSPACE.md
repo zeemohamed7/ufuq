@@ -22,11 +22,11 @@ Supervisors can open **Overview → Check-ins → Schedule a meeting**, choose a
 
 For student requests, supervisors open **Overview → Meetings → Pending** and tap the request to accept or decline. A reply can include room details or a proposed alternative. Students can cancel a future pending or accepted meeting. Pull to refresh both accounts. The Journey row and supervisor Check-ins count include both accepted requests and directly scheduled meetings.
 
-Choosing Teams records a preference. It does not create a meeting link, send a calendar invitation, reserve a time slot or send a notification.
+When scheduling or accepting a Teams meeting, the supervisor can paste an existing invitation link. Both participants can open the confirmed meeting and tap **Join on Teams**. Pending requests and confirmed meetings without links show a disabled button. Campus meetings omit it. Ufuq does not generate links, send calendar invitations, reserve time slots or send notifications.
 
 ## Backend prerequisite
 
-Deploy the updated Firestore rules before testing on hosted Firebase. The student filter uses the default single-field index. No Cloud Functions, new composite indexes or data migration are required. Meeting links, files and activity history still need backend support.
+Deploy the updated Firestore rules before testing on hosted Firebase. The student filter uses the default single-field index. No Cloud Functions, new composite indexes or data migration are required. Files and activity history still need backend support.
 
 ## Validation
 

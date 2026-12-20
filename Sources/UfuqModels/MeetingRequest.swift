@@ -18,6 +18,17 @@ public struct MeetingRequest: Codable, Identifiable, Sendable {
 
     public let scheduledBySupervisor: Bool?
 
+    public let teamsLink: String?
+
+    public static func teamsURL(_ link: String?) -> URL? {
+        guard let link, link.utf8.count <= 2048,
+              link.range(of: #"^https://teams[.](microsoft|live)[.]com/(meet|l/meetup-join)/[a-zA-Z0-9_%+-][!-~]*\z"#,
+                         options: .regularExpression) != nil,
+              let url = URL(string: link), ["teams.microsoft.com", "teams.live.com"].contains(url.host)
+        else { return nil }
+        return url
+    }
+
     public static let limit = 1000
     public static func validated(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

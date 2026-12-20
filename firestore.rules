@@ -1296,13 +1296,18 @@ service cloud.firestore {
         function validText(value) {
           return value is string && value == value.trim() && value.size() > 0 && value.size() <= 1000;
         }
+        function validMeetingLink(d) {
+          return !('teamsLink' in d) || (d.mode == 'teams' && d.status == 'accepted' &&
+            d.teamsLink is string && d.teamsLink.size() <= 2048 &&
+            d.teamsLink.matches('https://teams[.](microsoft|live)[.]com/(meet|l/meetup-join)/[a-zA-Z0-9_%+-][!-~]*'));
+        }
         function validRequest(p, d) {
           return p.status == 'active' &&
-            d.keys().hasOnly(['id','projectID','studentID','supervisorID','agenda','mode','startsAt','createdAt','status','scheduledBySupervisor']) &&
+            d.keys().hasOnly(['id','projectID','studentID','supervisorID','agenda','mode','startsAt','createdAt','status','scheduledBySupervisor','teamsLink']) &&
             d.id == meetingID && meetingID.matches('[A-Za-z0-9_-]{1,128}') && d.projectID == id &&
             d.supervisorID != d.studentID && d.supervisorID in p.supervisorIDs && d.studentID in p.studentIDs &&
             d.createdAt == request.time && d.startsAt is timestamp && d.startsAt > request.time &&
-            d.mode in ['teams','campus'] && validText(d.agenda) &&
+            d.mode in ['teams','campus'] && validText(d.agenda) && validMeetingLink(d) &&
             ((d.status == 'pending' && !('scheduledBySupervisor' in d) && student(p,d) &&
               eligible(d.supervisorID,'supervisor','supervisorParticipations','supervisorID',p.cohortID)) ||
              (d.status == 'accepted' && d.scheduledBySupervisor == true && supervisor(p,d) &&
@@ -1316,7 +1321,7 @@ service cloud.firestore {
               (student(p,old) || (old.status == 'accepted' && old.get('scheduledBySupervisor', false) == true &&
                 supervisor(p,old)))) ||
              (old.status == 'pending' && d.status in ['accepted','declined'] &&
-              changed.hasOnly(['status','updatedAt','reply']) && (!('reply' in d) || validText(d.reply)) &&
+              changed.hasOnly(['status','updatedAt','reply','teamsLink']) && validMeetingLink(d) && (!('reply' in d) || validText(d.reply)) &&
               supervisor(p,old) && old.studentID in p.studentIDs &&
               eligible(old.studentID,'student','studentEnrollments','studentID',p.cohortID)));
         }
