@@ -30,9 +30,6 @@ struct HomeView: View {
             applicationShortcuts
             horizon
             emptyCard("Course plan", symbol: "calendar", message: "No course plan updates")
-            NavigationLink { AlertsView() } label: {
-                Label("View all notifications", systemImage: "bell")
-            }.buttonStyle(WorkspaceActionStyle())
         }
         .toolbar(.visible, for: .tabBar)
         .toolbar {
