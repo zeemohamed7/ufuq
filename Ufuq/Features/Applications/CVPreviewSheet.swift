@@ -8,6 +8,36 @@ struct CVPreviewSource: Identifiable {
     var fileName: String { document.fileName }
 }
 
+struct CVAttachmentRow: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let fileName: String
+    let onPreview: () -> Void
+
+    var body: some View {
+        Button(action: onPreview) {
+            HStack(spacing: UfuqTheme.contentSpacing) {
+                Label(fileName, systemImage: "doc.text")
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: UfuqTheme.compactSpacing)
+                Image(systemName: "eye").accessibilityHidden(true)
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(UfuqTheme.ink)
+            .padding(.horizontal, UfuqTheme.contentSpacing)
+            .frame(minHeight: 52)
+            .background(reduceTransparency ? UfuqTheme.surface : Color.clear,
+                        in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+            .glassEffect(
+                reduceTransparency ? .identity : .regular.interactive(),
+                in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Preview \(fileName)")
+    }
+}
+
 struct CVPreviewSheet: View {
     let source: CVPreviewSource
     let uid: String
@@ -71,7 +101,7 @@ struct CVPreviewSheet: View {
     }
 }
 
-private struct CVPDFView: UIViewRepresentable {
+struct CVPDFView: UIViewRepresentable {
     let document: PDFDocument
 
     func makeUIView(context: Context) -> PDFView {

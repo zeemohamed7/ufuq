@@ -70,6 +70,9 @@ struct StudentPlacementOfferView: View {
                     if context.date < offer.responseDeadline {
                         if let reason = store.placementRestriction {
                             Label(reason, systemImage: "info.circle").font(.subheadline)
+                        } else if store.applications.contains(where: { $0.id != application.id && $0.status == .accepted }) {
+                            Text("You’ve already accepted a placement offer.")
+                                .font(.subheadline).foregroundStyle(.secondary)
                         } else {
                             Button(responding == .accepted ? "Accepting…" : "Accept offer") { pending = .accepted }
                                 .buttonStyle(WorkspaceActionStyle(primary: true))
@@ -209,8 +212,6 @@ private struct AcceptedOfferWorkspace: View {
                 ProgressView("Checking placement…")
             } else if failed {
                 Button("Retry loading placement") { Task { await load() } }
-            } else {
-                Text("Your offer is accepted. Your project hasn’t been assigned yet.")
             }
         }
         .task(id: application.id) { await load() }

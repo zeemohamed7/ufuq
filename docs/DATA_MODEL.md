@@ -71,10 +71,11 @@ See [Industry partner onboarding](IP_ONBOARDING.md) for fields, recovery and dep
 - Opportunities: draft → published → closed. Drafts can have missing dates/capacity. Publishing requires nonempty title/description/eligibility/location, positive capacity, valid start/end/deadline ordering and an authorized publisher.
 - Applications: draft → submitted → reviewing → shortlisted → offered → accepted or declined. Review and shortlist are optional: publishers may offer or reject submitted, reviewing or shortlisted applications. Students may withdraw submitted, reviewing or shortlisted applications. Once an offer is sent, they can accept or decline it before the deadline. Offer acceptance means the student has accepted the provider's offer, not simply that the provider selected them.
 - Partners compose and review offer terms privately in the app. Sending atomically writes immutable `offer.terms` (up to 5,000 characters) and `offer.responseDeadline` to the application, sets Offered, and creates the existing event and student notification. Older offers without terms remain visible.
-- Sending an offer atomically increments `offerSeatCounts/{opportunityID}.count`, capped at the placement capacity, and marks the application `offerSeatReserved: true`. The applicant can accept or decline before the server deadline. Acceptance keeps the reserved seat and decline releases it. Both responses record an event atomically.
+- Sending an offer atomically increments `offerSeatCounts/{opportunityID}.count`, capped at the placement capacity, and marks the application `offerSeatReserved: true`. The applicant can accept or decline before the server deadline. Acceptance keeps the reserved seat and decline releases it. Both responses atomically record an event and send an unread in-app notification to the original offer sender. Firestore checks the recipient against the immutable offer event.
 - Before sending another offer, the publisher app releases expired reservations. Firestore verifies the deadline using server time and ties the decrement to clearing that application's reservation flag. Expired offers are ineligible for acceptance even if nobody has reopened the app to release the seat yet.
 - Before deploying this change on an existing dataset, reconcile each opportunity's current counter with actual accepted placements. Add every still-open legacy offer with terms to the count and set its `offerSeatReserved` flag through trusted administration. Resolve outstanding offers above capacity before enabling new sends. Legacy offers without a reservation can still claim a free seat on acceptance.
 - The accepted offer shows the partner's terms and the original posting's placement details when available. An active student with an accepted application at the canonical ID can still fetch that closed posting directly.
+- Acceptance creates the active placement slot, project, membership and initial stages atomically, using the published cohort template. The slot prevents simultaneous active placements across opportunities. Students can still decline another offer.
 - Accepted offers show the onboarding action once trusted provisioning supplies the matching `projectMemberships/{applicationID}` and active project. The client opens the assigned workspace and never grants project membership.
 - Student list sections group submitted/reviewing/shortlisted/offered applications under Active, draft applications under Drafts, and accepted/rejected/declined/withdrawn applications under History. Accepted applications have completed their application lifecycle; their project work continues in Journey.
 - Withdrawal updates status and server updatedAt together with an immutable applicationEvents record whose ID is `{applicationID}_withdrawn`. Rules enforce the owner, source status, fixed event payload and atomic write. Offered, accepted and terminal applications cannot be withdrawn. Retried withdrawals are idempotent.
@@ -229,3 +230,54 @@ Opportunity covers now use the existing optional coverImage metadata. Draft owne
 may attach only validated public JPEG assets in the configured Cloudinary cover
 folder; published/closed images remain immutable. See [Opportunity images](OPPORTUNITY_IMAGES.md)
 for the Spark-compatible public preset, limitations and deployment instructions.
+
+## Launch proposal submissions
+
+Launch accepts one PDF per submitted revision, up to 7 MiB. The app validates
+that the selected file opens as a PDF and encrypts its contents with a fresh
+AES-256-GCM key before uploading a raw JSON envelope to Cloudinary. The private
+`launchProposalPDFs/{submissionID}` document holds the delivery URL and key.
+Previously stored Firestore PDFs remain readable through the same permissions.
+
+Set up a separate unsigned Cloudinary raw upload preset named
+`ufuq_launch_unsigned`, allow JSON files and client-supplied public IDs, and use
+standard upload delivery. Keep the public ID prefix supplied by the app
+(`launch-proposals/`). An alternate preset name can be configured with
+`CloudinaryProposalUploadPreset` in the local CVServiceConfig.plist.
+The preset and the delivery URL carry no decryption key. Cloudinary uploads
+that succeed before a rejected Firestore transaction can leave encrypted
+unreferenced assets for administrative cleanup.
+
+After Cloudinary acknowledges the upload, one Firestore transaction creates both metadata documents and moves the student's Launch
+milestone to `pendingReview`. The milestone tracks `currentSubmissionID` and
+`currentVersion`, which link each revision to its predecessor. There is no
+persisted draft. Existing milestones without these fields start at revision 1.
+
+An active academic supervisor assigned to the project can read the PDF and
+review the current revision. A specific milestone reviewer, when set, further
+limits that access. The decision creates an immutable `submissionReviews`
+record keyed by submission ID and updates the milestone in the same transaction.
+Revision requests require feedback. Approval alone sets `approvedAt` and counts
+toward Journey completion. This flow requires the matching Firestore rules and
+uses neither Storage nor Cloud Functions.
+
+
+## Biweekly reflections
+
+Orbit, First Contact, Checkpoint and Alignment accept in-app reflection entries
+with work completed, individual contribution and next steps. Each answer is
+required. First Contact and Checkpoint require a supporting PDF; Orbit and
+Alignment accept one optionally. Files use the encrypted Cloudinary workflow
+already used by Launch. Students submit directly without persisted drafts.
+
+Each reflection submission stores the student's Launch milestone ID as
+`launchMilestoneID`. Rules require it to belong to the same student and project
+and to have a supervisor decision. Approval or a request for revision unlocks
+all four reflections. A Launch revision awaiting review keeps the unlock because
+its existence requires a prior revision request. No earlier reflection decision
+is required to submit another reflection.
+
+Each submitted revision and decision uses the existing immutable records and
+atomic milestone transitions. Assigned academic supervisors review the current
+revision from Reviews. Industry partners cannot read submission or review
+records. Deploy the matching Firestore rules before testing this flow live.

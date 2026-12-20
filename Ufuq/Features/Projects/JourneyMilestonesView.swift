@@ -13,6 +13,7 @@ struct JourneyMilestonesView: View {
     @State private var selectedMilestone: Milestone?
     @State private var expanded = false
     @State private var unavailable: String?
+    @State private var partnerName: String?
     @State private var names: [String: String] = [:]
 
     private var key: String {
@@ -45,7 +46,6 @@ struct JourneyMilestonesView: View {
         }
         .background(UfuqTheme.background)
         .foregroundStyle(UfuqTheme.ink)
-        .preferredColorScheme(.dark)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .tabBar)
@@ -62,10 +62,23 @@ struct JourneyMilestonesView: View {
                 names[id] = name
             }
         }
+        .task(id: project.opportunityID) {
+            partnerName = nil
+            guard !project.industryPartnerIDs.isEmpty,
+                  let opportunity = try? await FirebasePlacementOnboardingService()
+                    .opportunity(for: project, includeClosed: true),
+                  project.industryPartnerIDs.contains(opportunity.publisherID),
+                  !Task.isCancelled else { return }
+            let name = opportunity.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
+            partnerName = name.isEmpty ? nil : name
+        }
         .refreshable { await load() }
         .sheet(item: $selectedMilestone) { milestone in
-            WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline)
-                .preferredColorScheme(.dark)
+            if authentication.role == .student && (milestone.stage == .launch || milestone.stage.isBiweeklyReflection) {
+                LaunchMilestoneView(milestone: milestone, timeline: timeline, onSubmitted: { await load() })
+            } else {
+                WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline, isStudentStage: authentication.role == .student)
+            }
         }
         .alert(unavailable ?? "", isPresented: Binding(get: { unavailable != nil }, set: { if !$0 { unavailable = nil } })) {
             Button("OK", role: .cancel) {}
@@ -120,6 +133,10 @@ struct JourneyMilestonesView: View {
                 Text("\(s) \(s == 1 ? "student" : "students") · \(t) \(t == 1 ? "supervisor" : "supervisors")")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if let partnerName {
+                member(nil, partnerName, "Industry partner")
+                Divider()
+            }
             if project.supervisorIDs.isEmpty { Text("Awaiting supervisor assignment").font(.subheadline) }
             ForEach(project.supervisorIDs, id: \.self) { id in
                 member(id, project.supervisorDisplayName(for: id), "Supervisor")
@@ -131,8 +148,8 @@ struct JourneyMilestonesView: View {
         }.projectPanel()
     }
 
-    private func member(_ id: String, _ name: String?, _ role: String) -> some View {
-        let own = authentication.account?.id == id
+    private func member(_ id: String?, _ name: String?, _ role: String) -> some View {
+        let own = id != nil && authentication.account?.id == id
         let value = (own ? authentication.account?.displayName : name) ?? role
         let label = value.isEmpty || value.contains("@") ? role : value
         return HStack(spacing: 12) {
@@ -363,9 +380,12 @@ private struct JourneyStageTimeline: View {
             Text(node.stage.workspaceName)
                 .font(JourneyAppearance.font(12, relativeTo: .caption))
                 .foregroundStyle(JourneyAppearance.muted)
-            Text(node.milestone?.status.workspaceTitle ?? "Awaiting assignment")
-                .font(JourneyAppearance.font(12, relativeTo: .caption))
-                .foregroundStyle(JourneyAppearance.muted)
+            if node.milestone?.status != .upcoming || node.id == timeline.nextUpcomingStageID {
+                Text(node.milestone?.stageStatusTitle(dueDate: node.dueDate) ?? "Awaiting assignment")
+                    .font(JourneyAppearance.font(12, relativeTo: .caption))
+                    .foregroundStyle(node.milestone?.isLaunchOverdue(dueDate: node.dueDate) == true
+                                     ? UfuqTheme.destructive : JourneyAppearance.muted)
+            }
             if let due = node.dueDate {
                 Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
                     .font(JourneyAppearance.font(12, relativeTo: .caption))
@@ -410,5 +430,28 @@ extension JourneyStage {
         case .alignment: "Reflection 4"
         default: workspaceTitle
         }
+    }
+}
+
+
+extension JourneyTimeline {
+    var nextUpcomingStageID: String? {
+        nodes.first { $0.milestone?.status == .upcoming }?.id
+    }
+
+    func awaitsPriorReview(for node: Node) -> Bool {
+        nodes.prefix { $0.id != node.id }.contains { preceding in
+            // A decision or exemption clears the review gate.
+            preceding.milestone?.status != .approved &&
+            preceding.milestone?.status != .changesRequested &&
+            preceding.milestone?.status != .notApplicable
+        }
+    }
+}
+
+
+extension JourneyStage {
+    var isBiweeklyReflection: Bool {
+        [.orbit, .firstContact, .checkpoint, .alignment].contains(self)
     }
 }

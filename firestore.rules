@@ -515,10 +515,38 @@ service cloud.firestore {
         validPlacementOffer(before.get('offer', null)) &&
         after.diff(before).affectedKeys().hasOnly(['status','updatedAt']) && after.updatedAt == request.time;
     }
+    function offerSender(id) {
+      return get(/databases/$(database)/documents/applicationEvents/$(id + '_offered')).data.actorID;
+    }
+    function offerResponseNotificationMatches(note, recipient, recordID, eventID, status) {
+      return note.keys().hasOnly(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+        note.id == eventID && note.recipientID == recipient && note.recordID == recordID &&
+        note.destination == 'application' && note.createdAt == request.time && note.readAt == null &&
+        note.title == (status == 'accepted' ? 'Offer accepted' : 'Offer declined') &&
+        note.message == (status == 'accepted'
+          ? 'A student accepted your placement offer.' : 'A student declined your placement offer.');
+    }
     function offerResponseRecorded(id, status) {
-      let event = getAfter(/databases/$(database)/documents/applicationEvents/$(id + '_' + status)).data;
+      let eventID = id + '_' + status;
+      let event = getAfter(/databases/$(database)/documents/applicationEvents/$(eventID)).data;
+      let sender = offerSender(id);
+      let notePath = /databases/$(database)/documents/users/$(sender)/notifications/$(eventID);
       return event.applicationID == id && event.actorID == request.auth.uid &&
-        event.status == status && event.createdAt == request.time;
+        event.status == status && event.createdAt == request.time &&
+        !exists(notePath) &&
+        offerResponseNotificationMatches(getAfter(notePath).data, sender, id, eventID, status);
+    }
+    function validOfferResponseNotification(recipient, eventID) {
+      let note = request.resource.data;
+      let recordID = note.recordID;
+      let appPath = /databases/$(database)/documents/applications/$(recordID);
+      let before = get(appPath).data;
+      let after = getAfter(appPath).data;
+      // The application write verifies the deadline, actor, audit event and seat changes.
+      return before.status == 'offered' && after.status in ['accepted','declined'] &&
+        after.updatedAt == request.time && before.studentID == request.auth.uid &&
+        eventID == recordID + '_' + after.status && recipient == offerSender(recordID) &&
+        offerResponseNotificationMatches(note, recipient, recordID, eventID, after.status);
     }
     function offerSeatRecorded(application) {
       let seat = getAfter(/databases/$(database)/documents/offerSeatCounts/$(application.opportunityID)).data;
@@ -596,7 +624,7 @@ service cloud.firestore {
           request.resource.data.createdAt == request.time && get(/databases/$(database)/documents/opportunities/$(id)).data.status == 'published';
       }
       match /notifications/{id} {
-        allow create: if validPublisherNotification(uid, id);
+        allow create: if validPublisherNotification(uid, id) || validOfferResponseNotification(uid, id);
         allow read: if owner(uid);
         allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) && request.resource.data.readAt == request.time;
       }
@@ -1279,13 +1307,126 @@ service cloud.firestore {
         (!exists(/databases/$(database)/documents/projectMemberships/$(id)) ||
           (resource.data.studentID == request.auth.uid && resource.data.applicationID == id));
     }
+    function reflectionStage(stage) {
+      return stage in ['orbit', 'firstContact', 'checkpoint', 'alignment'];
+    }
+    function launchFeedbackRecorded(reflection, launchID) {
+      let launch = get(/databases/$(database)/documents/milestones/$(launchID)).data;
+      return launch.stage == 'launch' && launch.projectID == reflection.projectID &&
+        launch.studentID == reflection.studentID &&
+        (launch.status in ['approved', 'changesRequested'] || launch.get('currentVersion', 0) > 1);
+    }
+    function validStagePDF(sid, file) {
+      let pdf = getAfter(/databases/$(database)/documents/launchProposalPDFs/$(sid)).data;
+      return file.keys().hasOnly(['id','storagePath','fileName','contentType','byteCount','uploadedBy','uploadedAt']) &&
+        file.id == sid && file.storagePath == 'launchProposalPDFs/' + sid &&
+        file.fileName is string &&
+        file.fileName.size() > 0 && file.fileName.size() <= 255 &&
+        file.contentType == 'application/pdf' && file.uploadedBy == request.auth.uid &&
+        file.uploadedAt is timestamp &&
+        file.byteCount is int && file.byteCount > 0 && file.byteCount <= 7340032 &&
+        pdf.keys().hasOnly(['encryptedURL','key']) && pdf.key is bytes && pdf.key.size() == 32 &&
+        pdf.encryptedURL is string &&
+        pdf.encryptedURL.matches('https://res[.]cloudinary[.]com/[A-Za-z0-9_-]+/raw/upload/v[0-9]+/launch-proposals/' + sid + '[.]json');
+    }
+    function reflectionText(value) {
+      return value is string && value.size() <= 5000 && value.matches('(?s).*[^[:space:]].*');
+    }
+    function validReflection(before, sub) {
+      return sub.launchMilestoneID is string &&
+        sub.launchMilestoneID.size() <= 1500 && sub.launchMilestoneID.matches('[A-Za-z0-9_-]+') &&
+        launchFeedbackRecorded(before, sub.launchMilestoneID) &&
+        reflectionText(sub.completedWork) && reflectionText(sub.nextAction) &&
+        reflectionText(sub.individualContribution) &&
+        (sub.evidence.size() == 1 ||
+          (sub.evidence == [] && before.stage in ['orbit', 'alignment']));
+    }
+    function stageSubmission(id, before, next) {
+      let sid = next.currentSubmissionID;
+      let sp = /databases/$(database)/documents/progressSubmissions/$(sid);
+      let sub = getAfter(sp).data;
+      return role('student') && before.studentID == request.auth.uid &&
+        (before.status in ['inProgress', 'changesRequested'] ||
+          (reflectionStage(before.stage) && before.status == 'upcoming')) &&
+        next.status == 'pendingReview' &&
+        next.diff(before).affectedKeys().hasOnly(['status','currentSubmissionID','currentVersion']) &&
+        sid.matches('[A-Za-z0-9_-]{1,128}') && !exists(sp) &&
+        next.currentVersion == before.get('currentVersion', 0) + 1 &&
+        sub.keys().hasOnly(['id','projectID','milestoneID','studentID','version','previousSubmissionID',
+          'completedWork','nextAction','individualContribution','evidence','images','createdAt','submittedAt',
+          'launchMilestoneID']) &&
+        sub.id == sid && sub.milestoneID == id && sub.projectID == before.projectID &&
+        sub.studentID == before.studentID && sub.version == next.currentVersion &&
+        sub.get('previousSubmissionID', null) == before.get('currentSubmissionID', null) &&
+        sub.images == [] && sub.createdAt == request.time && sub.submittedAt == request.time &&
+        sub.evidence is list &&
+        ((before.stage == 'launch' && !('launchMilestoneID' in sub) &&
+          sub.completedWork == '' && sub.nextAction == '' && sub.individualContribution == '' &&
+          sub.evidence.size() == 1) ||
+          (reflectionStage(before.stage) && validReflection(before, sub))) &&
+        (sub.evidence == [] || validStagePDF(sid, sub.evidence[0]));
+    }
+    function launchReviewer(project, milestone) {
+      return request.auth.uid in project.supervisorIDs && activeSupervisorCohort(project.cohortID) &&
+        (milestone.get('reviewerID', '') == '' || milestone.reviewerID == request.auth.uid);
+    }
+    function launchDecision(before, next, project) {
+      let sid = before.currentSubmissionID;
+      let rp = /databases/$(database)/documents/submissionReviews/$(sid);
+      let review = getAfter(rp).data;
+      return before.status == 'pendingReview' && launchReviewer(project, before) && !exists(rp) &&
+        next.diff(before).affectedKeys().hasOnly(['status','approvedAt']) &&
+        review.keys().hasOnly(['id','submissionID','reviewerID','decision','feedback',
+          'requestedChanges','verifiedSkills','createdAt']) &&
+        review.id == sid && review.submissionID == sid && review.reviewerID == request.auth.uid &&
+        review.createdAt == request.time && review.requestedChanges == [] && review.verifiedSkills == [] &&
+        review.feedback is string && review.feedback.size() <= 5000 &&
+        ((review.decision == 'approved' && next.status == 'approved' && next.approvedAt == request.time) ||
+         (review.decision == 'changesRequested' && next.status == 'changesRequested' &&
+          review.feedback.matches('(?s).*[^[:space:]].*') &&
+          next.get('approvedAt', null) == before.get('approvedAt', null)));
+    }
+    function launchUpdate(id, before, next) {
+      let project = get(/databases/$(database)/documents/projects/$(before.projectID)).data;
+      return (before.stage == 'launch' || reflectionStage(before.stage)) && project.status == 'active' &&
+        before.studentID in project.studentIDs &&
+        ((projectReader(project) && stageSubmission(id, before, next)) ||
+         launchDecision(before, next, project));
+    }
+    function launchChild(id, submission, expectedStatus) {
+      let path = /databases/$(database)/documents/milestones/$(submission.milestoneID);
+      let before = get(path).data;
+      let next = getAfter(path).data;
+      return (before.stage == 'launch' || reflectionStage(before.stage)) && before.status != next.status &&
+        next.currentSubmissionID == id && next.status == expectedStatus;
+    }
+    function launchPDFReader(id) {
+      let sub = get(/databases/$(database)/documents/progressSubmissions/$(id)).data;
+      let project = get(/databases/$(database)/documents/projects/$(sub.projectID)).data;
+      let milestone = get(/databases/$(database)/documents/milestones/$(sub.milestoneID)).data;
+      return sub.studentID in project.studentIDs &&
+        ((request.auth.uid == sub.studentID && activeStudentCohort(project.cohortID)) ||
+         launchReviewer(project, milestone));
+    }
     match /milestones/{id} {
       allow read: if active() && studentRecord(resource.data);
       allow create: if initialMilestone(id, request.resource.data);
+      allow update: if launchUpdate(id, resource.data, request.resource.data);
     }
-    match /progressSubmissions/{id} { allow read: if active() && studentRecord(resource.data); }
+    match /progressSubmissions/{id} {
+      allow read: if active() && !role('industryPartner') && studentRecord(resource.data);
+      allow create: if launchChild(id, request.resource.data, 'pendingReview');
+    }
+    match /launchProposalPDFs/{id} {
+      allow get: if active() && launchPDFReader(id);
+      allow create: if !exists(/databases/$(database)/documents/progressSubmissions/$(id)) &&
+        getAfter(/databases/$(database)/documents/progressSubmissions/$(id)).data.evidence.size() == 1 &&
+        launchChild(id, getAfter(/databases/$(database)/documents/progressSubmissions/$(id)).data, 'pendingReview');
+    }
     match /submissionReviews/{id} {
-      allow read: if active() && studentRecord(get(/databases/$(database)/documents/progressSubmissions/$(resource.data.submissionID)).data);
+      allow read: if active() && !role('industryPartner') && studentRecord(get(/databases/$(database)/documents/progressSubmissions/$(resource.data.submissionID)).data);
+      allow create: if launchChild(id, get(/databases/$(database)/documents/progressSubmissions/$(id)).data,
+        request.resource.data.decision == 'approved' ? 'approved' : 'changesRequested');
     }
     match /journeyTemplates/{id} {
       allow get: if resource.data.publishedAt is timestamp &&

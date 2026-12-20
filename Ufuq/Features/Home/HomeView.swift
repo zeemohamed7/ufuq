@@ -14,6 +14,8 @@ struct HomeView: View {
     @State private var milestoneError: String?
     @State private var selectedMilestone: Milestone?
     @State private var loadID = UUID()
+    @State private var profile: StudentProfile?
+    @State private var profileChecked = false
 
     private var studentName: String { authentication.account?.displayName ?? "" }
     private let supportingText = Color(red: 0.76, green: 0.79, blue: 0.86)
@@ -25,7 +27,7 @@ struct HomeView: View {
         WorkspacePage(title: "") {
             greeting
             currentProject
-            launchChecklist
+            if showLaunchChecklist { launchChecklist }
             supportCards
             applicationShortcuts
             horizon
@@ -84,12 +86,16 @@ struct HomeView: View {
 
     private func loadProgramme() async {
         programme = ""
+        profile = nil
+        profileChecked = false
         guard FirebaseBootstrap.status == .ready, authentication.role == .student,
               let uid = authentication.account?.id else { return }
         do {
             let document = try await Firestore.firestore().collection("studentProfiles").document(uid).getDocument(source: .server)
             guard !Task.isCancelled, authentication.account?.id == uid, authentication.role == .student else { return }
             programme = (document.data()?["programme"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            profile = document.exists ? try? document.data(as: StudentProfile.self) : nil
+            profileChecked = true
         } catch {
             // The greeting/date remains usable when optional programme data cannot load.
         }
@@ -315,6 +321,14 @@ struct HomeView: View {
         }
     }
 
+    /// Shown until the student has a profile with details, skills & interests and a CV.
+    private var showLaunchChecklist: Bool {
+        guard profileChecked else { return false }
+        guard let profile else { return true }
+        let checklist = LaunchChecklist(profile: profile, cvReviewed: false)
+        return !checklist.steps.prefix(3).allSatisfy(\.isReady)
+    }
+    
     private var launchChecklist: some View {
         UfuqCard {
             Label("Launch Checklist", systemImage: "checklist").font(.title3.weight(.semibold))

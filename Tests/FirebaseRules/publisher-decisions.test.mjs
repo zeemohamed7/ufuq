@@ -1,10 +1,11 @@
 import {readFile} from 'node:fs/promises';
-import {before,after,test} from 'node:test';
+import {before,beforeEach,after,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeTestEnvironment,assertSucceeds as ok,assertFails as no} from '@firebase/rules-unit-testing';
 import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,writeBatch,query,where,orderBy,limit,serverTimestamp,Timestamp,increment} from 'firebase/firestore';
 
 let env;
+const responseNotifications = process.env.UFUQ_TEST_RESPONSE_NOTIFICATIONS !== "0";
 const stamp=Timestamp.fromMillis(1700000000000);
 const offer={terms:'Onsite placement, Monday to Thursday',responseDeadline:Timestamp.fromMillis(Date.now()+86400000)};
 const db=uid=>env.authenticatedContext(uid).firestore();
@@ -32,12 +33,19 @@ function cv(uid) {return {
  downloadURL:'https://res.cloudinary.com/hkzrvbvf/raw/upload/v1/cvs/'+uid+'/cv.pdf'
 };}
 async function application(id,status='submitted',patch={}) {
- await seed({['applications/'+id]:{
+ const records={['applications/'+id]:{
   id,studentID:'student',opportunityID:'listing',status,
   snapshot:{displayName:'Test applicant',programme:'Computing',skills:['technology'],cv:cv('student')},
   motivation:'Application statement',relevantExperience:'Project experience',
   submittedAt:stamp,consentedAt:stamp,eligibilityConfirmed:true,createdAt:stamp,updatedAt:stamp,...patch
- }});
+ }};
+ if(status==='offered' && patch.offer) {
+  records['applicationEvents/'+id+'_offered']={
+   id:id+'_offered',applicationID:id,actorID:'publisher',status:'offered',
+   studentVisibleMessage:eventMessage('offered'),createdAt:stamp
+  };
+ }
+ await seed(records);
 }
 function decisionPayload(id,status,uid='publisher',recipient='student') {
  const eventID=id+'_'+status;
@@ -60,7 +68,7 @@ async function decide(id,status,{uid='publisher',recipient='student',patch={},ev
 before(async()=>{
  const [host,port]=process.env.FIRESTORE_EMULATOR_HOST.split(':');
  assert.ok(['127.0.0.1','localhost'].includes(host));
- env=await initializeTestEnvironment({projectId:'demo-ufuq-publisher',firestore:{host,port:Number(port),
+ env=await initializeTestEnvironment({projectId:responseNotifications?'demo-ufuq-publisher':'demo-ufuq-live-publisher',firestore:{host,port:Number(port),
   rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules','utf8')}});
  await seed({
   'studentProfiles/student':{cohortID:'A'},
@@ -82,6 +90,11 @@ before(async()=>{
   'opportunities/draft':{id:'draft',publisherID:'publisher',title,status:'draft'},
   'opportunities/self':{id:'self',publisherID:'self',title,status:'published'},
   'opportunities/other':{id:'other',publisherID:'otherPublisher',title,status:'published'}
+ });
+});
+beforeEach(async()=>{
+ await env.withSecurityRulesDisabled(async ctx=>{
+  await deleteDoc(doc(ctx.firestore(),'activePlacements/student'));
  });
 });
 after(async()=>{await env?.cleanup()});
@@ -214,12 +227,18 @@ test('shortlisting requires the atomic audit and notification and cannot move ba
 });
 
 function respond(id,status,{uid='student',seat=false,event=true,count=1,opportunityID='listing',
- display={displayName:'Test applicant'},slot=true,skip=-1,setup=true,projectPatch={},stagePatch={}}={}) {
+ display={displayName:'Test applicant'},slot=true,skip=-1,setup=true,projectPatch={},stagePatch={},note=responseNotifications,recipient='publisher',notePatch={}}={}) {
  const client=db(uid),batch=writeBatch(client),eventID=id+'_'+status;
  batch.update(doc(client,'applications/'+id),{status,updatedAt:serverTimestamp()});
  if(event) batch.set(doc(client,'applicationEvents/'+eventID),{
   id:eventID,applicationID:id,actorID:uid,status,createdAt:serverTimestamp(),
   studentVisibleMessage:status==='accepted'?'You accepted the placement offer.':'You declined the placement offer.'
+ });
+ if(note) batch.set(doc(client,'users/'+recipient+'/notifications/'+eventID),{
+  id:eventID,recipientID:recipient,recordID:id,destination:'application',readAt:null,createdAt:serverTimestamp(),
+  title:status==='accepted'?'Offer accepted':'Offer declined',
+  message:status==='accepted'?'A student accepted your placement offer.':'A student declined your placement offer.',
+  ...notePatch
  });
  if(seat) batch.set(doc(client,'offerSeatCounts/'+opportunityID),{applicationID:id,count:increment(count),updatedAt:serverTimestamp()},{merge:true});
  if(status==='accepted' && setup) {
@@ -366,6 +385,28 @@ test('one active placement blocks other acceptances but permits declines and lat
  await seed({'projects/current':{studentIDs:['student'],status:'completed'}});
  const results=await Promise.allSettled(['next-a','next-c'].map(id=>respond(id,'accepted',{opportunityID})));
  assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
+});
+
+test('responses notify only the original sender with the correct unread notification',{skip:!responseNotifications},async()=>{
+ for(const status of ['accepted','declined']) {
+  const id='partner-notification-'+status;
+  await application(id);
+  await ok(decide(id,'offered'));
+  const responseOptions={seat:status==='declined',count:-1};
+  await no(respond(id,status,{...responseOptions,note:false}));
+  await no(respond(id,status,{...responseOptions,recipient:'otherPublisher'}));
+  await no(respond(id,status,{...responseOptions,notePatch:{message:'Forged response'}}));
+  await ok(respond(id,status,responseOptions));
+  const path='users/publisher/notifications/'+id+'_'+status;
+  const note=(await ok(read('publisher',path))).data();
+  assert.equal(note.title,'Offer '+status);
+  assert.equal(note.recordID,id);
+  assert.equal(note.readAt,null);
+  await no(read('student',path));
+  await no(read('otherPublisher',path));
+  await no(respond(id,status,responseOptions));
+  await ok(updateDoc(doc(db('publisher'),path),{readAt:serverTimestamp()}));
+ }
 });
 
 test('legacy supervisor publishers cannot read applicants or make decisions',async()=>{
