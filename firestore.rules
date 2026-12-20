@@ -19,6 +19,11 @@ service cloud.firestore {
       return role('supervisor') && participation.supervisorID == request.auth.uid &&
         participation.cohortID == id && participation.status == 'active';
     }
+    function academicProjectParticipant(p) {
+      return active() && (
+        (role('student') && request.auth.uid in p.studentIDs && activeStudentCohort(p.cohortID)) ||
+        (role('supervisor') && request.auth.uid in p.supervisorIDs && activeSupervisorCohort(p.cohortID)));
+    }
     function projectReader(p) {
       return active() && (
         (role('student') && request.auth.uid in p.studentIDs && activeStudentCohort(p.cohortID)) ||
@@ -1234,12 +1239,30 @@ service cloud.firestore {
         }
         allow create: if initialStudentName() || synchronizedStudentName();
         allow update: if synchronizedStudentName();
-        // Name-only trusted projection. Recheck both sides of the live assignment on every read.
-        allow get: if role('supervisor') &&
-          activeSupervisorCohort(get(/databases/$(database)/documents/projects/$(id)).data.cohortID) &&
-          request.auth.uid in get(/databases/$(database)/documents/projects/$(id)).data.supervisorIDs &&
-          studentID in get(/databases/$(database)/documents/projects/$(id)).data.studentIDs;
+        // Name-only trusted projection. Recheck the reader and target against the live project.
+        function assignedAcademicParticipant() {
+          let p = get(/databases/$(database)/documents/projects/$(id)).data;
+          return studentID in p.studentIDs && academicProjectParticipant(p);
+        }
+        allow get: if assignedAcademicParticipant();
         allow list, delete: if false;
+      }
+      match /messages/{messageID} {
+        function validMessage(d) {
+          let p = get(/databases/$(database)/documents/projects/$(id)).data;
+          return academicProjectParticipant(p) && p.status == 'active' &&
+            d.keys().hasOnly(['id','senderID','text','createdAt']) &&
+            d.keys().hasAll(['id','senderID','text','createdAt']) &&
+            d.id == messageID && d.id.matches('[A-Za-z0-9_-]{1,128}') &&
+            d.senderID == request.auth.uid &&
+            d.text is string && d.text == d.text.trim() &&
+            d.text.size() > 0 && d.text.size() <= 2000 &&
+            d.createdAt == request.time;
+        }
+        allow get, list: if academicProjectParticipant(
+          get(/databases/$(database)/documents/projects/$(id)).data);
+        allow create: if validMessage(request.resource.data);
+        allow update, delete: if false;
       }
     }
     match /projectSupervisorAssignmentOperations/{projectID}/actions/{operationID} {

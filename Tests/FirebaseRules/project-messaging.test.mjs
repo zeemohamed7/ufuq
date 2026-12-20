@@ -1,0 +1,298 @@
+import { readFile } from 'node:fs/promises';
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds
+} from '@firebase/rules-unit-testing';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc
+} from 'firebase/firestore';
+
+let environment;
+const ids = {
+  student: 'discussion-student',
+  peer: 'discussion-peer',
+  supervisor: 'discussion-supervisor',
+  unassignedSupervisor: 'discussion-unassigned-supervisor',
+  revokedStudent: 'discussion-revoked-student',
+  partner: 'discussion-partner',
+  coordinator: 'discussion-coordinator',
+  cohort: 'discussion-cohort',
+  project: 'discussion-project',
+  otherProject: 'discussion-other-project'
+};
+
+const db = uid => environment.authenticatedContext(uid).firestore();
+const messagePath = (projectID, messageID) => `projects/${projectID}/messages/${messageID}`;
+const validMessage = (id, senderID, patch = {}) => ({
+  id,
+  senderID,
+  text: 'A project update',
+  createdAt: serverTimestamp(),
+  ...patch
+});
+const withTimeout = async (promise, message) => {
+  let timeout;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error(message)), 5_000);
+      })
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+const seed = records => environment.withSecurityRulesDisabled(async context => {
+  for (const [path, data] of Object.entries(records)) {
+    await setDoc(doc(context.firestore(), path), data);
+  }
+});
+
+before(async () => {
+  const endpoint = process.env.FIRESTORE_EMULATOR_HOST;
+  assert.ok(endpoint, 'Start through npm test to use the local emulator');
+  const [host, port] = endpoint.split(':');
+  assert.ok(['127.0.0.1', 'localhost'].includes(host));
+  environment = await initializeTestEnvironment({
+    projectId: 'demo-ufuq',
+    firestore: {
+      host,
+      port: Number(port),
+      rules: await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules', 'utf8')
+    }
+  });
+  await seed({
+    [`users/${ids.student}`]: { id: ids.student, status: 'active', roles: ['student'] },
+    [`users/${ids.peer}`]: { id: ids.peer, status: 'active', roles: ['student'] },
+    [`users/${ids.supervisor}`]: { id: ids.supervisor, status: 'active', roles: ['supervisor'] },
+    [`users/${ids.unassignedSupervisor}`]: { id: ids.unassignedSupervisor, status: 'active', roles: ['supervisor'] },
+    [`users/${ids.revokedStudent}`]: { id: ids.revokedStudent, status: 'active', roles: ['student'] },
+    [`users/${ids.partner}`]: { id: ids.partner, status: 'active', roles: ['industryPartner'] },
+    [`users/${ids.coordinator}`]: { id: ids.coordinator, status: 'active', roles: ['coordinator'] },
+    [`studentEnrollments/${ids.student}_${ids.cohort}`]: {
+      id: `${ids.student}_${ids.cohort}`, studentID: ids.student, cohortID: ids.cohort, status: 'active'
+    },
+    [`studentEnrollments/${ids.peer}_${ids.cohort}`]: {
+      id: `${ids.peer}_${ids.cohort}`, studentID: ids.peer, cohortID: ids.cohort, status: 'active'
+    },
+    [`studentEnrollments/${ids.revokedStudent}_${ids.cohort}`]: {
+      id: `${ids.revokedStudent}_${ids.cohort}`, studentID: ids.revokedStudent, cohortID: ids.cohort, status: 'inactive'
+    },
+    [`supervisorParticipations/${ids.supervisor}_${ids.cohort}`]: {
+      id: `${ids.supervisor}_${ids.cohort}`, supervisorID: ids.supervisor, cohortID: ids.cohort, status: 'active'
+    },
+    [`supervisorParticipations/${ids.unassignedSupervisor}_${ids.cohort}`]: {
+      id: `${ids.unassignedSupervisor}_${ids.cohort}`,
+      supervisorID: ids.unassignedSupervisor, cohortID: ids.cohort, status: 'active'
+    },
+    [`coordinatorAccess/${ids.coordinator}`]: { cohortIDs: [ids.cohort] },
+    [`projects/${ids.project}`]: {
+      id: ids.project,
+      cohortID: ids.cohort,
+      status: 'active',
+      studentIDs: [ids.student, ids.peer],
+      supervisorIDs: [ids.supervisor],
+      industryPartnerIDs: [ids.partner],
+      coordinatorIDs: [ids.coordinator]
+    },
+    [`projects/${ids.otherProject}`]: {
+      id: ids.otherProject,
+      cohortID: ids.cohort,
+      status: 'active',
+      studentIDs: [ids.peer],
+      supervisorIDs: [],
+      industryPartnerIDs: [],
+      coordinatorIDs: []
+    },
+    [`projects/${ids.project}/messages/seeded`]: {
+      id: 'seeded',
+      senderID: ids.student,
+      text: 'Earlier message',
+      createdAt: Timestamp.fromMillis(1_700_000_000_000)
+    }
+  });
+});
+
+after(async () => {
+  await environment?.cleanup();
+});
+
+test('assigned students and supervisors can read the same live project conversation', async () => {
+  for (const uid of [ids.student, ids.supervisor]) {
+    const snapshot = await assertSucceeds(getDocs(collection(db(uid), `projects/${ids.project}/messages`)));
+    assert.equal(snapshot.docs.some(message => message.id === 'seeded'), true);
+  }
+});
+
+test('unassigned accounts and broader project roles cannot read or send messages', async () => {
+  for (const uid of [ids.unassignedSupervisor, ids.revokedStudent, ids.partner, ids.coordinator]) {
+    await assertFails(getDocs(collection(db(uid), `projects/${ids.project}/messages`)));
+    await assertFails(setDoc(doc(db(uid), messagePath(ids.project, `denied-${uid}`)),
+      validMessage(`denied-${uid}`, uid)));
+  }
+  await assertFails(getDocs(collection(db(ids.student), `projects/${ids.otherProject}/messages`)));
+  await assertFails(getDoc(doc(db(ids.student), messagePath(ids.otherProject, 'seeded'))));
+});
+
+test('authorized students and supervisors can send with server timestamps', async () => {
+  for (const uid of [ids.student, ids.supervisor]) {
+    const id = `sent-${uid}`;
+    const reference = doc(db(uid), messagePath(ids.project, id));
+    await assertSucceeds(setDoc(reference, validMessage(id, uid)));
+    const saved = await assertSucceeds(getDoc(reference));
+    assert.equal(saved.data().senderID, uid);
+    assert.ok(saved.data().createdAt instanceof Timestamp);
+  }
+});
+
+test('message writes reject spoofing, invalid text, extra fields and client timestamps', async () => {
+  const client = db(ids.student);
+  const attempts = [
+    ['empty', validMessage('empty', ids.student, { text: '' })],
+    ['whitespace', validMessage('whitespace', ids.student, { text: ' \n\t ' })],
+    ['untrimmed', validMessage('untrimmed', ids.student, { text: ' message ' })],
+    ['too-long', validMessage('too-long', ids.student, { text: 'x'.repeat(2_001) })],
+    ['spoofed', validMessage('spoofed', ids.supervisor)],
+    ['missing-sender', { id: 'missing-sender', text: 'Missing identity', createdAt: serverTimestamp() }],
+    ['role-field', { ...validMessage('role-field', ids.student), senderRole: 'supervisor' }],
+    ['client-time', validMessage('client-time', ids.student, { createdAt: Timestamp.now() })],
+    ['wrong-id', validMessage('wrong-id', ids.student, { id: 'another-id' })]
+  ];
+  for (const [id, data] of attempts) {
+    await assertFails(setDoc(doc(client, messagePath(ids.project, id)), data));
+  }
+});
+
+test('messages are immutable and duplicate creation is denied', async () => {
+  const reference = doc(db(ids.student), messagePath(ids.project, 'immutable'));
+  await assertSucceeds(setDoc(reference, validMessage('immutable', ids.student)));
+  await assertFails(setDoc(reference, validMessage('immutable', ids.student)));
+  await assertFails(updateDoc(reference, { text: 'Edited' }));
+  await assertFails(deleteDoc(reference));
+});
+
+test('completed and cancelled projects retain authorized history but reject new messages', async () => {
+  for (const status of ['completed', 'cancelled']) {
+    const projectID = `discussion-${status}`;
+    await seed({
+      [`projects/${projectID}`]: {
+        id: projectID,
+        cohortID: ids.cohort,
+        status,
+        studentIDs: [ids.student],
+        supervisorIDs: [ids.supervisor],
+        industryPartnerIDs: [],
+        coordinatorIDs: []
+      },
+      [`projects/${projectID}/messages/history`]: {
+        id: 'history',
+        senderID: ids.supervisor,
+        text: 'Project history',
+        createdAt: Timestamp.fromMillis(1_700_000_000_000)
+      }
+    });
+    await assertSucceeds(getDoc(doc(db(ids.student), messagePath(projectID, 'history'))));
+    await assertFails(setDoc(doc(db(ids.student), messagePath(projectID, 'new')),
+      validMessage('new', ids.student)));
+  }
+});
+
+test('revoked project assignments and cohort access immediately deny later reads and sends', async () => {
+  await environment.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), `projects/${ids.project}`), {
+      supervisorIDs: []
+    });
+  });
+  await assertFails(getDocs(collection(db(ids.supervisor), `projects/${ids.project}/messages`)));
+  await assertFails(setDoc(doc(db(ids.supervisor), messagePath(ids.project, 'revoked-supervisor')),
+    validMessage('revoked-supervisor', ids.supervisor)));
+
+  await environment.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), `projects/${ids.project}`), {
+      supervisorIDs: [ids.supervisor],
+      studentIDs: [ids.peer]
+    });
+  });
+  await assertFails(getDocs(collection(db(ids.student), `projects/${ids.project}/messages`)));
+  await assertFails(setDoc(doc(db(ids.student), messagePath(ids.project, 'revoked-student')),
+    validMessage('revoked-student', ids.student)));
+
+  await environment.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), `projects/${ids.project}`), {
+      studentIDs: [ids.student, ids.peer]
+    });
+    await updateDoc(doc(context.firestore(), `studentEnrollments/${ids.student}_${ids.cohort}`), {
+      status: 'inactive'
+    });
+  });
+  await assertFails(getDocs(collection(db(ids.student), `projects/${ids.project}/messages`)));
+  await assertFails(setDoc(doc(db(ids.student), messagePath(ids.project, 'revoked-enrollment')),
+    validMessage('revoked-enrollment', ids.student)));
+
+  await environment.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), `supervisorParticipations/${ids.supervisor}_${ids.cohort}`), {
+      status: 'inactive'
+    });
+  });
+  await assertFails(getDocs(collection(db(ids.supervisor), `projects/${ids.project}/messages`)));
+
+  await seed({
+    [`studentEnrollments/${ids.student}_${ids.cohort}`]: {
+      id: `${ids.student}_${ids.cohort}`, studentID: ids.student, cohortID: ids.cohort, status: 'active'
+    },
+    [`supervisorParticipations/${ids.supervisor}_${ids.cohort}`]: {
+      id: `${ids.supervisor}_${ids.cohort}`, supervisorID: ids.supervisor, cohortID: ids.cohort, status: 'active'
+    },
+    [`projects/${ids.project}`]: {
+      id: ids.project,
+      cohortID: ids.cohort,
+      status: 'active',
+      studentIDs: [ids.student, ids.peer],
+      supervisorIDs: [ids.supervisor],
+      industryPartnerIDs: [ids.partner],
+      coordinatorIDs: [ids.coordinator]
+    }
+  });
+});
+
+test('authorized participant receives messages through the real-time listener', async t => {
+  const client = db(ids.student);
+  const reference = collection(client, `projects/${ids.project}/messages`);
+  let unsubscribe;
+  let sawInitialSnapshot = false;
+  let resolveReady;
+  let resolveMessage;
+  let rejectMessage;
+  const ready = new Promise(resolve => { resolveReady = resolve; });
+  const arrived = new Promise((resolve, reject) => {
+    resolveMessage = resolve;
+    rejectMessage = reject;
+  });
+  unsubscribe = onSnapshot(query(reference, orderBy('createdAt', 'desc')), snapshot => {
+    if (!sawInitialSnapshot) {
+      sawInitialSnapshot = true;
+      resolveReady();
+    }
+    if (snapshot.docs.some(message => message.id === 'realtime')) resolveMessage(true);
+  }, rejectMessage);
+  t.after(() => unsubscribe());
+  await withTimeout(ready, 'Listener did not become ready');
+  await assertSucceeds(setDoc(doc(client, messagePath(ids.project, 'realtime')),
+    validMessage('realtime', ids.student)));
+  await withTimeout(arrived, 'Listener did not receive the new message');
+});

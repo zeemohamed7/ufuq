@@ -252,8 +252,9 @@ test('first draft transaction can read absence and then save only for its owner'
 test('application permission deployment preserves assigned supervisor display access',async()=>{
  await seed({'projects/p/studentDisplay/s':{displayName:'Test student'}});
  await ok(read('t','projects/p/studentDisplay/s'));
- await no(read('s','projects/p/studentDisplay/s'));
- await no(read('other','projects/p/studentDisplay/s'));
+ await ok(read('s','projects/p/studentDisplay/s'));
+ await ok(read('other','projects/p/studentDisplay/s'));
+ await no(read('c','projects/p/studentDisplay/s'));
  await no(read('blocked','projects/p/studentDisplay/s'));
  await no(read('ip','projects/p/studentDisplay/s'));
  await no(getDocs(collection(db('t'),'projects/p/studentDisplay')));

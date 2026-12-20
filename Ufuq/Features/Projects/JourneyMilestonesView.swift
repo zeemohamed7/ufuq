@@ -104,6 +104,20 @@ private struct ProjectDetailsSection: View {
                 }
                 Text("\(project.studentIDs.count) \(project.studentIDs.count == 1 ? "student" : "students") · \(project.supervisorIDs.count) \(project.supervisorIDs.count == 1 ? "supervisor" : "supervisors")")
                     .font(.subheadline).foregroundStyle(.secondary)
+                if let account = authentication.account,
+                   authentication.role == .student,
+                   project.studentIDs.contains(account.id) {
+                    NavigationLink {
+                        ProjectDiscussionView(projectID: project.id)
+                    } label: {
+                        Label("Project discussion", systemImage: "bubble.left.and.bubble.right")
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.tint(UfuqTheme.surface.opacity(0.92)).interactive(), in: .rect(cornerRadius: 12))
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(JourneyAppearance.border) }
+                    .accessibilityLabel("Open project discussion for \(project.title)")
+                }
                 Divider()
                 detail("Project brief & files", icon: "doc.text", message: "No files added yet")
                 Divider()
