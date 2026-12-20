@@ -59,34 +59,54 @@ struct StudentProfileView: View {
         VStack(spacing: UfuqTheme.compactSpacing) {
             ZStack {
                 Circle().fill(colorScheme == .dark ? UfuqTheme.surface : UfuqTheme.accent.opacity(0.22))
-                Circle().strokeBorder(UfuqTheme.border, lineWidth: 1)
-                Text(viewModel.initials).font(.title2.bold())
+                Circle().strokeBorder(UfuqTheme.accent.opacity(0.6), lineWidth: 2)
+                Text(viewModel.initials).font(.title.bold())
             }
-            .frame(width: 76, height: 76)
+            .frame(width: 88, height: 88)
             .accessibilityHidden(true)
 
-            Text(viewModel.account.displayName)
-                .font(.title2.bold())
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-            Button {
-                proposedName = viewModel.account.displayName
-                editingName = true
-            } label: {
-                Label(savingName ? "Saving…" : "Edit name", systemImage: "pencil")
+            HStack(spacing: 4) {
+                // Same width as the pencil button, so the name stays centred.
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+                Text(viewModel.account.displayName)
+                    .font(.title2.bold())
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                Button {
+                    proposedName = viewModel.account.displayName
+                    editingName = true
+                } label: {
+                    Group {
+                        if savingName { ProgressView() } else { Image(systemName: "pencil") }
+                    }
                     .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
+                    .frame(width: 44, height: 44)
+                }
+                .foregroundStyle(UfuqTheme.action)
+                .disabled(savingName)
+                .accessibilityLabel("Edit name")
             }
-            .foregroundStyle(UfuqTheme.action)
-            .disabled(savingName)
-            Text(viewModel.account.email)
-                .font(.subheadline).foregroundStyle(.secondary)
-            if let line = viewModel.studentLine {
-                Text(line).font(.subheadline).foregroundStyle(.secondary)
+
+            if let programme = viewModel.profile?.programme, !programme.isEmpty {
+                Text(programme)
+                    .font(.subheadline)
+                    .foregroundStyle(UfuqTheme.ink.opacity(0.75))
+                    .multilineTextAlignment(.center)
             }
+            Text(detailLine)
+                .font(.subheadline)
+                .foregroundStyle(UfuqTheme.ink.opacity(0.65))
+                .multilineTextAlignment(.center)
             profileLinks
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var detailLine: String {
+        [viewModel.profile?.studentNumber, viewModel.account.email]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
     }
     
     private struct LinkItem: Identifiable {
