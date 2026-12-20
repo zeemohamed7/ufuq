@@ -31,9 +31,14 @@ struct FirebaseProjectBlockerService {
         ])
     }
 
-    func resolve(id: String, supervisorID: String) async throws {
-        try await reports.document(id).updateData([
+    func resolve(id: String, supervisorID: String, note: String) async throws {
+        var update: [String: Any] = [
             "status": "resolved", "resolvedBy": supervisorID, "resolvedAt": FieldValue.serverTimestamp()
-        ])
+        ]
+        if !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard let value = ProjectBlocker.validatedText(note) else { throw CocoaError(.coderInvalidValue) }
+            update["resolutionNote"] = value
+        }
+        try await reports.document(id).updateData(update)
     }
 }

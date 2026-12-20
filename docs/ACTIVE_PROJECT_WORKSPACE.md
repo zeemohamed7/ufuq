@@ -12,7 +12,7 @@ The workspace retains the user’s screenshot direction: planetary artwork, mile
 
 Students open **Journey → Report blocker** to describe a problem and see their own reports. Reports are separate from the shared discussion. If a project is awaiting assignment, the next assigned supervisor can see the report when they join.
 
-Supervisors open **Students → Student progress → Project blockers** to review one student’s reports, or open **Blockers** in the project workspace for the whole project. They confirm **Mark resolved** to close a report. Pull to refresh for changes. This flow sends no notifications.
+Supervisors open **Students → Student progress → Project blockers** to review one student’s reports, or open **Blockers** in the project workspace for the whole project. They open a report and can add an optional note before confirming **Mark resolved**. The student can open the resolved report to read the note. The message shortcut opens the shared project discussion and never copies the report or note into chat. Pull to refresh for changes. This flow sends no notifications.
 
 ## Backend prerequisite
 

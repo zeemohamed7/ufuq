@@ -1295,7 +1295,10 @@ service cloud.firestore {
         function resolveReport(p, d) {
           return reviewer(p) && p.status == 'active' && resource.data.status == 'open' &&
             resource.data.studentID != request.auth.uid &&
-            d.diff(resource.data).affectedKeys().hasOnly(['status','resolvedAt','resolvedBy']) &&
+            d.diff(resource.data).affectedKeys().hasOnly(['status','resolvedAt','resolvedBy','resolutionNote']) &&
+            (!('resolutionNote' in d) || (d.resolutionNote is string &&
+              d.resolutionNote == d.resolutionNote.trim() &&
+              d.resolutionNote.size() > 0 && d.resolutionNote.size() <= 2000)) &&
             d.status == 'resolved' && d.resolvedAt == request.time && d.resolvedBy == request.auth.uid;
         }
         allow read: if reviewer(projectData()) ||

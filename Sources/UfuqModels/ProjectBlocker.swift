@@ -9,6 +9,7 @@ public struct ProjectBlocker: Codable, Identifiable, Sendable {
     public let status: Status
     public let resolvedAt: Date?
     public let resolvedBy: String?
+    public let resolutionNote: String?
 
     public static let limit = 2000
 

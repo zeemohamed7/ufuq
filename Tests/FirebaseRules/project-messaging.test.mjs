@@ -365,3 +365,20 @@ test('blocker permissions follow live enrolment, participation and project statu
     for (const path of [enrollment, participation, project]) await change(path, 'active');
   }
 });
+
+test('only the resolving supervisor can attach a valid immutable note', async () => {
+  const id = 'resolution-note';
+  const student = blocker(ids.student, id);
+  const supervisor = blocker(ids.supervisor, id);
+  await assertFails(setDoc(student, { ...report(id), resolutionNote: 'fake' }));
+  await assertSucceeds(setDoc(student, report(id)));
+  for (const resolutionNote of ['', '  ', ' leading', 'x'.repeat(2001), 123, null]) {
+    await assertFails(updateDoc(supervisor, { ...resolution(), resolutionNote }));
+  }
+  const resolutionNote = 'Access restored. Please sign in again.';
+  await assertFails(updateDoc(student, { ...resolution(), resolutionNote }));
+  await assertSucceeds(updateDoc(supervisor, { ...resolution(), resolutionNote }));
+  assert.equal((await getDoc(student)).data().resolutionNote, resolutionNote);
+  await assertFails(getDoc(blocker(ids.peer, id)));
+  await assertFails(updateDoc(supervisor, { resolutionNote: 'changed' }));
+});

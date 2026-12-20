@@ -137,28 +137,24 @@ struct SupervisionView: View {
     }
 
     private func studentActionLink(_ student: AssignedStudentRecord) -> some View {
-        NavigationLink {
-            if student.actionKind == .moodle {
-                SupervisorMoodleSubmissionView(
-                    item: SupervisorMoodleItem(student: student),
-                    isDemo: isDemo
-                )
-            } else {
-                SupervisorStudentProgressView(
-                    student: student,
-                    isDemo: isDemo
-                )
+        VStack(spacing: 8) {
+            NavigationLink {
+                SupervisorStudentProgressView(student: student, isDemo: isDemo)
+            } label: {
+                Label("View progress", systemImage: "chart.bar")
             }
-        } label: {
-            Label(student.actionKind == .moodle ? "Review submission" : "View progress",
-                  systemImage: student.actionKind == .moodle ? "doc.text.magnifyingglass" : "chart.bar")
+            .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: false))
+            .accessibilityLabel("View progress for \(student.studentLabel)")
+            if student.actionKind == .moodle {
+                NavigationLink {
+                    SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(student: student), isDemo: isDemo)
+                } label: {
+                    Label("Review submission", systemImage: "doc.text.magnifyingglass")
+                }
+                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                .accessibilityLabel("Review submission for \(student.studentLabel)")
+            }
         }
-        .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: student.actionKind == .moodle))
-        .accessibilityLabel(
-            student.actionKind == .moodle
-                ? "Review submission for \(student.studentLabel)"
-                : "View progress for \(student.studentLabel)"
-        )
     }
 
     // MARK: - Data Loading
