@@ -48,6 +48,7 @@ private struct LiveDiscoveryContent: View {
     @State private var sortByClosingSoon = false
     @State private var selectedProgramme = "All"
     @State private var showProgrammePicker = false
+    @State private var didAppear = false
 
     // Adaptive grid columns: 1 column on iPhone, 2 columns on iPad
     private var gridColumns: [GridItem] {
@@ -93,6 +94,62 @@ private struct LiveDiscoveryContent: View {
             ($0.applicationDeadline ?? .distantFuture) < ($1.applicationDeadline ?? .distantFuture)
         } : matches
     }
+
+    private var savedOpportunitiesCount: Int {
+        opportunities.filter { savedStore.isSaved($0.id) }.count
+    }
+
+    private var resultsCountLabel: some View {
+        Text(filteredOpportunities.count == 1 ? "1 opportunity" : "\(filteredOpportunities.count) opportunities")
+            .font(.subheadline)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+    }
+
+    private var savedLinkButton: some View {
+        NavigationLink {
+            SavedView()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: savedOpportunitiesCount > 0 ? "bookmark.fill" : "bookmark")
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityHidden(true)
+                Text("Saved")
+                    .font(.subheadline.weight(.semibold))
+                if savedOpportunitiesCount > 0 {
+                    Text("\(savedOpportunitiesCount)")
+                        .font(.caption.weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(UfuqTheme.onAction)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(UfuqTheme.action, in: Capsule())
+                }
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(UfuqTheme.action)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background {
+                Capsule()
+                    .fill(UfuqTheme.surface)
+                    .overlay {
+                        Capsule().fill(UfuqTheme.action.opacity(0.12))
+                    }
+            }
+            .overlay {
+                Capsule()
+                    .strokeBorder(UfuqTheme.action.opacity(0.35), lineWidth: 1)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(savedOpportunitiesCount > 0 ? "Saved opportunities, \(savedOpportunitiesCount)" : "Saved opportunities")
+        .accessibilityHint("Opens your saved opportunities")
+    }
+
     var body: some View {
         ScrollView {
 
@@ -193,19 +250,16 @@ private struct LiveDiscoveryContent: View {
                 }
 
                 // 5. Results Counter and Saved Link
-                HStack {
-                    Text("\(filteredOpportunities.count) opportunities")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: UfuqTheme.compactSpacing) {
+                        resultsCountLabel
+                        Spacer(minLength: UfuqTheme.compactSpacing)
+                        savedLinkButton
+                    }
 
-                    Spacer()
-
-                    NavigationLink {
-                        SavedView()
-                    } label: {
-                        Text("Saved")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(UfuqTheme.action)
+                    VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                        resultsCountLabel
+                        savedLinkButton
                     }
                 }
                 .padding(.top, 4)
@@ -297,13 +351,23 @@ private struct LiveDiscoveryContent: View {
         }
         .background(UfuqAtmosphereBackground())
         .task { await store.load() }
-        .refreshable { await store.load() }
+        .task { await savedStore.load() }
+        .refreshable {
+            await store.load()
+            await savedStore.load()
+        }
+        .onAppear {
+            if didAppear {
+                Task { await savedStore.load() }
+            } else {
+                didAppear = true
+            }
+        }
         .fullScreenCover(isPresented: $showProgrammePicker) {
             ProgrammePickerSheet(selectedProgramme: $selectedProgramme)
                 .presentationBackground(.clear)
         }
-        
-        .task { await savedStore.load() }.navigationTitle("Explore")
+        .navigationTitle("Explore")
         .toolbar(.visible, for: .tabBar)
     }
 }
@@ -544,8 +608,7 @@ struct FigmaOpportunityCard: View {
 }
 
 // MARK: - Shared Photo Banner
-private struct OpportunityPhotoBanner: View {
-    let opportunity: Opportunity
+struct OpportunityPhotoBanner: View {    let opportunity: Opportunity
     let height: CGFloat
     let cornerRadius: CGFloat
 
