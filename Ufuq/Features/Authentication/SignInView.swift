@@ -248,7 +248,7 @@ struct SignInView: View {
                     .foregroundStyle(UfuqTheme.ink)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .background { WorkspaceBackground() }
+                .background(UfuqTheme.background.ignoresSafeArea())
                 .toolbar(.hidden, for: .navigationBar)
             }
         }
