@@ -21,9 +21,13 @@ struct StudentProfileView: View {
         WorkspacePage(title: "Profile") {
             header
             statusCard
-            profileMenu
-            skillsMenu
-            appearanceMenu
+            actionTiles
+            readyMenu
+            opportunitiesMenu
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                sectionLabel("Settings")
+                appearanceMenu
+            }
             if assignedRoles.count > 1 { rolesCard }
             if let error = authentication.errorMessage { errorCard(error) }
             signOutCard
@@ -108,6 +112,46 @@ struct StudentProfileView: View {
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
     }
+    // MARK: - Action tiles
+
+    private var cvDetail: String {
+        viewModel.profile?.cv == nil ? "Not uploaded yet" : "Uploaded"
+    }
+
+    private var actionTiles: some View {
+        HStack(spacing: UfuqTheme.contentSpacing) {
+            NavigationLink {
+                EditProfileView(viewModel: viewModel)
+            } label: {
+                actionTile("Edit profile", detail: "Skills, goals, links",
+                           symbol: "person.crop.circle.badge.checkmark", prominent: true)
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                CVDocumentView(viewModel: viewModel)
+            } label: {
+                actionTile("My CV", detail: cvDetail, symbol: "doc.text", prominent: false)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func actionTile(_ title: String, detail: String, symbol: String, prominent: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: symbol).font(.title3)
+            Spacer(minLength: 0)
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(detail).font(.caption).opacity(0.8)
+        }
+        .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
+        .padding(UfuqTheme.contentSpacing)
+        .foregroundStyle(prominent ? UfuqTheme.onAction : UfuqTheme.ink)
+        .background(prominent ? UfuqTheme.action : UfuqTheme.surface, in: shape)
+        .overlay(shape.strokeBorder(UfuqTheme.border, lineWidth: prominent ? 0 : 1))
+        .contentShape(shape)
+    }
     
     private struct LinkItem: Identifiable {
         let id: String        // also the button title
@@ -173,19 +217,9 @@ struct StudentProfileView: View {
             }
         }
     }
-
     // MARK: - Menu cards
-
-    private var profileMenu: some View {
-        UfuqCard {
-            menuRow("Edit profile & CV", symbol: "person") {
-                EditProfileView(viewModel: viewModel)
-            }
-            Divider()
-            menuRow("CV document", symbol: "doc.text") {
-                CVDocumentView(viewModel: viewModel)
-            }
-            Divider()
+    private var readyMenu: some View {
+        menuGroup("Get ready") {
             menuRow("CV preparation checklist", symbol: "checklist") {
                 CVChecklistView(viewModel: viewModel)
             }
@@ -194,20 +228,20 @@ struct StudentProfileView: View {
                 LaunchChecklistView(viewModel: viewModel)
             }
             Divider()
+            menuRow("Skills", symbol: "sparkles") {
+                SkillsView(viewModel: viewModel)
+            }
+        }
+    }
+
+    private var opportunitiesMenu: some View {
+        menuGroup("Opportunities") {
             menuRow("My applications", symbol: "doc.text.magnifyingglass") {
                 ApplicationsView()
             }
             Divider()
             menuRow("Recommendations", symbol: "sparkle.magnifyingglass") {
                 RecommendationsView(account: viewModel.account, profile: viewModel.profile)
-            }
-        }
-    }
-
-    private var skillsMenu: some View {
-        UfuqCard {
-            menuRow("Skills", symbol: "sparkles") {
-                SkillsView(viewModel: viewModel)
             }
         }
     }
@@ -250,6 +284,7 @@ struct StudentProfileView: View {
         } label: {
             HStack(spacing: UfuqTheme.contentSpacing) {
                 Image(systemName: symbol)
+                    .foregroundStyle(UfuqTheme.action)
                     .frame(width: 24)
                     .accessibilityHidden(true)
                 Text(title).font(.subheadline.weight(.medium))
@@ -260,9 +295,29 @@ struct StudentProfileView: View {
                     .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+    private func sectionLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(UfuqTheme.ink.opacity(0.65))
+            .padding(.leading, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
+    
+    private func menuGroup<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            sectionLabel(title)
+            UfuqCard {
+                VStack(spacing: 0) { content() }
+            }
+        }
     }
 
     // MARK: - Preserved account features (roles, errors, sign out)
