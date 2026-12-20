@@ -4,11 +4,18 @@ import Testing
 
 @Test func meetingPermissionsDependOnTimeParticipantAndStatus() {
     let now = Date()
-    func meeting(_ status: MeetingRequest.Status) -> MeetingRequest {
+    func meeting(_ status: MeetingRequest.Status, scheduled: Bool? = nil) -> MeetingRequest {
         MeetingRequest(id: "one", projectID: "p", studentID: "s", supervisorID: "t",
                        startsAt: now.addingTimeInterval(600), mode: .campus, agenda: "Plan",
-                       createdAt: now, status: status, reply: nil, updatedAt: nil)
+                       createdAt: now, status: status, reply: nil, updatedAt: nil, scheduledBySupervisor: scheduled)
     }
+    let direct = meeting(.accepted, scheduled: true)
+    #expect(direct.isUpcoming(at: now))
+    #expect(direct.canChange(to: .cancelled, uid: "t", role: .supervisor, at: now))
+    #expect(direct.canChange(to: .cancelled, uid: "s", role: .student, at: now))
+    #expect(!direct.canChange(to: .cancelled, uid: "other", role: .supervisor, at: now))
+    #expect(!direct.canChange(to: .cancelled, uid: "t", role: .supervisor, at: direct.startsAt))
+    #expect(!meeting(.accepted).canChange(to: .cancelled, uid: "t", role: .supervisor, at: now))
     let pending = meeting(.pending)
     #expect(pending.canChange(to: .accepted, uid: "t", role: .supervisor, at: now))
     #expect(pending.canChange(to: .declined, uid: "t", role: .supervisor, at: now))

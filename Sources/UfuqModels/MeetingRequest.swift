@@ -16,6 +16,8 @@ public struct MeetingRequest: Codable, Identifiable, Sendable {
     public let reply: String?
     public let updatedAt: Date?
 
+    public let scheduledBySupervisor: Bool?
+
     public static let limit = 1000
     public static func validated(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -30,7 +32,10 @@ public struct MeetingRequest: Codable, Identifiable, Sendable {
         guard isUpcoming(at: now) else { return false }
         switch role {
         case .student: return uid == studentID && next == .cancelled
-        case .supervisor: return uid == supervisorID && status == .pending && (next == .accepted || next == .declined)
+        case .supervisor:
+            guard uid == supervisorID else { return false }
+            if status == .accepted { return scheduledBySupervisor == true && next == .cancelled }
+            return status == .pending && (next == .accepted || next == .declined)
         default: return false
         }
     }

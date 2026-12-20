@@ -391,6 +391,32 @@ const request = id => ({
 });
 const decision = status => ({ status, updatedAt: serverTimestamp() });
 
+const scheduled = id => ({ ...request(id), status: 'accepted', scheduledBySupervisor: true });
+
+test('only assigned supervisors can schedule directly and cancel their own scheduled meetings', async () => {
+  const id = 'scheduled';
+  const supervisor = meeting(ids.supervisor, id);
+  const student = meeting(ids.student, id);
+  for (const uid of [ids.student, ids.unassignedSupervisor, ids.partner, ids.coordinator]) {
+    await assertFails(setDoc(meeting(uid, id), scheduled(id)));
+  }
+  await assertFails(setDoc(student, { ...request(id), scheduledBySupervisor: true }));
+  for (const patch of [{ studentID: ids.revokedStudent }, { studentID: ids.partner },
+    { supervisorID: ids.unassignedSupervisor }, { status: 'pending' }, { scheduledBySupervisor: false },
+    { startsAt: Timestamp.fromMillis(1) }, { agenda: '' }, { reply: 'fake' }]) {
+    await assertFails(setDoc(supervisor, { ...scheduled(id), ...patch }));
+  }
+  await assertSucceeds(setDoc(supervisor, scheduled(id)));
+  assert.equal((await getDoc(student)).data().status, 'accepted');
+  await assertFails(getDoc(meeting(ids.peer, id)));
+  await assertFails(updateDoc(supervisor, decision('declined')));
+  await assertFails(updateDoc(supervisor, { ...decision('cancelled'), studentID: ids.peer }));
+  await assertSucceeds(updateDoc(supervisor, decision('cancelled')));
+  await assertFails(updateDoc(supervisor, decision('accepted')));
+  await assertSucceeds(setDoc(meeting(ids.supervisor, 'second'), scheduled('second')));
+  await assertSucceeds(updateDoc(meeting(ids.student, 'second'), decision('cancelled')));
+});
+
 test('meeting requests stay private to the two participants and permit one decision', async () => {
   const id = 'private-meeting';
   const student = meeting(ids.student, id);
@@ -443,14 +469,17 @@ test('meeting access follows live participant grants and project closure', async
   await assertSucceeds(setDoc(student, request('changes')));
   try {
     await change(participation, 'inactive');
+    await assertFails(setDoc(meeting(ids.supervisor, 'blocked'), scheduled('blocked')));
     await assertFails(getDoc(supervisor));
     await assertFails(setDoc(meeting(ids.student, 'inactive'), request('inactive')));
     await change(participation, 'active');
     await change(enrollment, 'inactive');
+    await assertFails(setDoc(meeting(ids.supervisor, 'blocked'), scheduled('blocked')));
     await assertFails(getDoc(student));
     await assertFails(updateDoc(supervisor, decision('accepted')));
     await change(enrollment, 'active');
     await change(project, 'completed');
+    await assertFails(setDoc(meeting(ids.supervisor, 'blocked'), scheduled('blocked')));
     await assertFails(setDoc(meeting(ids.student, 'completed'), request('completed')));
     await assertFails(updateDoc(supervisor, decision('accepted')));
   } finally {

@@ -46,10 +46,12 @@ struct FirebaseMeetingService {
                     throw FirebaseProjectService.ReadError.invalidRecord
                 }
                 inbox.requests.append(item)
-                if resolveNames, role == .supervisor, project.studentIDs.contains(item.studentID),
-                   inbox.names[item.studentID] == nil {
-                    inbox.names[item.studentID] = try? await directory.studentDisplayName(
-                        projectID: project.id, studentID: item.studentID)
+            }
+            if resolveNames && role == .supervisor {
+                for student in project.studentIDs where inbox.names[student] == nil {
+                    try Task.checkCancellation()
+                    inbox.names[student] = try? await directory.studentDisplayName(
+                        projectID: project.id, studentID: student)
                 }
             }
         }
@@ -57,16 +59,21 @@ struct FirebaseMeetingService {
         return inbox
     }
 
-    func send(id: String, project: Project, student: String, supervisor: String,
+    func send(id: String, project: Project, uid: String, role: UserRole, participant: String,
               startsAt: Date, mode: MeetingRequest.Mode, agenda: String) async throws {
-        guard project.status == .active, project.studentIDs.contains(student),
+        let student = role == .student ? uid : participant
+        let supervisor = role == .supervisor ? uid : participant
+        guard role == .student || role == .supervisor, student != supervisor,
+              project.status == .active, project.studentIDs.contains(student),
               project.supervisorIDs.contains(supervisor), startsAt > Date(),
               let text = MeetingRequest.validated(agenda) else { throw FirebaseProjectService.ReadError.invalidRecord }
-        try await collection(project.id).document(id).setData([
+        var fields: [String: Any] = [
             "id": id, "projectID": project.id, "studentID": student, "supervisorID": supervisor,
             "startsAt": Timestamp(date: startsAt), "mode": mode.rawValue, "agenda": text,
-            "createdAt": FieldValue.serverTimestamp(), "status": "pending"
-        ])
+            "createdAt": FieldValue.serverTimestamp(), "status": role == .supervisor ? "accepted" : "pending"
+        ]
+        if role == .supervisor { fields["scheduledBySupervisor"] = true }
+        try await collection(project.id).document(id).setData(fields)
     }
 
     func change(_ item: MeetingRequest, to status: MeetingRequest.Status,

@@ -18,7 +18,9 @@ Supervisors open **Students → Student progress → Project blockers** to revie
 
 Students open **Journey → Next meeting** for one project or **Home → View meetings** for all projects. Select **Request a meeting**, choose an assigned supervisor, propose a future date and time, choose Teams or on campus, and enter an agenda.
 
-Supervisors open **Overview → Meetings → Pending** and tap the request to accept or decline. A reply can include room details or a proposed alternative. Students can cancel a future pending or accepted meeting. Pull to refresh both accounts. The Journey tile shows the next accepted time and the supervisor Check-ins count includes upcoming accepted meetings.
+Supervisors can open **Overview → Check-ins → Schedule a meeting**, choose an active project and an assigned student, then enter a future time, format and agenda. The meeting appears as **Scheduled** under **Upcoming** for both participants. Either participant can cancel it before it starts.
+
+For student requests, supervisors open **Overview → Meetings → Pending** and tap the request to accept or decline. A reply can include room details or a proposed alternative. Students can cancel a future pending or accepted meeting. Pull to refresh both accounts. The Journey row and supervisor Check-ins count include both accepted requests and directly scheduled meetings.
 
 Choosing Teams records a preference. It does not create a meeting link, send a calendar invitation, reserve a time slot or send a notification.
 

@@ -1297,19 +1297,24 @@ service cloud.firestore {
           return value is string && value == value.trim() && value.size() > 0 && value.size() <= 1000;
         }
         function validRequest(p, d) {
-          return p.status == 'active' && student(p,d) &&
-            d.keys().hasOnly(['id','projectID','studentID','supervisorID','agenda','mode','startsAt','createdAt','status']) &&
+          return p.status == 'active' &&
+            d.keys().hasOnly(['id','projectID','studentID','supervisorID','agenda','mode','startsAt','createdAt','status','scheduledBySupervisor']) &&
             d.id == meetingID && meetingID.matches('[A-Za-z0-9_-]{1,128}') && d.projectID == id &&
-            d.supervisorID != d.studentID && d.supervisorID in p.supervisorIDs &&
+            d.supervisorID != d.studentID && d.supervisorID in p.supervisorIDs && d.studentID in p.studentIDs &&
             d.createdAt == request.time && d.startsAt is timestamp && d.startsAt > request.time &&
-            d.status == 'pending' && d.mode in ['teams','campus'] && validText(d.agenda) &&
-            eligible(d.supervisorID,'supervisor','supervisorParticipations','supervisorID',p.cohortID);
+            d.mode in ['teams','campus'] && validText(d.agenda) &&
+            ((d.status == 'pending' && !('scheduledBySupervisor' in d) && student(p,d) &&
+              eligible(d.supervisorID,'supervisor','supervisorParticipations','supervisorID',p.cohortID)) ||
+             (d.status == 'accepted' && d.scheduledBySupervisor == true && supervisor(p,d) &&
+              eligible(d.studentID,'student','studentEnrollments','studentID',p.cohortID)));
         }
         function validChange(p, old, d) {
           let changed = d.diff(old).affectedKeys();
           return p.status == 'active' && old.startsAt > request.time && d.updatedAt == request.time &&
             ((old.status in ['pending','accepted'] && d.status == 'cancelled' &&
-              changed.hasOnly(['status','updatedAt']) && student(p,old)) ||
+              changed.hasOnly(['status','updatedAt']) &&
+              (student(p,old) || (old.status == 'accepted' && old.get('scheduledBySupervisor', false) == true &&
+                supervisor(p,old)))) ||
              (old.status == 'pending' && d.status in ['accepted','declined'] &&
               changed.hasOnly(['status','updatedAt','reply']) && (!('reply' in d) || validText(d.reply)) &&
               supervisor(p,old) && old.studentID in p.studentIDs &&
