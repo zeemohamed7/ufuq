@@ -18,6 +18,8 @@ struct SupervisorOverviewView: View {
 
     @State private var selectedFilter: QueueFilter = .all
     @State private var selectedItem: SupervisorQueueItem?
+    @State private var meetingCount: Int?
+    @State private var pendingCount: Int?
     @State private var requestID = UUID()
     @State private var snapshot: SupervisionSnapshot?
     @State private var isLoading = false
@@ -87,7 +89,7 @@ struct SupervisorOverviewView: View {
             .foregroundStyle(UfuqTheme.ink)
         }
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
         .navigationTitle("Overview")
@@ -96,8 +98,10 @@ struct SupervisorOverviewView: View {
         .task(id: sessionTaskKey) {
             await load()
         }
+        .task(id: sessionTaskKey) { await loadMeetings() }
         .refreshable {
             await load()
+            await loadMeetings()
         }
         .sheet(item: $selectedItem) { item in
             studentDetails(item)
@@ -163,20 +167,27 @@ struct SupervisorOverviewView: View {
                     accessibilityHint: nil
                 )
 
-                statisticCard(
-                    title: "Check-ins",
-                    value: isDemo ? "2" : "—",
-                    color: UfuqTheme.action,
-                    accessibilityHint: isDemo ? nil : "Unavailable. Live check-in records are not connected yet."
-                )
-            }
-
-            if !isDemo {
-                Text("Check-ins require live meeting records, which are not connected yet.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                NavigationLink { MeetingsView() } label: {
+                    statisticCard(
+                        title: "Check-ins",
+                        value: meetingCount.map { String($0) } ?? "—",
+                        color: UfuqTheme.action,
+                        accessibilityHint: "Open upcoming meetings and requests"
+                    )
+                }.buttonStyle(.plain)
             }
         }
+    }
+
+    private func loadMeetings() async {
+        meetingCount = nil
+        pendingCount = nil
+        guard !isDemo, let uid = authentication.account?.id, authentication.role == .supervisor,
+              let inbox = try? await FirebaseMeetingService().load(uid: uid, role: .supervisor, resolveNames: false),
+              !Task.isCancelled, authentication.account?.id == uid else { return }
+        let upcoming = inbox.upcoming(at: .now)
+        meetingCount = upcoming.filter { $0.status == .accepted }.count
+        pendingCount = upcoming.filter { $0.status == .pending }.count
     }
 
     private func statValue(_ formatter: (SupervisionSnapshot) -> String) -> String {
@@ -597,7 +608,7 @@ struct SupervisorOverviewView: View {
                 }
                 .padding(UfuqTheme.spacing)
             }
-            .background(UfuqTheme.background)
+            .background { WorkspaceBackground() }
             .navigationTitle(
                 item.category == .review
                     ? "Moodle"
@@ -627,7 +638,7 @@ struct SupervisorOverviewView: View {
             } label: {
                 WorkspaceRow(
                     title: "Meetings",
-                    subtitle: "Open supervision meeting tools.",
+                    subtitle: pendingCount.map { "\($0) pending · \(meetingCount ?? 0) upcoming" } ?? "View requests and upcoming meetings",
                     symbol: "calendar"
                 )
             }

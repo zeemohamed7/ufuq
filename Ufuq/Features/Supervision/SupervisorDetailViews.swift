@@ -94,7 +94,7 @@ struct SupervisorMoodleSubmissionView: View {
             .foregroundStyle(UfuqTheme.ink)
         }
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
         .navigationTitle("Moodle Submission")
@@ -180,7 +180,7 @@ struct SupervisorStudentProgressView: View {
             .padding(UfuqTheme.spacing).frame(maxWidth: 650, alignment: .leading).frame(maxWidth: .infinity)
         }
         .foregroundStyle(UfuqTheme.ink)
-        .background(UfuqTheme.background)
+        .background { WorkspaceBackground() }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -223,7 +223,7 @@ struct SupervisorStudentProgressView: View {
                     Link("View evidence on Moodle", destination: url).buttonStyle(UfuqPrimaryButtonStyle())
                 }
             }.padding(UfuqTheme.spacing).frame(maxWidth: .infinity, alignment: .leading)
-        }.background(UfuqTheme.background).navigationTitle("Evidence")
+        }.background { WorkspaceBackground() }.navigationTitle("Evidence")
     }
 
     @ViewBuilder private var milestones: some View {

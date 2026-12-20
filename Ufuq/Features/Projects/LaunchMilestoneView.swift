@@ -49,7 +49,7 @@ struct LaunchMilestoneView: View {
 
     var body: some View {
         NavigationStack {
-            WorkspacePage(title: "Stage details", usesAtmosphere: false) {
+            WorkspacePage(title: "Stage details") {
                 MilestoneDetails(milestone: displayedMilestone,
                                  node: timeline.nodes.first { $0.milestone?.id == milestone.id },
                                  count: timeline.nodes.count, submitsInApp: true,
@@ -104,7 +104,7 @@ struct LaunchMilestoneView: View {
                 ProposalPDFPreview(submission: revision.submission)
             }
         }
-        .presentationBackground(UfuqTheme.background)
+        .presentationBackground(.clear)
         .presentationDragIndicator(.visible)
     }
 
@@ -279,7 +279,7 @@ private struct ProposalPDFPreview: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(UfuqTheme.background)
+            .background { WorkspaceBackground() }
             .navigationTitle(submission.evidence.first?.fileName ?? "Proposal preview")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

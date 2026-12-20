@@ -96,7 +96,7 @@ struct OpportunityEditorView: View {
             .frame(maxWidth: 650).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(UfuqTheme.background)
+        .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink).tint(UfuqTheme.action)
         .safeAreaInset(edge: .bottom, spacing: 0) { if editable { footer } }
         .navigationBarBackButtonHidden(true)
@@ -289,7 +289,7 @@ struct OpportunityEditorView: View {
                             .disabled(publishing || editor.saving || !authorized || !completion.allSatisfy { $0 })
                     }
                 }.padding(20)
-            }.background(UfuqTheme.background).foregroundStyle(UfuqTheme.ink)
+            }.background { WorkspaceBackground() }.foregroundStyle(UfuqTheme.ink)
                 .navigationTitle("Preview").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { preview = false }.disabled(publishing) }
         }.interactiveDismissDisabled(publishing)
@@ -370,6 +370,8 @@ private struct OpportunityDateInput: View {
             NavigationStack {
                 DatePicker(title, selection: $selection, displayedComponents: .date)
                     .datePickerStyle(.graphical).padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background { WorkspaceBackground() }
                     .navigationTitle(title.capitalized).navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosing = false } }

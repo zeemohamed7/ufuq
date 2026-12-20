@@ -38,7 +38,7 @@ struct WorkspaceMilestonesPreview: View {
                 }
                 .padding(UfuqTheme.spacing)
             }
-            .background(UfuqTheme.background)
+            .background { WorkspaceBackground() }
             .navigationTitle(showsProgress ? "Journey progress" : milestones.count == 1 ? "Stage details" : "Milestones")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
@@ -46,7 +46,7 @@ struct WorkspaceMilestonesPreview: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
-        .presentationBackground(UfuqTheme.background)
+        .presentationBackground(.clear)
         .presentationDragIndicator(.visible)
     }
 }

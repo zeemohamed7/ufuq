@@ -8,11 +8,14 @@ extension EnvironmentValues {
 struct WorkspaceNavigation<Content: View>: View {
     var onHome: () -> Void
     var showNotifications = true
+    var showBranding = true
     @ViewBuilder var content: Content
 
     var body: some View {
         NavigationStack {
-            content.toolbar { WorkspaceToolbar(onHome: onHome, showNotifications: showNotifications) }
+            content.toolbar {
+                if showBranding { WorkspaceToolbar(onHome: onHome, showNotifications: showNotifications) }
+            }
         }
         .environment(\.workspaceHomeAction, onHome)
     }

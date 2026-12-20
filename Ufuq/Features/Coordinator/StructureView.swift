@@ -150,7 +150,7 @@ struct StructureView: View {
             .disabled(isSavingDraft || isLoading)
         }
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
         .navigationTitle("CLP structure")
@@ -462,6 +462,8 @@ struct StructureView: View {
                 Button("Discard", role: .destructive) { switchScope(id) }
                 Button("Cancel", role: .cancel) {}
             }
+            .scrollContentBackground(.hidden)
+            .background { WorkspaceBackground() }
             .navigationTitle("Choose scope")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingScopeSheet = false } } }
         }
@@ -786,6 +788,8 @@ struct StructureView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { WorkspaceBackground() }
             .navigationTitle("Add stage")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

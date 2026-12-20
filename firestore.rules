@@ -1275,6 +1275,51 @@ service cloud.firestore {
         allow get: if assignedAcademicParticipant();
         allow list, delete: if false;
       }
+      match /meetingRequests/{meetingID} {
+        function projectData() {
+          return get(/databases/$(database)/documents/projects/$(id)).data;
+        }
+        function student(p, d) {
+          return active() && d.studentID == request.auth.uid &&
+            request.auth.uid in p.studentIDs && activeStudentCohort(p.cohortID);
+        }
+        function supervisor(p, d) {
+          return active() && d.supervisorID == request.auth.uid &&
+            request.auth.uid in p.supervisorIDs && activeSupervisorCohort(p.cohortID);
+        }
+        function eligible(uid, roleName, membership, field, cohortID) {
+          let account = get(/databases/$(database)/documents/users/$(uid)).data;
+          let grant = get(/databases/$(database)/documents/$(membership)/$(uid + '_' + cohortID)).data;
+          return account.status == 'active' && roleName in account.roles && grant.status == 'active' &&
+            grant[field] == uid && grant.cohortID == cohortID;
+        }
+        function validText(value) {
+          return value is string && value == value.trim() && value.size() > 0 && value.size() <= 1000;
+        }
+        function validRequest(p, d) {
+          return p.status == 'active' && student(p,d) &&
+            d.keys().hasOnly(['id','projectID','studentID','supervisorID','agenda','mode','startsAt','createdAt','status']) &&
+            d.id == meetingID && meetingID.matches('[A-Za-z0-9_-]{1,128}') && d.projectID == id &&
+            d.supervisorID != d.studentID && d.supervisorID in p.supervisorIDs &&
+            d.createdAt == request.time && d.startsAt is timestamp && d.startsAt > request.time &&
+            d.status == 'pending' && d.mode in ['teams','campus'] && validText(d.agenda) &&
+            eligible(d.supervisorID,'supervisor','supervisorParticipations','supervisorID',p.cohortID);
+        }
+        function validChange(p, old, d) {
+          let changed = d.diff(old).affectedKeys();
+          return p.status == 'active' && old.startsAt > request.time && d.updatedAt == request.time &&
+            ((old.status in ['pending','accepted'] && d.status == 'cancelled' &&
+              changed.hasOnly(['status','updatedAt']) && student(p,old)) ||
+             (old.status == 'pending' && d.status in ['accepted','declined'] &&
+              changed.hasOnly(['status','updatedAt','reply']) && (!('reply' in d) || validText(d.reply)) &&
+              supervisor(p,old) && old.studentID in p.studentIDs &&
+              eligible(old.studentID,'student','studentEnrollments','studentID',p.cohortID)));
+        }
+        allow read: if student(projectData(),resource.data) || supervisor(projectData(),resource.data);
+        allow create: if validRequest(projectData(),request.resource.data);
+        allow update: if validChange(projectData(),resource.data,request.resource.data);
+        allow delete: if false;
+      }
       match /blockers/{reportID} {
         function projectData() {
           return get(/databases/$(database)/documents/projects/$(id)).data;
@@ -1484,7 +1529,7 @@ service cloud.firestore {
       allow list, delete: if false;
     }
     // Milestone reviews, approvals, awards and other notifications need trusted backend actions.
-    // Unmodelled collections (meetings, etc.) stay closed.
+    // Unmodelled collections stay closed.
     match /{document=**} { allow read, write: if false; }
   }
 }

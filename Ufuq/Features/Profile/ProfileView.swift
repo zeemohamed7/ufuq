@@ -61,6 +61,6 @@ struct ProfileView: View {
                         .frame(minHeight: 44)
                 }.listRowBackground(UfuqTheme.surface)
             }
-        }.scrollContentBackground(.hidden).background(UfuqTheme.background).navigationTitle("Profile")
+        }.scrollContentBackground(.hidden).background { WorkspaceBackground() }.navigationTitle("Profile")
     }
 }

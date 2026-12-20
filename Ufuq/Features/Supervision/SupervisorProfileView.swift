@@ -123,7 +123,7 @@ struct SupervisorProfileView: View {
             .foregroundStyle(UfuqTheme.ink)
         }
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
         .navigationTitle("Profile")
@@ -336,7 +336,7 @@ struct SupervisorProfileView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(UfuqTheme.background)
+            .background { WorkspaceBackground() }
             .navigationTitle("Appearance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

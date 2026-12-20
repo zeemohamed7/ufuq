@@ -175,7 +175,7 @@ private struct SavedContent: View {
             .padding(.horizontal, UfuqTheme.spacing)
             .padding(.bottom, 32)
         }
-        .background(UfuqAtmosphereBackground())
+        .background(WorkspaceBackground())
         .navigationTitle("Saved opportunities")
         .navigationBarTitleDisplayMode(.inline)
         .task { await reload() }

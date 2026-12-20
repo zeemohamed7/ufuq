@@ -90,7 +90,7 @@ struct ProjectBlockersView: View {
                     .overlay(alignment: .top) { Divider() }
             }
         }
-        .background(UfuqTheme.background)
+        .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink)
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("")
@@ -255,7 +255,7 @@ struct ProjectBlockersView: View {
                         .background(UfuqTheme.background).overlay(alignment: .top) { Divider() }
                 }
             }
-            .background(UfuqTheme.background)
+            .background { WorkspaceBackground() }
             .navigationTitle("Report details").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

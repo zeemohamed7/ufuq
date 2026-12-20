@@ -147,7 +147,7 @@ struct CohortsView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
         .navigationTitle("Cohort")
@@ -981,7 +981,7 @@ struct CoordinatorCohortStudentCard: View {
         )
         .padding(UfuqTheme.spacing)
     }
-    .background(UfuqSupervisionBackground())
+    .background(WorkspaceBackground())
     .preferredColorScheme(.light)
 }
 
@@ -993,7 +993,7 @@ struct CoordinatorCohortStudentCard: View {
         )
         .padding(UfuqTheme.spacing)
     }
-    .background(UfuqSupervisionBackground())
+    .background(WorkspaceBackground())
     .preferredColorScheme(.light)
 }
 
@@ -1007,7 +1007,7 @@ struct CoordinatorCohortStudentCard: View {
             .padding(UfuqTheme.spacing)
         }
     }
-    .background(UfuqSupervisionBackground())
+    .background(WorkspaceBackground())
     .preferredColorScheme(.light)
 }
 

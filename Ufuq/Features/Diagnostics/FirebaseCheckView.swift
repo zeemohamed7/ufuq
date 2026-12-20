@@ -51,6 +51,8 @@ struct FirebaseCheckView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { WorkspaceBackground() }
             .navigationTitle("Firebase Check")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

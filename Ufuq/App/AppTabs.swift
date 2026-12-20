@@ -62,7 +62,7 @@ struct AppTabs: View {
 
     private var launchLoading: some View {
         ZStack {
-            JourneyAtmosphere()
+            WorkspaceBackground()
             ProgressView("Checking your placement…")
                 .foregroundStyle(UfuqTheme.ink)
         }
@@ -85,7 +85,7 @@ struct AppTabs: View {
         .padding(24)
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { JourneyAtmosphere() }
+        .background { WorkspaceBackground() }
         .preferredColorScheme(.dark)
     }
 
@@ -166,7 +166,8 @@ struct AppTabs: View {
     @ViewBuilder
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         WorkspaceNavigation(onHome: { postingExit.request { selectedTab = 0 } },
-                            showNotifications: !(authentication.role == .student && title == "Home")) {
+                            showNotifications: !(authentication.role == .student && title == "Home"),
+                            showBranding: title != "Journey") {
             if (authentication.role == .supervisor && (title == "Overview" || title == "Students" || title == "Reviews")) ||
                 (authentication.role == .coordinator && (title == "Overview" || title == "Cohort" || title == "Structure")) {
                 content()

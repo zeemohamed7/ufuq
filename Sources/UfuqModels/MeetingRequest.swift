@@ -1,0 +1,37 @@
+import Foundation
+
+public struct MeetingRequest: Codable, Identifiable, Sendable {
+    public enum Mode: String, Codable, CaseIterable, Sendable { case teams, campus }
+    public enum Status: String, Codable, Sendable { case pending, accepted, declined, cancelled }
+
+    public let id: String
+    public let projectID: String
+    public let studentID: String
+    public let supervisorID: String
+    public let startsAt: Date
+    public let mode: Mode
+    public let agenda: String
+    public let createdAt: Date
+    public let status: Status
+    public let reply: String?
+    public let updatedAt: Date?
+
+    public static let limit = 1000
+    public static func validated(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || trimmed.unicodeScalars.count > limit ? nil : trimmed
+    }
+
+    public func isUpcoming(at now: Date) -> Bool {
+        startsAt > now && (status == .pending || status == .accepted)
+    }
+
+    public func canChange(to next: Status, uid: String, role: UserRole, at now: Date) -> Bool {
+        guard isUpcoming(at: now) else { return false }
+        switch role {
+        case .student: return uid == studentID && next == .cancelled
+        case .supervisor: return uid == supervisorID && status == .pending && (next == .accepted || next == .declined)
+        default: return false
+        }
+    }
+}

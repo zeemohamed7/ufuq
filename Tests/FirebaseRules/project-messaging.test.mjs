@@ -382,3 +382,78 @@ test('only the resolving supervisor can attach a valid immutable note', async ()
   await assertFails(getDoc(blocker(ids.peer, id)));
   await assertFails(updateDoc(supervisor, { resolutionNote: 'changed' }));
 });
+
+const meeting = (uid, id) => doc(db(uid), 'projects', ids.project, 'meetingRequests', id);
+const request = id => ({
+  id, projectID: ids.project, studentID: ids.student, supervisorID: ids.supervisor,
+  status: 'pending', mode: 'teams', agenda: 'Review proposal',
+  startsAt: Timestamp.fromMillis(Date.now() + 3600000), createdAt: serverTimestamp()
+});
+const decision = status => ({ status, updatedAt: serverTimestamp() });
+
+test('meeting requests stay private to the two participants and permit one decision', async () => {
+  const id = 'private-meeting';
+  const student = meeting(ids.student, id);
+  const supervisor = meeting(ids.supervisor, id);
+  await assertSucceeds(setDoc(student, request(id)));
+  await assertFails(setDoc(student, request(id)));
+  await assertSucceeds(getDocs(query(student.parent, where('studentID', '==', ids.student))));
+  await assertSucceeds(getDocs(query(supervisor.parent, where('supervisorID', '==', ids.supervisor))));
+  await assertFails(getDocs(supervisor.parent));
+  for (const uid of [ids.peer, ids.unassignedSupervisor, ids.partner, ids.coordinator]) {
+    await assertFails(getDoc(meeting(uid, id)));
+    await assertFails(updateDoc(meeting(uid, id), decision('accepted')));
+  }
+  await assertFails(updateDoc(student, decision('accepted')));
+  await assertFails(updateDoc(supervisor, { ...decision('accepted'), agenda: 'edited' }));
+  await assertFails(updateDoc(supervisor, { ...decision('accepted'), reply: ' ' }));
+  await assertSucceeds(updateDoc(supervisor, { ...decision('accepted'), reply: 'See you there' }));
+  assert.equal((await getDoc(student)).data().reply, 'See you there');
+  await assertFails(updateDoc(supervisor, decision('declined')));
+  await assertSucceeds(updateDoc(student, decision('cancelled')));
+  await assertFails(updateDoc(supervisor, decision('accepted')));
+  await assertFails(deleteDoc(student));
+});
+
+test('meeting invites validate participants, content, future time and terminal states', async () => {
+  const id = 'decline-meeting';
+  const student = meeting(ids.student, id);
+  for (const patch of [{ studentID: ids.peer }, { supervisorID: ids.unassignedSupervisor },
+    { mode: 'unknown' }, { agenda: ' ' }, { agenda: 'a'.repeat(1001) }, { status: 'accepted' },
+    { startsAt: Timestamp.fromMillis(1) }, { reply: 'fake' }, { projectID: ids.otherProject }]) {
+    await assertFails(setDoc(student, { ...request(id), ...patch }));
+  }
+  await assertFails(setDoc(meeting(ids.supervisor, id), request(id)));
+  await assertSucceeds(setDoc(student, { ...request(id), mode: 'campus' }));
+  await assertSucceeds(updateDoc(meeting(ids.supervisor, id), decision('declined')));
+  await assertFails(updateDoc(student, decision('cancelled')));
+  await assertSucceeds(setDoc(meeting(ids.student, 'cancel'), request('cancel')));
+  await assertSucceeds(updateDoc(meeting(ids.student, 'cancel'), decision('cancelled')));
+});
+
+test('meeting access follows live participant grants and project closure', async () => {
+  const change = (path, status) => environment.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), path), { status });
+  });
+  const enrollment = 'studentEnrollments/' + ids.student + '_' + ids.cohort;
+  const participation = 'supervisorParticipations/' + ids.supervisor + '_' + ids.cohort;
+  const project = 'projects/' + ids.project;
+  const student = meeting(ids.student, 'changes');
+  const supervisor = meeting(ids.supervisor, 'changes');
+  await assertSucceeds(setDoc(student, request('changes')));
+  try {
+    await change(participation, 'inactive');
+    await assertFails(getDoc(supervisor));
+    await assertFails(setDoc(meeting(ids.student, 'inactive'), request('inactive')));
+    await change(participation, 'active');
+    await change(enrollment, 'inactive');
+    await assertFails(getDoc(student));
+    await assertFails(updateDoc(supervisor, decision('accepted')));
+    await change(enrollment, 'active');
+    await change(project, 'completed');
+    await assertFails(setDoc(meeting(ids.student, 'completed'), request('completed')));
+    await assertFails(updateDoc(supervisor, decision('accepted')));
+  } finally {
+    for (const path of [enrollment, participation, project]) await change(path, 'active');
+  }
+});

@@ -349,7 +349,7 @@ private struct LiveDiscoveryContent: View {
             .padding(.horizontal, UfuqTheme.spacing)
             .padding(.bottom, 32)
         }
-        .background(UfuqAtmosphereBackground())
+        .background(WorkspaceBackground())
         .task { await store.load() }
         .task { await savedStore.load() }
         .refreshable {
@@ -369,28 +369,6 @@ private struct LiveDiscoveryContent: View {
         }
         .navigationTitle("Explore")
         .toolbar(.visible, for: .tabBar)
-    }
-}
-
-// MARK: - Atmosphere Background (Top Purple Fading Down)
-struct UfuqAtmosphereBackground: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        ZStack {
-            UfuqTheme.background
-
-            LinearGradient(
-                colors: [
-                    UfuqTheme.accent.opacity(colorScheme == .dark ? 0.24 : 0.28),
-                    UfuqTheme.accent.opacity(colorScheme == .dark ? 0.08 : 0.10),
-                    Color.clear
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
-        .ignoresSafeArea()
     }
 }
 
@@ -809,7 +787,7 @@ private struct LiveOpportunityDetail: View {
             }
             .padding(UfuqTheme.spacing)
         }
-        .background(UfuqAtmosphereBackground())
+        .background(WorkspaceBackground())
         .navigationTitle("Opportunity Details")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .tabBar)

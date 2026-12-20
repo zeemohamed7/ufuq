@@ -48,7 +48,7 @@ struct ProjectDiscussionView: View {
                     Text("Discussion closed").font(.footnote).foregroundStyle(.secondary).padding()
                 }
             }
-            .background { JourneyAtmosphere() }
+            .background { WorkspaceBackground() }
             .foregroundStyle(UfuqTheme.ink)
             .preferredColorScheme(.dark)
             .toolbar(.hidden, for: .tabBar)

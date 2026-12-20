@@ -14,6 +14,14 @@ Students open **Journey → Report blocker** to describe a problem and see their
 
 Supervisors open **Students → Student progress → Project blockers** to review one student’s reports, or open **Blockers** in the project workspace for the whole project. They open a report and can add an optional note before confirming **Mark resolved**. The student can open the resolved report to read the note. The message shortcut opens the shared project discussion and never copies the report or note into chat. Pull to refresh for changes. This flow sends no notifications.
 
+## Supervisor meetings
+
+Students open **Journey → Next meeting** for one project or **Home → View meetings** for all projects. Select **Request a meeting**, choose an assigned supervisor, propose a future date and time, choose Teams or on campus, and enter an agenda.
+
+Supervisors open **Overview → Meetings → Pending** and tap the request to accept or decline. A reply can include room details or a proposed alternative. Students can cancel a future pending or accepted meeting. Pull to refresh both accounts. The Journey tile shows the next accepted time and the supervisor Check-ins count includes upcoming accepted meetings.
+
+Choosing Teams records a preference. It does not create a meeting link, send a calendar invitation, reserve a time slot or send a notification.
+
 ## Backend prerequisite
 
 Deploy the updated Firestore rules before testing on hosted Firebase. The student filter uses the default single-field index. No Cloud Functions, new composite indexes or data migration are required. Meeting links, files and activity history still need backend support.
