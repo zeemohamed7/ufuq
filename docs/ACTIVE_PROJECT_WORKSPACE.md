@@ -8,11 +8,15 @@ The app requires sign-in. There is no demo entry or role bypass. Projects are qu
 
 The workspace retains the user’s screenshot direction: planetary artwork, milestone card and action grid. Artwork is decorative, not a progress indicator. Titles, milestone instructions, dates, status, evidence requirements and Moodle URLs come from database records. No invented team names, feedback, activity or approval counts are shown.
 
-Discussion, blockers, Teams meeting links, project files and activity history need agreed backend contracts. They are explicitly unavailable. No local-only save or pretend notification is offered. Other unfinished tabs show unavailable states rather than their old sample screens. Legacy fixtures in other feature source files are unreachable from runtime navigation; this change does not implement those teammates’ features.
+## Project blockers
+
+Students open **Journey → Report blocker** to describe a problem and see their own reports. Reports are separate from the shared discussion. If a project is awaiting assignment, the next assigned supervisor can see the report when they join.
+
+Supervisors open **Students → Student progress → Project blockers** to review one student’s reports, or open **Blockers** in the project workspace for the whole project. They confirm **Mark resolved** to close a report. Pull to refresh for changes. This flow sends no notifications.
 
 ## Backend prerequisite
 
-Participant-scoped Firestore rules are now implemented and emulator-tested; see BACKEND_PERMISSIONS.md. They still need review and deployment to the actual Firebase project before these queries can succeed under the previously deployed account-only policy. A permission failure must not be presented as an empty project list. Acceptance-to-project conversion and all workspace writes remain unimplemented.
+Deploy the updated Firestore rules before testing on hosted Firebase. The student filter uses the default single-field index. No Cloud Functions, new composite indexes or data migration are required. Meeting links, files and activity history still need backend support.
 
 ## Validation
 

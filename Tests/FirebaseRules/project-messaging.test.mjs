@@ -18,7 +18,8 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
-  updateDoc
+  updateDoc,
+  where
 } from 'firebase/firestore';
 
 let environment;
@@ -295,4 +296,72 @@ test('authorized participant receives messages through the real-time listener', 
   await assertSucceeds(setDoc(doc(client, messagePath(ids.project, 'realtime')),
     validMessage('realtime', ids.student)));
   await withTimeout(arrived, 'Listener did not receive the new message');
+});
+
+const blocker = (uid, id) => doc(db(uid), 'projects', ids.project, 'blockers', id);
+const report = id => ({ id, studentID: ids.student, text: 'Need repository access',
+  createdAt: serverTimestamp(), status: 'open' });
+const resolution = () => ({ status: 'resolved', resolvedBy: ids.supervisor, resolvedAt: serverTimestamp() });
+
+test('students see only their own reports and only assigned supervisors resolve once', async () => {
+  const id = 'private-report';
+  const student = blocker(ids.student, id);
+  const supervisor = blocker(ids.supervisor, id);
+  await assertSucceeds(setDoc(student, report(id)));
+  await assertSucceeds(getDoc(student));
+  await assertFails(getDocs(student.parent));
+  await assertSucceeds(getDocs(query(student.parent, where('studentID', '==', ids.student))));
+  await assertSucceeds(getDocs(supervisor.parent));
+  for (const uid of [ids.peer, ids.unassignedSupervisor, ids.coordinator, ids.partner]) {
+    await assertFails(getDoc(blocker(uid, id)));
+    await assertFails(updateDoc(blocker(uid, id), { ...resolution(), resolvedBy: uid }));
+  }
+  await assertFails(setDoc(student, report(id)));
+  await assertFails(updateDoc(student, { ...resolution(), resolvedBy: ids.student }));
+  await assertFails(updateDoc(supervisor, { ...resolution(), text: 'Changed' }));
+  await assertFails(updateDoc(supervisor, { ...resolution(), resolvedBy: ids.peer }));
+  await assertSucceeds(updateDoc(supervisor, resolution()));
+  assert.equal((await getDoc(student)).data().status, 'resolved');
+  await assertFails(updateDoc(supervisor, { status: 'open' }));
+  await assertFails(deleteDoc(supervisor));
+});
+
+test('reject spoofed, malformed and unauthorized blocker reports', async () => {
+  const id = 'invalid';
+  for (const patch of [{ text: ' ' }, { text: 'x'.repeat(2001) }, { studentID: ids.peer },
+    { id: 'fake' }, { status: 'resolved' }, { resolvedBy: ids.student }, { createdAt: Timestamp.now() }]) {
+    await assertFails(setDoc(blocker(ids.student, id), { ...report(id), ...patch }));
+  }
+  for (const uid of [ids.supervisor, ids.partner, ids.coordinator]) {
+    await assertFails(setDoc(blocker(uid, id), { ...report(id), studentID: uid }));
+  }
+});
+
+test('blocker permissions follow live enrolment, participation and project status', async () => {
+  const id = 'lifecycle';
+  const student = blocker(ids.student, id);
+  const supervisor = blocker(ids.supervisor, id);
+  await assertSucceeds(setDoc(student, report(id)));
+  const change = (path, status) => environment.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), path), { status });
+  });
+  const enrollment = 'studentEnrollments/' + ids.student + '_' + ids.cohort;
+  const participation = 'supervisorParticipations/' + ids.supervisor + '_' + ids.cohort;
+  const project = 'projects/' + ids.project;
+  try {
+    await change(enrollment, 'inactive');
+    await assertFails(getDoc(student));
+    await assertFails(setDoc(blocker(ids.student, 'inactive'), report('inactive')));
+    await change(participation, 'inactive');
+    await assertFails(getDoc(supervisor));
+    await assertFails(updateDoc(supervisor, resolution()));
+    await change(participation, 'active');
+    await change(enrollment, 'active');
+    await change(project, 'completed');
+    await assertSucceeds(getDoc(student));
+    await assertFails(setDoc(blocker(ids.student, 'closed'), report('closed')));
+    await assertFails(updateDoc(supervisor, resolution()));
+  } finally {
+    for (const path of [enrollment, participation, project]) await change(path, 'active');
+  }
 });

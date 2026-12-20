@@ -1275,6 +1275,35 @@ service cloud.firestore {
         allow get: if assignedAcademicParticipant();
         allow list, delete: if false;
       }
+      match /blockers/{reportID} {
+        function projectData() {
+          return get(/databases/$(database)/documents/projects/$(id)).data;
+        }
+        function reporter(p) {
+          return active() && request.auth.uid in p.studentIDs && activeStudentCohort(p.cohortID);
+        }
+        function reviewer(p) {
+          return active() && request.auth.uid in p.supervisorIDs && activeSupervisorCohort(p.cohortID);
+        }
+        function validReport(p, d) {
+          return reporter(p) && p.status == 'active' &&
+            d.keys().hasOnly(['id','studentID','text','createdAt','status']) &&
+            d.id == reportID && reportID.matches('[A-Za-z0-9_-]{1,128}') &&
+            d.studentID == request.auth.uid && d.createdAt == request.time && d.status == 'open' &&
+            d.text is string && d.text == d.text.trim() && d.text.size() > 0 && d.text.size() <= 2000;
+        }
+        function resolveReport(p, d) {
+          return reviewer(p) && p.status == 'active' && resource.data.status == 'open' &&
+            resource.data.studentID != request.auth.uid &&
+            d.diff(resource.data).affectedKeys().hasOnly(['status','resolvedAt','resolvedBy']) &&
+            d.status == 'resolved' && d.resolvedAt == request.time && d.resolvedBy == request.auth.uid;
+        }
+        allow read: if reviewer(projectData()) ||
+          (reporter(projectData()) && resource.data.studentID == request.auth.uid);
+        allow create: if validReport(projectData(), request.resource.data);
+        allow update: if resolveReport(projectData(), request.resource.data);
+        allow delete: if false;
+      }
       match /messages/{messageID} {
         function validMessage(d) {
           let p = get(/databases/$(database)/documents/projects/$(id)).data;
@@ -1452,7 +1481,7 @@ service cloud.firestore {
       allow list, delete: if false;
     }
     // Milestone reviews, approvals, awards and other notifications need trusted backend actions.
-    // Unmodelled collections (chat, blockers, meetings, etc.) stay closed.
+    // Unmodelled collections (meetings, etc.) stay closed.
     match /{document=**} { allow read, write: if false; }
   }
 }

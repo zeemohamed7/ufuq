@@ -83,7 +83,7 @@ struct JourneyMilestonesView: View {
         .alert(unavailable ?? "", isPresented: Binding(get: { unavailable != nil }, set: { if !$0 { unavailable = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(unavailable == "Report blocker" ? "Blocker reporting isn’t connected yet. Contact your project team in the discussion." : "This feature isn’t connected yet.")
+            Text("This feature isn’t connected yet.")
         }
     }
 
@@ -91,8 +91,9 @@ struct JourneyMilestonesView: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
         return VStack(spacing: 12) {
             layout {
-                Button { unavailable = "Report blocker" } label: {
-                    tile("Report blocker", "Flag an issue", "flag", UfuqTheme.gold)
+                NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
+                    let canReport = authentication.role == .student && project.status == .active
+                    tile(canReport ? "Report blocker" : "Blockers", canReport ? "Flag an issue" : "View reports", "flag", UfuqTheme.gold)
                 }
                 NavigationLink { MeetingsView() } label: {
                     tile("Next meeting", "None scheduled", "calendar", UfuqTheme.action)

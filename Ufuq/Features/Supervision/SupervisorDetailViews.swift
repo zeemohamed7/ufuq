@@ -154,6 +154,13 @@ struct SupervisorStudentProgressView: View {
 
                 if !isDemo {
                     ProjectDiscussionCard(projectID: student.projectID, studentID: student.studentID)
+                    NavigationLink {
+                        ProjectBlockersView(projectID: student.projectID, studentID: student.studentID)
+                    } label: {
+                        Label("Project blockers", systemImage: "flag")
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .tint(UfuqTheme.action)
                 }
 
                 evidenceSection

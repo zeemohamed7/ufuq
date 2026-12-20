@@ -219,7 +219,6 @@ private struct StaffProjectWorkspaceView: View {
             WorkspaceSection(title: "Quick Actions") {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
                     action("Microsoft Teams", icon: "person.3.fill", tint: UfuqTheme.action)
-                    action("Report a blocker", icon: "flag.fill", tint: .red)
                     action("Project brief", icon: "doc", tint: .blue)
                 }.buttonStyle(.plain)
             }
