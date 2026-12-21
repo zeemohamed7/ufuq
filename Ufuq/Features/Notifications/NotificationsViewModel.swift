@@ -7,20 +7,29 @@ import UfuqModels
 @Observable
 final class NotificationsViewModel {
     let account: UserAccount
+    let role: UserRole
     private(set) var items: [AppNotification] = []
+    private(set) var pendingRegistrations: [IndustryPartnerRegistration] = []
     private(set) var loading = false
     private(set) var canLoadMore = false
     private(set) var errorMessage: String?
     private var cursor: DocumentSnapshot?
     private var markingRead: Set<String> = []
 
-    init(account: UserAccount) { self.account = account }
+    init(account: UserAccount, role: UserRole = .student) {
+        self.account = account
+        self.role = role
+    }
 
     func load(reset: Bool = true) async {
         guard !loading else { return }
         loading = true
         errorMessage = nil
         defer { loading = false }
+        guard FirebaseBootstrap.status == .ready else {
+            errorMessage = "Firebase is not configured."
+            return
+        }
         do {
             var query: Query = Firestore.firestore().collection("users").document(account.id)
                 .collection("notifications").order(by: "createdAt", descending: true).limit(to: 50)
@@ -43,6 +52,20 @@ final class NotificationsViewModel {
             }
             cursor = page.documents.last
             canLoadMore = page.documents.count == 50
+
+            if role == .coordinator, reset {
+                do {
+                    pendingRegistrations = try await FirebasePartnerRegistrationService().pendingRequests()
+                } catch {
+                    pendingRegistrations = []
+                    if !invalid {
+                        errorMessage = error.localizedDescription
+                    }
+                }
+            } else if role != .coordinator {
+                pendingRegistrations = []
+            }
+
             if invalid { errorMessage = "Some notifications have invalid metadata and could not be displayed." }
         } catch {
             errorMessage = error.localizedDescription

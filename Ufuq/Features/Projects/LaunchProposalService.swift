@@ -20,16 +20,31 @@ enum LaunchProposalService {
         guard (file?.data.count ?? 0) <= maximumSize else { throw Failure("Choose a PDF of 7 MiB or smaller.") }
         let db = Firestore.firestore()
         let milestoneRef = db.collection("milestones").document(milestone.id)
+        let projectRef = db.collection("projects").document(milestone.projectID)
         let submission = db.collection("progressSubmissions").document()
         let pdf = db.collection("launchProposalPDFs").document(submission.documentID)
         let sid = submission.documentID
         let asset: CloudinaryAsset?
         if let file { asset = try await upload(file.data, id: sid) } else { asset = nil }
+        let initialProject = try? await projectRef.getDocument(source: .server)
+        let initialSupervisors = initialProject?.data()?["supervisorIDs"] as? [String] ?? []
+        let notificationID = sid + "_submitted"
+        var mutableNotificationRefs: [String: FirebaseFirestore.DocumentReference] = [:]
+        for supervisorID in initialSupervisors where !supervisorID.isEmpty {
+            mutableNotificationRefs[supervisorID] = db.collection("users").document(supervisorID)
+                .collection("notifications").document(notificationID)
+        }
+        if !milestone.reviewerID.isEmpty {
+            mutableNotificationRefs[milestone.reviewerID] = db.collection("users").document(milestone.reviewerID)
+                .collection("notifications").document(notificationID)
+        }
+        let supervisorNotificationRefs = mutableNotificationRefs
         let timestamp = FieldValue.serverTimestamp()
         let selectedAt = Timestamp(date: Date())
         _ = try await db.runTransaction { @Sendable transaction, error in
             do {
                 let snapshot = try transaction.getDocument(milestoneRef)
+                let projectSnapshot = try transaction.getDocument(projectRef)
                 let state = snapshot.data() ?? [:]
                 let status = state["status"] as? String
                 guard status == "inProgress" || status == "changesRequested" ||
@@ -61,6 +76,29 @@ enum LaunchProposalService {
                 transaction.setData(record, forDocument: submission)
                 transaction.updateData(["status": "pendingReview", "currentSubmissionID": sid, "currentVersion": version],
                                        forDocument: milestoneRef)
+
+                let projectData = projectSnapshot.data() ?? [:]
+                let rawTitle = projectData["title"] as? String ?? ""
+                let projectTitle = rawTitle.isEmpty ? "your project" : rawTitle
+                let supervisorIDs = projectData["supervisorIDs"] as? [String] ?? []
+                let reviewerID = state["reviewerID"] as? String ?? ""
+                let rawRecipients = !reviewerID.isEmpty && supervisorIDs.contains(reviewerID) ? [reviewerID] : supervisorIDs
+                var seenRecipients = Set<String>()
+                let recipients = rawRecipients.filter { !$0.isEmpty && seenRecipients.insert($0).inserted }
+                let stageLabel = Self.milestoneStageLabel(for: state["stage"] as? String ?? milestone.stage.rawValue)
+                for recipientID in recipients {
+                    guard let notificationRef = supervisorNotificationRefs[recipientID] else { continue }
+                    transaction.setData([
+                        "id": notificationID,
+                        "recipientID": recipientID,
+                        "title": "New submission to review",
+                        "message": "A student submitted \(stageLabel) for \(projectTitle).",
+                        "destination": "submission",
+                        "recordID": milestone.id,
+                        "createdAt": timestamp,
+                        "readAt": NSNull()
+                    ], forDocument: notificationRef)
+                }
             } catch let failure {
                 error?.pointee = failure as NSError
             }
@@ -183,13 +221,19 @@ enum LaunchProposalService {
         }
         let db = Firestore.firestore()
         let milestone = db.collection("milestones").document(submission.milestoneID)
+        let project = db.collection("projects").document(submission.projectID)
         let review = db.collection("submissionReviews").document(submission.id)
+        let notificationID = submission.id + "_reviewed"
+        let notificationRef = db.collection("users").document(submission.studentID)
+            .collection("notifications").document(notificationID)
         let timestamp = FieldValue.serverTimestamp()
         _ = try await db.runTransaction { @Sendable transaction, error in
             do {
                 let snapshot = try transaction.getDocument(milestone)
-                guard snapshot.data()?["status"] as? String == "pendingReview",
-                      snapshot.data()?["currentSubmissionID"] as? String == submission.id else {
+                let projectSnapshot = try transaction.getDocument(project)
+                let state = snapshot.data() ?? [:]
+                guard state["status"] as? String == "pendingReview",
+                      state["currentSubmissionID"] as? String == submission.id else {
                     throw Failure("This revision has already been reviewed or replaced.")
                 }
                 var update: [String: Any] = ["status": decision.rawValue]
@@ -200,10 +244,44 @@ enum LaunchProposalService {
                     "decision": decision.rawValue, "feedback": note, "requestedChanges": [],
                     "verifiedSkills": [], "createdAt": timestamp
                 ], forDocument: review)
+
+                if let stateStudentID = state["studentID"] as? String, stateStudentID != submission.studentID {
+                    throw Failure("This submission no longer matches its milestone student.")
+                }
+                let rawTitle = projectSnapshot.data()?["title"] as? String ?? ""
+                let projectTitle = rawTitle.isEmpty ? "your project" : rawTitle
+                let stageLabel = Self.milestoneStageLabel(for: state["stage"] as? String ?? "")
+                let title = decision == .approved ? "Milestone approved" : "Revision requested"
+                let message = decision == .approved
+                    ? "Your \(stageLabel) submission for \(projectTitle) was approved."
+                    : "Your supervisor requested changes on \(stageLabel) for \(projectTitle)."
+                transaction.setData([
+                    "id": notificationID,
+                    "recipientID": submission.studentID,
+                    "title": title,
+                    "message": message,
+                    "destination": "submission",
+                    "recordID": submission.milestoneID,
+                    "createdAt": timestamp,
+                    "readAt": NSNull()
+                ], forDocument: notificationRef)
             } catch let failure {
                 error?.pointee = failure as NSError
             }
             return nil
+        }
+    }
+
+    private nonisolated static func milestoneStageLabel(for rawStage: String) -> String {
+        switch rawStage {
+        case JourneyStage.launch.rawValue: "Project Proposal"
+        case JourneyStage.orbit.rawValue: "Biweekly Reflection 1"
+        case JourneyStage.firstContact.rawValue: "Biweekly Reflection 2"
+        case JourneyStage.checkpoint.rawValue: "Biweekly Reflection 3"
+        case JourneyStage.alignment.rawValue: "Biweekly Reflection 4"
+        case JourneyStage.finalOrbit.rawValue: "Thesis & ES Reflection"
+        case JourneyStage.landing.rawValue: "Demo · Viva Voce"
+        default: "milestone"
         }
     }
 
