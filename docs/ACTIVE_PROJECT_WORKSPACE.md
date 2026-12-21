@@ -10,6 +10,12 @@ The workspace retains the user’s screenshot direction: planetary artwork, mile
 
 The current stage appears beneath the project header when an assigned milestone is available. The full stage card shows its status, due date, instructions and required evidence, with an action to open the existing stage details.
 
+## Project discussion
+
+Students open **Journey → Project discussion**, supervisors open the discussion from a project or student progress, and assigned industry partners open **Overview → Project workspaces → project → Quick Actions → Project discussion**. All three roles share the same conversation, including messages sent before a partner joined. The screen identifies the audience; private blocker reports remain separate. Only current, active assigned participants can read history; completed or cancelled projects are read-only. Partner messages are labelled “Industry partner”. Publish the matching Firestore rules before hosted testing.
+
+To check, send messages in both directions using assigned student, supervisor and partner accounts, including an earlier message. Confirm an unrelated or suspended partner cannot access the discussion, then check that a completed project allows reading but not sending.
+
 ## Project blockers
 
 Students open **Journey → Report blocker** to describe a problem and see their own reports. Reports are separate from the shared discussion. If a project is awaiting assignment, the next assigned supervisor can see the report when they join.

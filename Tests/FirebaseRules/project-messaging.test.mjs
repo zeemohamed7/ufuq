@@ -31,6 +31,8 @@ const ids = {
   unassignedSupervisor: 'discussion-unassigned-supervisor',
   revokedStudent: 'discussion-revoked-student',
   partner: 'discussion-partner',
+  unassignedPartner: 'discussion-unassigned-partner',
+  suspendedPartner: 'discussion-suspended-partner',
   coordinator: 'discussion-coordinator',
   cohort: 'discussion-cohort',
   project: 'discussion-project',
@@ -85,6 +87,8 @@ before(async () => {
     [`users/${ids.unassignedSupervisor}`]: { id: ids.unassignedSupervisor, status: 'active', roles: ['supervisor'] },
     [`users/${ids.revokedStudent}`]: { id: ids.revokedStudent, status: 'active', roles: ['student'] },
     [`users/${ids.partner}`]: { id: ids.partner, status: 'active', roles: ['industryPartner'] },
+    [`users/${ids.unassignedPartner}`]: { id: ids.unassignedPartner, status: 'active', roles: ['industryPartner'] },
+    [`users/${ids.suspendedPartner}`]: { id: ids.suspendedPartner, status: 'suspended', roles: ['industryPartner'] },
     [`users/${ids.coordinator}`]: { id: ids.coordinator, status: 'active', roles: ['coordinator'] },
     [`studentEnrollments/${ids.student}_${ids.cohort}`]: {
       id: `${ids.student}_${ids.cohort}`, studentID: ids.student, cohortID: ids.cohort, status: 'active'
@@ -109,7 +113,7 @@ before(async () => {
       status: 'active',
       studentIDs: [ids.student, ids.peer],
       supervisorIDs: [ids.supervisor],
-      industryPartnerIDs: [ids.partner],
+      industryPartnerIDs: [ids.partner, ids.suspendedPartner],
       coordinatorIDs: [ids.coordinator]
     },
     [`projects/${ids.otherProject}`]: {
@@ -134,15 +138,16 @@ after(async () => {
   await environment?.cleanup();
 });
 
-test('assigned students and supervisors can read the same live project conversation', async () => {
-  for (const uid of [ids.student, ids.supervisor]) {
+test('assigned participants can read the same project conversation and earlier history', async () => {
+  for (const uid of [ids.student, ids.supervisor, ids.partner]) {
     const snapshot = await assertSucceeds(getDocs(collection(db(uid), `projects/${ids.project}/messages`)));
     assert.equal(snapshot.docs.some(message => message.id === 'seeded'), true);
   }
 });
 
 test('unassigned accounts and broader project roles cannot read or send messages', async () => {
-  for (const uid of [ids.unassignedSupervisor, ids.revokedStudent, ids.partner, ids.coordinator]) {
+  for (const uid of [ids.unassignedSupervisor, ids.revokedStudent, ids.unassignedPartner,
+    ids.suspendedPartner, ids.coordinator]) {
     await assertFails(getDocs(collection(db(uid), `projects/${ids.project}/messages`)));
     await assertFails(setDoc(doc(db(uid), messagePath(ids.project, `denied-${uid}`)),
       validMessage(`denied-${uid}`, uid)));
@@ -151,8 +156,8 @@ test('unassigned accounts and broader project roles cannot read or send messages
   await assertFails(getDoc(doc(db(ids.student), messagePath(ids.otherProject, 'seeded'))));
 });
 
-test('authorized students and supervisors can send with server timestamps', async () => {
-  for (const uid of [ids.student, ids.supervisor]) {
+test('authorized participants can send with server timestamps', async () => {
+  for (const uid of [ids.student, ids.supervisor, ids.partner]) {
     const id = `sent-${uid}`;
     const reference = doc(db(uid), messagePath(ids.project, id));
     await assertSucceeds(setDoc(reference, validMessage(id, uid)));
@@ -178,6 +183,8 @@ test('message writes reject spoofing, invalid text, extra fields and client time
   for (const [id, data] of attempts) {
     await assertFails(setDoc(doc(client, messagePath(ids.project, id)), data));
   }
+  await assertFails(setDoc(doc(db(ids.partner), messagePath(ids.project, 'partner-spoof')),
+    validMessage('partner-spoof', ids.student)));
 });
 
 test('messages are immutable and duplicate creation is denied', async () => {
@@ -198,7 +205,7 @@ test('completed and cancelled projects retain authorized history but reject new 
         status,
         studentIDs: [ids.student],
         supervisorIDs: [ids.supervisor],
-        industryPartnerIDs: [],
+        industryPartnerIDs: [ids.partner],
         coordinatorIDs: []
       },
       [`projects/${projectID}/messages/history`]: {
@@ -208,9 +215,33 @@ test('completed and cancelled projects retain authorized history but reject new 
         createdAt: Timestamp.fromMillis(1_700_000_000_000)
       }
     });
-    await assertSucceeds(getDoc(doc(db(ids.student), messagePath(projectID, 'history'))));
-    await assertFails(setDoc(doc(db(ids.student), messagePath(projectID, 'new')),
-      validMessage('new', ids.student)));
+    for (const uid of [ids.student, ids.partner]) {
+      await assertSucceeds(getDoc(doc(db(uid), messagePath(projectID, 'history'))));
+      await assertFails(setDoc(doc(db(uid), messagePath(projectID, `new-${uid}`)),
+        validMessage(`new-${uid}`, uid)));
+    }
+  }
+});
+
+test('partner access follows live assignment and account status', async () => {
+  const project = `projects/${ids.project}`;
+  const account = `users/${ids.partner}`;
+  const update = (path, fields) => environment.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), path), fields);
+  });
+  try {
+    await update(project, { industryPartnerIDs: [] });
+    await assertFails(getDocs(collection(db(ids.partner), `${project}/messages`)));
+    await assertFails(setDoc(doc(db(ids.partner), messagePath(ids.project, 'removed-partner')),
+      validMessage('removed-partner', ids.partner)));
+    await update(project, { industryPartnerIDs: [ids.partner] });
+    await update(account, { status: 'suspended' });
+    await assertFails(getDocs(collection(db(ids.partner), `${project}/messages`)));
+    await assertFails(setDoc(doc(db(ids.partner), messagePath(ids.project, 'inactive-partner')),
+      validMessage('inactive-partner', ids.partner)));
+  } finally {
+    await update(account, { status: 'active' });
+    await update(project, { industryPartnerIDs: [ids.partner] });
   }
 });
 
@@ -294,8 +325,8 @@ test('authorized participant receives messages through the real-time listener', 
   }, rejectMessage);
   t.after(() => unsubscribe());
   await withTimeout(ready, 'Listener did not become ready');
-  await assertSucceeds(setDoc(doc(client, messagePath(ids.project, 'realtime')),
-    validMessage('realtime', ids.student)));
+  await assertSucceeds(setDoc(doc(db(ids.partner), messagePath(ids.project, 'realtime')),
+    validMessage('realtime', ids.partner)));
   await withTimeout(arrived, 'Listener did not receive the new message');
 });
 

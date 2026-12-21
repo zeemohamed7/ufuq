@@ -28,6 +28,12 @@ struct ProjectDiscussionView: View {
     var body: some View {
         ScrollViewReader { proxy in
             VStack(spacing: 0) {
+                Label("Visible to assigned students, supervisors and industry partners.", systemImage: "person.3")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, UfuqTheme.spacing)
+                    .padding(.vertical, UfuqTheme.compactSpacing)
                 if viewModel.project?.status == .active, !viewModel.accessRevoked {
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         if let checkpoint = timeline.urgentCheckpoint(at: context.date) {
@@ -56,7 +62,8 @@ struct ProjectDiscussionView: View {
             .task(id: viewModel.project?.id) {
                 timeline = JourneyTimeline(milestones: [])
                 guard let project = viewModel.project, project.status == .active,
-                      let account = authentication.account, let role = authentication.role else { return }
+                      let account = authentication.account, let role = authentication.role,
+                      role == .student || role == .supervisor else { return }
                 if let loaded = try? await FirebaseProjectService().journey(
                     project: project, uid: account.id, role: role, studentID: studentID
                 ), !Task.isCancelled { timeline = loaded }
@@ -316,7 +323,8 @@ struct ProjectDiscussionView: View {
     private func messageRow(_ message: ProjectMessage, first: Bool, last: Bool) -> some View {
         let own = message.senderID == authentication.account?.id
         let supervisor = viewModel.project?.supervisorIDs.contains(message.senderID) == true
-        let role = supervisor ? "Supervisor" : viewModel.project?.studentIDs.contains(message.senderID) == true ? "Student" : "Former member"
+        let partner = viewModel.project?.industryPartnerIDs.contains(message.senderID) == true
+        let role = supervisor ? "Supervisor" : viewModel.project?.studentIDs.contains(message.senderID) == true ? "Student" : partner ? "Industry partner" : "Former member"
         let name = supervisor ? viewModel.project?.supervisorDisplayName(for: message.senderID) : viewModel.studentNames[message.senderID]
         return VStack(alignment: own ? .trailing : .leading, spacing: 4) {
             if first && !own {

@@ -51,7 +51,8 @@ private struct DiscussionPreview: View {
             return model.hasLoadedInitialPage ? "Start a conversation" : "Loading…"
         }
         let sender = message.senderID == accountID ? "You" :
-            model.project?.supervisorDisplayName(for: message.senderID) ?? model.studentNames[message.senderID]
+            model.project?.supervisorDisplayName(for: message.senderID) ?? model.studentNames[message.senderID] ??
+            (model.project?.industryPartnerIDs.contains(message.senderID) == true ? "Industry partner" : nil)
         return [sender, message.text].compactMap { $0 }.joined(separator: ": ")
     }
 
