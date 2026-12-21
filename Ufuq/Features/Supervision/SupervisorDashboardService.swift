@@ -74,7 +74,8 @@ struct SupervisorQueueItem: Identifiable, Hashable {
             approvedMilestones: approvedMilestones,
             approvedMilestonesCount: approvedMilestonesCount,
             applicableMilestonesCount: applicableMilestonesCount,
-            priorityRank: kind == .needsReview ? 0 : (kind == .revision ? 1 : 2)
+            priorityRank: kind == .needsReview ? 0 : (kind == .revision ? 1 : 2),
+            currentMilestoneID: id
         )
     }
 }
@@ -112,6 +113,7 @@ struct AssignedStudentRecord: Identifiable, Hashable {
     let approvedMilestonesCount: Int
     let applicableMilestonesCount: Int
     let priorityRank: Int
+    var currentMilestoneID: String? = nil
 }
 
 struct ProgressSubmissionSummary: Hashable {
@@ -460,7 +462,8 @@ final class SupervisorDashboardService {
                         approvedMilestones: approvedSummaries,
                         approvedMilestonesCount: approved.count,
                         applicableMilestonesCount: applicable.count,
-                        priorityRank: focus.priorityRank
+                        priorityRank: focus.priorityRank,
+                        currentMilestoneID: focus.milestone?.id
                     )
                 )
             }

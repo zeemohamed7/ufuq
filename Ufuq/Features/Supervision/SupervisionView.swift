@@ -146,8 +146,17 @@ struct SupervisionView: View {
             .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: false))
             .accessibilityLabel("View progress for \(student.studentLabel)")
             if student.actionKind == .moodle {
+                let isReflection = JourneyStage.defaults.contains {
+                    $0.isBiweeklyReflection && $0.workspaceName == student.currentStageName
+                }
                 NavigationLink {
-                    SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(student: student), isDemo: isDemo)
+                    if !isDemo, let milestoneID = student.currentMilestoneID,
+                       student.currentStageName == JourneyStage.launch.workspaceName || isReflection {
+                        LaunchProposalReviewView(milestoneID: milestoneID, title: student.currentMilestoneTitle,
+                                                 isReflection: isReflection, onReviewed: { await load() })
+                    } else {
+                        SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(student: student), isDemo: isDemo)
+                    }
                 } label: {
                     Label("Review submission", systemImage: "doc.text.magnifyingglass")
                 }
