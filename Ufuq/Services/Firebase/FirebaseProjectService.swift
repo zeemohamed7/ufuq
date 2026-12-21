@@ -145,6 +145,20 @@ final class FirebaseProjectService {
         let operationID = UUID().uuidString
         let operationRef = db.collection("projectSupervisorAssignmentOperations")
             .document(projectID).collection("actions").document(operationID)
+        let supervisorNotificationID = operationID + "_supervisor"
+        let supervisorNotificationRef = db.collection("users").document(supervisorID)
+            .collection("notifications").document(supervisorNotificationID)
+        let initialStudentIDs = initialProject.data()?["studentIDs"] as? [String] ?? []
+        let studentNotificationID = operationID + "_student"
+        var studentNotificationRefs: [(id: String, ref: FirebaseFirestore.DocumentReference)] = []
+        var seenInitialStudents = Set<String>()
+        for studentID in initialStudentIDs where !studentID.isEmpty && seenInitialStudents.insert(studentID).inserted {
+            studentNotificationRefs.append((
+                studentID,
+                db.collection("users").document(studentID).collection("notifications").document(studentNotificationID)
+            ))
+        }
+        let preparedStudentRefs = studentNotificationRefs
 
         _ = try await db.runTransaction { @Sendable transaction, errorPointer in
             do {
@@ -193,6 +207,37 @@ final class FirebaseProjectService {
                     "cohortID": cohortID,
                     "createdAt": now
                 ], forDocument: operationRef)
+                if assigned {
+                    let rawTitle = project["title"] as? String ?? ""
+                    let projectTitle = rawTitle.isEmpty ? "your project" : rawTitle
+                    transaction.setData([
+                        "id": supervisorNotificationID,
+                        "recipientID": supervisorID,
+                        "title": "Assigned to project",
+                        "message": "You were assigned to supervise \(projectTitle).",
+                        "destination": "project",
+                        "recordID": projectID,
+                        "createdAt": now,
+                        "readAt": NSNull()
+                    ], forDocument: supervisorNotificationRef)
+
+                    let liveStudentIDs = Set((project["studentIDs"] as? [String] ?? []).filter { !$0.isEmpty })
+                    guard liveStudentIDs == Set(preparedStudentRefs.map(\.id)) else {
+                        throw Self.failure(.assignmentConflict)
+                    }
+                    for entry in preparedStudentRefs {
+                        transaction.setData([
+                            "id": studentNotificationID,
+                            "recipientID": entry.id,
+                            "title": "Supervisor assigned",
+                            "message": "An academic supervisor was assigned to \(projectTitle).",
+                            "destination": "project",
+                            "recordID": projectID,
+                            "createdAt": now,
+                            "readAt": NSNull()
+                        ], forDocument: entry.ref)
+                    }
+                }
                 return nil
             } catch {
                 errorPointer?.pointee = error as NSError

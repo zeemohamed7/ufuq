@@ -608,6 +608,91 @@ service cloud.firestore {
         note.title == publisherNotificationTitle(after.status) &&
         note.message == publisherNotificationMessage(after.status, listing.title);
     }
+    function milestoneStageLabel(stage) {
+      return stage == 'launch' ? 'Project Proposal' :
+        stage == 'orbit' ? 'Biweekly Reflection 1' :
+        stage == 'firstContact' ? 'Biweekly Reflection 2' :
+        stage == 'checkpoint' ? 'Biweekly Reflection 3' :
+        stage == 'alignment' ? 'Biweekly Reflection 4' :
+        stage == 'finalOrbit' ? 'Thesis & ES Reflection' :
+        stage == 'landing' ? 'Demo · Viva Voce' : 'milestone';
+    }
+    function validMilestoneSubmissionNotification(recipientID, id) {
+      let note = request.resource.data;
+      let mBefore = get(/databases/$(database)/documents/milestones/$(note.recordID)).data;
+      let mAfter = getAfter(/databases/$(database)/documents/milestones/$(note.recordID)).data;
+      let p = get(/databases/$(database)/documents/projects/$(mBefore.projectID)).data;
+      let sid = mAfter.currentSubmissionID;
+      let titleValue = p.get('title', '');
+      let projectTitle = titleValue is string && titleValue.size() > 0 ? titleValue : 'your project';
+      return role('student') &&
+        note.keys().hasOnly(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+        note.recordID is string && note.recordID.size() > 0 && !note.recordID.matches('.*/.*') &&
+        mBefore.studentID == request.auth.uid && p.studentIDs is list && mBefore.studentID in p.studentIDs &&
+        p.status == 'active' &&
+        (mBefore.stage == 'launch' || reflectionStage(mBefore.stage) || finalDeliverableStage(mBefore.stage)) &&
+        mAfter.status == 'pendingReview' &&
+        mAfter.currentVersion == mBefore.get('currentVersion', 0) + 1 &&
+        sid is string && sid.matches('[A-Za-z0-9_-]{1,128}') &&
+        sid != mBefore.get('currentSubmissionID', '') &&
+        id == sid + '_submitted' && note.id == id &&
+        note.recipientID == recipientID && p.supervisorIDs is list && recipientID in p.supervisorIDs &&
+        (mBefore.get('reviewerID', '') == '' || mBefore.reviewerID == recipientID) &&
+        note.destination == 'submission' && note.createdAt == request.time && note.readAt == null &&
+        note.title == 'New submission to review' &&
+        note.message == 'A student submitted ' + milestoneStageLabel(mBefore.stage) + ' for ' + projectTitle + '.';
+    }
+    function validMilestoneReviewNotification(recipientID, id) {
+      let note = request.resource.data;
+      let mBefore = get(/databases/$(database)/documents/milestones/$(note.recordID)).data;
+      let mAfter = getAfter(/databases/$(database)/documents/milestones/$(note.recordID)).data;
+      let p = get(/databases/$(database)/documents/projects/$(mBefore.projectID)).data;
+      let sid = mBefore.currentSubmissionID;
+      let rev = getAfter(/databases/$(database)/documents/submissionReviews/$(sid)).data;
+      let titleValue = p.get('title', '');
+      let projectTitle = titleValue is string && titleValue.size() > 0 ? titleValue : 'your project';
+      return role('supervisor') &&
+        note.keys().hasOnly(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+        note.recordID is string && note.recordID.size() > 0 && !note.recordID.matches('.*/.*') &&
+        mBefore.status == 'pendingReview' && mBefore.studentID == recipientID &&
+        note.recipientID == recipientID && p.studentIDs is list && recipientID in p.studentIDs &&
+        p.status == 'active' &&
+        (mBefore.stage == 'launch' || reflectionStage(mBefore.stage) || finalDeliverableStage(mBefore.stage)) &&
+        sid is string && sid.matches('[A-Za-z0-9_-]{1,128}') &&
+        id == sid + '_reviewed' && note.id == id &&
+        rev.submissionID == sid && rev.reviewerID == request.auth.uid &&
+        rev.createdAt == request.time && rev.decision in ['approved','changesRequested'] &&
+        mAfter.status == rev.decision &&
+        note.destination == 'submission' && note.createdAt == request.time && note.readAt == null &&
+        note.title == (rev.decision == 'approved' ? 'Milestone approved' : 'Revision requested') &&
+        note.message == (rev.decision == 'approved'
+          ? 'Your ' + milestoneStageLabel(mBefore.stage) + ' submission for ' + projectTitle + ' was approved.'
+          : 'Your supervisor requested changes on ' + milestoneStageLabel(mBefore.stage) + ' for ' + projectTitle + '.');
+    }
+    function validSupervisorAssignmentNotification(recipientID, id) {
+      let note = request.resource.data;
+      let projectID = note.recordID;
+      let pBefore = get(/databases/$(database)/documents/projects/$(projectID)).data;
+      let pAfter = getAfter(/databases/$(database)/documents/projects/$(projectID)).data;
+      let opID = pAfter.supervisorAssignmentOperationID;
+      let op = getAfter(/databases/$(database)/documents/projectSupervisorAssignmentOperations/$(projectID)/actions/$(opID)).data;
+      let titleValue = pAfter.get('title', '');
+      let projectTitle = titleValue is string && titleValue.size() > 0 ? titleValue : 'your project';
+      return role('coordinator') &&
+        note.keys().hasOnly(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+        projectID is string && projectID.size() > 0 && !projectID.matches('.*/.*') &&
+        opID is string && op.id == opID && op.projectID == projectID &&
+        op.action == 'add' && op.actorID == request.auth.uid && op.createdAt == request.time &&
+        pBefore.id == projectID && pAfter.id == projectID && pAfter.updatedAt == request.time &&
+        note.destination == 'project' && note.createdAt == request.time && note.readAt == null &&
+        note.recipientID == recipientID &&
+        ((id == opID + '_supervisor' && recipientID == op.supervisorID &&
+          note.title == 'Assigned to project' &&
+          note.message == 'You were assigned to supervise ' + projectTitle + '.') ||
+         (id == opID + '_student' && pBefore.studentIDs is list && recipientID in pBefore.studentIDs &&
+          note.title == 'Supervisor assigned' &&
+          note.message == 'An academic supervisor was assigned to ' + projectTitle + '.'));
+    }
     match /users/{uid} {
       // Existence probe for first provisioning only. Existing account documents stay private.
       allow get: if universityCoordinator() &&
@@ -626,7 +711,12 @@ service cloud.firestore {
           request.resource.data.createdAt == request.time && get(/databases/$(database)/documents/opportunities/$(id)).data.status == 'published';
       }
       match /notifications/{id} {
-        allow create: if validPublisherNotification(uid, id) || validOfferResponseNotification(uid, id);
+        allow create: if request.resource.data.get('destination', '') == 'submission'
+          ? (id.matches('.*_submitted') ? validMilestoneSubmissionNotification(uid, id)
+             : validMilestoneReviewNotification(uid, id))
+          : request.resource.data.get('destination', '') == 'project'
+            ? validSupervisorAssignmentNotification(uid, id)
+            : (validPublisherNotification(uid, id) || validOfferResponseNotification(uid, id));
         allow read: if owner(uid);
         allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) && request.resource.data.readAt == request.time;
       }
@@ -1038,7 +1128,7 @@ service cloud.firestore {
         let d = request.resource.data;
         let p = getAfter(/databases/$(database)/documents/projects/$(d.projectID)).data;
         return request.auth.uid == uid && role('student') && d.keys().hasOnly(['projectID']) &&
-          p.createdAt == request.time && p.studentIDs == [uid] && p.status == 'active';
+          sharedJoin(d.projectID, p, sharedApplicationID(p));
       }
       allow get: if request.auth.uid == uid && role('student');
       allow create: if claim();
@@ -1204,15 +1294,45 @@ service cloud.firestore {
     }
     // One application owns one placement. Cross-check all three creates against
     // the same acceptance commit. Existing projects remain coordinator-managed.
+    function sharedApplicationID(p) {
+      return request.auth.uid + '_' + p.opportunityID;
+    }
+    function sharedJoin(id, p, appID) {
+      let app = getAfter(/databases/$(database)/documents/applications/$(appID)).data;
+      let membership = getAfter(/databases/$(database)/documents/projectMemberships/$(appID)).data;
+      return role('student') && id == 'opportunity_' + p.opportunityID &&
+        request.auth.uid in p.studentIDs && p.status == 'active' &&
+        app.id == appID && app.studentID == request.auth.uid &&
+        app.opportunityID == p.opportunityID && app.status == 'accepted' && app.updatedAt == request.time &&
+        membership.projectID == id && membership.joinedAt == request.time &&
+        getAfter(/databases/$(database)/documents/activePlacements/$(request.auth.uid)).data.projectID == id;
+    }
+    function appendSharedStudent(id, before, p) {
+      let appID = sharedApplicationID(p);
+      return !(request.auth.uid in before.studentIDs) &&
+        p.diff(before).affectedKeys().hasOnly(['studentIDs']) &&
+        p.studentIDs == before.studentIDs.concat([request.auth.uid]) &&
+        sharedJoin(id, p, appID) && activeStudentCohort(p.cohortID) &&
+        get(/databases/$(database)/documents/studentProfiles/$(request.auth.uid)).data.cohortID == p.cohortID &&
+        getAfter(/databases/$(database)/documents/milestones/$(appID + '_stage_0')).data.projectID == id;
+    }
+    function canReadSharedProject(id) {
+      let opportunity = id.replace('^opportunity_', '');
+      let appID = request.auth.uid + '_' + opportunity;
+      let app = get(/databases/$(database)/documents/applications/$(appID)).data;
+      return role('student') && id == 'opportunity_' + app.opportunityID &&
+        app.studentID == request.auth.uid && app.status == 'offered';
+    }
     function newPlacement(id, p) {
-      let app = getAfter(/databases/$(database)/documents/applications/$(id)).data;
+      let appID = sharedApplicationID(p);
+      let app = getAfter(/databases/$(database)/documents/applications/$(appID)).data;
       let listing = get(/databases/$(database)/documents/opportunities/$(app.opportunityID)).data;
       let template = get(/databases/$(database)/documents/journeyTemplates/$(p.journeyTemplateID)).data;
       let uid = request.auth.uid;
       return role('student') && app.status == 'accepted' && app.studentID == uid &&
-        app.updatedAt == request.time && app.id == id &&
+        app.updatedAt == request.time && app.id == appID && id == 'opportunity_' + p.opportunityID &&
         getAfter(/databases/$(database)/documents/activePlacements/$(uid)).data.projectID == id &&
-        getAfter(/databases/$(database)/documents/projectMemberships/$(id)).data.joinedAt == request.time &&
+        getAfter(/databases/$(database)/documents/projectMemberships/$(appID)).data.joinedAt == request.time &&
         p.keys().hasOnly(['id','opportunityID','title','studentIDs','supervisorIDs','industryPartnerIDs',
           'coordinatorIDs','cohortID','journeyTemplateID','status','createdAt']) &&
         p.id == id && p.opportunityID == app.opportunityID && p.title == listing.title &&
@@ -1223,7 +1343,7 @@ service cloud.firestore {
         template.id == p.journeyTemplateID && template.cohortID == p.cohortID &&
         template.publishedAt is timestamp && template.stages.size() > 0 &&
         !exists(/databases/$(database)/documents/journeyTemplates/$(p.cohortID + '_v' + string(template.version + 1))) &&
-        getAfter(/databases/$(database)/documents/milestones/$(id + '_stage_0')).data.projectID == id;
+        getAfter(/databases/$(database)/documents/milestones/$(appID + '_stage_0')).data.projectID == id;
     }
     function initialMilestone(id, m) {
       let p = getAfter(/databases/$(database)/documents/projects/$(m.projectID)).data;
@@ -1231,13 +1351,13 @@ service cloud.firestore {
       let i = m.stageIndex;
       let stage = t.stages[i];
       let due = stage.get('dueDate',null);
-      return role('student') && p.createdAt == request.time && p.studentIDs == [request.auth.uid] &&
+      return m.applicationID == sharedApplicationID(p) && sharedJoin(m.projectID, p, m.applicationID) &&
         m.keys().hasOnly(['id','projectID','studentID','stage','stageIndex','instructions',
-          'requiredEvidence','dueAt','reviewerID','status']) &&
-        i is int && i >= 0 && id == m.projectID + '_stage_' + string(i) &&
+          'requiredEvidence','dueAt','reviewerID','status','applicationID']) &&
+        i is int && i >= 0 && id == m.applicationID + '_stage_' + string(i) &&
         // Stage zero is required by the project. Each stage requires its successor.
         (i + 1 == t.stages.size() ||
-          existsAfter(/databases/$(database)/documents/milestones/$(m.projectID + '_stage_' + string(i + 1)))) &&
+          existsAfter(/databases/$(database)/documents/milestones/$(m.applicationID + '_stage_' + string(i + 1)))) &&
         m.id == id && m.studentID == request.auth.uid && m.stage == stage.stage &&
         m.instructions == stage.instructions && m.requiredEvidence == stage.requiredEvidence &&
         m.reviewerID == '' && m.status == (i == 0 ? 'inProgress' : 'upcoming') &&
@@ -1246,14 +1366,15 @@ service cloud.firestore {
     match /projects/{id} {
       allow create: if newPlacement(id, request.resource.data);
       allow read: if projectReader(resource.data);
-      allow update: if validProjectSupervisorAssignment(id);
+      allow get: if canReadSharedProject(id);
+      allow update: if validProjectSupervisorAssignment(id) || appendSharedStudent(id, resource.data, request.resource.data);
       match /studentDisplay/{studentID} {
         // Only the student's exact account name may accompany a new placement.
         function initialStudentName() {
           let p = getAfter(/databases/$(database)/documents/projects/$(id)).data;
           let name = get(/databases/$(database)/documents/users/$(studentID)).data.displayName.trim();
           return role('student') && request.auth.uid == studentID &&
-            p.createdAt == request.time && p.studentIDs == [studentID] &&
+            sharedJoin(id, p, sharedApplicationID(p)) &&
             name.size() > 0 && !name.matches('.*@.*') &&
             request.resource.data == {'displayName': name};
         }
@@ -1429,8 +1550,9 @@ service cloud.firestore {
     }
     match /projectMemberships/{id} {
       allow create: if role('student') && request.resource.data == {
-          'id':id, 'applicationID':id, 'projectID':id, 'studentID':request.auth.uid, 'joinedAt':request.time
-        } && getAfter(/databases/$(database)/documents/projects/$(id)).data.createdAt == request.time;
+          'id':id, 'applicationID':id, 'projectID':request.resource.data.projectID, 'studentID':request.auth.uid, 'joinedAt':request.time
+        } && sharedJoin(request.resource.data.projectID,
+          getAfter(/databases/$(database)/documents/projects/$(request.resource.data.projectID)).data, id);
       allow read: if active() && studentRecord(resource.data);
       allow get: if role('student') &&
         get(/databases/$(database)/documents/applications/$(id)).data.studentID == request.auth.uid &&
@@ -1440,6 +1562,24 @@ service cloud.firestore {
     }
     function reflectionStage(stage) {
       return stage in ['orbit', 'firstContact', 'checkpoint', 'alignment'];
+    }
+    function finalDeliverableStage(stage) {
+      return stage in ['finalOrbit', 'landing'];
+    }
+    function prerequisiteFeedbackRecorded(milestone, prerequisiteID, prerequisiteStage) {
+      let prerequisite = get(/databases/$(database)/documents/milestones/$(prerequisiteID)).data;
+      return prerequisite.stage == prerequisiteStage && prerequisite.projectID == milestone.projectID &&
+        prerequisite.studentID == milestone.studentID &&
+        (prerequisite.status in ['approved', 'changesRequested', 'notApplicable'] ||
+          prerequisite.get('currentVersion', 0) > 1);
+    }
+    function validFinalDeliverable(before, sub) {
+      return !('launchMilestoneID' in sub) && sub.prerequisiteMilestoneID is string &&
+        sub.prerequisiteMilestoneID.size() <= 1500 && sub.prerequisiteMilestoneID.matches('[A-Za-z0-9_-]+') &&
+        prerequisiteFeedbackRecorded(before, sub.prerequisiteMilestoneID,
+          before.stage == 'finalOrbit' ? 'alignment' : 'finalOrbit') &&
+        sub.completedWork == '' && sub.nextAction == '' && sub.individualContribution == '' &&
+        sub.evidence.size() == 1;
     }
     function launchFeedbackRecorded(reflection, launchID) {
       let launch = get(/databases/$(database)/documents/milestones/$(launchID)).data;
@@ -1464,7 +1604,7 @@ service cloud.firestore {
       return value is string && value.size() <= 5000 && value.matches('(?s).*[^[:space:]].*');
     }
     function validReflection(before, sub) {
-      return sub.launchMilestoneID is string &&
+      return !('prerequisiteMilestoneID' in sub) && sub.launchMilestoneID is string &&
         sub.launchMilestoneID.size() <= 1500 && sub.launchMilestoneID.matches('[A-Za-z0-9_-]+') &&
         launchFeedbackRecorded(before, sub.launchMilestoneID) &&
         reflectionText(sub.completedWork) && reflectionText(sub.nextAction) &&
@@ -1478,23 +1618,24 @@ service cloud.firestore {
       let sub = getAfter(sp).data;
       return role('student') && before.studentID == request.auth.uid &&
         (before.status in ['inProgress', 'changesRequested'] ||
-          (reflectionStage(before.stage) && before.status == 'upcoming')) &&
+          ((reflectionStage(before.stage) || finalDeliverableStage(before.stage)) && before.status == 'upcoming')) &&
         next.status == 'pendingReview' &&
         next.diff(before).affectedKeys().hasOnly(['status','currentSubmissionID','currentVersion']) &&
         sid.matches('[A-Za-z0-9_-]{1,128}') && !exists(sp) &&
         next.currentVersion == before.get('currentVersion', 0) + 1 &&
         sub.keys().hasOnly(['id','projectID','milestoneID','studentID','version','previousSubmissionID',
           'completedWork','nextAction','individualContribution','evidence','images','createdAt','submittedAt',
-          'launchMilestoneID']) &&
+          'launchMilestoneID','prerequisiteMilestoneID']) &&
         sub.id == sid && sub.milestoneID == id && sub.projectID == before.projectID &&
         sub.studentID == before.studentID && sub.version == next.currentVersion &&
         sub.get('previousSubmissionID', null) == before.get('currentSubmissionID', null) &&
         sub.images == [] && sub.createdAt == request.time && sub.submittedAt == request.time &&
         sub.evidence is list &&
-        ((before.stage == 'launch' && !('launchMilestoneID' in sub) &&
+        ((before.stage == 'launch' && !('launchMilestoneID' in sub) && !('prerequisiteMilestoneID' in sub) &&
           sub.completedWork == '' && sub.nextAction == '' && sub.individualContribution == '' &&
           sub.evidence.size() == 1) ||
-          (reflectionStage(before.stage) && validReflection(before, sub))) &&
+          (reflectionStage(before.stage) && validReflection(before, sub)) ||
+          (finalDeliverableStage(before.stage) && validFinalDeliverable(before, sub))) &&
         (sub.evidence == [] || validStagePDF(sid, sub.evidence[0]));
     }
     function launchReviewer(project, milestone) {
@@ -1519,7 +1660,7 @@ service cloud.firestore {
     }
     function launchUpdate(id, before, next) {
       let project = get(/databases/$(database)/documents/projects/$(before.projectID)).data;
-      return (before.stage == 'launch' || reflectionStage(before.stage)) && project.status == 'active' &&
+      return (before.stage == 'launch' || reflectionStage(before.stage) || finalDeliverableStage(before.stage)) && project.status == 'active' &&
         before.studentID in project.studentIDs &&
         ((projectReader(project) && stageSubmission(id, before, next)) ||
          launchDecision(before, next, project));
@@ -1528,7 +1669,7 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/milestones/$(submission.milestoneID);
       let before = get(path).data;
       let next = getAfter(path).data;
-      return (before.stage == 'launch' || reflectionStage(before.stage)) && before.status != next.status &&
+      return (before.stage == 'launch' || reflectionStage(before.stage) || finalDeliverableStage(before.stage)) && before.status != next.status &&
         next.currentSubmissionID == id && next.status == expectedStatus;
     }
     function launchPDFReader(id) {

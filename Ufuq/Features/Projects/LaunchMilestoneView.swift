@@ -28,10 +28,10 @@ struct LaunchMilestoneView: View {
     }
 
     private var isReflection: Bool { milestone.stage.isBiweeklyReflection }
-    private var reviewedLaunch: Milestone? {
+    private var reviewedPrerequisite: Milestone? {
         timeline.milestones.first {
-            $0.stage == .launch && ($0.status == .approved || $0.status == .changesRequested ||
-                                    ($0.currentVersion ?? 0) > 1)
+            $0.stage == milestone.stage.submissionPrerequisite && ($0.status == .approved || $0.status == .changesRequested ||
+                                    ($0.currentVersion ?? 0) > 1 || (!isReflection && $0.status == .notApplicable))
         }
     }
     private var evidenceRequired: Bool {
@@ -39,7 +39,7 @@ struct LaunchMilestoneView: View {
     }
     private var openForSubmission: Bool {
         !submitted && (milestone.status == .inProgress || milestone.status == .changesRequested ||
-                       (isReflection && milestone.status == .upcoming))
+                       (milestone.stage != .launch && milestone.status == .upcoming))
     }
     private var validReflection: Bool {
         [completedWork, nextAction, individualContribution].allSatisfy {
@@ -55,8 +55,8 @@ struct LaunchMilestoneView: View {
                                  count: timeline.nodes.count, submitsInApp: true,
                                  showUpcoming: milestone.id == timeline.nodes.first { $0.id == timeline.nextUpcomingStageID }?.milestone?.id)
                 if openForSubmission {
-                    if isReflection && reviewedLaunch == nil {
-                        Label("Available after supervisor feedback on Launch.", systemImage: "lock")
+                    if let prerequisite = milestone.stage.submissionPrerequisite, reviewedPrerequisite == nil {
+                        Label("Available after supervisor feedback on \(prerequisite.workspaceName).", systemImage: "lock")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     } else {
@@ -108,6 +108,15 @@ struct LaunchMilestoneView: View {
         .presentationDragIndicator(.visible)
     }
 
+    private var evidenceTitle: String {
+        switch milestone.stage {
+        case .launch: "Project proposal PDF"
+        case .finalOrbit: "Thesis and skills reflection PDF"
+        case .landing: "Demo and viva voce PDF"
+        default: evidenceRequired ? "Supporting evidence PDF" : "Supporting evidence PDF (optional)"
+        }
+    }
+
     private var submissionForm: some View {
         UfuqCard {
             if isReflection {
@@ -116,8 +125,14 @@ struct LaunchMilestoneView: View {
                 reflectionField("Your contribution", text: $individualContribution)
                 reflectionField("Next steps", text: $nextAction)
             }
-            Text(isReflection ? (evidenceRequired ? "Supporting evidence PDF" : "Supporting evidence PDF (optional)") : "Project proposal PDF")
-                .font(.headline)
+            Text(evidenceTitle).font(.headline)
+            if milestone.stage == .finalOrbit {
+                Text("Include the thesis and employability skills reflection in one PDF.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            } else if milestone.stage == .landing {
+                Text("Combine the exported presentation slides, poster, and viva readiness checklist in one PDF.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
             if let selectedFile {
                 Label(selectedFile.name, systemImage: "doc").font(.subheadline)
                 if !evidenceRequired {
@@ -133,7 +148,7 @@ struct LaunchMilestoneView: View {
             .buttonStyle(WorkspaceActionStyle(primary: !isReflection && selectedFile == nil))
             .disabled(submitting)
             Text("PDF up to 7 MiB").font(.caption).foregroundStyle(.secondary)
-            Button(submitting ? "Submitting…" : (isReflection ? "Submit reflection" : "Submit proposal")) {
+            Button(submitting ? "Submitting…" : milestone.stage.submissionAction) {
                 Task { await submit() }
             }
             .buttonStyle(UfuqPrimaryButtonStyle())
@@ -205,15 +220,17 @@ struct LaunchMilestoneView: View {
         guard !submitting, !evidenceRequired || selectedFile != nil else { return }
         var reflection: LaunchProposalService.Reflection?
         if isReflection {
-            guard let reviewedLaunch, validReflection else { return }
-            reflection = .init(launchID: reviewedLaunch.id, completedWork: completedWork,
+            guard let reviewedPrerequisite, validReflection else { return }
+            reflection = .init(launchID: reviewedPrerequisite.id, completedWork: completedWork,
                                nextAction: nextAction, individualContribution: individualContribution)
         }
+        let prerequisiteID = !isReflection ? reviewedPrerequisite?.id : nil
+        guard isReflection || milestone.stage.submissionPrerequisite == nil || prerequisiteID != nil else { return }
         submitting = true
         submissionError = nil
         defer { submitting = false }
         do {
-            try await LaunchProposalService.submit(file: selectedFile, milestone: milestone, reflection: reflection)
+            try await LaunchProposalService.submit(file: selectedFile, milestone: milestone, reflection: reflection, prerequisiteID: prerequisiteID)
             submitted = true
             selectedFile = nil
             await loadHistory()

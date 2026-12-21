@@ -73,7 +73,7 @@ struct JourneyMilestonesView: View {
         .task(id: key) { await loadMeeting() }
         .refreshable { await load(); await loadMeeting() }
         .sheet(item: $selectedMilestone) { milestone in
-            if authentication.role == .student && (milestone.stage == .launch || milestone.stage.isBiweeklyReflection) {
+            if authentication.role == .student && milestone.stage.supportsInAppSubmission {
                 LaunchMilestoneView(milestone: milestone, timeline: timeline, onSubmitted: { await load() })
             } else {
                 WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline, isStudentStage: authentication.role == .student)
@@ -104,7 +104,7 @@ struct JourneyMilestonesView: View {
         if error == nil, let current = timeline.current,
            let node = timeline.nodes.first(where: { $0.milestone?.id == current.id }) {
             let isStudent = authentication.role == .student
-            let submitsInApp = isStudent && (current.stage == .launch || current.stage.isBiweeklyReflection)
+            let submitsInApp = isStudent && current.stage.supportsInAppSubmission
             TimelineView(.periodic(from: .now, by: 60)) { _ in
                 MilestoneDetails(
                     milestone: current,
@@ -471,6 +471,25 @@ extension JourneyTimeline {
 
 
 extension JourneyStage {
+    var supportsInAppSubmission: Bool { Self.defaults.contains(self) }
+
+    var submissionPrerequisite: JourneyStage? {
+        switch self {
+        case .finalOrbit: .alignment
+        case .landing: .finalOrbit
+        default: isBiweeklyReflection ? .launch : nil
+        }
+    }
+
+    var submissionAction: String {
+        switch self {
+        case .launch: "Submit proposal"
+        case .finalOrbit: "Submit thesis and reflection"
+        case .landing: "Submit demo materials"
+        default: "Submit reflection"
+        }
+    }
+
     var isBiweeklyReflection: Bool {
         [.orbit, .firstContact, .checkpoint, .alignment].contains(self)
     }

@@ -68,11 +68,7 @@ struct HomeView: View {
 
     private var greetingActions: some View {
         HStack(spacing: 12) {
-            NavigationLink { AlertsView() } label: {
-                Image(systemName: "bell").font(.title2)
-                    .frame(width: 48, height: 48)
-                    .overlay { Circle().stroke(UfuqTheme.action.opacity(0.3), lineWidth: 1.5) }
-            }.accessibilityLabel("Notifications")
+            NotificationBellLink(diameter: 48, iconFont: .title2, showsFilledSurface: false)
             NavigationLink { ProfileView() } label: {
                 Group {
                     if initials.isEmpty { Image(systemName: "person.fill") }
@@ -129,33 +125,14 @@ struct HomeView: View {
                              timeline.hasUnassignedStages ? "Awaiting milestone assignment" : timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
                             .font(.subheadline).foregroundStyle(supportingText)
                     }
-                    NavigationLink { PlacementOnboardingView.PlacementJourneyEntryView(project: project) } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
-                            HStack {
-                                Text(progressDescription)
-                                Spacer(minLength: 8)
-                                Image(systemName: "arrow.up.right").accessibilityHidden(true)
-                            }.font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.action)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityHint("Open full journey")
+                    JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
                     if let current = timeline.current {
                         Button { selectedMilestone = current } label: {
                             Text("View \((timeline.title(for: current.stage) ?? current.stage.summaryTitle).lowercased())")
                         }.buttonStyle(HomeActionButtonStyle(emphasis: .primary))
                     }
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: 16) {
-                        journeyLink(project)
-                        Spacer(minLength: 0)
-                        advisorLabel(project)
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        journeyLink(project)
-                        advisorLabel(project)
-                    }
-                }
+                advisorLabel(project)
                 if activeProjectCount > 1 {
                     NavigationLink { ProjectsView() } label: { actionLabel("View all projects") }.buttonStyle(.plain)
                 }
@@ -209,16 +186,15 @@ struct HomeView: View {
         return " · Milestone \(index + 1) of \(applicable.count)"
     }
 
-    private func journeyLink(_ project: Project) -> some View {
-        NavigationLink { PlacementOnboardingView.PlacementJourneyEntryView(project: project) } label: {
-            actionLabel("Open CLP journey")
-        }.buttonStyle(.plain)
-    }
-
-    private func advisorLabel(_ project: Project) -> some View {
+    @ViewBuilder private func advisorLabel(_ project: Project) -> some View {
         let names = Array(Set(project.supervisorIDs)).sorted().compactMap { project.supervisorDisplayName(for: $0) }
-        let label = names.isEmpty ? (project.supervisorIDs.isEmpty ? "No supervisor assigned" : "Supervisor assigned") : "Supervisor: " + names.joined(separator: ", ")
-        return Text(label).font(.subheadline).foregroundStyle(supportingText)
+        if !names.isEmpty {
+            Text("Supervisor: " + names.joined(separator: ", "))
+                .font(.subheadline).foregroundStyle(supportingText)
+        } else if project.supervisorIDs.isEmpty {
+            Text("No supervisor assigned")
+                .font(.subheadline).foregroundStyle(supportingText)
+        }
     }
 
     @ViewBuilder private func tilePair<Left: View, Right: View>(
@@ -395,10 +371,6 @@ struct HomeView: View {
         .contentShape(RoundedRectangle(cornerRadius: 22))
     }
 
-
-    private var progressDescription: String {
-        "\(timeline.approvedCount) of \(timeline.applicableCount) milestones approved"
-    }
 
     private func cardHeading(_ title: String, symbol: String) -> some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {

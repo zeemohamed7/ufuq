@@ -137,7 +137,8 @@ struct SupervisionView: View {
     }
 
     private func studentActionLink(_ student: AssignedStudentRecord) -> some View {
-        VStack(spacing: 8) {
+        let stage = JourneyStage.defaults.first { $0.workspaceName == student.currentStageName }
+        return VStack(spacing: 8) {
             NavigationLink {
                 SupervisorStudentProgressView(student: student, isDemo: isDemo)
             } label: {
@@ -146,14 +147,11 @@ struct SupervisionView: View {
             .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: false))
             .accessibilityLabel("View progress for \(student.studentLabel)")
             if student.actionKind == .moodle {
-                let isReflection = JourneyStage.defaults.contains {
-                    $0.isBiweeklyReflection && $0.workspaceName == student.currentStageName
-                }
                 NavigationLink {
                     if !isDemo, let milestoneID = student.currentMilestoneID,
-                       student.currentStageName == JourneyStage.launch.workspaceName || isReflection {
+                       let stage, stage.supportsInAppSubmission {
                         LaunchProposalReviewView(milestoneID: milestoneID, title: student.currentMilestoneTitle,
-                                                 isReflection: isReflection, onReviewed: { await load() })
+                                                 isReflection: stage.isBiweeklyReflection, onReviewed: { await load() })
                     } else {
                         SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(student: student), isDemo: isDemo)
                     }

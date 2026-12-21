@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {before,beforeEach,after,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeTestEnvironment,assertSucceeds as ok,assertFails as no} from '@firebase/rules-unit-testing';
-import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,writeBatch,query,where,orderBy,limit,serverTimestamp,Timestamp,increment} from 'firebase/firestore';
+import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,writeBatch,query,where,orderBy,limit,serverTimestamp,Timestamp,increment,arrayUnion} from 'firebase/firestore';
 
 let env;
 const responseNotifications = process.env.UFUQ_TEST_RESPONSE_NOTIFICATIONS !== "0";
@@ -35,7 +35,7 @@ function cv(uid) {return {
 async function application(id,status='submitted',patch={}) {
  const records={['applications/'+id]:{
   id,studentID:'student',opportunityID:'listing',status,
-  snapshot:{displayName:'Test applicant',programme:'Computing',skills:['technology'],cv:cv('student')},
+  snapshot:{displayName:'Test applicant',programme:'Computing',skills:['technology'],cv:cv(patch.studentID ?? 'student')},
   motivation:'Application statement',relevantExperience:'Project experience',
   submittedAt:stamp,consentedAt:stamp,eligibilityConfirmed:true,createdAt:stamp,updatedAt:stamp,...patch
  }};
@@ -227,7 +227,7 @@ test('shortlisting requires the atomic audit and notification and cannot move ba
 });
 
 function respond(id,status,{uid='student',seat=false,event=true,count=1,opportunityID='listing',
- display={displayName:'Test applicant'},slot=true,skip=-1,setup=true,projectPatch={},stagePatch={},note=responseNotifications,recipient='publisher',notePatch={}}={}) {
+ display={displayName:'Test applicant'},slot=true,skip=-1,setup=true,projectPatch={},stagePatch={},note=responseNotifications,recipient='publisher',notePatch={},join=false}={}) {
  const client=db(uid),batch=writeBatch(client),eventID=id+'_'+status;
  batch.update(doc(client,'applications/'+id),{status,updatedAt:serverTimestamp()});
  if(event) batch.set(doc(client,'applicationEvents/'+eventID),{
@@ -242,16 +242,18 @@ function respond(id,status,{uid='student',seat=false,event=true,count=1,opportun
  });
  if(seat) batch.set(doc(client,'offerSeatCounts/'+opportunityID),{applicationID:id,count:increment(count),updatedAt:serverTimestamp()},{merge:true});
  if(status==='accepted' && setup) {
-  batch.set(doc(client,'projects/'+id+'/studentDisplay/'+uid),display);
-  if(slot) batch.set(doc(client,'activePlacements/'+uid),{projectID:id});
-  batch.set(doc(client,'projects/'+id),{id,opportunityID,title,studentIDs:[uid],supervisorIDs:[],
+  const projectID='opportunity_'+opportunityID;
+  if(display) batch.set(doc(client,'projects/'+projectID+'/studentDisplay/'+uid),display);
+  if(slot) batch.set(doc(client,'activePlacements/'+uid),{projectID});
+  if(join) batch.update(doc(client,'projects/'+projectID),{studentIDs:arrayUnion(uid)});
+  else batch.set(doc(client,'projects/'+projectID),{id:projectID,opportunityID,title,studentIDs:[uid],supervisorIDs:[],
    industryPartnerIDs:['publisher'],coordinatorIDs:[],cohortID:'A',journeyTemplateID:'A_v1',
    status:'active',createdAt:serverTimestamp(),...projectPatch});
-  batch.set(doc(client,'projectMemberships/'+id),{id,applicationID:id,projectID:id,studentID:uid,joinedAt:serverTimestamp()});
+  batch.set(doc(client,'projectMemberships/'+id),{id,applicationID:id,projectID,studentID:uid,joinedAt:serverTimestamp()});
   stages.forEach(({stage,instructions,requiredEvidence,dueDate},stageIndex)=>{
    if(stageIndex===skip) return;
    const key=id+'_stage_'+stageIndex;
-   batch.set(doc(client,'milestones/'+key),{id:key,projectID:id,studentID:uid,stage,stageIndex,
+   batch.set(doc(client,'milestones/'+key),{id:key,applicationID:id,projectID,studentID:uid,stage,stageIndex,
     instructions,requiredEvidence,dueAt:dueDate,reviewerID:'',status:stageIndex?'upcoming':'inProgress',...stagePatch});
   });
  }
@@ -278,13 +280,13 @@ test('offers require terms and a future deadline; only the student can respond t
 
 test('concurrent sends reserve the final seat only once; decline frees it and acceptance keeps it',async()=>{
  const opportunityID='single-seat';
- for(const id of ['first-seat','second-seat','third-seat']) await application(id,'submitted',{opportunityID});
+ for(const id of ['first-seat','second-seat','student_single-seat']) await application(id,'submitted',{opportunityID});
  await no(decide('first-seat','offered',{opportunityID,seat:false}));
  const ids=['first-seat','second-seat'];
  const results=await Promise.allSettled(ids.map(id=>decide(id,'offered',{opportunityID})));
  assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
  const winner=ids[results.findIndex(result=>result.status==='fulfilled')];
- const waiting=ids.find(id=>id!==winner);
+ const waiting='student_single-seat';
  await no(respond(winner,'declined',{opportunityID}));
  await ok(respond(winner,'declined',{opportunityID,seat:true,count:-1}));
  await no(respond(winner,'declined',{opportunityID,seat:true,count:-1}));
@@ -292,11 +294,11 @@ test('concurrent sends reserve the final seat only once; decline frees it and ac
  await no(respond(waiting,'accepted',{opportunityID,event:false}));
  await no(respond(waiting,'accepted',{opportunityID,seat:true}));
  await ok(respond(waiting,'accepted',{opportunityID}));
- await no(decide('third-seat','offered',{opportunityID}));
+ await no(decide(ids.find(id=>id!==winner),'offered',{opportunityID}));
  assert.equal((await ok(read('publisher','offerSeatCounts/'+opportunityID))).data().count,1);
- assert.equal((await ok(read('student','projectMemberships/'+waiting))).data().projectID,waiting);
+ assert.equal((await ok(read('student','projectMemberships/'+waiting))).data().projectID,'opportunity_'+opportunityID);
  await no(read('otherStudent','projectMemberships/'+waiting));
- await seed({['projects/'+waiting]:{studentIDs:['student'],status:'completed'}});
+ await seed({['projects/opportunity_'+opportunityID]:{studentIDs:['student'],status:'completed'}});
 });
 
 function releaseExpired(id,opportunityID,{uid='publisher',seat=true,count=-1}={}) {
@@ -327,10 +329,10 @@ test('only the owning publisher can release an expired reservation, exactly once
 
 test('an offer sent before reservation support still claims a seat on acceptance',async()=>{
  const opportunityID='legacy-seat';
- await application('legacy-offer','offered',{offer,opportunityID});
- await no(respond('legacy-offer','accepted',{opportunityID}));
- await ok(respond('legacy-offer','accepted',{opportunityID,seat:true}));
- await seed({'projects/legacy-offer':{studentIDs:['student'],status:'cancelled'}});
+ await application('student_legacy-seat','offered',{offer,opportunityID});
+ await no(respond('student_legacy-seat','accepted',{opportunityID}));
+ await ok(respond('student_legacy-seat','accepted',{opportunityID,seat:true}));
+ await seed({'projects/opportunity_legacy-seat':{studentIDs:['student'],status:'cancelled'}});
  assert.equal((await ok(read('publisher','offerSeatCounts/'+opportunityID))).data().count,1);
 });
 
@@ -361,35 +363,35 @@ test('acceptance binds the placement to the enrolled student and starts the publ
  assert.equal((await ok(read('student','applications/'+id))).data().status,'offered');
  await ok(respond(id,'accepted',{opportunityID}));
  await no(respond(id,'accepted',{opportunityID}));
- assert.equal((await ok(read('student','projects/'+id))).data().journeyTemplateID,'A_v1');
+ assert.equal((await ok(read('student','projects/opportunity_'+opportunityID))).data().journeyTemplateID,'A_v1');
  const records=await ok(getDocs(query(collection(db('student'),'milestones'),
-  where('projectID','==',id),where('studentID','==','student'))));
+  where('projectID','==','opportunity_'+opportunityID),where('studentID','==','student'))));
  assert.equal(records.size,9);
  assert.equal(records.docs[0].data().status,'inProgress');
  assert.equal(records.docs[8].data().status,'upcoming');
- await ok(setDoc(doc(db('student'),'users/student/placementOnboarding/'+id),{projectID:id,completedAt:serverTimestamp()}));
+ await ok(setDoc(doc(db('student'),'users/student/placementOnboarding/opportunity_'+opportunityID),{projectID:'opportunity_'+opportunityID,completedAt:serverTimestamp()}));
 });
 
 test('one active placement blocks other acceptances but permits declines and later placements',async()=>{
  const opportunityID='next';
  await seed({'opportunities/next':{id:opportunityID,publisherID:'publisher',title,status:'published',capacity:3},
   'activePlacements/student':{projectID:'current'},'projects/current':{studentIDs:['student'],status:'active'}});
- for(const id of ['next-a','next-b','next-c']){
+ for(const id of ['student_next','next-b','next-c']){
   await application(id,'submitted',{opportunityID});
   await ok(decide(id,'offered',{opportunityID}));
  }
- await no(respond('next-a','accepted',{opportunityID}));
+ await no(respond('student_next','accepted',{opportunityID}));
  await no(deleteDoc(doc(db('student'),'activePlacements/student')));
  await no(setDoc(doc(db('student'),'activePlacements/student'),{projectID:'other'}));
  await ok(respond('next-b','declined',{opportunityID,seat:true,count:-1}));
  await seed({'projects/current':{studentIDs:['student'],status:'completed'}});
- const results=await Promise.allSettled(['next-a','next-c'].map(id=>respond(id,'accepted',{opportunityID})));
+ const results=await Promise.allSettled(['student_next','next-c'].map(id=>respond(id,'accepted',{opportunityID})));
  assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
 });
 
 test('responses notify only the original sender with the correct unread notification',{skip:!responseNotifications},async()=>{
  for(const status of ['accepted','declined']) {
-  const id='partner-notification-'+status;
+  const id=status==='accepted'?'student_listing':'partner-notification-'+status;
   await application(id);
   await ok(decide(id,'offered'));
   const responseOptions={seat:status==='declined',count:-1};
@@ -407,6 +409,27 @@ test('responses notify only the original sender with the correct unread notifica
   await no(respond(id,status,responseOptions));
   await ok(updateDoc(doc(db('publisher'),path),{readAt:serverTimestamp()}));
  }
+});
+
+test('two students join one placement with separate milestone access', async()=>{
+ const opportunityID='shared-placement', projectID='opportunity_'+opportunityID;
+ await seed({
+  ['opportunities/'+opportunityID]:{id:opportunityID,publisherID:'publisher',title,status:'published',capacity:2},
+  'studentProfiles/otherStudent':{id:'otherStudent',cohortID:'A'},
+  'studentEnrollments/otherStudent_A':{studentID:'otherStudent',cohortID:'A',status:'active'}
+ });
+ const first='student_'+opportunityID, second='otherStudent_'+opportunityID;
+ await application(first,'submitted',{opportunityID});
+ await application(second,'submitted',{opportunityID,studentID:'otherStudent'});
+ await ok(decide(first,'offered',{opportunityID}));
+ await ok(decide(second,'offered',{opportunityID,recipient:'otherStudent'}));
+ await ok(read('student','projects/'+projectID));
+ await ok(respond(first,'accepted',{opportunityID}));
+ await ok(respond(second,'accepted',{uid:'otherStudent',opportunityID,join:true,display:null}));
+ assert.deepEqual((await ok(read('student','projects/'+projectID))).data().studentIDs,['student','otherStudent']);
+ await ok(read('otherStudent','milestones/'+second+'_stage_0'));
+ await no(read('otherStudent','milestones/'+first+'_stage_0'));
+ await no(read('student','milestones/'+second+'_stage_0'));
 });
 
 test('legacy supervisor publishers cannot read applicants or make decisions',async()=>{
