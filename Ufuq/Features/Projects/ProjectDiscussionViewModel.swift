@@ -37,20 +37,13 @@ final class ProjectDiscussionViewModel {
         guard let project, project.status == .active,
               hasLoadedInitialPage, !accessRevoked,
               let accountID, let role else { return false }
-        return switch role {
-        case .student:
-            project.studentIDs.contains(accountID)
-        case .supervisor:
-            project.supervisorIDs.contains(accountID)
-        case .industryPartner, .coordinator:
-            false
-        }
+        return isAssigned(project: project, accountID: accountID, role: role)
     }
 
     func start(projectID: String, accountID: String?, role: UserRole?) async {
         stop()
         guard let accountID, let role else {
-            loadError = "Sign in with an assigned student or academic supervisor account to open this discussion."
+            loadError = "Sign in with an assigned project participant account to open this discussion."
             return
         }
         let sessionKey = "\(projectID)/\(accountID)/\(role.rawValue)"
@@ -63,12 +56,9 @@ final class ProjectDiscussionViewModel {
         do {
             let project = try await service.project(id: projectID)
             guard !Task.isCancelled, activeSessionKey == sessionKey else { return }
-            let assigned = switch role {
-            case .student: project.studentIDs.contains(accountID)
-            case .supervisor: project.supervisorIDs.contains(accountID)
-            case .industryPartner, .coordinator: false
+            guard isAssigned(project: project, accountID: accountID, role: role) else {
+                throw FirebaseProjectMessagingService.ServiceError.accessUnavailable
             }
-            guard assigned else { throw FirebaseProjectMessagingService.ServiceError.accessUnavailable }
             self.project = project
 
             let page = try await service.latestMessages(projectID: projectID)
@@ -160,8 +150,7 @@ final class ProjectDiscussionViewModel {
 
     private func send(_ text: String, messageID: String) async -> Bool {
         guard !isSending, canSend,
-              let project, let accountID, let role,
-              role == .student || role == .supervisor else { return false }
+              let project, let accountID else { return false }
         isSending = true
         sendError = nil
         defer { isSending = false }
@@ -258,5 +247,14 @@ final class ProjectDiscussionViewModel {
         let firestoreError = error as NSError
         return firestoreError.domain == FirestoreErrorDomain &&
             firestoreError.code == FirestoreErrorCode.permissionDenied.rawValue
+    }
+
+    private func isAssigned(project: Project, accountID: String, role: UserRole) -> Bool {
+        switch role {
+        case .student: project.studentIDs.contains(accountID)
+        case .supervisor: project.supervisorIDs.contains(accountID)
+        case .industryPartner: project.industryPartnerIDs.contains(accountID)
+        case .coordinator: false
+        }
     }
 }

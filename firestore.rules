@@ -1391,11 +1391,11 @@ service cloud.firestore {
         allow create: if initialStudentName() || synchronizedStudentName();
         allow update: if synchronizedStudentName();
         // Name-only trusted projection. Recheck the reader and target against the live project.
-        function assignedAcademicParticipant() {
+        function assignedDiscussionParticipant() {
           let p = get(/databases/$(database)/documents/projects/$(id)).data;
-          return studentID in p.studentIDs && academicProjectParticipant(p);
+          return studentID in p.studentIDs && fileReader(p);
         }
-        allow get: if assignedAcademicParticipant();
+        allow get: if assignedDiscussionParticipant();
         allow list, delete: if false;
       }
       function filePartner(p) {
@@ -1533,7 +1533,7 @@ service cloud.firestore {
       match /messages/{messageID} {
         function validMessage(d) {
           let p = get(/databases/$(database)/documents/projects/$(id)).data;
-          return academicProjectParticipant(p) && p.status == 'active' &&
+          return fileReader(p) && p.status == 'active' &&
             d.keys().hasOnly(['id','senderID','text','createdAt']) &&
             d.keys().hasAll(['id','senderID','text','createdAt']) &&
             d.id == messageID && d.id.matches('[A-Za-z0-9_-]{1,128}') &&
@@ -1542,7 +1542,7 @@ service cloud.firestore {
             d.text.size() > 0 && d.text.size() <= 2000 &&
             d.createdAt == request.time;
         }
-        allow get, list: if academicProjectParticipant(
+        allow get, list: if fileReader(
           get(/databases/$(database)/documents/projects/$(id)).data);
         allow create: if validMessage(request.resource.data);
         allow update, delete: if false;

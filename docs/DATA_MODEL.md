@@ -33,7 +33,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | projects | Project | opportunityID → opportunities; explicit participant IDs |
 | projects/{projectID}/meetingRequests | MeetingRequest | Private requests between a student and one assigned supervisor |
 | projects/{projectID}/blockers | ProjectBlocker | Student reports visible to the author and assigned academic supervisors |
-| projects/{projectID}/messages | ProjectMessage | One immutable academic discussion per project; sender is an assigned student or supervisor |
+| projects/{projectID}/messages | ProjectMessage | One immutable shared discussion per project; sender is an assigned student, supervisor or industry partner |
 | offerSeatCounts | — | Occupied seats per opportunity, including open reservations and accepted offers |
 | activePlacements | Student placement lookup | ID = student UID. Contains only projectID. Created or replaced atomically during acceptance. |
 | projectMemberships | ProjectMembership | ID = applicationID; links accepted application to project/student |
