@@ -30,7 +30,7 @@ struct LaunchProposalReviewView: View {
                 TextField("Feedback", text: $feedback, axis: .vertical)
                     .lineLimit(3...6)
                     .textFieldStyle(.roundedBorder)
-                Button(isReflection ? "Approve reflection" : "Approve proposal") { Task { await save(.approved, submission: submission) } }
+                Button("Approve submission") { Task { await save(.approved, submission: submission) } }
                     .buttonStyle(UfuqPrimaryButtonStyle())
                     .disabled(saving || feedback.count > 5000)
                 Button("Request revision") { Task { await save(.changesRequested, submission: submission) } }

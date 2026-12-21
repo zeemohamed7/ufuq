@@ -1287,6 +1287,24 @@ service cloud.firestore {
     function reflectionStage(stage) {
       return stage in ['orbit', 'firstContact', 'checkpoint', 'alignment'];
     }
+    function finalDeliverableStage(stage) {
+      return stage in ['finalOrbit', 'landing'];
+    }
+    function prerequisiteFeedbackRecorded(milestone, prerequisiteID, prerequisiteStage) {
+      let prerequisite = get(/databases/$(database)/documents/milestones/$(prerequisiteID)).data;
+      return prerequisite.stage == prerequisiteStage && prerequisite.projectID == milestone.projectID &&
+        prerequisite.studentID == milestone.studentID &&
+        (prerequisite.status in ['approved', 'changesRequested', 'notApplicable'] ||
+          prerequisite.get('currentVersion', 0) > 1);
+    }
+    function validFinalDeliverable(before, sub) {
+      return !('launchMilestoneID' in sub) && sub.prerequisiteMilestoneID is string &&
+        sub.prerequisiteMilestoneID.size() <= 1500 && sub.prerequisiteMilestoneID.matches('[A-Za-z0-9_-]+') &&
+        prerequisiteFeedbackRecorded(before, sub.prerequisiteMilestoneID,
+          before.stage == 'finalOrbit' ? 'alignment' : 'finalOrbit') &&
+        sub.completedWork == '' && sub.nextAction == '' && sub.individualContribution == '' &&
+        sub.evidence.size() == 1;
+    }
     function launchFeedbackRecorded(reflection, launchID) {
       let launch = get(/databases/$(database)/documents/milestones/$(launchID)).data;
       return launch.stage == 'launch' && launch.projectID == reflection.projectID &&
@@ -1310,7 +1328,7 @@ service cloud.firestore {
       return value is string && value.size() <= 5000 && value.matches('(?s).*[^[:space:]].*');
     }
     function validReflection(before, sub) {
-      return sub.launchMilestoneID is string &&
+      return !('prerequisiteMilestoneID' in sub) && sub.launchMilestoneID is string &&
         sub.launchMilestoneID.size() <= 1500 && sub.launchMilestoneID.matches('[A-Za-z0-9_-]+') &&
         launchFeedbackRecorded(before, sub.launchMilestoneID) &&
         reflectionText(sub.completedWork) && reflectionText(sub.nextAction) &&
@@ -1324,23 +1342,24 @@ service cloud.firestore {
       let sub = getAfter(sp).data;
       return role('student') && before.studentID == request.auth.uid &&
         (before.status in ['inProgress', 'changesRequested'] ||
-          (reflectionStage(before.stage) && before.status == 'upcoming')) &&
+          ((reflectionStage(before.stage) || finalDeliverableStage(before.stage)) && before.status == 'upcoming')) &&
         next.status == 'pendingReview' &&
         next.diff(before).affectedKeys().hasOnly(['status','currentSubmissionID','currentVersion']) &&
         sid.matches('[A-Za-z0-9_-]{1,128}') && !exists(sp) &&
         next.currentVersion == before.get('currentVersion', 0) + 1 &&
         sub.keys().hasOnly(['id','projectID','milestoneID','studentID','version','previousSubmissionID',
           'completedWork','nextAction','individualContribution','evidence','images','createdAt','submittedAt',
-          'launchMilestoneID']) &&
+          'launchMilestoneID','prerequisiteMilestoneID']) &&
         sub.id == sid && sub.milestoneID == id && sub.projectID == before.projectID &&
         sub.studentID == before.studentID && sub.version == next.currentVersion &&
         sub.get('previousSubmissionID', null) == before.get('currentSubmissionID', null) &&
         sub.images == [] && sub.createdAt == request.time && sub.submittedAt == request.time &&
         sub.evidence is list &&
-        ((before.stage == 'launch' && !('launchMilestoneID' in sub) &&
+        ((before.stage == 'launch' && !('launchMilestoneID' in sub) && !('prerequisiteMilestoneID' in sub) &&
           sub.completedWork == '' && sub.nextAction == '' && sub.individualContribution == '' &&
           sub.evidence.size() == 1) ||
-          (reflectionStage(before.stage) && validReflection(before, sub))) &&
+          (reflectionStage(before.stage) && validReflection(before, sub)) ||
+          (finalDeliverableStage(before.stage) && validFinalDeliverable(before, sub))) &&
         (sub.evidence == [] || validStagePDF(sid, sub.evidence[0]));
     }
     function launchReviewer(project, milestone) {
@@ -1365,7 +1384,7 @@ service cloud.firestore {
     }
     function launchUpdate(id, before, next) {
       let project = get(/databases/$(database)/documents/projects/$(before.projectID)).data;
-      return (before.stage == 'launch' || reflectionStage(before.stage)) && project.status == 'active' &&
+      return (before.stage == 'launch' || reflectionStage(before.stage) || finalDeliverableStage(before.stage)) && project.status == 'active' &&
         before.studentID in project.studentIDs &&
         ((projectReader(project) && stageSubmission(id, before, next)) ||
          launchDecision(before, next, project));
@@ -1374,7 +1393,7 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/milestones/$(submission.milestoneID);
       let before = get(path).data;
       let next = getAfter(path).data;
-      return (before.stage == 'launch' || reflectionStage(before.stage)) && before.status != next.status &&
+      return (before.stage == 'launch' || reflectionStage(before.stage) || finalDeliverableStage(before.stage)) && before.status != next.status &&
         next.currentSubmissionID == id && next.status == expectedStatus;
     }
     function launchPDFReader(id) {
