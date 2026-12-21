@@ -8,11 +8,42 @@ The app requires sign-in. There is no demo entry or role bypass. Projects are qu
 
 The workspace retains the user’s screenshot direction: planetary artwork, milestone card and action grid. Artwork is decorative, not a progress indicator. Titles, milestone instructions, dates, status, evidence requirements and Moodle URLs come from database records. No invented team names, feedback, activity or approval counts are shown.
 
-Discussion, blockers, Teams meeting links, project files and activity history need agreed backend contracts. They are explicitly unavailable. No local-only save or pretend notification is offered. Other unfinished tabs show unavailable states rather than their old sample screens. Legacy fixtures in other feature source files are unreachable from runtime navigation; this change does not implement those teammates’ features.
+The current stage appears beneath the project header when an assigned milestone is available. The full stage card shows its status, due date, instructions and required evidence, with an action to open the existing stage details.
+
+## Project blockers
+
+Students open **Journey → Report blocker** to describe a problem and see their own reports. Reports are separate from the shared discussion. If a project is awaiting assignment, the next assigned supervisor can see the report when they join.
+
+Supervisors open **Students → Student progress → Project blockers** to review one student’s reports, or open **Blockers** in the project workspace for the whole project. They open a report and can add an optional note before confirming **Mark resolved**. The student can open the resolved report to read the note. The message shortcut opens the shared project discussion and never copies the report or note into chat. Pull to refresh for changes. This flow sends no notifications.
+
+## Supervisor meetings
+
+Students open **Journey → Next meeting** for one project or **Home → View meetings** for all projects. Select **Request a meeting**, choose an assigned supervisor, propose a future date and time, choose Teams or on campus, and enter an agenda.
+
+Supervisors can open **Overview → Check-ins → Schedule a meeting**, choose an active project and an assigned student, then enter a future time, format and agenda. The meeting appears as **Scheduled** under **Upcoming** for both participants. Either participant can cancel it before it starts.
+
+For student requests, supervisors open **Overview → Meetings → Pending** and tap the request to accept or decline. A reply can include room details or a proposed alternative. Students can cancel a future pending or accepted meeting. Pull to refresh both accounts. The Journey row and supervisor Check-ins count include both accepted requests and directly scheduled meetings.
+
+When scheduling or accepting a Teams meeting, the supervisor can paste an existing invitation link. Both participants can open the confirmed meeting and tap **Join on Teams**. Pending requests and confirmed meetings without links show a disabled button. Campus meetings omit it. Ufuq does not generate links, send calendar invitations, reserve time slots or send notifications.
+
+## Shared files
+
+Students open **Journey → Shared files**. Supervisors open a student under **Students** and select **Shared files**, or open a project workspace. Industry partners open **Overview → Project workspaces → project → Quick Actions → Shared files**.
+
+The screen only displays shared PDFs; it does not display or create a project brief. Pull to refresh.
+
+Use the existing Cloudinary raw upload preset configured by `CloudinaryProposalUploadPreset` in `Ufuq/CVServiceConfig.plist` (default `ufuq_launch_unsigned`). It must allow JSON and client-supplied public IDs under `project-files/` as well as `launch-proposals/`. Publish the matching Firestore rules before testing shared files against hosted Firebase.
+
+### Manual checks
+
+1. As the assigned partner, upload a readable PDF up to 7 MiB. Check its filename, uploader, date and size.
+2. As an enrolled student, refresh, preview the PDF and save a copy to Files. No upload or removal control should appear.
+3. As an assigned supervisor, open the same file and add another PDF. Check that each uploader can only remove their own file. Cancel once, then confirm removal and refresh as the student.
+4. Check a revoked account, an oversized PDF, an offline upload and an empty project. Academic submissions stay separate.
 
 ## Backend prerequisite
 
-Participant-scoped Firestore rules are now implemented and emulator-tested; see BACKEND_PERMISSIONS.md. They still need review and deployment to the actual Firebase project before these queries can succeed under the previously deployed account-only policy. A permission failure must not be presented as an empty project list. Acceptance-to-project conversion and all workspace writes remain unimplemented.
+Deploy the updated Firestore rules before testing on hosted Firebase. The student filter uses the default single-field index. No Cloud Functions, new composite indexes or data migration are required. Activity history still needs backend support.
 
 ## Validation
 

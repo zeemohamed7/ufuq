@@ -41,7 +41,7 @@ struct AppearancePickerSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(UfuqTheme.background)
+            .background { WorkspaceBackground() }
             .navigationTitle("Appearance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

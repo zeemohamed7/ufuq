@@ -97,7 +97,7 @@ struct CoordinatorAssignmentReviewView: View {
                 .foregroundStyle(UfuqTheme.ink)
             }
             .background {
-                UfuqSupervisionBackground()
+                WorkspaceBackground()
                     .ignoresSafeArea()
             }
             .navigationTitle("Review assignment")
@@ -185,7 +185,7 @@ struct CoordinatorAssignSupervisorView: View {
                 .foregroundStyle(UfuqTheme.ink)
             }
             .background {
-                UfuqSupervisionBackground()
+                WorkspaceBackground()
                     .ignoresSafeArea()
             }
             .navigationTitle("Assign supervisor")
@@ -511,7 +511,7 @@ struct CoordinatorStudentSummaryView: View {
                 .foregroundStyle(UfuqTheme.ink)
             }
             .background {
-                UfuqSupervisionBackground()
+                WorkspaceBackground()
                     .ignoresSafeArea()
             }
             .navigationTitle("Student details")
@@ -639,7 +639,7 @@ struct CoordinatorCheckpointProgressView: View {
             .foregroundStyle(UfuqTheme.ink)
         }
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
         .navigationTitle("Checkpoint progress")

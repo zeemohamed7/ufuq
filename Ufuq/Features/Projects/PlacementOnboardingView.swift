@@ -88,7 +88,7 @@ struct PlacementOnboardingView: View {
 
         private var loadingView: some View {
             ZStack {
-                JourneyAtmosphere()
+                WorkspaceBackground()
                 ProgressView("Checking your placement…")
                     .foregroundStyle(UfuqTheme.ink)
             }
@@ -135,7 +135,7 @@ struct PlacementOnboardingView: View {
 
     var body: some View {
         ZStack {
-            JourneyAtmosphere()
+            WorkspaceBackground()
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: UfuqTheme.spacing) {

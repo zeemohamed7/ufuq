@@ -30,7 +30,7 @@ struct ProjectsView: View {
     var body: some View {
         Group {
             if let project = studentProject {
-                JourneyMilestonesView(project: project, inheritsWorkspaceToolbar: true)
+                JourneyMilestonesView(project: project)
             } else {
                 projectList
             }
@@ -80,7 +80,7 @@ struct ProjectsView: View {
                         .buttonStyle(.plain)
                     } else {
                         NavigationLink {
-                            if authentication.role == .student {
+                            if authentication.role == .student || authentication.role == .supervisor {
                                 JourneyMilestonesView(project: project)
                             } else {
                                 StaffProjectWorkspaceView(project: project)
@@ -219,9 +219,11 @@ private struct StaffProjectWorkspaceView: View {
             WorkspaceSection(title: "Quick Actions") {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
                     action("Microsoft Teams", icon: "person.3.fill", tint: UfuqTheme.action)
-                    action("Project discussion", icon: "bubble.left.and.bubble.right", tint: .yellow)
-                    action("Report a blocker", icon: "flag.fill", tint: .red)
-                    action("Project brief", icon: "doc", tint: .blue)
+                    if authentication.role == .industryPartner {
+                        NavigationLink { ProjectFilesView(projectID: project.id) } label: {
+                            WorkspaceActionTile(title: "Shared files", icon: "doc", tint: .indigo)
+                        }
+                    }
                 }.buttonStyle(.plain)
             }
         }

@@ -1,4 +1,3 @@
-import CryptoKit
 import FirebaseAuth
 import FirebaseFirestore
 import Foundation
@@ -6,7 +5,7 @@ import UfuqModels
 
 @MainActor
 enum LaunchProposalService {
-    static let maximumSize = 7 * 1024 * 1024
+    static let maximumSize = EncryptedPDFStore.maximumSize
 
     struct Reflection: Sendable {
         let launchID: String
@@ -24,10 +23,12 @@ enum LaunchProposalService {
         let submission = db.collection("progressSubmissions").document()
         let pdf = db.collection("launchProposalPDFs").document(submission.documentID)
         let sid = submission.documentID
-        let asset: CloudinaryAsset?
-        if let file { asset = try await upload(file.data, id: sid) } else { asset = nil }
-        let initialProject = try? await projectRef.getDocument(source: .server)
-        let initialSupervisors = initialProject?.data()?["supervisorIDs"] as? [String] ?? []
+        let asset: EncryptedPDFStore.CloudinaryAsset?
+        if let file { asset = try await EncryptedPDFStore.upload(file.data, id: sid, folder: .proposals) } else { asset = nil }
+        let initialProject = try await projectRef.getDocument(source: .server)
+        guard let initialSupervisors = initialProject.data()?["supervisorIDs"] as? [String] else {
+            throw Failure("Couldn’t load the project's supervisors.")
+        }
         let notificationID = sid + "_submitted"
         var mutableNotificationRefs: [String: FirebaseFirestore.DocumentReference] = [:]
         for supervisorID in initialSupervisors where !supervisorID.isEmpty {
@@ -82,12 +83,17 @@ enum LaunchProposalService {
                 let projectTitle = rawTitle.isEmpty ? "your project" : rawTitle
                 let supervisorIDs = projectData["supervisorIDs"] as? [String] ?? []
                 let reviewerID = state["reviewerID"] as? String ?? ""
+                guard reviewerID.isEmpty || supervisorIDs.contains(reviewerID) else {
+                    throw Failure("The assigned reviewer is no longer a project supervisor.")
+                }
                 let rawRecipients = !reviewerID.isEmpty && supervisorIDs.contains(reviewerID) ? [reviewerID] : supervisorIDs
                 var seenRecipients = Set<String>()
                 let recipients = rawRecipients.filter { !$0.isEmpty && seenRecipients.insert($0).inserted }
                 let stageLabel = Self.milestoneStageLabel(for: state["stage"] as? String ?? milestone.stage.rawValue)
                 for recipientID in recipients {
-                    guard let notificationRef = supervisorNotificationRefs[recipientID] else { continue }
+                    guard let notificationRef = supervisorNotificationRefs[recipientID] else {
+                        throw Failure("Project supervisors changed. Try submitting again.")
+                    }
                     transaction.setData([
                         "id": notificationID,
                         "recipientID": recipientID,
@@ -124,93 +130,11 @@ enum LaunchProposalService {
         guard let values = snapshot.data(),
               let rawURL = values["encryptedURL"] as? String, let url = URL(string: rawURL),
               let key = values["key"] as? Data, key.count == 32,
-              let file = submission.evidence.first, file.byteCount > 0, file.byteCount <= maximumSize,
-              validAssetURL(url, id: submission.id) else {
+              let file = submission.evidence.first, file.byteCount > 0, file.byteCount <= maximumSize else {
             throw Failure("The proposal PDF is unavailable.")
         }
-        let (stream, response) = try await URLSession.shared.bytes(from: url)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.url == url else {
-            throw Failure("Cloudinary could not deliver the proposal.")
-        }
-        let encryptedSize = file.byteCount + 28
-        let expected = ((encryptedSize + 2) / 3) * 4 + 32
-        var encrypted = Data(capacity: expected)
-        for try await byte in stream {
-            guard encrypted.count < expected else { throw Failure("The proposal file size did not match.") }
-            encrypted.append(byte)
-        }
-        let envelope = try JSONDecoder().decode(Envelope.self, from: encrypted)
-        guard envelope.ciphertext.count == encryptedSize else { throw Failure("The proposal download was incomplete.") }
-        return try AES.GCM.open(AES.GCM.SealedBox(combined: envelope.ciphertext), using: SymmetricKey(data: key))
-    }
-
-    private struct CloudinaryAsset: Sendable {
-        let url: URL
-        let key: Data
-    }
-
-    private struct Envelope: Codable {
-        let ciphertext: Data
-    }
-
-    private struct UploadResponse: Decodable {
-        let secure_url: URL
-        let public_id: String
-        let bytes: Int
-    }
-
-    private static func validAssetURL(_ url: URL, id: String) -> Bool {
-        guard url.scheme == "https", url.host == "res.cloudinary.com", url.port == nil,
-              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return false }
-        let pattern = #"^/[A-Za-z0-9_-]+/raw/upload/v[0-9]+/launch-proposals/"# + id + #"\.json$"#
-        return id.range(of: #"^[A-Za-z0-9_-]{1,128}$"#, options: .regularExpression) != nil &&
-            url.path.range(of: pattern, options: .regularExpression) != nil
-    }
-
-    private static func upload(_ data: Data, id: String) async throws -> CloudinaryAsset {
-        let config = Bundle.main.url(forResource: "CVServiceConfig", withExtension: "plist")
-            .flatMap { try? Data(contentsOf: $0) }
-            .flatMap { try? PropertyListDecoder().decode([String: String].self, from: $0) }
-        guard let cloud = config?["CloudinaryCloudName"],
-              cloud.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil,
-              let endpoint = URL(string: "https://api.cloudinary.com/v1_1/\(cloud)/raw/upload") else {
-            throw Failure("Configure the Cloudinary cloud name to submit proposals.")
-        }
-        let preset = config?["CloudinaryProposalUploadPreset"] ?? "ufuq_launch_unsigned"
-        guard preset.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil else {
-            throw Failure("The Cloudinary proposal preset name is invalid.")
-        }
-        let key = SymmetricKey(size: .bits256)
-        guard let encrypted = try AES.GCM.seal(data, using: key).combined else {
-            throw Failure("The proposal could not be encrypted.")
-        }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .withoutEscapingSlashes
-        let payload = try encoder.encode(Envelope(ciphertext: encrypted))
-        let publicID = "launch-proposals/" + id + ".json"
-        let boundary = UUID().uuidString
-        var body = Data()
-        for (field, value) in [("upload_preset", preset), ("public_id", publicID)] {
-            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(field)\"\r\n\r\n\(value)\r\n".utf8))
-        }
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(id).json\"\r\nContent-Type: application/json\r\n\r\n".utf8))
-        body.append(payload)
-        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        request.httpBody = body
-        request.timeoutInterval = 120
-        let (response, status) = try await URLSession.shared.data(for: request)
-        guard let http = status as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw Failure("Cloudinary rejected the upload. Check that the proposal upload preset is enabled for JSON files.")
-        }
-        let asset = try JSONDecoder().decode(UploadResponse.self, from: response)
-        guard asset.public_id == publicID, asset.bytes == payload.count,
-              validAssetURL(asset.secure_url, id: id), asset.secure_url.path.hasPrefix("/" + cloud + "/") else {
-            throw Failure("Cloudinary returned an unexpected proposal file.")
-        }
-        return CloudinaryAsset(url: asset.secure_url, key: key.withUnsafeBytes { Data($0) })
+        return try await EncryptedPDFStore.download(url: url, id: submission.id, folder: .proposals,
+                                                    key: key, byteCount: file.byteCount)
     }
 
     static func review(_ submission: ProgressSubmission, decision: ReviewDecision, feedback: String) async throws {

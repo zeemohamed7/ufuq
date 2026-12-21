@@ -5,6 +5,8 @@ public struct OpportunityDraft: Sendable, Equatable {
     public var title = ""
     public var organizationName = ""
     public var description = ""
+    public var objectives = ""
+    public var deliverables = ""
     public var location = ""
     public var arrangement: WorkingArrangement = .onsite
     public var startDate: Date?
@@ -21,6 +23,8 @@ public struct OpportunityDraft: Sendable, Equatable {
         title = opportunity.title
         organizationName = opportunity.organizationName
         description = opportunity.description
+        objectives = opportunity.objectives ?? ""
+        deliverables = opportunity.deliverables ?? ""
         location = opportunity.location
         arrangement = opportunity.arrangement
         startDate = opportunity.startDate
@@ -63,6 +67,7 @@ public struct OpportunityDraft: Sendable, Equatable {
 
     public var validationMessage: String? {
         for (label, value, limit) in [("Title", title, 200), ("Organization", organizationName, 200),
+                                       ("Objectives", objectives, 5000), ("Deliverables", deliverables, 5000),
                                        ("Description", description, 20000), ("Location", location, 500),
                                        ("Eligibility", eligibility, 5000)] {
             if value.unicodeScalars.count > limit { return "\(label) must be at most \(limit) characters." }

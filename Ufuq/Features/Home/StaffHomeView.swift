@@ -24,7 +24,7 @@ struct StaffHomeView: View {
                 }
             }.padding(UfuqTheme.spacing).foregroundStyle(UfuqTheme.ink)
         }
-        .background(UfuqTheme.background)
+        .background { WorkspaceBackground() }
         .navigationTitle("Overview")
     }
 }

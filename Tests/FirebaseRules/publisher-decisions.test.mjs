@@ -83,7 +83,7 @@ before(async()=>{
   'users/suspended':{id:'suspended',status:'suspended',roles:['industryPartner']},
   'users/self':{id:'self',status:'active',roles:['student','industryPartner']},
   'opportunities/listing':{id:'listing',publisherID:'publisher',title,status:'published',capacity:100},
-  'opportunities/single-seat':{id:'single-seat',publisherID:'publisher',title,status:'published',capacity:1},
+  'opportunities/single-seat':{id:'single-seat',publisherID:'publisher',title,description:'Develop a prototype',organizationName:'ACME',status:'published',capacity:1},
   'opportunities/expiring-seat':{id:'expiring-seat',publisherID:'publisher',title,status:'published',capacity:1},
   'opportunities/legacy-seat':{id:'legacy-seat',publisherID:'publisher',title,status:'published',capacity:1},
   'opportunities/closed':{id:'closed',publisherID:'publisher',title,status:'closed'},

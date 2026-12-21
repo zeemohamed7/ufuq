@@ -258,8 +258,9 @@ test('first draft transaction can read absence and then save only for its owner'
 test('application permission deployment preserves assigned supervisor display access',async()=>{
  await seed({'projects/p/studentDisplay/s':{displayName:'Test student'}});
  await ok(read('t','projects/p/studentDisplay/s'));
- await no(read('s','projects/p/studentDisplay/s'));
- await no(read('other','projects/p/studentDisplay/s'));
+ await ok(read('s','projects/p/studentDisplay/s'));
+ await ok(read('other','projects/p/studentDisplay/s'));
+ await no(read('c','projects/p/studentDisplay/s'));
  await no(read('blocked','projects/p/studentDisplay/s'));
  await no(read('ip','projects/p/studentDisplay/s'));
  await no(getDocs(collection(db('t'),'projects/p/studentDisplay')));
@@ -525,20 +526,28 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
 
 test('milestone submissions and reviews create atomic notifications only for valid project participants',async()=>{
  await seed({
-  'projects/notif-proj':{id:'notif-proj',title:'Smart Campus',studentIDs:['s'],supervisorIDs:['t'],industryPartnerIDs:['ip'],cohortID:'cohort1',status:'active'},
+  'users/t2':{id:'t2',status:'active',roles:['supervisor']},
+  'supervisorParticipations/t2_cohort1':{id:'t2_cohort1',supervisorID:'t2',cohortID:'cohort1',status:'active'},
+  'projects/notif-proj':{id:'notif-proj',title:'Smart Campus',studentIDs:['s'],supervisorIDs:['t','t2'],industryPartnerIDs:['ip'],cohortID:'cohort1',status:'active'},
   'milestones/notif-launch':{id:'notif-launch',projectID:'notif-proj',studentID:'s',stage:'launch',status:'inProgress',reviewerID:''}
  });
  const submitWithNotif=async(uid,sid,version,recipient='t',notePatch={})=>{
   const client=db(uid), batch=writeBatch(client);
   batch.update(doc(client,'milestones/notif-launch'),{status:'pendingReview',currentSubmissionID:sid,currentVersion:version});
   batch.set(doc(client,'progressSubmissions/'+sid),{id:sid,projectID:'notif-proj',milestoneID:'notif-launch',
-   studentID:'s',version,completedWork:'',nextAction:'',individualContribution:'',images:[],createdAt:serverTimestamp(),submittedAt:serverTimestamp(),
+   studentID:'s',version,...(version > 1 ? {previousSubmissionID:'n-sub-1'} : {}),
+   completedWork:'',nextAction:'',individualContribution:'',images:[],createdAt:serverTimestamp(),submittedAt:serverTimestamp(),
    evidence:[{id:sid,storagePath:'launchProposalPDFs/'+sid,fileName:'Proposal.pdf',contentType:'application/pdf',byteCount:4,uploadedBy:'s',uploadedAt:stamp}]});
   batch.set(doc(client,'launchProposalPDFs/'+sid),{encryptedURL:'https://res.cloudinary.com/test/raw/upload/v123/launch-proposals/'+sid+'.json',key:Bytes.fromUint8Array(new Uint8Array(32))});
   batch.set(doc(client,'users/'+recipient+'/notifications/'+sid+'_submitted'),{
    id:sid+'_submitted',recipientID:recipient,title:'New submission to review',
    message:'A student submitted Project Proposal for Smart Campus.',destination:'submission',
    recordID:'notif-launch',createdAt:serverTimestamp(),readAt:null,...notePatch
+  });
+  batch.set(doc(client,'users/t2/notifications/'+sid+'_submitted'),{
+   id:sid+'_submitted',recipientID:'t2',title:'New submission to review',
+   message:'A student submitted Project Proposal for Smart Campus.',destination:'submission',
+   recordID:'notif-launch',createdAt:serverTimestamp(),readAt:null
   });
   return batch.commit();
  };
@@ -565,8 +574,10 @@ test('milestone submissions and reviews create atomic notifications only for val
  }));
  await ok(submitWithNotif('s','n-sub-1',1));
  const supNote=(await ok(read('t','users/t/notifications/n-sub-1_submitted'))).data();
+ const secondSupNote=(await ok(read('t2','users/t2/notifications/n-sub-1_submitted'))).data();
  assert.equal(supNote.destination,'submission');
  assert.equal(supNote.recordID,'notif-launch');
+ assert.equal(secondSupNote.recordID,'notif-launch');
  await no(reviewWithNotif('t','n-sub-1','changesRequested','Add timeline.','other'));
  await no(reviewWithNotif('t','n-sub-1','changesRequested','Add timeline.','s',{title:'Forged'}));
  await ok(reviewWithNotif('t','n-sub-1','changesRequested','Add timeline.'));
@@ -583,7 +594,7 @@ test('coordinator supervisor assignment creates atomic supervisor and student no
   'users/t':{id:'t',status:'active',roles:['supervisor']},
   'supervisorParticipations/t_cohort1':{id:'t_cohort1',supervisorID:'t',cohortID:'cohort1',status:'active'},
   'coordinatorAccess/c':{id:'c',cohortIDs:['cohort1']},
-  'projects/assign-proj':{id:'assign-proj',title:'Transit App',studentIDs:['s'],supervisorIDs:[],industryPartnerIDs:['ip'],coordinatorIDs:[],cohortID:'cohort1',status:'active',createdAt:stamp}
+  'projects/assign-proj':{id:'assign-proj',title:'Transit App',studentIDs:['s','other'],supervisorIDs:[],industryPartnerIDs:['ip'],coordinatorIDs:[],cohortID:'cohort1',status:'active',createdAt:stamp}
  });
  const assign=async(actor,opID,recipientTargets=true,notePatch={})=>{
   const client=db(actor), batch=writeBatch(client);
@@ -602,6 +613,11 @@ test('coordinator supervisor assignment creates atomic supervisor and student no
     message:'An academic supervisor was assigned to Transit App.',destination:'project',
     recordID:'assign-proj',createdAt:serverTimestamp(),readAt:null
    });
+   batch.set(doc(client,'users/other/notifications/'+opID+'_student'),{
+    id:opID+'_student',recipientID:'other',title:'Supervisor assigned',
+    message:'An academic supervisor was assigned to Transit App.',destination:'project',
+    recordID:'assign-proj',createdAt:serverTimestamp(),readAt:null
+   });
   }
   return batch.commit();
  };
@@ -611,6 +627,8 @@ test('coordinator supervisor assignment creates atomic supervisor and student no
  await ok(assign('c','op-valid'));
  const supAssign=(await ok(read('t','users/t/notifications/op-valid_supervisor'))).data();
  const stuAssign=(await ok(read('s','users/s/notifications/op-valid_student'))).data();
+ const otherAssign=(await ok(read('other','users/other/notifications/op-valid_student'))).data();
  assert.equal(supAssign.destination,'project');
  assert.equal(stuAssign.destination,'project');
+ assert.equal(otherAssign.destination,'project');
 });

@@ -8,7 +8,7 @@ struct SplashView: View {
 
     var body: some View {
         ZStack {
-            UfuqTheme.background.ignoresSafeArea()
+            WorkspaceBackground()
             GeometryReader { geometry in
                 Ellipse()
                     .fill(UfuqTheme.accent.opacity(0.12))

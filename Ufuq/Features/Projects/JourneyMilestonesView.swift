@@ -1,141 +1,65 @@
 import SwiftUI
 import UfuqModels
 
-/// The student's assigned-project journey. All state comes from the existing server-only service.
 struct JourneyMilestonesView: View {
     let project: Project
-    var inheritsWorkspaceToolbar = false
     @Environment(AuthenticatedSession.self) private var authentication
-    @Environment(\.workspaceHomeAction) private var goHome
     @State private var timeline = JourneyTimeline(milestones: [])
     @State private var loading = true
     @State private var error: String?
     @State private var selectedMilestone: Milestone?
+    @State private var expanded = false
+    @State private var meetingSummary = "Loading…"
+    @State private var partnerName: String?
+    @State private var names: [String: String] = [:]
+
+    private var key: String {
+        "\(project.id)/\(project.journeyTemplateID)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")"
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("CLP Journey")
-                    .font(JourneyAppearance.font(22, weight: .semibold, relativeTo: .title2))
-                    .accessibilityAddTraits(.isHeader)
-                if loading {
-                    ProgressView("Loading milestones…")
-                        .frame(maxWidth: .infinity, minHeight: 180)
-                } else if let error {
-                    ContentUnavailableView("Unable to Load Milestones", systemImage: "exclamationmark.triangle",
-                                           description: Text(error))
-                    Button("Try again") { Task { await load() } }
-                        .buttonStyle(UfuqPrimaryButtonStyle())
-                    ProjectDetailsSection(project: project)
-                } else if timeline.nodes.isEmpty {
-                    ProjectDetailsSection(project: project)
-                    ContentUnavailableView("No Milestones Assigned Yet", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
-                                           description: Text("Your milestones will appear here once they are assigned to this project."))
-                } else {
-                    JourneyMilestonesContent(project: project,
-                                             studentName: authentication.account?.displayName ?? "",
-                                             timeline: timeline) { selectedMilestone = $0 }
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(project.title).font(.title.bold()).accessibilityAddTraits(.isHeader)
+                        HStack(spacing: 6) {
+                            Circle().fill(project.status == .active ? Color.green : .secondary).frame(width: 8, height: 8)
+                            Text(project.status.rawValue.capitalized).bold()
+                                .foregroundStyle(project.status == .active ? Color.green : UfuqTheme.ink)
+                            Text("· Started \(project.createdAt.formatted(.dateTime.day().month(.abbreviated).year()))")
+                                .foregroundStyle(.secondary)
+                        }.font(.subheadline)
+                    }
+                    currentStage
+                    actions
+                    projectSection
+                    team
                 }
+                .padding(.horizontal, UfuqTheme.spacing)
+                .padding(.vertical, 12)
+                .padding(.bottom, geometry.safeAreaInsets.bottom)
+                .frame(maxWidth: 650)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 8)
-            .padding(.bottom, 32)
-            .frame(maxWidth: 650)
-            .frame(maxWidth: .infinity)
+            .ignoresSafeArea(.container, edges: .bottom)
         }
-        .background { JourneyAtmosphere() }
+        .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.visible, for: .tabBar)
-        .toolbar {
-            if !inheritsWorkspaceToolbar { WorkspaceToolbar(onHome: goHome) }
-        }
-        .task(id: "\(project.id)/\(project.journeyTemplateID)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await load() }
-        .refreshable { await load() }
-        .sheet(item: $selectedMilestone) { milestone in
-            if milestone.stage.supportsInAppSubmission {
-                LaunchMilestoneView(milestone: milestone, timeline: timeline, onSubmitted: { await load() })
-            } else {
-                WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline, isStudentStage: true)
+        .task(id: key) { expanded = false; await load() }
+        .task(id: key) {
+            names = [:]
+            let service = FirebaseProjectMessagingService()
+            for id in project.studentIDs where id != authentication.account?.id {
+                let name = try? await service.studentDisplayName(projectID: project.id, studentID: id)
+                guard !Task.isCancelled else { return }
+                names[id] = name
             }
         }
-    }
-
-    @MainActor private func load() async {
-        loading = true
-        error = nil
-        timeline = JourneyTimeline(milestones: [])
-        defer { loading = false }
-        guard let account = authentication.account, authentication.role == .student else {
-            error = "Sign in as a student to view your journey."
-            return
-        }
-        do {
-            let records = try await FirebaseProjectService().journey(project: project, uid: account.id, role: .student)
-            guard !Task.isCancelled, authentication.account?.id == account.id, authentication.role == .student else { return }
-            timeline = records
-        } catch {
-            guard !Task.isCancelled, authentication.account?.id == account.id else { return }
-            self.error = error.localizedDescription
-        }
-    }
-}
-
-private struct ProjectDetailsSection: View {
-    let project: Project
-    @Environment(AuthenticatedSession.self) private var authentication
-    @State private var showingBlockerHelp = false
-    @State private var partnerName: String?
-
-    var body: some View {
-        DisclosureGroup {
-            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                Text("\(project.status.rawValue.capitalized) · Started \(project.createdAt.formatted(date: .abbreviated, time: .omitted))")
-                    .font(.subheadline).foregroundStyle(JourneyAppearance.muted)
-                Divider()
-                Label("Team", systemImage: "person.3")
-                    .font(.headline).accessibilityAddTraits(.isHeader)
-                if let partnerName {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(partnerName).font(.subheadline.weight(.semibold))
-                        Text("Industry partner").font(.caption).foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-                ProjectSupervisorsView(project: project)
-                if let account = authentication.account,
-                   project.studentIDs.contains(account.id), !account.displayName.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(account.displayName).font(.subheadline.weight(.medium))
-                        Text("Student · You").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Text("\(project.studentIDs.count) \(project.studentIDs.count == 1 ? "student" : "students") · \(project.supervisorIDs.count) \(project.supervisorIDs.count == 1 ? "supervisor" : "supervisors")")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                Divider()
-                detail("Project brief & files", icon: "doc.text", message: "No files added yet")
-                Divider()
-                detail("Updates & feedback", icon: "bubble.left.and.bubble.right", message: "No updates yet")
-                Divider()
-                detail("Next meeting", icon: "calendar", message: "No meeting scheduled")
-                Button { showingBlockerHelp = true } label: {
-                    Label("Report blocker", systemImage: "flag")
-                }
-                .buttonStyle(WorkspaceActionStyle())
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 12)
-        } label: {
-            Label("Project details", systemImage: "info.circle")
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .tint(JourneyAppearance.accent)
-        .padding(.horizontal, 16)
-        .background(UfuqTheme.surface.opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(JourneyAppearance.border) }
         .task(id: project.opportunityID) {
             partnerName = nil
             guard !project.industryPartnerIDs.isEmpty,
@@ -146,127 +70,221 @@ private struct ProjectDetailsSection: View {
             let name = opportunity.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
             partnerName = name.isEmpty ? nil : name
         }
-        .alert("Report blocker", isPresented: $showingBlockerHelp) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Contact your supervisor directly. Reports cannot be sent from this screen yet.")
-        }
-    }
-
-    private func detail(_ title: String, icon: String, message: String) -> some View {
-        Label {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(message).font(.subheadline).foregroundStyle(.secondary)
-            }
-        } icon: {
-            Image(systemName: icon).foregroundStyle(JourneyAppearance.accent)
-        }
-    }
-}
-
-/// Pure presentation also used for visual verification without bypassing authentication in the app.
-struct JourneyMilestonesContent: View {
-    let project: Project
-    let studentName: String
-    let timeline: JourneyTimeline
-    let onSelect: (Milestone) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            if timeline.templateUnavailable {
-                Label("Template unavailable. Showing assigned milestones only.", systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-            }
-            summary
-            NavigationLink { MeetingsView() } label: {
-                Text("Meet with supervisor")
-                    .font(JourneyAppearance.font(14, weight: .semibold, relativeTo: .subheadline))
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .contentShape(RoundedRectangle(cornerRadius: 12))
-            }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.tint(UfuqTheme.surface.opacity(0.92)).interactive(), in: .rect(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(JourneyAppearance.border) }
-
-            ProjectDetailsSection(project: project)
-
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Semester Timeline · \(timeline.nodes.count) \(timeline.nodes.count == 1 ? "Stage" : "Stages")")
-                    .font(JourneyAppearance.font(19, weight: .semibold, relativeTo: .title3))
-                    .accessibilityAddTraits(.isHeader)
-                JourneyStageTimeline(timeline: timeline, onSelect: onSelect)
-            }
-        }
-    }
-
-    @ViewBuilder private var summary: some View {
-        if let current = timeline.current {
-            Button { onSelect(current) } label: { JourneySummaryCard(projectTitle: project.title, studentName: studentName, timeline: timeline) }
-                .buttonStyle(.plain)
-                .accessibilityHint("View the current milestone and its Moodle link")
-        } else {
-            JourneySummaryCard(projectTitle: project.title, studentName: studentName, timeline: timeline)
-        }
-    }
-}
-
-struct JourneySummaryCard: View {
-    let projectTitle: String
-    let studentName: String
-    let timeline: JourneyTimeline
-    var actionTitle: String? = nil
-
-    private var progressText: String {
-        guard timeline.progress != nil else { return "No applicable stages" }
-        return "\(timeline.approvedCount) of \(timeline.applicableCount) milestones approved"
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(projectTitle)
-                .font(JourneyAppearance.font(18, weight: .semibold, relativeTo: .headline))
-            // Supervisor names are not available to this account's service. Use the authenticated name.
-            Text(studentName.isEmpty ? progressText : "\(studentName) · \(progressText)")
-                .font(JourneyAppearance.font(12, relativeTo: .caption))
-                .foregroundStyle(JourneyAppearance.muted)
-            JourneyPlanetarySummary(timeline: timeline)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Journey progress")
-                .accessibilityValue(progressText)
-            if let current = timeline.current {
-                let stageDueDate = timeline.nodes.first { $0.milestone?.id == current.id }?.dueDate
-                Text("\(timeline.title(for: current.stage) ?? current.stage.summaryTitle) · \(current.stageStatusTitle(dueDate: stageDueDate))")
-                    .font(JourneyAppearance.font(14, weight: .semibold, relativeTo: .subheadline))
-                let hasMoodle = current.moodleURL?.scheme == "https"
-                let dueText = current.dueAt.map { "Due \($0.formatted(date: .abbreviated, time: .omitted))" }
-                let subtitle = [dueText, hasMoodle ? "Submit on Moodle" : nil].compactMap { $0 }.joined(separator: " · ")
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(JourneyAppearance.font(12, relativeTo: .caption))
-                        .foregroundStyle(JourneyAppearance.muted)
-                }
-                Text(actionTitle ?? "View \((timeline.title(for: current.stage) ?? current.stage.summaryTitle).lowercased()) →")
-                    .font(JourneyAppearance.font(12, weight: .medium, relativeTo: .caption))
-                    .foregroundStyle(JourneyAppearance.accent)
+        .task(id: key) { await loadMeeting() }
+        .refreshable { await load(); await loadMeeting() }
+        .sheet(item: $selectedMilestone) { milestone in
+            if authentication.role == .student && milestone.stage.supportsInAppSubmission {
+                LaunchMilestoneView(milestone: milestone, timeline: timeline, onSubmitted: { await load() })
             } else {
-                Text(timeline.hasUnassignedStages ? "Awaiting milestone assignment" : timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
-                    .font(JourneyAppearance.font(14, weight: .semibold, relativeTo: .subheadline))
-                if let actionTitle {
-                    Text(actionTitle).font(JourneyAppearance.font(12, relativeTo: .caption))
-                        .foregroundStyle(JourneyAppearance.accent)
-                }
+                WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline, isStudentStage: authentication.role == .student)
             }
         }
-        .multilineTextAlignment(.leading)
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(UfuqTheme.surface.opacity(0.92), in: RoundedRectangle(cornerRadius: 24))
-        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(JourneyAppearance.border) }
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title).textCase(.uppercase).font(.footnote.bold()).foregroundStyle(.secondary)
+            .padding(.leading, 4).accessibilityAddTraits(.isHeader)
+    }
+
+    private func group<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            heading(title)
+            VStack(spacing: 0) { rows() }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+        }
+    }
+
+    private var separator: some View {
+        Divider().padding(.leading, ProjectProgressRow.textInset)
+    }
+
+    @ViewBuilder private var currentStage: some View {
+        if error == nil, let current = timeline.current,
+           let node = timeline.nodes.first(where: { $0.milestone?.id == current.id }) {
+            let isStudent = authentication.role == .student
+            let submitsInApp = isStudent && current.stage.supportsInAppSubmission
+            TimelineView(.periodic(from: .now, by: 60)) { _ in
+                MilestoneDetails(
+                    milestone: current,
+                    node: node,
+                    count: timeline.nodes.count,
+                    submitsInApp: submitsInApp,
+                    showUpcoming: !isStudent || node.id == timeline.nextUpcomingStageID,
+                    awaitingPriorReview: isStudent && !submitsInApp && timeline.awaitsPriorReview(for: node),
+                    onOpenDetails: { selectedMilestone = current }
+                )
+            }
+        }
+    }
+
+    private var actions: some View {
+        group("Actions") {
+            ProjectDiscussionCard(projectID: project.id)
+            separator
+            NavigationLink { MeetingsView(projectID: project.id) } label: {
+                ProjectProgressRow(title: "Next meeting", subtitle: meetingSummary, icon: "calendar", tint: .mint)
+            }
+            separator
+            NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
+                let canReport = authentication.role == .student && project.status == .active
+                ProjectProgressRow(title: canReport ? "Report a blocker" : "Blockers",
+                                   subtitle: canReport ? "Flag an issue to your supervisor" : "View reports",
+                                   icon: "flag", tint: UfuqTheme.gold)
+            }
+        }
+    }
+
+    private var projectSection: some View {
+        group("Project") {
+            NavigationLink {
+                ProjectFilesView(projectID: project.id)
+            } label: {
+                ProjectProgressRow(title: "Shared files", subtitle: "Project PDFs", icon: "doc", tint: .indigo)
+            }
+            separator
+            NavigationLink {
+                FeaturePlaceholder(title: "Updates & feedback", symbol: "text.bubble",
+                                   message: "Project updates aren’t connected yet.")
+            } label: {
+                ProjectProgressRow(title: "Updates & feedback", subtitle: "No updates yet", icon: "text.bubble", tint: .indigo)
+            }
+            separator
+            journey
+        }
+    }
+
+    private var team: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                heading("Team")
+                Spacer()
+                let s = project.studentIDs.count
+                let t = project.supervisorIDs.count
+                Text("\(s) \(s == 1 ? "student" : "students") · \(t) \(t == 1 ? "supervisor" : "supervisors")")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let partnerName {
+                member(nil, partnerName, "Industry partner")
+            }
+            if project.supervisorIDs.isEmpty { Text("Awaiting supervisor assignment").font(.subheadline) }
+            ForEach(project.supervisorIDs, id: \.self) { id in
+                member(id, project.supervisorDisplayName(for: id), "Supervisor")
+            }
+            ForEach(project.studentIDs, id: \.self) { id in
+                member(id, names[id], "Student")
+            }
+        }
+    }
+
+    private func member(_ id: String?, _ name: String?, _ role: String) -> some View {
+        let own = id != nil && authentication.account?.id == id
+        let value = (own ? authentication.account?.displayName : name) ?? role
+        let label = value.isEmpty || value.contains("@") ? role : value
+        let tint: Color = role == "Student" ? .mint : UfuqTheme.action
+        return HStack(spacing: 12) {
+            Text(String(label.split(separator: " ").prefix(2).compactMap(\.first)).uppercased())
+                .font(.subheadline.bold()).foregroundStyle(tint)
+                .frame(width: 40, height: 40).background(tint.opacity(0.15), in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(own ? "\(label) · You" : label).font(.subheadline.bold())
+                Text(role).font(.caption).foregroundStyle(.secondary)
+            }
+        }.accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var journey: some View {
+        if loading && timeline.nodes.isEmpty {
+            ProgressView("Loading Journey…").frame(maxWidth: .infinity, minHeight: 68)
+        } else if let error {
+            VStack {
+                Text(error).font(.subheadline)
+                Button("Try again") { Task { await load() } }.frame(minHeight: 44)
+            }.padding(.vertical, 12)
+        } else if timeline.nodes.isEmpty {
+            ProjectProgressRow(title: "Journey", subtitle: "No milestones assigned yet",
+                               icon: "list.bullet", tint: UfuqTheme.action, chevron: nil)
+        } else {
+            Button { expanded.toggle() } label: {
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    journeyHeader(at: context.date)
+                }
+            }.accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            if expanded {
+                if timeline.templateUnavailable {
+                    Text("Showing assigned milestones only.").font(.caption)
+                }
+                JourneyStageTimeline(timeline: timeline) { selectedMilestone = $0 }
+                    .padding(.bottom, 16)
+            }
+        }
+    }
+
+    private func journeyHeader(at date: Date) -> some View {
+        let overdue = (timeline.urgentCheckpoint(at: date)?.days ?? 0) < 0
+        let tint = overdue ? UfuqTheme.destructive : UfuqTheme.gold
+        return VStack(alignment: .leading, spacing: 0) {
+            ProjectProgressRow(title: "Journey", subtitle: "\(timeline.approvedCount) of \(timeline.applicableCount) approved",
+                               icon: "list.bullet", tint: UfuqTheme.action, chevron: expanded ? "chevron.up" : "chevron.down")
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 3) {
+                    ForEach(timeline.nodes) { node in
+                        let current = node.milestone != nil && node.milestone?.id == timeline.current?.id
+                        Capsule().fill(node.milestone?.status == .approved ? UfuqTheme.action :
+                            current ? tint : UfuqTheme.border).frame(height: 6)
+                    }
+                }.accessibilityHidden(true)
+                if let current = timeline.current {
+                    HStack(spacing: 5) {
+                        Circle().fill(tint).frame(width: 8, height: 8)
+                        Text(timeline.title(for: current.stage) ?? current.stage.workspaceTitle)
+                        Text("· \(overdue ? "Overdue" : current.status.workspaceTitle)").bold()
+                            .foregroundStyle(overdue ? UfuqTheme.destructive : UfuqTheme.action)
+                    }
+                } else {
+                    Text(timeline.hasUnassignedStages ? "Awaiting assignment" : timeline.progress == nil ? "No applicable stages" : "All applicable stages approved")
+                }
+            }
+            .font(.footnote)
+            .padding(.leading, ProjectProgressRow.textInset)
+            .padding(.bottom, 16)
+        }.multilineTextAlignment(.leading).contentShape(Rectangle())
+    }
+
+    private func loadMeeting() async {
+        guard let uid = authentication.account?.id, let role = authentication.role else { return }
+        do {
+            let inbox = try await FirebaseMeetingService().load(uid: uid, role: role, projectID: project.id, resolveNames: false)
+            guard !Task.isCancelled, uid == authentication.account?.id else { return }
+            let upcoming = inbox.upcoming(at: .now)
+            if let next = upcoming.first(where: { $0.status == .accepted }) {
+                meetingSummary = next.startsAt.formatted(.dateTime.day().month().hour().minute())
+            } else {
+                meetingSummary = upcoming.isEmpty ? "None scheduled" : "Request pending"
+            }
+        } catch {
+            if !Task.isCancelled { meetingSummary = "View meetings" }
+        }
+    }
+
+    @MainActor private func load() async {
+        loading = true
+        error = nil
+        defer { loading = false }
+        guard let account = authentication.account, let role = authentication.role,
+              role == .student || role == .supervisor else { error = "Project unavailable."; return }
+        do {
+            let records = try await FirebaseProjectService().journey(project: project, uid: account.id, role: role)
+            guard !Task.isCancelled, authentication.account?.id == account.id, authentication.role == role else { return }
+            timeline = records
+        } catch {
+            guard !Task.isCancelled else { return }
+            self.error = error.localizedDescription
+        }
     }
 }
 
-/// Shared planetary progress artwork for Journey and the student dashboard.
 struct JourneyPlanetarySummary: View {
     let timeline: JourneyTimeline
 
@@ -420,23 +438,6 @@ private struct JourneyStageTimeline: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(UfuqTheme.surface.opacity(0.92), in: RoundedRectangle(cornerRadius: 18))
         .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(current ? UfuqTheme.gold.opacity(0.22) : JourneyAppearance.border) }
-    }
-}
-
-struct JourneyAtmosphere: View {
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .topLeading) {
-                UfuqTheme.background
-                Image("JourneyViolet").resizable().frame(width: 600, height: 600).blur(radius: 85)
-                    .position(x: geometry.size.width * 345 / 412, y: 225)
-                Image("JourneyHorizon").resizable().frame(width: 420, height: 390).blur(radius: 80)
-                    .position(x: 40, y: 695)
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 

@@ -70,3 +70,16 @@ public struct JourneyTimeline: Sendable {
         } ?? milestones.first { $0.status == .upcoming }
     }
 }
+
+extension JourneyTimeline {
+    /// Only deadlines the student can act on should prompt the team.
+    public func urgentCheckpoint(at now: Date, calendar: Calendar = .current) -> (node: Node, days: Int)? {
+        guard let current, current.status != .pendingReview,
+              let node = nodes.first(where: { $0.milestone?.id == current.id }),
+              let due = node.dueDate,
+              let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
+                                                 to: calendar.startOfDay(for: due)).day,
+              days <= 3 else { return nil }
+        return (node, days)
+    }
+}

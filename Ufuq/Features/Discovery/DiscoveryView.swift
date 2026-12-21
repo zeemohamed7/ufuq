@@ -349,7 +349,7 @@ private struct LiveDiscoveryContent: View {
             .padding(.horizontal, UfuqTheme.spacing)
             .padding(.bottom, 32)
         }
-        .background(UfuqAtmosphereBackground())
+        .background(WorkspaceBackground())
         .task { await store.load() }
         .task { await savedStore.load() }
         .refreshable {
@@ -369,28 +369,6 @@ private struct LiveDiscoveryContent: View {
         }
         .navigationTitle("Explore")
         .toolbar(.visible, for: .tabBar)
-    }
-}
-
-// MARK: - Atmosphere Background (Top Purple Fading Down)
-struct UfuqAtmosphereBackground: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        ZStack {
-            UfuqTheme.background
-
-            LinearGradient(
-                colors: [
-                    UfuqTheme.accent.opacity(colorScheme == .dark ? 0.24 : 0.28),
-                    UfuqTheme.accent.opacity(colorScheme == .dark ? 0.08 : 0.10),
-                    Color.clear
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
-        .ignoresSafeArea()
     }
 }
 
@@ -694,7 +672,12 @@ private struct LiveOpportunityDetail: View {
 
     private var roleSummaryText: String { opportunity.description }
     private var focusAreas: [String] { opportunity.skillClusters.map(\.rawValue) }
-    private var keyDeliverables: [String] { ["Deliverables will be confirmed with your supervisor."] }
+    private var keyDeliverables: [String] {
+        guard let text = opportunity.deliverables, !text.isEmpty else {
+            return ["Deliverables will be confirmed with your supervisor."]
+        }
+        return [text]
+    }
     private var applyButtonLabel: String {
         guard let application = store.application(for: opportunity.id) else { return "Apply for placement" }
         if application.offer != nil { return "View offer" }
@@ -760,6 +743,11 @@ private struct LiveOpportunityDetail: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
+                    if let objectives = opportunity.objectives, !objectives.isEmpty {
+                        Text("Objectives").font(.caption.bold()).foregroundStyle(UfuqTheme.action)
+                        Text(objectives).font(.subheadline).foregroundStyle(.secondary)
+                    }
+
                     Text("Focus Areas")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(UfuqTheme.action)
@@ -809,7 +797,7 @@ private struct LiveOpportunityDetail: View {
             }
             .padding(UfuqTheme.spacing)
         }
-        .background(UfuqAtmosphereBackground())
+        .background(WorkspaceBackground())
         .navigationTitle("Opportunity Details")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .tabBar)

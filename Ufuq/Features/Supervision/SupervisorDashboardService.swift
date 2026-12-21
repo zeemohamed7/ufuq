@@ -74,7 +74,8 @@ struct SupervisorQueueItem: Identifiable, Hashable {
             approvedMilestones: approvedMilestones,
             approvedMilestonesCount: approvedMilestonesCount,
             applicableMilestonesCount: applicableMilestonesCount,
-            priorityRank: kind == .needsReview ? 0 : (kind == .revision ? 1 : 2)
+            priorityRank: kind == .needsReview ? 0 : (kind == .revision ? 1 : 2),
+            currentMilestoneID: id
         )
     }
 }
@@ -640,36 +641,6 @@ final class SupervisorDashboardService {
 }
 
 // MARK: - Shared Supervision UI Helpers
-
-struct UfuqSupervisionBackground: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        ZStack {
-            UfuqTheme.background
-
-            RadialGradient(
-                colors: [
-                    UfuqTheme.accent.opacity(colorScheme == .dark ? 0.20 : 0.24),
-                    .clear
-                ],
-                center: .topTrailing,
-                startRadius: 10,
-                endRadius: 400
-            )
-
-            RadialGradient(
-                colors: [
-                    UfuqTheme.gold.opacity(0.10),
-                    .clear
-                ],
-                center: .bottomLeading,
-                startRadius: 10,
-                endRadius: 300
-            )
-        }
-    }
-}
 
 struct SupervisionStatusBadge: View {
     let text: String

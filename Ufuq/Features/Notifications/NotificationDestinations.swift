@@ -59,7 +59,7 @@ struct ProjectNotificationDestination: View {
                 )
             } else if let project {
                 if role == .student {
-                    JourneyMilestonesView(project: project, inheritsWorkspaceToolbar: true)
+                    JourneyMilestonesView(project: project)
                 } else {
                     staffProjectBody(project)
                 }
@@ -318,7 +318,7 @@ struct MilestoneNotificationDestination: View {
 
             if role == .student {
                 NavigationLink {
-                    JourneyMilestonesView(project: project, inheritsWorkspaceToolbar: true)
+                    JourneyMilestonesView(project: project)
                 } label: {
                     Text("Open CLP Journey")
                 }
