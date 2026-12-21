@@ -672,7 +672,12 @@ private struct LiveOpportunityDetail: View {
 
     private var roleSummaryText: String { opportunity.description }
     private var focusAreas: [String] { opportunity.skillClusters.map(\.rawValue) }
-    private var keyDeliverables: [String] { ["Deliverables will be confirmed with your supervisor."] }
+    private var keyDeliverables: [String] {
+        guard let text = opportunity.deliverables, !text.isEmpty else {
+            return ["Deliverables will be confirmed with your supervisor."]
+        }
+        return [text]
+    }
     private var applyButtonLabel: String {
         guard let application = store.application(for: opportunity.id) else { return "Apply for placement" }
         if application.offer != nil { return "View offer" }
@@ -737,6 +742,11 @@ private struct LiveOpportunityDetail: View {
                     Text(roleSummaryText)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+
+                    if let objectives = opportunity.objectives, !objectives.isEmpty {
+                        Text("Objectives").font(.caption.bold()).foregroundStyle(UfuqTheme.action)
+                        Text(objectives).font(.subheadline).foregroundStyle(.secondary)
+                    }
 
                     Text("Focus Areas")
                         .font(.caption.weight(.bold))

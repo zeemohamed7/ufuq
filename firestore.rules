@@ -94,6 +94,8 @@ service cloud.firestore {
     }
     function validOpportunity(d) {
       return d.title is string && d.title.size() <= 200 && d.organizationName is string && d.organizationName.size() <= 200 &&
+        d.get('objectives','') is string && d.get('objectives','').size() <= 5000 &&
+        d.get('deliverables','') is string && d.get('deliverables','').size() <= 5000 &&
         d.description is string && d.description.size() <= 20000 && d.location is string && d.location.size() <= 500 &&
         d.eligibility is string && d.eligibility.size() <= 5000 && d.cvRequired is bool && skills(d.skillClusters) &&
         !d.keys().hasAny(['type']) && opportunityCover(d.get('coverImage', null)) &&
@@ -950,10 +952,10 @@ service cloud.firestore {
       allow create: if role('industryPartner') && request.resource.data.id == id &&
         request.resource.data.publisherID == request.auth.uid && request.resource.data.status == 'draft' && validOpportunity(request.resource.data) &&
         request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
-        request.resource.data.keys().hasOnly(['id','publisherID','title','organizationName','description','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','supervisorID','skillClusters','coverImage','status','createdAt','updatedAt']) &&
+        request.resource.data.keys().hasOnly(['id','publisherID','title','organizationName','description','objectives','deliverables','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','supervisorID','skillClusters','coverImage','status','createdAt','updatedAt']) &&
         request.resource.data.get('supervisorID', null) == null;
       allow update: if publisher(id) && resource.data.status == 'draft' && validOpportunity(request.resource.data) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','organizationName','description','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','skillClusters','coverImage','updatedAt']) && request.resource.data.updatedAt == request.time;
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','organizationName','description','objectives','deliverables','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','skillClusters','coverImage','updatedAt']) && request.resource.data.updatedAt == request.time;
       allow update: if publisher(id) && resource.data.id == id &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']) &&
         request.resource.data.updatedAt == request.time &&
@@ -1274,6 +1276,48 @@ service cloud.firestore {
         }
         allow get: if assignedAcademicParticipant();
         allow list, delete: if false;
+      }
+      function filePartner(p) {
+        return role('industryPartner') && request.auth.uid in p.industryPartnerIDs;
+      }
+      function fileReader(p) {
+        return academicProjectParticipant(p) || filePartner(p);
+      }
+      function fileManager(p) {
+        return p.status == 'active' && (filePartner(p) ||
+          (role('supervisor') && request.auth.uid in p.supervisorIDs && activeSupervisorCohort(p.cohortID)));
+      }
+      match /brief/original {
+        function originalBrief(p, d) {
+          let listing = get(/databases/$(database)/documents/opportunities/$(p.opportunityID)).data;
+          let fields = ['organizationName','description','objectives','deliverables','skillClusters','startDate','endDate'];
+          return fileReader(p) && listing.status in ['published','closed'] &&
+            listing.publisherID in p.industryPartnerIDs &&
+            d.keys().hasOnly(fields) && d.keys().hasAll(['organizationName','description']) &&
+            d.keys().toSet() == listing.keys().toSet().intersection(fields.toSet()) &&
+            !listing.diff(d).changedKeys().hasAny(fields);
+        }
+        allow get: if fileReader(get(/databases/$(database)/documents/projects/$(id)).data);
+        allow create: if originalBrief(getAfter(/databases/$(database)/documents/projects/$(id)).data, request.resource.data);
+      }
+      match /files/{fileID} {
+        function projectData() {
+          return get(/databases/$(database)/documents/projects/$(id)).data;
+        }
+        function validFile(d) {
+          let user = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+          return d.keys().hasOnly(['fileName','byteCount','contentType','uploadedBy','uploaderName','uploadedAt','encryptedURL','key']) &&
+            fileID.matches('[A-Za-z0-9_-]{1,128}') && d.uploadedBy == request.auth.uid &&
+            d.uploaderName == user.displayName && d.uploadedAt == request.time &&
+            d.fileName is string && d.fileName.size() <= 255 && d.fileName.matches('(?i)[^/\\\\\\x00-\\x1f]+[.]pdf') &&
+            d.byteCount is int && d.byteCount > 0 && d.byteCount <= 7340032 &&
+            d.contentType == 'application/pdf' && d.key is bytes && d.key.size() == 32 &&
+            d.encryptedURL is string &&
+            d.encryptedURL.matches('https://res[.]cloudinary[.]com/[A-Za-z0-9_-]+/raw/upload/v[0-9]+/project-files/' + fileID + '[.]json');
+        }
+        allow read: if fileReader(projectData());
+        allow create: if fileManager(projectData()) && validFile(request.resource.data);
+        allow delete: if fileManager(projectData()) && resource.data.uploadedBy == request.auth.uid;
       }
       match /meetingRequests/{meetingID} {
         function projectData() {

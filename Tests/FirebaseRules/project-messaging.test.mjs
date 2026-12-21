@@ -7,6 +7,7 @@ import {
   assertSucceeds
 } from '@firebase/rules-unit-testing';
 import {
+  Bytes,
   collection,
   deleteDoc,
   doc,
@@ -501,5 +502,101 @@ test('meeting access follows live participant grants and project closure', async
     await assertFails(updateDoc(supervisor, decision('accepted')));
   } finally {
     for (const path of [enrollment, participation, project]) await change(path, 'active');
+  }
+});
+
+const fileProject = 'brief-project';
+const fileRef = (uid, id) => doc(db(uid), 'projects', fileProject, 'files', id);
+const fileData = (id, uid) => ({
+  fileName: 'Requirements.pdf', byteCount: 512, contentType: 'application/pdf',
+  uploadedBy: uid, uploaderName: uid, uploadedAt: serverTimestamp(),
+  encryptedURL: 'https://res.cloudinary.com/test/raw/upload/v1/project-files/' + id + '.json',
+  key: Bytes.fromUint8Array(new Uint8Array(32))
+});
+const fileMembers = {
+  studentIDs: [ids.student, ids.revokedStudent], supervisorIDs: [ids.supervisor],
+  industryPartnerIDs: [ids.partner], cohortID: ids.cohort, opportunityID: 'brief-listing', status: 'active'
+};
+test('brief is an immutable exact projection of the linked closed listing', async () => {
+  const brief = { organizationName: 'ACME', description: 'Project', objectives: 'Learn', deliverables: 'Report' };
+  await seed({
+    ['projects/' + fileProject]: fileMembers,
+    'opportunities/brief-listing': { ...brief, publisherID: ids.partner, status: 'closed' }
+  });
+  const ref = uid => doc(db(uid), 'projects', fileProject, 'brief', 'original');
+  await assertFails(setDoc(ref(ids.peer), brief));
+  await assertFails(setDoc(ref(ids.student), { ...brief, description: 'Fake' }));
+  await assertFails(setDoc(ref(ids.student), { ...brief, private: 'extra' }));
+  await assertSucceeds(setDoc(ref(ids.partner), brief));
+  await assertSucceeds(getDoc(ref(ids.supervisor)));
+  await assertFails(getDoc(ref(ids.coordinator)));
+  await assertFails(updateDoc(ref(ids.partner), { description: 'Changed' }));
+  await assertFails(deleteDoc(ref(ids.partner)));
+});
+test('only assigned staff upload PDFs, participants read and only the uploader deletes', async () => {
+  await seed({
+    ['projects/' + fileProject]: fileMembers,
+    ['users/' + ids.student]: { id: ids.student, displayName: ids.student, status: 'active', roles: ['student'] },
+    ['users/' + ids.coordinator]: { id: ids.coordinator, displayName: ids.coordinator, status: 'active', roles: ['coordinator'] },
+    ['users/' + ids.unassignedSupervisor]: { id: ids.unassignedSupervisor, displayName: ids.unassignedSupervisor, status: 'active', roles: ['supervisor'] },
+    ['users/' + ids.supervisor]: { id: ids.supervisor, displayName: ids.supervisor, status: 'active', roles: ['supervisor'] },
+    ['users/' + ids.partner]: { id: ids.partner, displayName: ids.partner, status: 'active', roles: ['industryPartner'] }
+  });
+  for (const owner of [ids.supervisor, ids.partner]) {
+    const id = 'file-' + owner;
+    const ref = fileRef(owner, id);
+    const data = fileData(id, owner);
+    for (const bad of [{ uploaderName: 'Other' }, { uploadedBy: ids.student }, { contentType: 'image/jpeg' },
+      { fileName: '../a.pdf' }, { fileName: 'test.txt' }, { byteCount: 7340033 }, { key: 'fake' },
+      { encryptedURL: 'https://example.org/example' }, { extra: true }, { uploadedAt: Timestamp.fromMillis(1) }]) {
+      await assertFails(setDoc(ref, { ...data, ...bad }));
+    }
+    await assertSucceeds(setDoc(ref, data));
+    await assertFails(updateDoc(ref, { fileName: 'change.pdf' }));
+    for (const uid of [ids.supervisor, ids.partner, ids.student]) {
+      await assertSucceeds(getDoc(fileRef(uid, id)));
+      await assertSucceeds(getDocs(query(fileRef(uid, id).parent, orderBy('uploadedAt','desc'))));
+      if (uid !== owner) await assertFails(deleteDoc(fileRef(uid, id)));
+    }
+    for (const uid of [ids.coordinator, ids.revokedStudent, ids.peer, ids.unassignedSupervisor]) {
+      await assertFails(getDoc(fileRef(uid, id)));
+      await assertFails(getDocs(fileRef(uid, id).parent));
+      await assertFails(setDoc(fileRef(uid, 'other'), fileData('other', uid)));
+    }
+    await assertFails(setDoc(fileRef(ids.student, 'other'), fileData('other', ids.student)));
+    await assertSucceeds(deleteDoc(ref));
+  }
+});
+test('project file permissions follow live assignments and closure', async () => {
+  const uid = ids.supervisor;
+  const ref = fileRef(uid, 'revocation');
+  const path = 'projects/' + fileProject;
+  await seed({[path]: fileMembers, ['users/' + uid]: {id: uid, displayName: uid, roles: ['supervisor'], status: 'active'}});
+  await assertSucceeds(setDoc(ref, fileData('revocation', uid)));
+  await seed({[path]: {...fileMembers, supervisorIDs: []}});
+  await assertFails(getDoc(ref));
+  await assertFails(deleteDoc(ref));
+  await seed({[path]: {...fileMembers, status: 'completed'}});
+  await assertSucceeds(getDoc(ref));
+  await assertFails(deleteDoc(ref));
+  await assertFails(setDoc(fileRef(uid, 'new'), fileData('new', uid)));
+});
+
+test('revoked cohort grants immediately block file reads, uploads and removal', async () => {
+  const uid = ids.supervisor;
+  const path = 'supervisorParticipations/' + uid + '_' + ids.cohort;
+  const grant = { id: uid + '_' + ids.cohort, supervisorID: uid, cohortID: ids.cohort };
+  const ref = fileRef(uid, 'grant-check');
+  await seed({['projects/' + fileProject]: fileMembers,
+    ['users/' + uid]: { id: uid, displayName: uid, roles: ['supervisor'], status: 'active' }});
+  await assertSucceeds(setDoc(ref, fileData('grant-check', uid)));
+  try {
+    await seed({[path]: {...grant, status: 'inactive'}});
+    await assertFails(getDoc(ref));
+    await assertFails(getDocs(ref.parent));
+    await assertFails(setDoc(fileRef(uid, 'revoked'), fileData('revoked', uid)));
+    await assertFails(deleteDoc(ref));
+  } finally {
+    await seed({[path]: {...grant, status: 'active'}});
   }
 });

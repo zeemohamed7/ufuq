@@ -52,6 +52,8 @@ struct OpportunityEditorView: View {
                     field("Title", text: $editor.draft.title, limit: 200)
                     field("Organization name", text: $editor.draft.organizationName, limit: 200)
                     field("Summary", text: $editor.draft.description, multiline: true, limit: 20000)
+                    field("Objectives (optional)", text: $editor.draft.objectives, multiline: true, limit: 5000)
+                    field("Key deliverables (optional)", text: $editor.draft.deliverables, multiline: true, limit: 5000)
                     skills
                 }
                 .disabled(!editable || !authorized || publishing)
@@ -272,6 +274,14 @@ struct OpportunityEditorView: View {
                     Text(editor.draft.organizationName)
                     if let image = editor.draft.coverImage { OpportunityCoverImage(image: image, height: 190) }
                     Text(editor.draft.description)
+                    if !editor.draft.objectives.isEmpty {
+                        Text("Objectives").font(.headline)
+                        Text(editor.draft.objectives)
+                    }
+                    if !editor.draft.deliverables.isEmpty {
+                        Text("Key deliverables").font(.headline)
+                        Text(editor.draft.deliverables)
+                    }
                     Label(editor.draft.location, systemImage: "mappin.and.ellipse")
                     Text(editor.draft.arrangement.rawValue.capitalized)
                     ForEach([("Start date", editor.draft.startDate), ("End date", editor.draft.endDate), ("Deadline", editor.draft.applicationDeadline)], id: \.0) { item in

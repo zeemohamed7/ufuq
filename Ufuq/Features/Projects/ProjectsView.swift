@@ -219,7 +219,11 @@ private struct StaffProjectWorkspaceView: View {
             WorkspaceSection(title: "Quick Actions") {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
                     action("Microsoft Teams", icon: "person.3.fill", tint: UfuqTheme.action)
-                    action("Project brief", icon: "doc", tint: .blue)
+                    if authentication.role == .industryPartner {
+                        NavigationLink { ProjectFilesView(projectID: project.id) } label: {
+                            WorkspaceActionTile(title: "Shared files", icon: "doc", tint: .indigo)
+                        }
+                    }
                 }.buttonStyle(.plain)
             }
         }

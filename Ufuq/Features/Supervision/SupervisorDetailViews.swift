@@ -149,6 +149,11 @@ struct SupervisorStudentProgressView: View {
                         if !isDemo {
                             ProjectDiscussionCard(projectID: student.projectID, studentID: student.studentID)
                             Divider().padding(.leading, 51)
+                            NavigationLink { ProjectFilesView(projectID: student.projectID) } label: {
+                                ProjectProgressRow(title: "Shared files", subtitle: "Project PDFs",
+                                                   icon: "folder", tint: UfuqTheme.action)
+                            }
+                            Divider().padding(.leading, 51)
                         }
                         NavigationLink { evidence } label: {
                             ProjectProgressRow(title: "Evidence",

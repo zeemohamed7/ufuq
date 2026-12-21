@@ -285,3 +285,13 @@ Each submitted revision and decision uses the existing immutable records and
 atomic milestone transitions. Assigned academic supervisors review the current
 revision from Reviews. Industry partners cannot read submission or review
 records. Deploy the matching Firestore rules before testing this flow live.
+
+## Project files
+
+The optional opportunity fields `objectives` and `deliverables` accept up to 5,000 characters each. The app no longer creates or displays project brief snapshots. Existing `projects/{projectID}/brief/original` records are not deleted; their rules remain for compatibility with older app builds.
+
+Each `projects/{projectID}/files/{fileID}` document stores fileName, byteCount, contentType, uploadedBy, uploaderName, uploadedAt, encryptedURL and key. The key is a 32-byte Firestore blob. The app encrypts the PDF before uploading its JSON envelope to Cloudinary under `project-files/{fileID}.json`. The shared PDF transport keeps the original proposal folder separate. Project files have no milestone or submission side effects.
+
+Assigned students and supervisors with active cohort grants and assigned industry partners can read. Uploads require an active project and an assigned supervisor or partner. The server checks the uploader UID and display name, server timestamp, type, size and matching asset URL. Files are immutable. Only their original uploader with current management rights may remove them. Completed projects are read-only. Listing by upload time uses a single-field index.
+
+Removal deletes the Firestore entry and its decryption key. Previously exported copies remain. Encrypted Cloudinary assets can remain after removal or a failed metadata write. Permanent asset cleanup requires an authorised administrator. No Cloudinary secret is bundled in the app.

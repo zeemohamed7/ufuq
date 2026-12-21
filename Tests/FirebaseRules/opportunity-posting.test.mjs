@@ -158,3 +158,11 @@ test('supervisors cannot create drafts or manage even their legacy listings',asy
  await no(change(ref('legacy-published'),'closed'));
  await no(getDocs(query(collection(db('sup'),'opportunities'),where('publisherID','==','sup'))));
 });
+
+test('brief fields are optional bounded text on partner drafts', async () => {
+ const ref=doc(db('ip'),'opportunities','brief');
+ await ok(setDoc(ref,{...draft('brief','ip'),objectives:'Design',deliverables:'Report'}));
+ await no(updateDoc(ref,{objectives:55,updatedAt:serverTimestamp()}));
+ await no(updateDoc(ref,{deliverables:'x'.repeat(5001),updatedAt:serverTimestamp()}));
+ await ok(updateDoc(ref,{deliverables:'Final report',updatedAt:serverTimestamp()}));
+});

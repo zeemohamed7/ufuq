@@ -58,6 +58,7 @@ struct MilestoneDetails: View {
     var submitsInApp = false
     var showUpcoming = true
     var awaitingPriorReview = false
+    var onOpenDetails: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
 
@@ -103,6 +104,10 @@ struct MilestoneDetails: View {
                     .foregroundStyle(.secondary)
             } else if !submitsInApp, !awaitingPriorReview, let url = milestone.moodleURL, url.scheme == "https" {
                 Link(destination: url) { Label("Open Moodle", systemImage: "arrow.up.right.square") }
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+            }
+            if let onOpenDetails {
+                Button("Open stage details", action: onOpenDetails)
                     .buttonStyle(UfuqPrimaryButtonStyle())
             }
         }

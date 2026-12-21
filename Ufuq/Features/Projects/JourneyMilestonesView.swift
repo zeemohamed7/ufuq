@@ -10,7 +10,6 @@ struct JourneyMilestonesView: View {
     @State private var selectedMilestone: Milestone?
     @State private var expanded = false
     @State private var meetingSummary = "Loading…"
-    @State private var projectBrief: String?
     @State private var partnerName: String?
     @State private var names: [String: String] = [:]
 
@@ -32,6 +31,7 @@ struct JourneyMilestonesView: View {
                                 .foregroundStyle(.secondary)
                         }.font(.subheadline)
                     }
+                    currentStage
                     actions
                     projectSection
                     team
@@ -48,8 +48,7 @@ struct JourneyMilestonesView: View {
         .foregroundStyle(UfuqTheme.ink)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.regularMaterial, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.visible, for: .tabBar)
         .task(id: key) { expanded = false; await load() }
         .task(id: key) {
@@ -63,7 +62,6 @@ struct JourneyMilestonesView: View {
         }
         .task(id: project.opportunityID) {
             partnerName = nil
-            projectBrief = nil
             guard !project.industryPartnerIDs.isEmpty,
                   let opportunity = try? await FirebasePlacementOnboardingService()
                     .opportunity(for: project, includeClosed: true),
@@ -71,8 +69,6 @@ struct JourneyMilestonesView: View {
                   !Task.isCancelled else { return }
             let name = opportunity.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
             partnerName = name.isEmpty ? nil : name
-            let brief = opportunity.description.trimmingCharacters(in: .whitespacesAndNewlines)
-            projectBrief = brief.isEmpty ? nil : brief
         }
         .task(id: key) { await loadMeeting() }
         .refreshable { await load(); await loadMeeting() }
@@ -104,6 +100,25 @@ struct JourneyMilestonesView: View {
         Divider().padding(.leading, ProjectProgressRow.textInset)
     }
 
+    @ViewBuilder private var currentStage: some View {
+        if error == nil, let current = timeline.current,
+           let node = timeline.nodes.first(where: { $0.milestone?.id == current.id }) {
+            let isStudent = authentication.role == .student
+            let submitsInApp = isStudent && (current.stage == .launch || current.stage.isBiweeklyReflection)
+            TimelineView(.periodic(from: .now, by: 60)) { _ in
+                MilestoneDetails(
+                    milestone: current,
+                    node: node,
+                    count: timeline.nodes.count,
+                    submitsInApp: submitsInApp,
+                    showUpcoming: !isStudent || node.id == timeline.nextUpcomingStageID,
+                    awaitingPriorReview: isStudent && !submitsInApp && timeline.awaitsPriorReview(for: node),
+                    onOpenDetails: { selectedMilestone = current }
+                )
+            }
+        }
+    }
+
     private var actions: some View {
         group("Actions") {
             ProjectDiscussionCard(projectID: project.id)
@@ -124,21 +139,9 @@ struct JourneyMilestonesView: View {
     private var projectSection: some View {
         group("Project") {
             NavigationLink {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text(project.title).font(.title2.bold())
-                        Text(projectBrief ?? "Project brief unavailable.").textSelection(.enabled)
-                        Divider()
-                        Label("No files yet", systemImage: "doc").foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(UfuqTheme.spacing)
-                }
-                .background { WorkspaceBackground() }
-                .navigationTitle("Brief & files")
-                .navigationBarTitleDisplayMode(.inline)
+                ProjectFilesView(projectID: project.id)
             } label: {
-                ProjectProgressRow(title: "Brief & files", subtitle: "No files yet", icon: "doc", tint: .indigo)
+                ProjectProgressRow(title: "Shared files", subtitle: "Project PDFs", icon: "doc", tint: .indigo)
             }
             separator
             NavigationLink {
