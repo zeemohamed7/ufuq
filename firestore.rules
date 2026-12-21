@@ -1010,7 +1010,7 @@ service cloud.firestore {
              (before.status == 'offered' && after.status == 'accepted' &&
               before.get('offerSeatReserved', false) == false))) ||
            (seat.count == previousCount - 1 && before.status == 'offered' && before.offerSeatReserved == true &&
-            (after.status == 'declined' || (after.status == 'offered' && after.offerSeatReserved == false))));
+            (after.status in ['declined','withdrawn'] || (after.status == 'offered' && after.offerSeatReserved == false))));
       }
       allow get: if publisher(opportunityID);
       allow create: if validSeatChange(0);
@@ -1036,6 +1036,22 @@ service cloud.firestore {
       allow get: if request.auth.uid == uid && role('student');
       allow create: if claim();
       allow update: if placementEnded(resource.data) && claim();
+    }
+    function competingWithdrawal(id, before, after) {
+      let event = getAfter(/databases/$(database)/documents/applicationEvents/$(id + '_withdrawn')).data;
+      let acceptedID = event.acceptedApplicationID;
+      let accepted = get(/databases/$(database)/documents/applications/$(acceptedID)).data;
+      return role('student') && before.studentID == request.auth.uid &&
+        before.status in ['submitted','reviewing','shortlisted','offered'] &&
+        acceptedID != id && accepted.status == 'accepted' && accepted.studentID == request.auth.uid &&
+        before.createdAt <= accepted.updatedAt &&
+        after.status == 'withdrawn' && after.updatedAt == request.time &&
+        after.diff(before).affectedKeys().hasOnly(['status','updatedAt','offerSeatReserved']) &&
+        after.get('offerSeatReserved', false) == false &&
+        event.id == id + '_withdrawn' && event.applicationID == id &&
+        event.actorID == request.auth.uid && event.status == 'withdrawn' && event.createdAt == request.time &&
+        event.studentVisibleMessage == 'This application was withdrawn because you accepted another placement offer.' &&
+        (before.status != 'offered' || !before.get('offerSeatReserved', false) || offerSeatRecorded(before));
     }
     match /applications/{id} {
       allow get: if active() && (!exists(/databases/$(database)/documents/applications/$(id)) || applicationReader(resource.data));
@@ -1076,7 +1092,7 @@ service cloud.firestore {
       }
       function updateApplication(before, after) {
         return before.status == 'draft' ? updateDraft(before, after)
-          : after.status == 'withdrawn' ? withdrawApplication(before, after)
+          : after.status == 'withdrawn' ? (withdrawApplication(before, after) || competingWithdrawal(id, before, after))
           : before.status == 'offered' ? updateOffer(before, after)
           : before.id == id && validPublisherChange(before, after) && publisherChangeRecorded(id, after) &&
             (after.status != 'offered' || offerSeatRecorded(before));
@@ -1133,6 +1149,14 @@ service cloud.firestore {
         get(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.status in ['submitted','reviewing','shortlisted'] &&
         getAfter(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.status == 'withdrawn' &&
         getAfter(/databases/$(database)/documents/applications/$(request.resource.data.applicationID)).data.updatedAt == request.time;
+      function competingWithdrawalEvent() {
+        let event = request.resource.data;
+        let path = /databases/$(database)/documents/applications/$(event.applicationID);
+        return event.id == id &&
+          event.keys().hasOnly(['id','applicationID','acceptedApplicationID','actorID','status','studentVisibleMessage','createdAt']) &&
+          competingWithdrawal(event.applicationID, get(path).data, getAfter(path).data);
+      }
+      allow create: if competingWithdrawalEvent();
       allow read: if active() && applicationReader(get(/databases/$(database)/documents/applications/$(resource.data.applicationID)).data);
     }
     match /applicationReviews/{id} {
