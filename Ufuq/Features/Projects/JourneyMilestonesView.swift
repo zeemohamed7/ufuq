@@ -54,7 +54,7 @@ struct JourneyMilestonesView: View {
         .task(id: "\(project.id)/\(project.journeyTemplateID)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await load() }
         .refreshable { await load() }
         .sheet(item: $selectedMilestone) { milestone in
-            if milestone.stage == .launch || milestone.stage.isBiweeklyReflection {
+            if milestone.stage.supportsInAppSubmission {
                 LaunchMilestoneView(milestone: milestone, timeline: timeline, onSubmitted: { await load() })
             } else {
                 WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline, isStudentStage: true)
@@ -470,6 +470,25 @@ extension JourneyTimeline {
 
 
 extension JourneyStage {
+    var supportsInAppSubmission: Bool { Self.defaults.contains(self) }
+
+    var submissionPrerequisite: JourneyStage? {
+        switch self {
+        case .finalOrbit: .alignment
+        case .landing: .finalOrbit
+        default: isBiweeklyReflection ? .launch : nil
+        }
+    }
+
+    var submissionAction: String {
+        switch self {
+        case .launch: "Submit proposal"
+        case .finalOrbit: "Submit thesis and reflection"
+        case .landing: "Submit demo materials"
+        default: "Submit reflection"
+        }
+    }
+
     var isBiweeklyReflection: Bool {
         [.orbit, .firstContact, .checkpoint, .alignment].contains(self)
     }

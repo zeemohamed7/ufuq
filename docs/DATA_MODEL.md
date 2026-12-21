@@ -279,3 +279,18 @@ Each submitted revision and decision uses the existing immutable records and
 atomic milestone transitions. Assigned academic supervisors review the current
 revision from Reviews. Industry partners cannot read submission or review
 records. Deploy the matching Firestore rules before testing this flow live.
+
+
+## Thesis and demo submissions
+
+Final Orbit accepts a single PDF containing the thesis and employability skills
+reflection. Landing accepts a single PDF containing the exported presentation
+slides, poster, and viva readiness checklist. Both use the existing encrypted
+Cloudinary workflow and 7 MiB PDF limit.
+
+Final Orbit opens after feedback on Alignment. Landing opens after feedback on
+Final Orbit. An exemption also clears the corresponding prerequisite. The
+submission records the prerequisite milestone ID. Firestore checks the stage,
+student, project and review status before creating the immutable submission.
+Assigned supervisors review the current revision through the existing in-app
+review workflow. Updated rules must be deployed before live testing.

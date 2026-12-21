@@ -430,7 +430,7 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
   'projects/launch-project':{studentIDs:['s','other'],supervisorIDs:['t'],industryPartnerIDs:['ip'],cohortID:'cohort1',status:'active'},
   'milestones/launch-test':{projectID:'launch-project',studentID:'s',stage:'launch',status:'inProgress',reviewerID:''},
   'milestones/other-launch':{projectID:'launch-project',studentID:'other',stage:'launch',status:'approved',reviewerID:''},
-  ...Object.fromEntries(['orbit','firstContact','checkpoint','alignment'].map(stage=>['milestones/'+stage,
+  ...Object.fromEntries(['orbit','firstContact','checkpoint','alignment','finalOrbit','landing'].map(stage=>['milestones/'+stage,
    {projectID:'launch-project',studentID:'s',stage,status:'upcoming',reviewerID:''}]))
  });
  const milestone='milestones/launch-test';
@@ -454,6 +454,19 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
    evidence:evidence?[{id,storagePath:'launchProposalPDFs/'+id,fileName:'Evidence.pdf',contentType:'application/pdf',
     byteCount:4,uploadedBy:'s',uploadedAt:stamp}]:[]});
   if(evidence) batch.set(doc(client,'launchProposalPDFs/'+id),{encryptedURL:'https://res.cloudinary.com/test/raw/upload/v123/launch-proposals/'+id+'.json',
+   key:Bytes.fromUint8Array(new Uint8Array(32))});
+  return batch.commit();
+ };
+ const deliver=(stage,id,prerequisite,includePDF=true)=>{
+  const client=db('s'), batch=writeBatch(client);
+  batch.update(doc(client,'milestones/'+stage),{status:'pendingReview',currentSubmissionID:id,currentVersion:1});
+  batch.set(doc(client,'progressSubmissions/'+id),{id,projectID:'launch-project',milestoneID:stage,
+   studentID:'s',version:1,prerequisiteMilestoneID:prerequisite,completedWork:'',nextAction:'',individualContribution:'',
+   images:[],createdAt:serverTimestamp(),submittedAt:serverTimestamp(),
+   evidence:[{id,storagePath:'launchProposalPDFs/'+id,fileName:'Deliverable.pdf',contentType:'application/pdf',
+    byteCount:4,uploadedBy:'s',uploadedAt:stamp}]});
+  if(includePDF) batch.set(doc(client,'launchProposalPDFs/'+id),{
+   encryptedURL:'https://res.cloudinary.com/test/raw/upload/v123/launch-proposals/'+id+'.json',
    key:Bytes.fromUint8Array(new Uint8Array(32))});
   return batch.commit();
  };
@@ -490,6 +503,20 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
  await no(reflect('checkpoint','reflection-r3'));
  await ok(reflect('checkpoint','reflection-r3','launch-test',true));
  await ok(reflect('alignment','reflection-r4'));
+ await no(deliver('finalOrbit','thesis-r1','alignment'));
+ await no(deliver('finalOrbit','thesis-r1','orbit'));
+ await no(deliver('landing','demo-r1','finalOrbit'));
+ await ok(decide('t','reflection-r4','approved','','milestones/alignment'));
+ await no(deliver('finalOrbit','thesis-r1','alignment',false));
+ await ok(deliver('finalOrbit','thesis-r1','alignment'));
+ await no(decide('s','thesis-r1','approved','','milestones/finalOrbit'));
+ await no(deliver('landing','demo-r1','finalOrbit'));
+ await ok(decide('t','thesis-r1','changesRequested','Add a conclusion.','milestones/finalOrbit'));
+ await ok(deliver('landing','demo-r1','finalOrbit'));
+ await ok(read('t','launchProposalPDFs/demo-r1'));
+ await no(read('ip','launchProposalPDFs/demo-r1'));
+ await ok(decide('t','demo-r1','approved','','milestones/landing'));
+
  await no(decide('t','launch-r1','approved'));
  await ok(decide('t','launch-r2','approved'));
  assert.equal((await ok(read('s',milestone))).data().status,'approved');

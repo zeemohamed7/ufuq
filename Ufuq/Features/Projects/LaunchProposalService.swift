@@ -15,7 +15,8 @@ enum LaunchProposalService {
         let individualContribution: String
     }
 
-    static func submit(file: CVFile?, milestone: Milestone, reflection: Reflection? = nil) async throws {
+    static func submit(file: CVFile?, milestone: Milestone, reflection: Reflection? = nil,
+                       prerequisiteID: String? = nil) async throws {
         guard (file?.data.count ?? 0) <= maximumSize else { throw Failure("Choose a PDF of 7 MiB or smaller.") }
         let db = Firestore.firestore()
         let milestoneRef = db.collection("milestones").document(milestone.id)
@@ -32,7 +33,7 @@ enum LaunchProposalService {
                 let state = snapshot.data() ?? [:]
                 let status = state["status"] as? String
                 guard status == "inProgress" || status == "changesRequested" ||
-                      (reflection != nil && status == "upcoming") else {
+                      ((reflection != nil || prerequisiteID != nil) && status == "upcoming") else {
                     throw Failure("This stage is no longer open for submission.")
                 }
                 let version = (state["currentVersion"] as? Int ?? 0) + 1
@@ -45,6 +46,7 @@ enum LaunchProposalService {
                     "images": [], "evidence": [], "createdAt": timestamp, "submittedAt": timestamp
                 ]
                 if let reflection { record["launchMilestoneID"] = reflection.launchID }
+                if let prerequisiteID { record["prerequisiteMilestoneID"] = prerequisiteID }
                 if let previous = state["currentSubmissionID"] as? String {
                     record["previousSubmissionID"] = previous
                 }

@@ -137,12 +137,19 @@ struct SupervisionView: View {
     }
 
     private func studentActionLink(_ student: AssignedStudentRecord) -> some View {
-        NavigationLink {
+        let stage = JourneyStage.defaults.first { $0.workspaceName == student.currentStageName }
+        return NavigationLink {
             if student.actionKind == .moodle {
-                SupervisorMoodleSubmissionView(
-                    item: SupervisorMoodleItem(student: student),
-                    isDemo: isDemo
-                )
+                if !isDemo, let milestoneID = student.currentMilestoneID,
+                   let stage, stage.supportsInAppSubmission {
+                    LaunchProposalReviewView(milestoneID: milestoneID, title: student.currentMilestoneTitle,
+                                             isReflection: stage.isBiweeklyReflection, onReviewed: { await load() })
+                } else {
+                    SupervisorMoodleSubmissionView(
+                        item: SupervisorMoodleItem(student: student),
+                        isDemo: isDemo
+                    )
+                }
             } else {
                 SupervisorStudentProgressView(
                     student: student,
