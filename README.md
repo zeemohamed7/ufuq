@@ -14,6 +14,12 @@ Signed-in students can browse published placements, save and resume application 
 
 Industry partner signup and coordinator review are implemented on `feature/ip-onboarding`; onboarding rules were deployed on 12 December 2026. See [Partner onboarding](docs/IP_ONBOARDING.md).
 
+## Local demo and test accounts
+
+See [Seeding and test accounts](docs/SEEDING.md) for first-time setup, logins, the shared
+demo password, test workflows and reset instructions. After setup, run `npm run demo`
+and keep the terminal open while testing.
+
 ## Import university accounts
 
 Use this local **Admin SDK** command to prepare a whole intake of students and academic supervisors. Run it once per new roster or for individual additions. Both roles can share one CSV. No Cloud Functions deployment or Blaze upgrade is needed for this tool.
