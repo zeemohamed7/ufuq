@@ -18,9 +18,9 @@ To check, send messages in both directions using assigned student, supervisor an
 
 ## Project blockers
 
-Students open **Journey → Report blocker** to describe a problem and see their own reports. Reports are separate from the shared discussion. If a project is awaiting assignment, the next assigned supervisor can see the report when they join.
+Students open **Journey → Report blocker** to select a category and urgency, describe a problem and see their own reports. Reports are separate from the shared discussion. If a project is awaiting assignment, the next assigned supervisor can see the report when they join.
 
-Supervisors open **Students → Student progress → Project blockers** to review one student’s reports, or open **Blockers** in the project workspace for the whole project. They open a report and can add an optional note before confirming **Mark resolved**. The student can open the resolved report to read the note. The message shortcut opens the shared project discussion and never copies the report or note into chat. Pull to refresh for changes. This flow sends no notifications.
+Supervisors open **Students → Student progress → Project blockers** to review one student’s reports, or open **Blockers** in the project workspace for the whole project. Open reports appear in urgency order (high, medium, low, unspecified), then by newest date. Older reports without a classification show “Not specified”; resolved reports follow open reports. They open a report and can add an optional note before confirming **Mark resolved**. The student can open the resolved report to read the note. The message shortcut opens the shared project discussion and never copies the report or note into chat. Pull to refresh for changes. This flow sends no notifications. Publish the matching Firestore rules before using classification with hosted Firebase.
 
 ## Supervisor meetings
 

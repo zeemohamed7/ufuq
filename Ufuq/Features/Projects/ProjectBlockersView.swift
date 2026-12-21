@@ -9,6 +9,8 @@ struct ProjectBlockersView: View {
     @State private var reports: [ProjectBlocker] = []
     @State private var names: [String: String] = [:]
     @State private var draft = ""
+    @State private var category: ProjectBlocker.Category?
+    @State private var urgency: ProjectBlocker.Urgency?
     @State private var reportID = UUID().uuidString
     @State private var selected: ProjectBlocker?
     @State private var confirmResolution = false
@@ -82,7 +84,8 @@ struct ProjectBlockersView: View {
                 Button(saving ? "Sending…" : "Send report") { Task { await save() } }
                     .buttonStyle(UfuqPrimaryButtonStyle())
                     .clipShape(Capsule())
-                    .disabled(loading || saving || ProjectBlocker.validatedText(draft) == nil)
+                    .disabled(loading || saving || category == nil || urgency == nil ||
+                              ProjectBlocker.validatedText(draft) == nil)
                     .frame(maxWidth: 610)
                     .padding(.horizontal, UfuqTheme.spacing).padding(.vertical, 12)
                     .frame(maxWidth: .infinity)
@@ -106,6 +109,8 @@ struct ProjectBlockersView: View {
             reports = []
             names = [:]
             draft = ""
+            category = nil
+            urgency = nil
             selected = nil
             confirmation = nil
             reportID = UUID().uuidString
@@ -125,6 +130,12 @@ struct ProjectBlockersView: View {
         default: "Only you and your supervisors can see this."
         }
         return VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+                categoryField
+                urgencyField
+            }
+            .disabled(saving)
+            .padding(.bottom, 11)
             UfuqTextArea(label: "What’s blocking you?", prompt: "Describe the issue and the help you need",
                          text: $draft, focus: $typing)
                 .disabled(saving)
@@ -137,6 +148,82 @@ struct ProjectBlockersView: View {
                     .foregroundStyle(count > ProjectBlocker.limit ? UfuqTheme.destructive :
                                       count >= 1800 ? amber : UfuqTheme.ink.opacity(0.72))
             }.font(.caption).foregroundStyle(UfuqTheme.ink.opacity(0.72))
+        }
+    }
+
+    private var categoryField: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text("Category").font(.subheadline.bold())
+            Menu {
+                Picker("Category", selection: $category) {
+                    Text("Select a category").tag(Optional<ProjectBlocker.Category>.none)
+                    ForEach(ProjectBlocker.Category.allCases, id: \.self) { value in
+                        Label(value.title, systemImage: value.symbol).tag(Optional(value))
+                    }
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: category?.symbol ?? "tag")
+                        .foregroundStyle(UfuqTheme.action)
+                    Text(category?.title ?? "Select a category")
+                        .foregroundStyle(UfuqTheme.ink.opacity(category == nil ? 0.7 : 1))
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.footnote.bold())
+                        .foregroundStyle(UfuqTheme.action)
+                }
+                .padding(14)
+                .background(UfuqTheme.surface.opacity(0.65), in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                .overlay {
+                    RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+                        .strokeBorder(category == nil ? UfuqTheme.ink.opacity(0.4) : UfuqTheme.action)
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Category")
+            .accessibilityValue(category?.title ?? "Select a category")
+        }
+    }
+
+    private var urgencyField: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text("Urgency").font(.subheadline.bold())
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { urgencyOptions }
+                VStack(spacing: 8) { urgencyOptions }
+            }
+            if let urgency {
+                Text(urgency.description).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var urgencyOptions: some View {
+        ForEach(ProjectBlocker.Urgency.allCases, id: \.self) { level in
+            let active = urgency == level
+            let tint = urgencyColor(level)
+            let shape = RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+            Button {
+                typing = false
+                urgency = level
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: active ? "checkmark.circle.fill" : level.symbol)
+                    Text(level.title)
+                }
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(tint)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(tint.opacity(active ? 0.18 : 0.06), in: shape)
+                .overlay { shape.strokeBorder(tint.opacity(active ? 1 : 0.35), lineWidth: active ? 2 : 1) }
+                .contentShape(shape)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(level.title) urgency")
+            .accessibilityHint(level.description)
+            .accessibilityAddTraits(active ? .isSelected : [])
         }
     }
 
@@ -161,6 +248,7 @@ struct ProjectBlockersView: View {
                                 VStack(alignment: .leading, spacing: 6) {
                                     metadata(report)
                                     if !isStudent { Text(names[report.studentID] ?? "Student").font(.headline) }
+                                    classification(report)
                                     Text(report.text).lineLimit(2)
                                 }
                                 Spacer(minLength: 8)
@@ -173,6 +261,36 @@ struct ProjectBlockersView: View {
                 .padding(.horizontal, 16)
                 .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 20))
             }
+        }
+    }
+
+    private func urgencyColor(_ urgency: ProjectBlocker.Urgency) -> Color {
+        switch urgency {
+        case .low: green
+        case .medium: amber
+        case .high: UfuqTheme.destructive
+        }
+    }
+
+    @ViewBuilder
+    private func classification(_ report: ProjectBlocker) -> some View {
+        if report.category != nil || report.urgency != nil {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { classificationLabels(report) }.fixedSize()
+                VStack(alignment: .leading, spacing: 4) { classificationLabels(report) }
+            }
+            .font(.footnote.weight(.medium))
+        }
+    }
+
+    @ViewBuilder
+    private func classificationLabels(_ report: ProjectBlocker) -> some View {
+        if let category = report.category {
+            Label(category.title, systemImage: category.symbol).foregroundStyle(UfuqTheme.action)
+        }
+        if let urgency = report.urgency {
+            Label("\(urgency.title) urgency", systemImage: urgency.symbol)
+                .foregroundStyle(urgencyColor(urgency))
         }
     }
 
@@ -202,6 +320,7 @@ struct ProjectBlockersView: View {
                     if let project { Text(project.title).font(.subheadline).foregroundStyle(.secondary) }
                     VStack(alignment: .leading, spacing: 12) {
                         metadata(report, detail: true)
+                        classification(report)
                         Text(report.text).font(.title3.weight(.medium)).textSelection(.enabled)
                             .padding(.leading, 14)
                             .overlay(alignment: .leading) { Rectangle().fill(UfuqTheme.action).frame(width: 3) }
@@ -315,17 +434,47 @@ struct ProjectBlockersView: View {
             if let report {
                 try await service.resolve(id: report.id, supervisorID: uid, note: note)
             } else {
-                try await service.report(id: reportID, studentID: uid, text: draft)
+                guard let category, let urgency else {
+                    error = "Choose a category and urgency."
+                    return
+                }
+                try await service.report(id: reportID, studentID: uid, text: draft,
+                                         category: category, urgency: urgency)
             }
             guard identity == key else { return }
             selected = nil
             draft = ""
+            category = nil
+            urgency = nil
             reportID = UUID().uuidString
             await load()
             if identity == key { confirmation = report == nil ? "Blocker reported" : "Blocker resolved" }
         } catch {
             guard identity == key else { return }
             self.error = report == nil ? "Couldn’t send. Try again." : "Couldn’t resolve. Try again."
+        }
+    }
+}
+
+private extension ProjectBlocker.Category {
+    var symbol: String {
+        switch self {
+        case .technicalIssue: "wrench.and.screwdriver"
+        case .supervisorRelatedIssue: "person.badge.shield.checkmark"
+        case .workplaceIssue: "building.2"
+        case .teamConflict: "person.2"
+        case .timeManagement: "clock"
+        case .other: "ellipsis.circle"
+        }
+    }
+}
+
+private extension ProjectBlocker.Urgency {
+    var symbol: String {
+        switch self {
+        case .low: "arrow.down"
+        case .medium: "equal"
+        case .high: "arrow.up"
         }
     }
 }

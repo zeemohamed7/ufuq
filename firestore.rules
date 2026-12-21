@@ -1507,7 +1507,10 @@ service cloud.firestore {
         }
         function validReport(p, d) {
           return reporter(p) && p.status == 'active' &&
-            d.keys().hasOnly(['id','studentID','text','createdAt','status']) &&
+            d.keys().hasOnly(['id','studentID','text','createdAt','status','category','urgency']) &&
+            ((!('category' in d) && !('urgency' in d)) ||
+             (d.get('category', null) in ['technicalIssue','supervisorRelatedIssue','workplaceIssue',
+               'teamConflict','timeManagement','other'] && d.get('urgency', null) in ['low','medium','high'])) &&
             d.id == reportID && reportID.matches('[A-Za-z0-9_-]{1,128}') &&
             d.studentID == request.auth.uid && d.createdAt == request.time && d.status == 'open' &&
             d.text is string && d.text == d.text.trim() && d.text.size() > 0 && d.text.size() <= 2000;
