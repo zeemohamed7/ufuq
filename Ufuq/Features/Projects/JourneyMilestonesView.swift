@@ -178,7 +178,16 @@ struct JourneyMilestonesContent: View {
                 Label("Template unavailable. Showing assigned milestones only.", systemImage: "exclamationmark.triangle")
                     .font(.footnote)
             }
-            summary
+            if timeline.isComplete {
+                NavigationLink {
+                    CLPCompletionView(projectTitle: project.title, timeline: timeline)
+                } label: {
+                    Label("View CLP completion", systemImage: "checkmark.seal")
+                }
+                .buttonStyle(WorkspaceActionStyle(primary: true))
+            } else {
+                summary
+            }
             NavigationLink { MeetingsView() } label: {
                 Text("Meet with supervisor")
                     .font(JourneyAppearance.font(14, weight: .semibold, relativeTo: .subheadline))
