@@ -3,9 +3,17 @@ import UfuqModels
 
 struct ProjectsView: View {
     let initialProjectID: String?
+    let initialSubmissionRoute: WidgetRoute?
+    let onConsumedSubmissionRoute: () -> Void
 
-    init(initialProjectID: String? = nil) {
+    init(
+        initialProjectID: String? = nil,
+        initialSubmissionRoute: WidgetRoute? = nil,
+        onConsumedSubmissionRoute: @escaping () -> Void = {}
+    ) {
         self.initialProjectID = initialProjectID
+        self.initialSubmissionRoute = initialSubmissionRoute
+        self.onConsumedSubmissionRoute = onConsumedSubmissionRoute
     }
 
     @Environment(AuthenticatedSession.self) private var authentication
@@ -30,18 +38,40 @@ struct ProjectsView: View {
     var body: some View {
         Group {
             if let project = studentProject {
-                JourneyMilestonesView(project: project, inheritsWorkspaceToolbar: true)
+                JourneyMilestonesView(
+                    project: project,
+                    inheritsWorkspaceToolbar: true,
+                    initialSubmissionRoute: initialSubmissionRoute,
+                    onConsumedSubmissionRoute: onConsumedSubmissionRoute
+                )
             } else {
                 projectList
             }
         }
         .navigationDestination(isPresented: $openProjectLink) {
             if let projectToOpen {
-                JourneyMilestonesView(project: projectToOpen)
+                JourneyMilestonesView(
+                    project: projectToOpen,
+                    initialSubmissionRoute: initialSubmissionRoute,
+                    onConsumedSubmissionRoute: onConsumedSubmissionRoute
+                )
             }
         }
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")/\(initialProjectID ?? "")") {
             await load()
+        }
+        .onChange(of: initialSubmissionRoute) { _, route in
+            guard let route,
+                  authentication.role == .student,
+                  !loading,
+                  studentProject == nil else { return }
+            let targetID = route.projectID ?? initialProjectID
+            if let targetID,
+               let project = projects.first(where: { $0.id == targetID && $0.status == .active }),
+               !showsJourneyAsRoot(for: project) {
+                projectToOpen = project
+                openProjectLink = true
+            }
         }
         .refreshable { await load() }
         .fullScreenCover(item: $onboardingProject, onDismiss: {
@@ -124,6 +154,12 @@ struct ProjectsView: View {
                 acknowledgedProjectIDs = try await FirebasePlacementOnboardingService()
                     .acknowledgedProjectIDs(uid: account.id)
                 guard authentication.account?.id == account.id, authentication.role == role else { return }
+                if !result.contains(where: { $0.status == .active }) {
+                    ProgressWidgetBridge.syncNoActiveProject()
+                    if initialSubmissionRoute != nil {
+                        onConsumedSubmissionRoute()
+                    }
+                }
             }
             if let initialProjectID,
                let project = result.first(where: { $0.id == initialProjectID && $0.status == .active }),

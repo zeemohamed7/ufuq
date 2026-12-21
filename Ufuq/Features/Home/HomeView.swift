@@ -438,12 +438,16 @@ struct HomeView: View {
             // The service sorts newest first; keep the dashboard focused on the latest active assignment.
             let active = records.filter { $0.status == .active }
             activeProjectCount = active.count
-            guard let currentProject = active.first else { return }
+            guard let currentProject = active.first else {
+                ProgressWidgetBridge.syncNoActiveProject()
+                return
+            }
             project = currentProject
             do {
                 let records = try await service.journey(project: currentProject, uid: account.id, role: .student)
                 guard isCurrentRequest() else { return }
                 timeline = records
+                ProgressWidgetBridge.syncStudentProject(currentProject, timeline: records)
             } catch {
                 guard isCurrentRequest() else { return }
                 milestoneError = error.localizedDescription

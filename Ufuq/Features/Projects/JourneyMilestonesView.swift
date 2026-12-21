@@ -5,6 +5,8 @@ import UfuqModels
 struct JourneyMilestonesView: View {
     let project: Project
     var inheritsWorkspaceToolbar = false
+    var initialSubmissionRoute: WidgetRoute? = nil
+    var onConsumedSubmissionRoute: () -> Void = {}
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.workspaceHomeAction) private var goHome
     @State private var timeline = JourneyTimeline(milestones: [])
@@ -52,6 +54,9 @@ struct JourneyMilestonesView: View {
             if !inheritsWorkspaceToolbar { WorkspaceToolbar(onHome: goHome) }
         }
         .task(id: "\(project.id)/\(project.journeyTemplateID)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await load() }
+        .onChange(of: initialSubmissionRoute) { _, _ in
+            consumeSubmissionRouteIfReady(using: timeline)
+        }
         .refreshable { await load() }
         .sheet(item: $selectedMilestone) { milestone in
             if milestone.stage.supportsInAppSubmission {
@@ -75,9 +80,31 @@ struct JourneyMilestonesView: View {
             let records = try await FirebaseProjectService().journey(project: project, uid: account.id, role: .student)
             guard !Task.isCancelled, authentication.account?.id == account.id, authentication.role == .student else { return }
             timeline = records
+            if project.status == .active {
+                ProgressWidgetBridge.syncStudentProject(project, timeline: records)
+            }
+            consumeSubmissionRouteIfReady(using: records)
         } catch {
             guard !Task.isCancelled, authentication.account?.id == account.id else { return }
             self.error = error.localizedDescription
+        }
+    }
+
+    @MainActor private func consumeSubmissionRouteIfReady(using loadedTimeline: JourneyTimeline) {
+        guard let route = initialSubmissionRoute,
+              route.action == .addUpdate,
+              !loadedTimeline.milestones.isEmpty else {
+            return
+        }
+        if let targetProjectID = route.projectID, targetProjectID != project.id {
+            return
+        }
+        onConsumedSubmissionRoute()
+        if let milestoneID = route.milestoneID,
+           let target = loadedTimeline.milestones.first(where: { $0.id == milestoneID }) {
+            selectedMilestone = target
+        } else if let current = loadedTimeline.current {
+            selectedMilestone = current
         }
     }
 }

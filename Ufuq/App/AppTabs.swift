@@ -3,11 +3,13 @@ import UfuqModels
 
 struct AppTabs: View {
     @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(WidgetNavigationRouter.self) private var widgetRouter
 
     @State private var selectedTab = 0
     @State private var postingExit = OpportunityExitGuard()
     @State private var studentLaunchState: StudentLaunchState?
     @State private var projectToOpenFromLaunch: String?
+    @State private var submissionRouteToOpen: WidgetRoute?
 
     private struct StudentLaunchState {
         enum Outcome {
@@ -30,10 +32,24 @@ struct AppTabs: View {
             }
         }
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") {
+            if authentication.role != .student {
+                widgetRouter.clear()
+                submissionRouteToOpen = nil
+                return
+            }
             await prepareStudentLaunch()
+            applyPendingWidgetRoute()
+        }
+        .onChange(of: widgetRouter.pendingRoute) { _, _ in
+            applyPendingWidgetRoute()
         }
         .onChange(of: authentication.role) { _, role in
-            if role == .student { studentLaunchState = nil }
+            if role == .student {
+                studentLaunchState = nil
+            } else {
+                widgetRouter.clear()
+                submissionRouteToOpen = nil
+            }
         }
     }
 
@@ -49,6 +65,7 @@ struct AppTabs: View {
                     projectToOpenFromLaunch = startedProject.id
                     selectedTab = 2
                     studentLaunchState = StudentLaunchState(accountID: accountID, outcome: .ready)
+                    applyPendingWidgetRoute()
                 }
             case .ready:
                 tabs
@@ -78,6 +95,7 @@ struct AppTabs: View {
             Button("Continue to Home") {
                 guard let accountID = authentication.account?.id else { return }
                 studentLaunchState = StudentLaunchState(accountID: accountID, outcome: .ready)
+                applyPendingWidgetRoute()
             }
                 .font(.subheadline.weight(.semibold))
                 .frame(minHeight: 44)
@@ -87,6 +105,21 @@ struct AppTabs: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { JourneyAtmosphere() }
         .preferredColorScheme(.dark)
+    }
+
+    @MainActor
+    private func applyPendingWidgetRoute() {
+        guard authentication.role == .student,
+              let state = studentLaunchState,
+              case .ready = state.outcome,
+              let route = widgetRouter.consume() else {
+            return
+        }
+        if let projectID = route.projectID {
+            projectToOpenFromLaunch = projectID
+        }
+        submissionRouteToOpen = route.action == .addUpdate ? route : nil
+        selectedTab = 2
     }
 
     private var tabs: some View {
@@ -99,7 +132,13 @@ struct AppTabs: View {
                 Tab("Home", systemImage: "house", value: 0) { destination("Home") { HomeView() } }
                 Tab("Explore", systemImage: "safari", value: 1) { destination("Explore") { DiscoveryView() } }
                 Tab("Journey", systemImage: "point.topleft.down.to.point.bottomright.curvepath", value: 2) {
-                    destination("Journey") { ProjectsView(initialProjectID: projectToOpenFromLaunch) }
+                    destination("Journey") {
+                        ProjectsView(
+                            initialProjectID: projectToOpenFromLaunch,
+                            initialSubmissionRoute: submissionRouteToOpen,
+                            onConsumedSubmissionRoute: { submissionRouteToOpen = nil }
+                        )
+                    }
                 }
             case .supervisor:
                 Tab("Overview", systemImage: "house", value: 0) {
