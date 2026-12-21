@@ -262,7 +262,7 @@ test('application permission deployment preserves assigned supervisor display ac
  await ok(read('other','projects/p/studentDisplay/s'));
  await no(read('c','projects/p/studentDisplay/s'));
  await no(read('blocked','projects/p/studentDisplay/s'));
- await no(read('ip','projects/p/studentDisplay/s'));
+ await ok(read('ip','projects/p/studentDisplay/s'));
  await no(getDocs(collection(db('t'),'projects/p/studentDisplay')));
  await no(edit('t','projects/p/studentDisplay/s',{displayName:'Changed'}));
 });
