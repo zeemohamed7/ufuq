@@ -71,11 +71,7 @@ struct HomeView: View {
 
     private var greetingActions: some View {
         HStack(spacing: 12) {
-            NavigationLink { AlertsView() } label: {
-                Image(systemName: "bell").font(.title2)
-                    .frame(width: 48, height: 48)
-                    .overlay { Circle().stroke(UfuqTheme.action.opacity(0.3), lineWidth: 1.5) }
-            }.accessibilityLabel("Notifications")
+            NotificationBellLink(diameter: 48, iconFont: .title2, showsFilledSurface: false)
             NavigationLink { ProfileView() } label: {
                 Group {
                     if initials.isEmpty { Image(systemName: "person.fill") }
