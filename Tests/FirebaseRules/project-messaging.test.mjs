@@ -338,6 +338,35 @@ test('reject spoofed, malformed and unauthorized blocker reports', async () => {
   }
 });
 
+test('blocker classification accepts paired known values and stays immutable on resolution', async () => {
+  const categories = ['technicalIssue', 'supervisorRelatedIssue', 'workplaceIssue',
+    'teamConflict', 'timeManagement', 'other'];
+  const urgencies = ['low', 'medium', 'high'];
+  for (const [index, category] of categories.entries()) {
+    const id = `classified-${index}`;
+    await assertSucceeds(setDoc(blocker(ids.student, id), {
+      ...report(id), category, urgency: urgencies[index % urgencies.length]
+    }));
+  }
+  const id = 'bad-classification';
+  for (const patch of [
+    {category: 'invented', urgency: 'high'}, {category: 'other', urgency: 'urgent'},
+    {category: 'other'}, {urgency: 'low'}, {category: null, urgency: 'low'},
+    {category: 'other', urgency: null}
+  ]) {
+    await assertFails(setDoc(blocker(ids.student, id), {...report(id), ...patch}));
+  }
+  await assertFails(updateDoc(blocker(ids.supervisor, 'classified-0'), {
+    ...resolution(), category: 'other'
+  }));
+  await assertFails(updateDoc(blocker(ids.supervisor, 'classified-0'), {
+    ...resolution(), urgency: 'high'
+  }));
+  await assertSucceeds(updateDoc(blocker(ids.supervisor, 'classified-0'), resolution()));
+  await assertSucceeds(setDoc(blocker(ids.student, 'legacy-report'), report('legacy-report')));
+  await assertSucceeds(updateDoc(blocker(ids.supervisor, 'legacy-report'), resolution()));
+});
+
 test('blocker permissions follow live enrolment, participation and project status', async () => {
   const id = 'lifecycle';
   const student = blocker(ids.student, id);

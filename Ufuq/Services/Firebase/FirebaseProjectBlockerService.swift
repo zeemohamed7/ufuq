@@ -17,16 +17,15 @@ struct FirebaseProjectBlockerService {
             let item = try doc.data(as: ProjectBlocker.self)
             guard item.id == doc.documentID else { throw CocoaError(.coderReadCorrupt) }
             return item
-        }.sorted {
-            if $0.status != $1.status { return $0.status == .open }
-            return $0.createdAt > $1.createdAt
-        }
+        }.sorted { ProjectBlocker.prioritizes($0, over: $1) }
     }
 
-    func report(id: String, studentID: String, text: String) async throws {
+    func report(id: String, studentID: String, text: String,
+                category: ProjectBlocker.Category, urgency: ProjectBlocker.Urgency) async throws {
         guard let value = ProjectBlocker.validatedText(text) else { throw CocoaError(.coderInvalidValue) }
         try await reports.document(id).setData([
             "id": id, "studentID": studentID, "text": value,
+            "category": category.rawValue, "urgency": urgency.rawValue,
             "status": "open", "createdAt": FieldValue.serverTimestamp()
         ])
     }
