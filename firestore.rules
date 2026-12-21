@@ -1031,7 +1031,7 @@ service cloud.firestore {
         let d = request.resource.data;
         let p = getAfter(/databases/$(database)/documents/projects/$(d.projectID)).data;
         return request.auth.uid == uid && role('student') && d.keys().hasOnly(['projectID']) &&
-          p.createdAt == request.time && p.studentIDs == [uid] && p.status == 'active';
+          sharedJoin(d.projectID, p, sharedApplicationID(p));
       }
       allow get: if request.auth.uid == uid && role('student');
       allow create: if claim();
@@ -1197,15 +1197,45 @@ service cloud.firestore {
     }
     // One application owns one placement. Cross-check all three creates against
     // the same acceptance commit. Existing projects remain coordinator-managed.
+    function sharedApplicationID(p) {
+      return request.auth.uid + '_' + p.opportunityID;
+    }
+    function sharedJoin(id, p, appID) {
+      let app = getAfter(/databases/$(database)/documents/applications/$(appID)).data;
+      let membership = getAfter(/databases/$(database)/documents/projectMemberships/$(appID)).data;
+      return role('student') && id == 'opportunity_' + p.opportunityID &&
+        request.auth.uid in p.studentIDs && p.status == 'active' &&
+        app.id == appID && app.studentID == request.auth.uid &&
+        app.opportunityID == p.opportunityID && app.status == 'accepted' && app.updatedAt == request.time &&
+        membership.projectID == id && membership.joinedAt == request.time &&
+        getAfter(/databases/$(database)/documents/activePlacements/$(request.auth.uid)).data.projectID == id;
+    }
+    function appendSharedStudent(id, before, p) {
+      let appID = sharedApplicationID(p);
+      return !(request.auth.uid in before.studentIDs) &&
+        p.diff(before).affectedKeys().hasOnly(['studentIDs']) &&
+        p.studentIDs == before.studentIDs.concat([request.auth.uid]) &&
+        sharedJoin(id, p, appID) && activeStudentCohort(p.cohortID) &&
+        get(/databases/$(database)/documents/studentProfiles/$(request.auth.uid)).data.cohortID == p.cohortID &&
+        getAfter(/databases/$(database)/documents/milestones/$(appID + '_stage_0')).data.projectID == id;
+    }
+    function canReadSharedProject(id) {
+      let opportunity = id.replace('^opportunity_', '');
+      let appID = request.auth.uid + '_' + opportunity;
+      let app = get(/databases/$(database)/documents/applications/$(appID)).data;
+      return role('student') && id == 'opportunity_' + app.opportunityID &&
+        app.studentID == request.auth.uid && app.status == 'offered';
+    }
     function newPlacement(id, p) {
-      let app = getAfter(/databases/$(database)/documents/applications/$(id)).data;
+      let appID = sharedApplicationID(p);
+      let app = getAfter(/databases/$(database)/documents/applications/$(appID)).data;
       let listing = get(/databases/$(database)/documents/opportunities/$(app.opportunityID)).data;
       let template = get(/databases/$(database)/documents/journeyTemplates/$(p.journeyTemplateID)).data;
       let uid = request.auth.uid;
       return role('student') && app.status == 'accepted' && app.studentID == uid &&
-        app.updatedAt == request.time && app.id == id &&
+        app.updatedAt == request.time && app.id == appID && id == 'opportunity_' + p.opportunityID &&
         getAfter(/databases/$(database)/documents/activePlacements/$(uid)).data.projectID == id &&
-        getAfter(/databases/$(database)/documents/projectMemberships/$(id)).data.joinedAt == request.time &&
+        getAfter(/databases/$(database)/documents/projectMemberships/$(appID)).data.joinedAt == request.time &&
         p.keys().hasOnly(['id','opportunityID','title','studentIDs','supervisorIDs','industryPartnerIDs',
           'coordinatorIDs','cohortID','journeyTemplateID','status','createdAt']) &&
         p.id == id && p.opportunityID == app.opportunityID && p.title == listing.title &&
@@ -1216,7 +1246,7 @@ service cloud.firestore {
         template.id == p.journeyTemplateID && template.cohortID == p.cohortID &&
         template.publishedAt is timestamp && template.stages.size() > 0 &&
         !exists(/databases/$(database)/documents/journeyTemplates/$(p.cohortID + '_v' + string(template.version + 1))) &&
-        getAfter(/databases/$(database)/documents/milestones/$(id + '_stage_0')).data.projectID == id;
+        getAfter(/databases/$(database)/documents/milestones/$(appID + '_stage_0')).data.projectID == id;
     }
     function initialMilestone(id, m) {
       let p = getAfter(/databases/$(database)/documents/projects/$(m.projectID)).data;
@@ -1224,13 +1254,13 @@ service cloud.firestore {
       let i = m.stageIndex;
       let stage = t.stages[i];
       let due = stage.get('dueDate',null);
-      return role('student') && p.createdAt == request.time && p.studentIDs == [request.auth.uid] &&
+      return m.applicationID == sharedApplicationID(p) && sharedJoin(m.projectID, p, m.applicationID) &&
         m.keys().hasOnly(['id','projectID','studentID','stage','stageIndex','instructions',
-          'requiredEvidence','dueAt','reviewerID','status']) &&
-        i is int && i >= 0 && id == m.projectID + '_stage_' + string(i) &&
+          'requiredEvidence','dueAt','reviewerID','status','applicationID']) &&
+        i is int && i >= 0 && id == m.applicationID + '_stage_' + string(i) &&
         // Stage zero is required by the project. Each stage requires its successor.
         (i + 1 == t.stages.size() ||
-          existsAfter(/databases/$(database)/documents/milestones/$(m.projectID + '_stage_' + string(i + 1)))) &&
+          existsAfter(/databases/$(database)/documents/milestones/$(m.applicationID + '_stage_' + string(i + 1)))) &&
         m.id == id && m.studentID == request.auth.uid && m.stage == stage.stage &&
         m.instructions == stage.instructions && m.requiredEvidence == stage.requiredEvidence &&
         m.reviewerID == '' && m.status == (i == 0 ? 'inProgress' : 'upcoming') &&
@@ -1239,14 +1269,15 @@ service cloud.firestore {
     match /projects/{id} {
       allow create: if newPlacement(id, request.resource.data);
       allow read: if projectReader(resource.data);
-      allow update: if validProjectSupervisorAssignment(id);
+      allow get: if canReadSharedProject(id);
+      allow update: if validProjectSupervisorAssignment(id) || appendSharedStudent(id, resource.data, request.resource.data);
       match /studentDisplay/{studentID} {
         // Only the student's exact account name may accompany a new placement.
         function initialStudentName() {
           let p = getAfter(/databases/$(database)/documents/projects/$(id)).data;
           let name = get(/databases/$(database)/documents/users/$(studentID)).data.displayName.trim();
           return role('student') && request.auth.uid == studentID &&
-            p.createdAt == request.time && p.studentIDs == [studentID] &&
+            sharedJoin(id, p, sharedApplicationID(p)) &&
             name.size() > 0 && !name.matches('.*@.*') &&
             request.resource.data == {'displayName': name};
         }
@@ -1275,8 +1306,9 @@ service cloud.firestore {
     }
     match /projectMemberships/{id} {
       allow create: if role('student') && request.resource.data == {
-          'id':id, 'applicationID':id, 'projectID':id, 'studentID':request.auth.uid, 'joinedAt':request.time
-        } && getAfter(/databases/$(database)/documents/projects/$(id)).data.createdAt == request.time;
+          'id':id, 'applicationID':id, 'projectID':request.resource.data.projectID, 'studentID':request.auth.uid, 'joinedAt':request.time
+        } && sharedJoin(request.resource.data.projectID,
+          getAfter(/databases/$(database)/documents/projects/$(request.resource.data.projectID)).data, id);
       allow read: if active() && studentRecord(resource.data);
       allow get: if role('student') &&
         get(/databases/$(database)/documents/applications/$(id)).data.studentID == request.auth.uid &&

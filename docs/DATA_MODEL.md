@@ -80,7 +80,7 @@ See [Industry partner onboarding](IP_ONBOARDING.md) for fields, recovery and dep
 - Withdrawal updates status and server updatedAt together with an immutable applicationEvents record whose ID is `{applicationID}_withdrawn`. Rules enforce the owner, source status, fixed event payload and atomic write. Offered, accepted and terminal applications cannot be withdrawn. Retried withdrawals are idempotent.
 - A CV is required for every application. Incomplete drafts may omit it. On submit, require a CV and consent, and snapshot the shared profile and exact CV version. Enforce the CV requirement in the server-side submission rules even for older opportunities whose cvRequired field is false. Submission records eligibilityConfirmed true and consentedAt/submittedAt server timestamps; rules require a current profile/CV snapshot and an atomic submitted event. Older application records may omit eligibilityConfirmed. Current profile/account reads are restricted to industry partners with a rules-validated applicant relationship. New student applications use the deterministic document ID `{studentUID}_{opportunityID}`, enforced by Firestore rules. The app saves through a transaction and rejects stale draft edits. Before enabling these rules on an existing dataset, trusted staff must reconcile duplicates and migrate any older auto-ID applications to the deterministic ID, updating dependent references atomically. The app can read existing IDs during that migration.
 - While assigned to an active project, a student can browse listings, review applications, withdraw and decline. New drafts, draft changes, submissions and accepting another offer are blocked. A completed or cancelled project releases the slot. For projects created outside the offer flow, maintain the student lookup alongside assignments. Before rollout, preview existing assignments with `node functions/backfill-active-placements.js --project PROJECT_ID` and review conflicts before adding `--apply`.
-- Student acceptance writes the response, event, any legacy seat reservation, project, membership and milestones in one rules-validated transaction. New individual placements use the application ID for both project and membership. Existing shared projects retain their original membership links. The project starts with no supervisors. The coordinator assigns supervision separately.
+- Student acceptance writes the response, event, any legacy seat reservation, project, membership and milestones in one rules-validated transaction. New placements use the project ID `opportunity_{opportunityID}` and a separate membership keyed by application ID. The first acceptance pins the project cohort and Journey template. Later students must have active enrollment in that cohort and join the pinned version. The project starts with no supervisors. The coordinator assigns supervision separately.
 - Acceptance requires the student's active enrollment in their profile cohort and a published Journey template. The app queries that cohort by descending publishedAt with a limit of one. Deploy the journeyTemplates composite index in firestore.indexes.json before enabling the updated rules and app. Existing accepted offers without membership are not automatically migrated.
 - Initial milestone IDs are {applicationID}_stage_{stageIndex}. The zero-based stageIndex lets rules check each record against the pinned template, including the next required stage. The template stage key remains the Journey identity. The first stage starts in progress, the rest are upcoming, and reviewerID is empty pending assignment. Each additional stage uses another rules document access, so large templates need testing against Firestore transaction limits.
 - Placement onboarding acknowledgements are stored at `users/{studentUID}/placementOnboarding/{projectID}` with `projectID` and a server `completedAt`. Only the student assigned to a currently active project with active cohort enrollment may create the immutable record. The acknowledgement is separate from project assignment, enrollment and academic progress; publishing a new Journey template does not reset it.
@@ -294,3 +294,18 @@ submission records the prerequisite milestone ID. Firestore checks the stage,
 student, project and review status before creating the immutable submission.
 Assigned supervisors review the current revision through the existing in-app
 review workflow. Updated rules must be deployed before live testing.
+
+
+## Shared placement migration
+
+Run `node functions/migrate-shared-placement-projects.js --project=PROJECT --opportunity=OPPORTUNITY`
+to preview one opportunity using authorized Admin SDK credentials. After reviewing
+the counts, add `--apply`. Coordinate the release of the updated app and rules
+with migration so older clients do not create additional per-application projects.
+
+The migration moves memberships, milestones, and progress submissions to the
+shared project in one transaction while retaining their document IDs. Reviews and
+encrypted files keep their original submission references. It preserves onboarding
+acknowledgements and updates active placement pointers. It stops on divergent
+cohorts, template versions, staff assignments, or inconsistent records so they
+can be reconciled without expanding access or changing academic history.
