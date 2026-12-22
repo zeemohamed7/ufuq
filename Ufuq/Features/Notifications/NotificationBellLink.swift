@@ -6,7 +6,7 @@ import UfuqModels
 struct NotificationBellLink: View {
     var diameter: CGFloat = 44
     var iconFont: Font = .title3
-    var showsFilledSurface: Bool = true
+    var showsOutline: Bool = false
 
     @Environment(AuthenticatedSession.self) private var authentication
     @AppStorage(NotificationPreferenceCategory.clpDeadlines.storageKey) private var clpDeadlines = true
@@ -62,13 +62,9 @@ struct NotificationBellLink: View {
                 .font(iconFont)
                 .foregroundStyle(UfuqTheme.ink)
                 .frame(width: diameter, height: diameter)
-                .background {
-                    if showsFilledSurface {
-                        Circle().fill(UfuqTheme.surface)
-                    }
-                }
+                .contentShape(Circle())
                 .overlay {
-                    if !showsFilledSurface {
+                    if showsOutline {
                         Circle().stroke(UfuqTheme.action.opacity(0.3), lineWidth: 1.5)
                     }
                 }

@@ -35,6 +35,7 @@ struct JourneyMilestonesView: View {
                     currentStage
                     actions
                     projectSection
+                    expandedTimeline
                     team
                 }
                 .padding(.horizontal, UfuqTheme.spacing)
@@ -92,7 +93,7 @@ struct JourneyMilestonesView: View {
             VStack(spacing: 0) { rows() }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 16)
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+                .ufuqGlass(radius: 20)
         }
     }
 
@@ -155,6 +156,17 @@ struct JourneyMilestonesView: View {
         }
     }
 
+    @ViewBuilder private var expandedTimeline: some View {
+        if expanded, error == nil, !timeline.nodes.isEmpty {
+            if timeline.templateUnavailable {
+                Text("Showing assigned milestones only.").font(.caption)
+            }
+            GlassEffectContainer(spacing: 0) {
+                JourneyStageTimeline(timeline: timeline) { selectedMilestone = $0 }
+            }
+        }
+    }
+
     private var team: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -211,13 +223,6 @@ struct JourneyMilestonesView: View {
                     journeyHeader(at: context.date)
                 }
             }.accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            if expanded {
-                if timeline.templateUnavailable {
-                    Text("Showing assigned milestones only.").font(.caption)
-                }
-                JourneyStageTimeline(timeline: timeline) { selectedMilestone = $0 }
-                    .padding(.bottom, 16)
-            }
         }
     }
 
@@ -447,8 +452,14 @@ private struct JourneyStageTimeline: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(UfuqTheme.surface.opacity(0.92), in: RoundedRectangle(cornerRadius: 18))
-        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(current ? UfuqTheme.gold.opacity(0.22) : JourneyAppearance.border) }
+        .ufuqGlass(radius: 18, tint: current ? UfuqTheme.gold.opacity(0.08) : nil,
+                   interactive: node.milestone != nil)
+        .overlay {
+            if current {
+                RoundedRectangle(cornerRadius: 18).strokeBorder(UfuqTheme.gold.opacity(0.5))
+                    .allowsHitTesting(false)
+            }
+        }
     }
 }
 

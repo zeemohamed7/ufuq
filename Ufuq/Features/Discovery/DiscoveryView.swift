@@ -132,17 +132,7 @@ private struct LiveDiscoveryContent: View {
             .foregroundStyle(UfuqTheme.action)
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
-            .background {
-                Capsule()
-                    .fill(UfuqTheme.surface)
-                    .overlay {
-                        Capsule().fill(UfuqTheme.action.opacity(0.12))
-                    }
-            }
-            .overlay {
-                Capsule()
-                    .strokeBorder(UfuqTheme.action.opacity(0.35), lineWidth: 1)
-            }
+            .glassControl(selected: savedOpportunitiesCount > 0, radius: 22)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -176,77 +166,78 @@ private struct LiveDiscoveryContent: View {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(.secondary)
                         }
-                                                .accessibilityLabel("Clear search")
+                        .accessibilityLabel("Clear search")
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                }
+                .ufuqGlass(radius: 16)
 
                 // 4. Secondary Filter Chips
-                HStack(spacing: 10) {
-                    Menu {
-                        Picker("Location & eligibility", selection: $selectedLocation) {
-                            Text("All locations").tag("All")
-                            Text("Manama (Hybrid)").tag("Manama")
-                            Text("On campus").tag("On campus")
-                            Text("Remote").tag("Remote")
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        Button {
+                            var transaction = Transaction()
+                            transaction.disablesAnimations = true
+                            withTransaction(transaction) {
+                                showProgrammePicker = true
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(selectedProgramme == "All" ? "Programme" : selectedProgramme)
+                                Image(systemName: "chevron.down")
+                                    .font(.caption2)
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(selectedProgramme == "All" ? UfuqTheme.ink : UfuqTheme.action)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(minHeight: 44)
+                            .glassControl(selected: selectedProgramme != "All")
                         }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(selectedLocation == "All" ? "Location & eligibility" : selectedLocation)
-                            Image(systemName: "chevron.down")
-                                .font(.caption2)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Programme, \(selectedProgramme)")
+
+                        Menu {
+                            Picker("Location & eligibility", selection: $selectedLocation) {
+                                Text("All locations").tag("All")
+                                Text("Manama (Hybrid)").tag("Manama")
+                                Text("On campus").tag("On campus")
+                                Text("Remote").tag("Remote")
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(selectedLocation == "All" ? "Location & eligibility" : selectedLocation)
+                                Image(systemName: "chevron.down")
+                                    .font(.caption2)
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(selectedLocation == "All" ? UfuqTheme.ink : UfuqTheme.action)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(minHeight: 44)
+                            .glassControl(selected: selectedLocation != "All")
                         }
-                        .font(.subheadline)
-                        .foregroundStyle(selectedLocation == "All" ? UfuqTheme.ink : UfuqTheme.action)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(
-                            selectedLocation == "All" ? UfuqTheme.surface : UfuqTheme.action.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                                .strokeBorder(
-                                    selectedLocation == "All" ? UfuqTheme.border : UfuqTheme.action,
-                                    lineWidth: 1
-                                )
+
+                        Button {
+                            withAnimation {
+                                sortByClosingSoon.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("Closing soon")
+                                Image(systemName: sortByClosingSoon ? "checkmark" : "chevron.down")
+                                    .font(.caption2)
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(sortByClosingSoon ? UfuqTheme.action : UfuqTheme.ink)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(minHeight: 44)
+                            .glassControl(selected: sortByClosingSoon)
                         }
                     }
-
-                    Button {
-                        withAnimation {
-                            sortByClosingSoon.toggle()
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text("Closing soon")
-                            Image(systemName: sortByClosingSoon ? "checkmark" : "chevron.down")
-                                .font(.caption2)
-                        }
-                        .font(.subheadline)
-                        .foregroundStyle(sortByClosingSoon ? UfuqTheme.action : UfuqTheme.ink)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(
-                            sortByClosingSoon ? UfuqTheme.action.opacity(0.12) : UfuqTheme.surface,
-                            in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                                .strokeBorder(
-                                    sortByClosingSoon ? UfuqTheme.action : UfuqTheme.border,
-                                    lineWidth: 1
-                                )
-                        }
-                    }
-
-                    Spacer()
+                    .fixedSize(horizontal: true, vertical: false)
                 }
 
                 // 5. Results Counter and Saved Link
@@ -263,36 +254,6 @@ private struct LiveDiscoveryContent: View {
                     }
                 }
                 .padding(.top, 4)
-
-                // 6. Programme Button (Opens Figma "Choose programme area" Card)
-                Button {
-                    var transaction = Transaction()
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) {
-                        showProgrammePicker = true
-                    }
-                } label: {
-                    HStack {
-                        Text(selectedProgramme == "All" ? "Programme · All" : "Programme · \(selectedProgramme)")
-                            .font(.subheadline)
-                            .foregroundStyle(selectedProgramme == "All" ? UfuqTheme.ink : UfuqTheme.action)
-                        Spacer()
-                        Image(systemName: "chevron.down")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                            .strokeBorder(
-                                selectedProgramme == "All" ? UfuqTheme.border : UfuqTheme.action,
-                                lineWidth: 1
-                            )
-                    }
-                }
-                .buttonStyle(.plain)
 
                 // 7. Opportunity Cards Grid (Adaptive for iPhone & iPad)
                 if filteredOpportunities.isEmpty {
@@ -505,16 +466,13 @@ struct FigmaOpportunityCard: View {
                     Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(isSaved ? UfuqTheme.action : .secondary)
-                        .padding(8)
-                        .background(
-                            isSaved ? UfuqTheme.action.opacity(0.12) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: UfuqTheme.compactSpacing)
-                        )
+                        .frame(width: 44, height: 44)
+                        .glassControl(selected: isSaved, radius: 22)
                 }
                 .buttonStyle(.plain)
-                .frame(minWidth: 44, minHeight: 44)
                 .disabled(savedStore.busyIDs.contains(opportunity.id))
-                .accessibilityLabel(isSaved ? "Remove from saved" : "Save opportunity")            }
+                .accessibilityLabel(isSaved ? "Remove from saved" : "Save opportunity")
+            }
 
             HStack(spacing: UfuqTheme.compactSpacing) {
                 HStack(spacing: 4) {
@@ -813,11 +771,7 @@ private struct LiveOpportunityDetail: View {
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 18)
                     .frame(minHeight: 48)
-                    .background(UfuqTheme.surface, in: Capsule())
-                    .overlay {
-                        Capsule()
-                            .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    }
+                    .contentShape(Rectangle())
                     .foregroundStyle(isSaved ? UfuqTheme.action : UfuqTheme.ink)
                 }
                 .buttonStyle(.plain)
@@ -826,10 +780,10 @@ private struct LiveOpportunityDetail: View {
 
                 applicationAction
             }
-            .padding(.horizontal, UfuqTheme.spacing)
-            .padding(.vertical, 10)
-            .background(UfuqTheme.background)
-            .overlay(alignment: .top) { Divider() }
+            .padding(6)
+            .ufuqGlass(radius: 18)
+            .padding(.horizontal, UfuqTheme.contentSpacing)
+            .padding(.vertical, UfuqTheme.compactSpacing)
         }
         .task { await load() }
     }

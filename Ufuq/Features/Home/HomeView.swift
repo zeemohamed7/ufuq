@@ -68,7 +68,7 @@ struct HomeView: View {
 
     private var greetingActions: some View {
         HStack(spacing: 12) {
-            NotificationBellLink(diameter: 48, iconFont: .title2, showsFilledSurface: false)
+            NotificationBellLink(diameter: 48, iconFont: .title2, showsOutline: true)
             NavigationLink { ProfileView() } label: {
                 Group {
                     if initials.isEmpty { Image(systemName: "person.fill") }
@@ -145,11 +145,7 @@ struct HomeView: View {
             }
         }
         .padding(UfuqTheme.spacing).frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: 24).fill(UfuqTheme.surface)
-                .overlay { RoundedRectangle(cornerRadius: 24).fill(UfuqTheme.action.opacity(0.07)) }
-        }
-        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(UfuqTheme.action.opacity(0.3), lineWidth: 1.5).allowsHitTesting(false) }
+        .ufuqGlass(tint: UfuqTheme.accent.opacity(0.15))
     }
 
     private func milestoneHeading(_ milestone: Milestone) -> some View {

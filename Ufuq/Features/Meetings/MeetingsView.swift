@@ -422,7 +422,7 @@ private struct MeetingRequestSheet: View {
         .foregroundStyle(UfuqTheme.ink)
         .padding(.horizontal, 14).padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: 48)
-        .meetingField()
+        .glassControl()
     }
 
     private var dateAndTime: some View {
@@ -468,7 +468,7 @@ private struct MeetingRequestSheet: View {
                     .contentShape(Rectangle())
                 }.accessibilityAddTraits(selected ? .isSelected : [])
             }
-        }.padding(4).meetingField()
+        }.padding(4).ufuqGlass(radius: UfuqTheme.controlRadius)
     }
 
     private func send() async {

@@ -131,7 +131,7 @@ struct CoordinatorView: View {
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            UfuqCard {
+            UfuqGlassCard {
                 NavigationLink {
                     CoordinatorBlockerQueueView()
                 } label: {
@@ -234,8 +234,7 @@ struct CoordinatorView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(UfuqTheme.border) }
+        .ufuqGlass(radius: 16, tint: color.opacity(0.08))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(count.map { String($0) } ?? (isLoading ? "Loading" : "Unavailable"))
@@ -417,13 +416,10 @@ struct CoordinatorView: View {
     }
 
     private var filterBar: some View {
-        Picker("Action queue filter", selection: $selectedFilter) {
-            ForEach(ActionFilter.allCases, id: \.self) { filter in
-                Text(filterTitle(for: filter))
-                    .tag(filter)
-            }
-        }
-        .pickerStyle(.segmented)
+        UfuqFilterBar(
+            label: "Action queue filter", selection: $selectedFilter, options: ActionFilter.allCases,
+            title: filterTitle(for:), symbol: { $0 == .all ? "tray" : "person.crop.circle.badge.questionmark" }
+        )
     }
 
     private func filterTitle(for filter: ActionFilter) -> String {

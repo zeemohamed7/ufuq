@@ -154,16 +154,13 @@ struct PrivateBlockerConversationView: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let sendError { Text(sendError).font(.footnote).foregroundStyle(UfuqTheme.destructive) }
-            HStack(alignment: .bottom, spacing: UfuqTheme.contentSpacing) {
+            MessageComposerRow(sending: sending, canSend: canSend, send: { Task { await send() } }) {
                 TextField("Message", text: $draft, axis: .vertical)
-                    .lineLimit(1...5).padding(12)
-                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                Button(sending ? "Sending…" : "Send") { Task { await send() } }
-                    .disabled(!canSend).frame(minHeight: 44)
+                    .lineLimit(1...5).padding(12).frame(minHeight: 44)
             }
         }
-        .padding(UfuqTheme.contentSpacing).background(UfuqTheme.background)
-        .overlay(alignment: .top) { Divider() }
+        .padding(.horizontal, UfuqTheme.contentSpacing)
+        .padding(.vertical, UfuqTheme.compactSpacing)
     }
 
     private func start() async {
