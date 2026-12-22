@@ -349,7 +349,7 @@ private struct PlanetCenters: PreferenceKey {
     }
 }
 
-struct JourneyStageTimeline: View {
+private struct JourneyStageTimeline: View {
     let timeline: JourneyTimeline
     let onSelect: (Milestone) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
