@@ -8,6 +8,7 @@ enum NotificationPreferenceCategory: CaseIterable, Identifiable, Sendable {
     case applications
     case recommendations
     case partnerRegistrations
+    case meetings
 
     var id: String { storageKey }
 
@@ -18,6 +19,7 @@ enum NotificationPreferenceCategory: CaseIterable, Identifiable, Sendable {
         case .applications: "notif.applications"
         case .recommendations: "notif.recommendations"
         case .partnerRegistrations: "notif.partnerRegistrations"
+        case .meetings: "notif.meetings"
         }
     }
 
@@ -43,6 +45,8 @@ enum NotificationPreferenceCategory: CaseIterable, Identifiable, Sendable {
             "Recommendations"
         case (.partnerRegistrations, _):
             "Partner registrations"
+        case (.meetings, _):
+            "Meetings"
         }
     }
 
@@ -68,6 +72,8 @@ enum NotificationPreferenceCategory: CaseIterable, Identifiable, Sendable {
             "Suggested opportunities matching your profile"
         case (.partnerRegistrations, _):
             "New industry partner requests awaiting review"
+        case (.meetings, _):
+            "Invitations, responses, cancellations and Teams links"
         }
     }
 
@@ -78,28 +84,30 @@ enum NotificationPreferenceCategory: CaseIterable, Identifiable, Sendable {
         case .applications: "doc.text"
         case .recommendations: "sparkles"
         case .partnerRegistrations: "building.2.crop.circle"
+        case .meetings: "calendar"
         }
     }
 
     static func categories(for role: UserRole?) -> [Self] {
         switch role {
         case .industryPartner:
-            [.applications, .supervisorFeedback]
+            [.applications, .supervisorFeedback, .meetings]
         case .supervisor:
-            [.supervisorFeedback, .clpDeadlines]
+            [.supervisorFeedback, .clpDeadlines, .meetings]
         case .coordinator:
             [.partnerRegistrations, .supervisorFeedback, .clpDeadlines]
         case .student, nil:
-            [.clpDeadlines, .supervisorFeedback, .applications, .recommendations]
+            [.clpDeadlines, .supervisorFeedback, .applications, .recommendations, .meetings]
         }
     }
 
     static func category(for notification: AppNotification) -> Self {
         switch notification.destination {
         case .milestone: .clpDeadlines
-        case .submission, .project: .supervisorFeedback
+        case .submission, .project, .blockerMessage: .supervisorFeedback
         case .application: .applications
         case .opportunity: .recommendations
+        case .meeting: .meetings
         }
     }
 }
@@ -110,6 +118,7 @@ struct NotificationPreferenceFilter: Equatable, Sendable {
     var applications: Bool
     var recommendations: Bool
     var partnerRegistrations = true
+    var meetings = true
 
     func isEnabled(_ category: NotificationPreferenceCategory) -> Bool {
         switch category {
@@ -118,6 +127,7 @@ struct NotificationPreferenceFilter: Equatable, Sendable {
         case .applications: applications
         case .recommendations: recommendations
         case .partnerRegistrations: partnerRegistrations
+        case .meetings: meetings
         }
     }
 

@@ -10,6 +10,7 @@ struct NotificationSettingsView: View {
     @AppStorage(NotificationPreferenceCategory.applications.storageKey) private var applications = true
     @AppStorage(NotificationPreferenceCategory.recommendations.storageKey) private var recommendations = true
     @AppStorage(NotificationPreferenceCategory.partnerRegistrations.storageKey) private var partnerRegistrations = true
+    @AppStorage(NotificationPreferenceCategory.meetings.storageKey) private var meetings = true
 
     private var categories: [NotificationPreferenceCategory] {
         NotificationPreferenceCategory.categories(for: authentication.role)
@@ -21,7 +22,8 @@ struct NotificationSettingsView: View {
             supervisorFeedback: supervisorFeedback,
             applications: applications,
             recommendations: recommendations,
-            partnerRegistrations: partnerRegistrations
+            partnerRegistrations: partnerRegistrations,
+            meetings: meetings
         )
     }
 
@@ -32,6 +34,7 @@ struct NotificationSettingsView: View {
         case .applications: $applications
         case .recommendations: $recommendations
         case .partnerRegistrations: $partnerRegistrations
+        case .meetings: $meetings
         }
     }
 

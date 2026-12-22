@@ -49,6 +49,7 @@ struct CohortsView: View {
 
     private let previewConfig: PreviewConfig
     private let pageSize: Int
+    private let presentation: WorkspacePresentation
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
@@ -77,10 +78,12 @@ struct CohortsView: View {
     init(
         previewConfig: PreviewConfig = .none,
         initialSearchText: String = "",
-        pageSize: Int = 10
+        pageSize: Int = 10,
+        presentation: WorkspacePresentation = .root
     ) {
         self.previewConfig = previewConfig
         self.pageSize = max(1, pageSize)
+        self.presentation = presentation
         self._searchText = State(initialValue: initialSearchText)
         self._visibleCount = State(initialValue: max(1, pageSize))
     }
@@ -150,8 +153,7 @@ struct CohortsView: View {
             WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .navigationTitle("Cohort")
-        .navigationBarTitleDisplayMode(.inline)
+        .workspaceScreenTitle("Cohort", presentation: presentation)
         .task(id: sessionTaskKey) {
             await loadCohorts()
         }
@@ -257,10 +259,6 @@ struct CohortsView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("Cohort")
-                .font(.title2.bold())
-                .accessibilityAddTraits(.isHeader)
-
             if snapshot != nil || !isLoading {
                 Text(headerSubtitle)
                     .font(.subheadline)

@@ -1,5 +1,9 @@
 import Foundation
 
+public enum MeetingListState: Equatable, Sendable {
+    case responseNeeded, waiting, confirmed, declined, allDeclined, cancelled, past, expired, inactive
+}
+
 public struct MeetingRequest: Codable, Identifiable, Sendable {
     public enum Mode: String, Codable, CaseIterable, Sendable { case teams, campus }
     public enum Status: String, Codable, Sendable { case pending, accepted, declined, cancelled }
@@ -19,6 +23,30 @@ public struct MeetingRequest: Codable, Identifiable, Sendable {
     public let scheduledBySupervisor: Bool?
 
     public let teamsLink: String?
+    public let rescheduleStartsAt: Date?
+    public let rescheduleProposedBy: String?
+    public let rescheduleResponses: [String: RescheduleResponse]?
+    public let reschedulePendingCount: Int?
+
+    public enum RescheduleResponse: String, Codable, Sendable {
+        case pending, accepted, declined
+    }
+
+    public var organizerID: String {
+        scheduledBySupervisor == true ? supervisorID : studentID
+    }
+
+    public func canProposeReschedule(uid: String, role: UserRole, at now: Date) -> Bool {
+        status == .accepted && startsAt > now && rescheduleStartsAt == nil &&
+            uid == organizerID && ((role == .student && uid == studentID) ||
+                                   (role == .supervisor && uid == supervisorID))
+    }
+
+    public func canRespondToReschedule(uid: String, at now: Date) -> Bool {
+        status == .accepted && startsAt > now && rescheduleStartsAt != nil &&
+            rescheduleProposedBy != uid && rescheduleResponses?[uid] == .pending &&
+            (uid == studentID || uid == supervisorID)
+    }
 
     public static func teamsURL(_ link: String?) -> URL? {
         guard let link, link.utf8.count <= 2048,
@@ -39,8 +67,21 @@ public struct MeetingRequest: Codable, Identifiable, Sendable {
         startsAt > now && (status == .pending || status == .accepted)
     }
 
+    public func listState(uid: String, role: UserRole, active: Bool, at now: Date) -> MeetingListState {
+        if status == .cancelled { return .cancelled }
+        if status == .declined { return .declined }
+        if !active { return .inactive }
+        if startsAt <= now { return status == .pending ? .expired : .past }
+        if status == .pending {
+            return canChange(to: .accepted, uid: uid, role: role, at: now) ? .responseNeeded : .waiting
+        }
+        if canRespondToReschedule(uid: uid, at: now) { return .responseNeeded }
+        if rescheduleStartsAt != nil { return .waiting }
+        return .confirmed
+    }
+
     public func canChange(to next: Status, uid: String, role: UserRole, at now: Date) -> Bool {
-        guard isUpcoming(at: now) else { return false }
+        guard isUpcoming(at: now), rescheduleStartsAt == nil else { return false }
         switch role {
         case .student: return uid == studentID && next == .cancelled
         case .supervisor:

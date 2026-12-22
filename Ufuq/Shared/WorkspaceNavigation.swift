@@ -46,3 +46,30 @@ struct WorkspaceToolbar: ToolbarContent {
         }
     }
 }
+
+enum WorkspacePresentation {
+    case root, pushed
+}
+
+private struct WorkspaceScreenTitle: ViewModifier {
+    let title: String
+    let presentation: WorkspacePresentation
+    @Environment(\.workspaceHomeAction) private var onHome
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(presentation == .root ? .large : .inline)
+            .toolbar {
+                if presentation == .root {
+                    WorkspaceToolbar(onHome: onHome)
+                }
+            }
+    }
+}
+
+extension View {
+    func workspaceScreenTitle(_ title: String, presentation: WorkspacePresentation) -> some View {
+        modifier(WorkspaceScreenTitle(title: title, presentation: presentation))
+    }
+}

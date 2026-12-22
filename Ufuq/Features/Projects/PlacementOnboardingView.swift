@@ -64,7 +64,7 @@ struct PlacementOnboardingView: View {
                             state = .journey
                         }
                     case .journey:
-                        JourneyMilestonesView(project: project)
+                        JourneyMilestonesView(project: project, presentation: .pushed)
                     case .unavailable:
                         ContentUnavailableView(
                             "Placement Unavailable",

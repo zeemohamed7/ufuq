@@ -75,7 +75,6 @@ struct CoordinatorView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                headerSection
                 statisticsSection
 
                 if let snapshot, !snapshot.warnings.isEmpty {
@@ -94,8 +93,7 @@ struct CoordinatorView: View {
             WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .navigationTitle("Overview")
-        .navigationBarTitleDisplayMode(.inline)
+        .workspaceScreenTitle("Overview", presentation: .root)
         .task(id: sessionTaskKey) {
             await load()
         }
@@ -135,6 +133,15 @@ struct CoordinatorView: View {
 
             UfuqCard {
                 NavigationLink {
+                    CoordinatorBlockerQueueView()
+                } label: {
+                    managementRow(title: "Review escalated blockers", symbol: "arrow.up.circle")
+                }
+                .buttonStyle(.plain)
+
+                Divider()
+
+                NavigationLink {
                     AcademicDirectoryView(role: .student)
                 } label: {
                     managementRow(title: "Manage students", symbol: "person.2")
@@ -153,7 +160,7 @@ struct CoordinatorView: View {
                 Divider()
 
                 NavigationLink {
-                    CohortsView()
+                    CohortsView(presentation: .pushed)
                 } label: {
                     managementRow(title: "Manage cohorts", symbol: "person.3")
                 }
@@ -171,7 +178,7 @@ struct CoordinatorView: View {
                 Divider()
 
                 NavigationLink {
-                    StructureView()
+                    StructureView(presentation: .pushed)
                 } label: {
                     managementRow(title: "Manage CLP structure", symbol: "list.bullet.indent")
                 }
@@ -194,16 +201,6 @@ struct CoordinatorView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
-    }
-
-    // MARK: - Header
-
-    private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Overview")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
-                .accessibilityAddTraits(.isHeader)
-        }
     }
 
     // MARK: - Statistics Cards
