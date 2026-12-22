@@ -3,6 +3,7 @@ import FirebaseFirestore
 import UfuqModels
 
 struct HomeView: View {
+    @Binding var projectToOpenFromLaunch: String?
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var programme = ""
@@ -12,7 +13,6 @@ struct HomeView: View {
     @State private var loading = true
     @State private var projectError: String?
     @State private var milestoneError: String?
-    @State private var selectedMilestone: Milestone?
     @State private var loadID = UUID()
     @State private var profile: StudentProfile?
     @State private var profileChecked = false
@@ -41,10 +41,8 @@ struct HomeView: View {
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await load() }
         .task(id: authentication.account?.id) { await loadProgramme() }
         .refreshable { await load(); await loadProgramme() }
-        .sheet(item: $selectedMilestone) { milestone in
-            if let project {
-                WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline)
-            }
+        .navigationDestination(item: $projectToOpenFromLaunch) { projectID in
+            ProjectsView(initialProjectID: projectID)
         }
     }
 
@@ -126,16 +124,18 @@ struct HomeView: View {
                             .font(.subheadline).foregroundStyle(supportingText)
                     }
                     JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
-                    if let current = timeline.current {
-                        Button { selectedMilestone = current } label: {
-                            Text("View \((timeline.title(for: current.stage) ?? current.stage.summaryTitle).lowercased())")
-                        }.buttonStyle(HomeActionButtonStyle(emphasis: .primary))
+                }
+                NavigationLink {
+                    if activeProjectCount > 1 {
+                        ProjectsView()
+                    } else {
+                        PlacementOnboardingView.PlacementJourneyEntryView(project: project)
                     }
+                } label: {
+                    Text("Open journey")
                 }
+                .buttonStyle(HomeActionButtonStyle(emphasis: .primary))
                 advisorLabel(project)
-                if activeProjectCount > 1 {
-                    NavigationLink { ProjectsView() } label: { actionLabel("View all projects") }.buttonStyle(.plain)
-                }
             } else {
                 cardHeading("Current Project", symbol: "folder")
                 Text("No Active Project Yet").font(.headline)
@@ -409,7 +409,6 @@ struct HomeView: View {
         project = nil
         activeProjectCount = 0
         timeline = JourneyTimeline(milestones: [])
-        selectedMilestone = nil
         projectError = nil
         milestoneError = nil
         defer { if loadID == requestID { loading = false } }

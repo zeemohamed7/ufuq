@@ -92,7 +92,7 @@ struct SupervisorOverviewView: View {
             WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .workspaceScreenTitle("Overview", presentation: .root)
+        .workspaceScreenTitle("Home", presentation: .root)
         .modifier(SupervisorNameUpdates(snapshot: $snapshot, enabled: !isDemo && !isLoading))
         .task(id: sessionTaskKey) {
             await load()
@@ -149,11 +149,18 @@ struct SupervisorOverviewView: View {
                 }
                 .buttonStyle(.plain)
 
-                statisticCard(
-                    title: "Review",
-                    value: statValue { "\($0.pendingReviewCount)" },
-                    color: reviewColor
-                )
+                NavigationLink {
+                    ReviewsView(isDemo: isDemo)
+                } label: {
+                    statisticCard(
+                        title: "Review",
+                        value: statValue { "\($0.pendingReviewCount)" },
+                        color: reviewColor,
+                        interactive: true
+                    )
+                    .accessibilityHint("Opens submission reviews")
+                }
+                .buttonStyle(.plain)
 
                 statisticCard(
                     title: "Follow-up",
@@ -448,7 +455,7 @@ struct SupervisorOverviewView: View {
             HStack(spacing: 4) {
                 Text(
                     item.category == .review
-                        ? "Moodle"
+                        ? (inAppReviewStage(item) == nil ? "Moodle" : "Review")
                         : "Progress"
                 )
 
@@ -480,9 +487,16 @@ struct SupervisorOverviewView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(
             item.category == .review
-                ? "Moodle submission details for \(item.studentLabel)"
+                ? "Submission details for \(item.studentLabel)"
                 : "Progress details for \(item.studentLabel)"
         )
+    }
+
+    private func inAppReviewStage(_ item: SupervisorQueueItem) -> JourneyStage? {
+        guard !isDemo, item.category == .review,
+              let stage = JourneyStage.defaults.first(where: { $0.workspaceName == item.stageName }),
+              stage.supportsInAppSubmission else { return nil }
+        return stage
     }
 
     // MARK: - Student Details Sheet
@@ -565,7 +579,15 @@ struct SupervisorOverviewView: View {
                     }
 
                     if item.category == .review {
-                        if let moodleURL = item.moodleURL {
+                        if let stage = inAppReviewStage(item) {
+                            NavigationLink {
+                                LaunchProposalReviewView(milestoneID: item.id, title: item.milestoneTitle,
+                                    isReflection: stage.isBiweeklyReflection, onReviewed: { await load() })
+                            } label: {
+                                Text("Review submission")
+                            }
+                            .buttonStyle(UfuqPrimaryButtonStyle())
+                        } else if let moodleURL = item.moodleURL {
                             Link(destination: moodleURL) {
                                 HStack(spacing: 6) {
                                     Text("Open Moodle")
@@ -585,7 +607,7 @@ struct SupervisorOverviewView: View {
                         }
                     }
 
-                    if !isDemo {
+                    if !isDemo && inAppReviewStage(item) == nil {
                         UfuqCard {
                             Label("Review Actions Require Backend", systemImage: "lock.shield")
                                 .font(.headline)

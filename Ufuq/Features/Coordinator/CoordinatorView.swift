@@ -93,7 +93,7 @@ struct CoordinatorView: View {
             WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .workspaceScreenTitle("Overview", presentation: .root)
+        .workspaceScreenTitle("Home", presentation: .root)
         .task(id: sessionTaskKey) {
             await load()
         }
