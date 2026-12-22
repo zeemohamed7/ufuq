@@ -178,8 +178,12 @@ struct SupervisorStudentProgressView: View {
                     .buttonStyle(.plain)
                     .padding(.horizontal, 16)
                     .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-                    Text("Read-only view. Approve milestones from the Reviews tab.")
-                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
+                    NavigationLink { ReviewsView(isDemo: isDemo) } label: {
+                        Label("Open submission reviews", systemImage: "doc.text.magnifyingglass")
+                            .frame(minHeight: 44)
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 4)
                 }
             }
             .padding(UfuqTheme.spacing).frame(maxWidth: 650, alignment: .leading).frame(maxWidth: .infinity)
