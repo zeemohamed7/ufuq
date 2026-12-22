@@ -36,3 +36,18 @@ import UfuqModels
     #expect(!incoming.isUnread(by: "me", since: date))
     #expect(!incoming.isUnread(by: "peer", since: nil))
 }
+
+@Test func syncedReadPositionHandlesHistoryAndEqualTimestamps() {
+    let date = Date(timeIntervalSince1970: 123456)
+    let marker = MessageReadPosition(createdAt: date, messageID: "b")
+    let earlier = ProjectMessage(id: "a", senderID: "peer", text: "Earlier", createdAt: date)
+    let later = ProjectMessage(id: "c", senderID: "peer", text: "Later", createdAt: date)
+    let own = ProjectMessage(id: "d", senderID: "me", text: "Mine", createdAt: date)
+    let pending = ProjectMessage(id: "e", senderID: "peer", text: "Pending", createdAt: nil)
+
+    #expect(earlier.isUnread(by: "me", after: nil))
+    #expect(!earlier.isUnread(by: "me", after: marker))
+    #expect(later.isUnread(by: "me", after: marker))
+    #expect(!own.isUnread(by: "me", after: marker))
+    #expect(!pending.isUnread(by: "me", after: nil))
+}

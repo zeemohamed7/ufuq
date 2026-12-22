@@ -66,6 +66,7 @@ struct PrivateBlockerConversationView: View {
     let blockerID: String
     let coordinatorID: String
     @Environment(AuthenticatedSession.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
     @State private var project: Project?
     @State private var report: ProjectBlocker?
     @State private var messages: [ProjectMessage] = []
@@ -75,6 +76,7 @@ struct PrivateBlockerConversationView: View {
     @State private var sending = false
     @State private var loadError: String?
     @State private var sendError: String?
+    @State private var readError: String?
     @State private var draft = ""
     @State private var retryID = UUID().uuidString
     @State private var retryText = ""
@@ -96,6 +98,14 @@ struct PrivateBlockerConversationView: View {
                 .font(.footnote).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(UfuqTheme.spacing)
+            if let readError {
+                HStack {
+                    Text(readError).font(.footnote)
+                    Spacer()
+                    Button("Retry") { markRead() }.frame(minHeight: 44)
+                }
+                .padding(.horizontal, UfuqTheme.spacing)
+            }
             if loading {
                 ProgressView("Loading messages…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let loadError {
@@ -146,8 +156,11 @@ struct PrivateBlockerConversationView: View {
         }
         .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink)
+        .toolbar(.hidden, for: .tabBar)
         .navigationTitle("Private messages").navigationBarTitleDisplayMode(.inline)
         .task(id: key) { await start() }
+        .onChange(of: messages.last) { markRead() }
+        .onChange(of: scenePhase) { markRead() }
         .onDisappear { generation = UUID(); listener?.remove(); listener = nil }
     }
 
@@ -225,6 +238,23 @@ struct PrivateBlockerConversationView: View {
             retryText = ""
         } catch {
             sendError = "Couldn’t send the message. Check your connection and try again."
+        }
+    }
+
+    private func markRead() {
+        guard scenePhase == .active, ready, let uid = session.account?.id,
+              let message = messages.last, message.createdAt != nil else { return }
+        let conversation = ChatConversationID.blocker(projectID: projectID, blockerID: blockerID,
+                                                      coordinatorID: coordinatorID)
+        Task {
+            do {
+                try await FirebaseChatReadService().markRead(conversation, uid: uid, messageID: message.id)
+                guard session.account?.id == uid else { return }
+                readError = nil
+            } catch {
+                guard session.account?.id == uid else { return }
+                readError = "Couldn’t update the read status."
+            }
         }
     }
 }

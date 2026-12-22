@@ -1,3 +1,4 @@
+import FirebaseFirestore
 import SwiftUI
 import UfuqModels
 
@@ -35,18 +36,21 @@ private struct DiscussionPreview: View {
     let role: UserRole
     let studentID: String?
     @State private var model = ProjectDiscussionViewModel()
-    @AppStorage private var lastRead: Double
+    @State private var readPosition: MessageReadPosition?
+    @State private var markerLoaded = false
+    @State private var markerError = false
+    @State private var markerListener: ListenerRegistration?
 
     init(projectID: String, accountID: String, role: UserRole, studentID: String?) {
         self.projectID = projectID
         self.accountID = accountID
         self.role = role
         self.studentID = studentID
-        _lastRead = AppStorage(wrappedValue: 0, DiscussionReadState.key(projectID: projectID, accountID: accountID))
     }
 
     private var preview: String {
-        if model.loadError != nil { return "Preview unavailable" }
+        if model.loadError != nil || markerError { return "Preview unavailable" }
+        if !markerLoaded { return "Loading…" }
         guard let message = model.messages.last else {
             return model.hasLoadedInitialPage ? "Start a conversation" : "Loading…"
         }
@@ -58,7 +62,7 @@ private struct DiscussionPreview: View {
 
     var body: some View {
         let unread = model.messages.filter {
-            $0.isUnread(by: accountID, since: Date(timeIntervalSince1970: lastRead))
+            $0.isUnread(by: accountID, after: readPosition)
         }.count
         NavigationLink {
             ProjectDiscussionView(projectID: projectID, studentID: studentID)
@@ -66,18 +70,46 @@ private struct DiscussionPreview: View {
             ProjectProgressRow(title: "Project discussion", subtitle: preview,
                                icon: "bubble.left", tint: UfuqTheme.action,
                                time: model.loadError == nil ? model.messages.last?.createdAt : nil,
-                               badge: model.loadError == nil ? unread : 0)
+                               badge: model.loadError == nil && markerLoaded && !markerError ? unread : 0)
         }
         .buttonStyle(.plain)
-        .task { await model.start(projectID: projectID, accountID: accountID, role: role) }
-        .task(id: model.messages.first?.id) {
+        .task {
+            observeReadPosition()
+            await model.start(projectID: projectID, accountID: accountID, role: role)
+        }
+        .task(id: "\(model.messages.first?.id ?? "")/\(markerLoaded)/\(readPosition?.messageID ?? "")") {
             // Continue past the live page only until we reach the read boundary.
-            if !Task.isCancelled, !model.isLoadingOlder, model.canLoadMore, model.olderError == nil,
-                  let first = model.messages.first?.createdAt, first.timeIntervalSince1970 > lastRead {
+            if !Task.isCancelled, markerLoaded, !markerError, !model.isLoadingOlder,
+               model.canLoadMore, model.olderError == nil,
+               let first = model.messages.first, let date = first.createdAt,
+               readPosition.map({ MessageReadPosition(createdAt: date, messageID: first.id) > $0 }) ?? true {
                 await model.loadOlder()
             }
         }
-        .onDisappear { model.stop() }
+        .onDisappear { markerListener?.remove(); markerListener = nil; model.stop() }
+    }
+
+    private func observeReadPosition() {
+        markerListener?.remove()
+        markerLoaded = false
+        markerError = false
+        markerListener = ChatConversationID.project(projectID).readState(uid: accountID)
+            .addSnapshotListener(includeMetadataChanges: true) { snapshot, error in
+                Task { @MainActor in
+                    guard error == nil, let snapshot else {
+                        markerError = true
+                        return
+                    }
+                    guard !snapshot.metadata.isFromCache else { return }
+                    do {
+                        readPosition = try FirebaseChatReadService.position(snapshot)
+                        markerLoaded = true
+                        markerError = false
+                    } catch {
+                        markerError = true
+                    }
+                }
+            }
     }
 }
 

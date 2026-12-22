@@ -153,6 +153,62 @@ test('assigned participants can read the same project conversation and earlier h
   }
 });
 
+test('project read markers are owner-only, message-bound and monotonic', async () => {
+  const project = ids.project;
+  const time = Timestamp.fromMillis(1_700_000_100_000);
+  const earlier = Timestamp.fromMillis(1_700_000_000_000);
+  await seed({
+    [messagePath(project, 'read-a')]: { id: 'read-a', senderID: ids.supervisor, text: 'First', createdAt: time },
+    [messagePath(project, 'read-b')]: { id: 'read-b', senderID: ids.supervisor, text: 'Second', createdAt: time }
+  });
+  const ref = doc(db(ids.student), `projects/${project}/messageReadStates/${ids.student}`);
+  await assertSucceeds(setDoc(ref, { messageID: 'read-a', createdAt: time }));
+  await assertSucceeds(setDoc(ref, { messageID: 'read-b', createdAt: time }));
+  await assertFails(setDoc(ref, { messageID: 'read-a', createdAt: time }));
+  await assertFails(setDoc(ref, { messageID: 'seeded', createdAt: earlier }));
+  await assertFails(setDoc(ref, { messageID: 'read-b', createdAt: earlier }));
+  await assertFails(setDoc(doc(db(ids.supervisor), ref.path), { messageID: 'read-b', createdAt: time }));
+  await assertFails(getDoc(doc(db(ids.coordinator), ref.path)));
+  await assertFails(getDocs(collection(db(ids.student), `projects/${project}/messageReadStates`)));
+});
+
+test('message listener loses access when an enrolment is revoked', async () => {
+  const uid = 'chat-listener-student';
+  const projectID = 'chat-listener-project';
+  const enrollment = `studentEnrollments/${uid}_${ids.cohort}`;
+  await seed({
+    [`users/${uid}`]: { id: uid, status: 'active', roles: ['student'] },
+    [enrollment]: { studentID: uid, cohortID: ids.cohort, status: 'active' },
+    [`projects/${projectID}`]: {
+      id: projectID, cohortID: ids.cohort, status: 'active',
+      studentIDs: [uid], supervisorIDs: [], industryPartnerIDs: []
+    },
+    [messagePath(projectID, 'message')]: {
+      id: 'message', senderID: uid, text: 'Hello', createdAt: Timestamp.now()
+    }
+  });
+  let ready;
+  const initial = new Promise(resolve => { ready = resolve; });
+  let rejected;
+  const denied = new Promise(resolve => { rejected = resolve; });
+  const unsubscribe = onSnapshot(collection(db(uid), `projects/${projectID}/messages`),
+    () => ready(), error => rejected(error));
+  try {
+    await withTimeout(initial, 'Initial discussion snapshot did not arrive');
+    await seed({ [enrollment]: { studentID: uid, cohortID: ids.cohort, status: 'inactive' } });
+    const error = await withTimeout(denied, 'Discussion listener did not react to revoked access');
+    assert.equal(error.code, 'permission-denied');
+  } finally {
+    unsubscribe();
+  }
+});
+
+test('private conversation participants cannot read each other’s account and coordinator access records', async () => {
+  await assertFails(getDoc(doc(db(ids.student), `users/${ids.coordinator}`)));
+  await assertFails(getDoc(doc(db(ids.student), `coordinatorAccess/${ids.coordinator}`)));
+  await assertFails(getDoc(doc(db(ids.coordinator), `users/${ids.student}`)));
+});
+
 test('unassigned accounts and broader project roles cannot read or send messages', async () => {
   for (const uid of [ids.unassignedSupervisor, ids.revokedStudent, ids.unassignedPartner,
     ids.suspendedPartner, ids.coordinator]) {
@@ -533,6 +589,16 @@ test('private blocker conversations are pair-scoped and require atomic notificat
   first.set(doc(coordinator, `users/${ids.student}/notifications/private-one`), note('private-one', ids.student));
   await assertSucceeds(first.commit());
   assert.equal((await assertSucceeds(getDocs(collection(student, `${path}/messages`)))).size, 1);
+  const firstMessage = await assertSucceeds(getDoc(message(student, 'private-one')));
+  const studentMarker = doc(student, `${path}/readStates/${ids.student}`);
+  const firstPosition = { messageID: 'private-one', createdAt: firstMessage.data().createdAt };
+  await assertSucceeds(setDoc(studentMarker, firstPosition));
+  await assertSucceeds(getDoc(studentMarker));
+  await assertFails(getDoc(doc(coordinator, studentMarker.path)));
+  await assertFails(setDoc(doc(coordinator, studentMarker.path), firstPosition));
+  await assertFails(getDocs(collection(student, `${path}/readStates`)));
+  await assertFails(setDoc(studentMarker, { ...firstPosition, messageID: 'not-a-message' }));
+  await assertFails(getDoc(doc(db(ids.supervisor), `${path}/readStates/${ids.supervisor}`)));
   assert.equal((await assertSucceeds(getDocs(collection(student,
     `projects/${ids.project}/blockers/${blockerID}/conversations`)))).size, 1);
   for (const uid of [ids.peer, ids.supervisor, ids.partner, ids.unassignedCoordinator, otherCoordinator]) {
@@ -554,6 +620,7 @@ test('private blocker conversations are pair-scoped and require atomic notificat
   await seed({ [`coordinatorAccess/${ids.coordinator}`]: { cohortIDs: [] } });
   await assertFails(getDocs(collection(coordinator, `${path}/messages`)));
   await assertFails(getDocs(collection(student, `${path}/messages`)));
+  await assertFails(getDoc(studentMarker));
   await seed({ [`coordinatorAccess/${ids.coordinator}`]: { cohortIDs: [ids.cohort] } });
   await seed({ [`studentEnrollments/${ids.student}_${ids.cohort}`]: {
     studentID: ids.student, cohortID: ids.cohort, status: 'inactive'

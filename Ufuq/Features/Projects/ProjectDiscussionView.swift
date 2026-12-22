@@ -14,6 +14,7 @@ struct ProjectDiscussionView: View {
     @State private var viewModel = ProjectDiscussionViewModel()
     @State private var draft = ""
     @State private var isNearBottom = true
+    @State private var readError: String?
 
     private let bottomAnchor = "project-discussion-bottom"
 
@@ -45,6 +46,9 @@ struct ProjectDiscussionView: View {
                     inlineError(loadError, actionTitle: "Try again") {
                         Task { await retryLoading() }
                     }
+                    if let readError {
+                        inlineError(readError, actionTitle: "Retry") { markRead() }
+                    }
                 }
                 conversation(proxy: proxy)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -73,7 +77,7 @@ struct ProjectDiscussionView: View {
                     WorkspaceMilestonesPreview(project: project, milestones: timeline.milestones, timeline: timeline, showsProgress: true)
                 }
             }
-            .onChange(of: viewModel.messages.last?.createdAt) { markRead() }
+            .onChange(of: viewModel.messages.last) { markRead() }
             .onChange(of: scenePhase) { markRead() }
             .onChange(of: showingProgress) { markRead() }
             .navigationBarTitleDisplayMode(.inline)
@@ -265,8 +269,18 @@ struct ProjectDiscussionView: View {
     private func markRead() {
         guard scenePhase == .active, !showingProgress, !viewModel.accessRevoked,
               let account = authentication.account, viewModel.project?.id == projectID,
-              let latest = viewModel.messages.last?.createdAt else { return }
-        DiscussionReadState.markRead(latest, projectID: projectID, accountID: account.id)
+              let latest = viewModel.messages.last, let date = latest.createdAt else { return }
+        Task {
+            do {
+                try await FirebaseChatReadService().markRead(.project(projectID), uid: account.id, messageID: latest.id)
+                guard authentication.account?.id == account.id else { return }
+                DiscussionReadState.markRead(date, projectID: projectID, accountID: account.id)
+                readError = nil
+            } catch {
+                guard authentication.account?.id == account.id else { return }
+                readError = "Couldn’t update the read status."
+            }
+        }
     }
 
     private func checkpointBanner(_ node: JourneyTimeline.Node, days: Int) -> some View {
