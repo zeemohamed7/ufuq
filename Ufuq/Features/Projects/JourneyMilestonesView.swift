@@ -32,7 +32,16 @@ struct JourneyMilestonesView: View {
                                 .foregroundStyle(.secondary)
                         }.font(.subheadline)
                     }
-                    currentStage
+                    if authentication.role == .student && error == nil && timeline.isComplete {
+                        NavigationLink {
+                            CLPCompletionView(projectTitle: project.title, timeline: timeline)
+                        } label: {
+                            Label("View CLP completion", systemImage: "checkmark.seal")
+                        }
+                        .buttonStyle(WorkspaceActionStyle(primary: true))
+                    } else {
+                        currentStage
+                    }
                     actions
                     projectSection
                     expandedTimeline
