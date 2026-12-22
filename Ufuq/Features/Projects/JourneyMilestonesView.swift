@@ -44,16 +44,26 @@ struct JourneyMilestonesView: View {
                                 .foregroundStyle(.secondary)
                         }.font(.subheadline)
                     }
-                    if isCoordinator {
-                        coordinatorActions
-                        if project.studentIDs.count > 1 { progressPicker }
-                        currentStage
-                        group("Progress") { journey }
-                    } else {
-                        currentStage
-                        actions
-                        projectSection
-                    }
+if isCoordinator {
+    coordinatorActions
+    if project.studentIDs.count > 1 { progressPicker }
+    currentStage
+    group("Progress") { journey }
+} else {
+    if authentication.role == .student && error == nil && timeline.isComplete {
+        NavigationLink {
+            CLPCompletionView(projectTitle: project.title, timeline: timeline)
+        } label: {
+            Label("View CLP completion", systemImage: "checkmark.seal")
+        }
+        .buttonStyle(WorkspaceActionStyle(primary: true))
+    } else {
+        currentStage
+    }
+    actions
+    projectSection
+}
+
                     expandedTimeline
                     team
                 }

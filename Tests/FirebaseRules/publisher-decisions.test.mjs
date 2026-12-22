@@ -446,3 +446,27 @@ test('legacy supervisor publishers cannot read applicants or make decisions',asy
  }
  await no(read('supervisor','studentProfiles/student'));
 });
+
+test('a student can withdraw a competing reserved offer only after their own acceptance', async()=>{
+ const competing='automatic-withdrawal', accepted='another-accepted-offer';
+ await application(competing,'offered',{offer,offerSeatReserved:true});
+ await seed({'offerSeatCounts/listing':{count:1}});
+ const withdraw=()=>{
+  const client=db('student'), batch=writeBatch(client);
+  batch.update(doc(client,'applications/'+competing),{status:'withdrawn',offerSeatReserved:false,updatedAt:serverTimestamp()});
+  batch.set(doc(client,'offerSeatCounts/listing'),{count:increment(-1),applicationID:competing,updatedAt:serverTimestamp()},{merge:true});
+  batch.set(doc(client,'applicationEvents/'+competing+'_withdrawn'),{
+   id:competing+'_withdrawn',applicationID:competing,acceptedApplicationID:accepted,
+   actorID:'student',status:'withdrawn',createdAt:serverTimestamp(),
+   studentVisibleMessage:'This application was withdrawn because you accepted another placement offer.'
+  });
+  return batch.commit();
+ };
+ await no(withdraw());
+ await application(accepted,'accepted',{studentID:'otherStudent'});
+ await no(withdraw());
+ await application(accepted,'accepted');
+ await ok(withdraw());
+ assert.equal((await ok(read('student','applications/'+competing))).get('status'),'withdrawn');
+ assert.equal((await ok(read('publisher','offerSeatCounts/listing'))).get('count'),0);
+});

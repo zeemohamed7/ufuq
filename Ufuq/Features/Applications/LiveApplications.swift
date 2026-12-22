@@ -365,6 +365,15 @@ final class LiveApplications {
             // A rejected transaction writes nothing, so retry with the supported payload.
             try await commit(notifyPublisher: false)
         }
+        if accept {
+            placementState = .active
+            do {
+                try await withdrawCompetingApplications(acceptedID: application.id)
+            } catch {
+                await load()
+                throw failure("Your offer was accepted, but some other applications could not be withdrawn.")
+            }
+        }
         do {
             let saved = try await reference.getDocument(source: .server).data(as: Application.self)
             applications.removeAll { $0.id == saved.id }
@@ -377,6 +386,48 @@ final class LiveApplications {
             return nil
         } catch {
             throw failure("Your response was saved. Refresh the application to see the updated status.")
+        }
+    }
+
+    private func withdrawCompetingApplications(acceptedID: String) async throws {
+        let db = Firestore.firestore()
+        let uid = account.id
+        let collection = db.collection("applications")
+        let accepted = try await collection.document(acceptedID).getDocument(source: .server).data(as: Application.self)
+        let openStatuses: [ApplicationStatus] = [.submitted, .reviewing, .shortlisted, .offered]
+        let pending = try await collection.whereField("studentID", isEqualTo: uid).getDocuments(source: .server)
+        for document in pending.documents where document.documentID != acceptedID {
+            let candidate = try document.data(as: Application.self)
+            guard openStatuses.contains(candidate.status), candidate.createdAt <= accepted.updatedAt else { continue }
+            let ref = document.reference
+            let event = db.collection("applicationEvents").document(ref.documentID + "_withdrawn")
+            _ = try await db.runTransaction { @Sendable transaction, errorPointer in
+                do {
+                    let current = try transaction.getDocument(ref).data(as: Application.self)
+                    guard openStatuses.contains(current.status), current.createdAt <= accepted.updatedAt else { return nil }
+                    var update: [String: Any] = ["status": "withdrawn", "updatedAt": FieldValue.serverTimestamp()]
+                    if current.status == .offered {
+                        update["offerSeatReserved"] = false
+                        if current.offerSeatReserved == true {
+                            transaction.setData([
+                                "applicationID": current.id, "count": FieldValue.increment(Int64(-1)),
+                                "updatedAt": FieldValue.serverTimestamp()
+                            ], forDocument: ref.firestore.collection("offerSeatCounts").document(current.opportunityID), merge: true)
+                        }
+                    }
+                    transaction.updateData(update, forDocument: ref)
+                    transaction.setData([
+                        "id": event.documentID, "applicationID": current.id, "acceptedApplicationID": acceptedID,
+                        "actorID": uid, "status": "withdrawn", "createdAt": FieldValue.serverTimestamp(),
+                        "studentVisibleMessage": "This application was withdrawn because you accepted another placement offer."
+                    ], forDocument: event)
+                } catch {
+                    errorPointer?.pointee = error as NSError
+                }
+                return nil
+            }
+            applications.removeAll { $0.id == ref.documentID }
+            applications.append(try await ref.getDocument(source: .server).data(as: Application.self))
         }
     }
 

@@ -114,6 +114,16 @@ func timelineUsesTemplateLengthAndRepeatsOnlyArtwork(count: Int) {
     #expect(!template([.launch, .launch]).isPublishedVersion(for: project))
 }
 
+@Test func completionRequiresEveryApplicableStageOnThePublishedTemplate() {
+    let published = template([.launch, .orbit])
+    let approved = stage(.launch, .approved)
+    #expect(JourneyTimeline(milestones: [approved, stage(.orbit, .notApplicable)], template: published).isComplete)
+    #expect(!JourneyTimeline(milestones: [approved, stage(.orbit, .pendingReview)], template: published).isComplete)
+    #expect(!JourneyTimeline(milestones: [approved], template: published).isComplete)
+    #expect(!JourneyTimeline(milestones: [approved]).isComplete)
+    #expect(!JourneyTimeline(milestones: [stage(.launch, .notApplicable)], template: template([.launch])).isComplete)
+}
+
 @Test func pinnedDeadlineUsesCalendarDaysAndOnlyActionableWork() {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(secondsFromGMT: 0)!

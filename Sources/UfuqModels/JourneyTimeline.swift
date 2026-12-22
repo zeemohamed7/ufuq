@@ -25,6 +25,7 @@ public struct JourneyTimeline: Sendable {
     }
 
     public let templateUnavailable: Bool
+    public let hasPublishedTemplate: Bool
     public let nodes: [Node]
     public let milestones: [Milestone]
     public let current: Milestone?
@@ -35,12 +36,17 @@ public struct JourneyTimeline: Sendable {
     }
     public var hasUnassignedStages: Bool { nodes.count > milestones.count }
 
+    public var isComplete: Bool {
+        hasPublishedTemplate && !templateUnavailable && applicableCount > 0 && approvedCount == applicableCount
+    }
+
     public func title(for stage: JourneyStage) -> String? {
         nodes.first { $0.stage == stage }?.title
     }
 
     public init(milestones records: [Milestone], template: JourneyTemplate? = nil, templateUnavailable: Bool = false) {
         self.templateUnavailable = templateUnavailable
+        self.hasPublishedTemplate = template?.publishedAt != nil
         let ordered = records.sorted {
             let left = JourneyStage.defaults.firstIndex(of: $0.stage) ?? .max
             let right = JourneyStage.defaults.firstIndex(of: $1.stage) ?? .max

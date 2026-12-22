@@ -120,7 +120,7 @@ struct AppTabs: View {
                 }
                 Tab("Students", systemImage: "person.2", value: AppTab.students) { destination("Students") { SupervisionView(isDemo: false) } }
             case .industryPartner:
-                Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { StaffHomeView(role: .industryPartner) } }
+                Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { IndustryPartnerDashboardView() } }
                 Tab("Postings", systemImage: "list.bullet.rectangle", value: AppTab.postings) { destination("Postings") { PublishingView() } }
             case .coordinator:
                 Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { CoordinatorView() } }

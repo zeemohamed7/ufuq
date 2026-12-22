@@ -350,3 +350,10 @@ can be reconciled without expanding access or changing academic history.
 Migration also stops if a source project contains shared files, messages,
 meeting requests, team meetings, blockers or a legacy brief; these records need an authorized
 migration plan before the project can be consolidated.
+
+### Withdrawals after acceptance
+
+After an offer is accepted, the student app withdraws the student's other open
+applications that existed at acceptance. Each withdrawal records an event and
+releases a pending offer's reserved seat in the same transaction. Firestore
+checks that the referenced accepted offer belongs to the same student.
