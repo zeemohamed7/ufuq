@@ -10,6 +10,7 @@ struct SignInView: View {
     @State private var password = ""
     @State private var showsPassword = false
     @State private var showsEmailPrompt = false
+    @State private var contentHeight: CGFloat = 0
 
     @FocusState private var focusedField: Field?
 
@@ -43,9 +44,16 @@ struct SignInView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
+                let compact = geometry.size.height < 680
+                let heroHeight = min(300, max(0, geometry.size.height - (compact ? 420 : 490)))
+
                 ScrollView {
                     VStack(spacing: 0) {
-                        OrbitHeroView(isPaused: focusedField != nil || scenePhase != .active)
+                        if heroHeight >= 72 {
+                            OrbitHeroView(isPaused: focusedField != nil || scenePhase != .active)
+                                .frame(height: heroHeight)
+                                .clipped()
+                        }
 
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Welcome Back")
@@ -79,7 +87,7 @@ struct SignInView: View {
                                             .foregroundStyle(UfuqTheme.ink)
                                     }
                                     .padding(.horizontal, 16)
-                                    .frame(minHeight: 58)
+                                    .frame(minHeight: compact ? 48 : 58)
                                     .background(
                                         UfuqTheme.surface,
                                         in: RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -160,7 +168,7 @@ struct SignInView: View {
                                         .accessibilityLabel(showsPassword ? "Hide password" : "Show password")
                                     }
                                     .padding(.horizontal, 16)
-                                    .frame(minHeight: 58)
+                                    .frame(minHeight: compact ? 48 : 58)
                                     .background(
                                         UfuqTheme.surface,
                                         in: RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -207,7 +215,7 @@ struct SignInView: View {
                                 .disabled(!canSignIn)
                                 .padding(.top, 4)
                             }
-                            .padding(.top, 28)
+                            .padding(.top, compact ? 12 : 28)
                             .disabled(authentication.busy)
 
                             NavigationLink {
@@ -222,7 +230,7 @@ struct SignInView: View {
                             .disabled(authentication.busy)
                             .padding(.top, 8)
 
-                            Spacer(minLength: 32)
+                            Spacer(minLength: compact ? 8 : 32)
 
                             HStack(spacing: 5) {
                                 Text("Need access?")
@@ -233,21 +241,23 @@ struct SignInView: View {
                             }
                             .font(.footnote)
                             .frame(maxWidth: .infinity)
-                            .padding(.top, 24)
+                            .padding(.top, compact ? 4 : 24)
                         }
                         .padding(.horizontal, UfuqTheme.spacing)
                         .padding(.top, 12)
                         .padding(.bottom, UfuqTheme.spacing)
                         .frame(maxWidth: 520, alignment: .leading)
-                        .frame(
-                            maxWidth: .infinity,
-                            minHeight: max(0, geometry.size.height - 300),
-                            alignment: .topLeading
-                        )
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
                     .frame(minHeight: geometry.size.height, alignment: .top)
                     .foregroundStyle(UfuqTheme.ink)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { height in
+                        contentHeight = height
+                    }
                 }
+                .scrollDisabled(contentHeight <= geometry.size.height + 1)
                 .scrollDismissesKeyboard(.interactively)
                 .background(alignment: .top) {
                     OrbitHeroView.topColor(for: colorScheme)
@@ -332,7 +342,6 @@ private struct OrbitHeroView: View {
                 }
             }
         }
-        .frame(height: 300)
         .accessibilityHidden(true)
     }
 

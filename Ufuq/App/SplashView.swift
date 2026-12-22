@@ -31,9 +31,6 @@ struct SplashView: View {
                 Group {
                     if isRestoring {
                         ProgressView().accessibilityLabel("Checking session")
-                    } else {
-                        Button("Continue", action: onContinue)
-                            .buttonStyle(.bordered).controlSize(.large)
                     }
                 }
                 .frame(minHeight: 52)
