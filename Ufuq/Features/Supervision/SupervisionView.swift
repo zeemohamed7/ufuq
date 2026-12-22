@@ -48,7 +48,7 @@ struct SupervisionView: View {
             .foregroundStyle(UfuqTheme.ink)
         }
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
         .navigationTitle("Students")
@@ -138,34 +138,30 @@ struct SupervisionView: View {
 
     private func studentActionLink(_ student: AssignedStudentRecord) -> some View {
         let stage = JourneyStage.defaults.first { $0.workspaceName == student.currentStageName }
-        return NavigationLink {
-            if student.actionKind == .moodle {
-                if !isDemo, let milestoneID = student.currentMilestoneID,
-                   let stage, stage.supportsInAppSubmission {
-                    LaunchProposalReviewView(milestoneID: milestoneID, title: student.currentMilestoneTitle,
-                                             isReflection: stage.isBiweeklyReflection, onReviewed: { await load() })
-                } else {
-                    SupervisorMoodleSubmissionView(
-                        item: SupervisorMoodleItem(student: student),
-                        isDemo: isDemo
-                    )
-                }
-            } else {
-                SupervisorStudentProgressView(
-                    student: student,
-                    isDemo: isDemo
-                )
+        return VStack(spacing: 8) {
+            NavigationLink {
+                SupervisorStudentProgressView(student: student, isDemo: isDemo)
+            } label: {
+                Label("View progress", systemImage: "chart.bar")
             }
-        } label: {
-            Label(student.actionKind == .moodle ? "Review submission" : "View progress",
-                  systemImage: student.actionKind == .moodle ? "doc.text.magnifyingglass" : "chart.bar")
+            .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: false))
+            .accessibilityLabel("View progress for \(student.studentLabel)")
+            if student.actionKind == .moodle {
+                NavigationLink {
+                    if !isDemo, let milestoneID = student.currentMilestoneID,
+                       let stage, stage.supportsInAppSubmission {
+                        LaunchProposalReviewView(milestoneID: milestoneID, title: student.currentMilestoneTitle,
+                                                 isReflection: stage.isBiweeklyReflection, onReviewed: { await load() })
+                    } else {
+                        SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(student: student), isDemo: isDemo)
+                    }
+                } label: {
+                    Label("Review submission", systemImage: "doc.text.magnifyingglass")
+                }
+                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                .accessibilityLabel("Review submission for \(student.studentLabel)")
+            }
         }
-        .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: student.actionKind == .moodle))
-        .accessibilityLabel(
-            student.actionKind == .moodle
-                ? "Review submission for \(student.studentLabel)"
-                : "View progress for \(student.studentLabel)"
-        )
     }
 
     // MARK: - Data Loading

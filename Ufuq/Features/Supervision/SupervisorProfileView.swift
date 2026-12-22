@@ -44,19 +44,20 @@ private enum SupervisorAppearancePreference: String, CaseIterable, Identifiable 
 }
 
 struct SupervisorProfileView: View {
-    var onSelectTab: (Int) -> Void = { _ in }
+    var onSelectTab: (AppTab) -> Void = { _ in }
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
 
     @AppStorage("ufuq.supervisor.appearance") private var appearanceRawValue = SupervisorAppearancePreference.system.rawValue
     @State private var showingAppearanceSheet = false
+    @State private var showingReviews = false
 
     #if DEBUG
     private let previewAccount: UserAccount?
     #endif
 
-    init(onSelectTab: @escaping (Int) -> Void = { _ in }) {
+    init(onSelectTab: @escaping (AppTab) -> Void = { _ in }) {
         self.onSelectTab = onSelectTab
         #if DEBUG
         self.previewAccount = nil
@@ -64,7 +65,7 @@ struct SupervisorProfileView: View {
     }
 
     #if DEBUG
-    fileprivate init(previewAccount: UserAccount, onSelectTab: @escaping (Int) -> Void = { _ in }) {
+    fileprivate init(previewAccount: UserAccount, onSelectTab: @escaping (AppTab) -> Void = { _ in }) {
         self.onSelectTab = onSelectTab
         self.previewAccount = previewAccount
     }
@@ -123,7 +124,7 @@ struct SupervisorProfileView: View {
             .foregroundStyle(UfuqTheme.ink)
         }
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
         .navigationTitle("Profile")
@@ -131,6 +132,9 @@ struct SupervisorProfileView: View {
         .preferredColorScheme(appearancePreference.colorScheme)
         .sheet(isPresented: $showingAppearanceSheet) {
             appearancePickerSheet
+        }
+        .navigationDestination(isPresented: $showingReviews) {
+            ReviewsView(isDemo: false)
         }
     }
 
@@ -181,7 +185,7 @@ struct SupervisorProfileView: View {
                 title: "Assigned students",
                 symbol: "person"
             ) {
-                onSelectTab(1)
+                onSelectTab(.students)
             }
 
             Divider()
@@ -190,7 +194,7 @@ struct SupervisorProfileView: View {
                 title: "Submission reviews",
                 symbol: "list.clipboard"
             ) {
-                onSelectTab(2)
+                showingReviews = true
             }
         }
     }
@@ -336,7 +340,7 @@ struct SupervisorProfileView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(UfuqTheme.background)
+            .background { WorkspaceBackground() }
             .navigationTitle("Appearance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

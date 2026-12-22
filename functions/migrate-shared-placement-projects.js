@@ -46,11 +46,16 @@ try {
     let submissionsMoved = 0;
     for (const from of sources) {
       const roster = new Set(from.get('studentIDs'));
-      const [members, milestones, submissions, display] = await Promise.all([
+      const protectedCollections = ['files', 'messages', 'meetingRequests', 'teamMeetings', 'blockers', 'brief'];
+      const [members, milestones, submissions, display, ...protectedRecords] = await Promise.all([
         ...['projectMemberships', 'milestones', 'progressSubmissions'].map(collection =>
           tx.get(db.collection(collection).where('projectID', '==', from.id))),
-        tx.get(from.ref.collection('studentDisplay'))
+        tx.get(from.ref.collection('studentDisplay')),
+        ...protectedCollections.map(collection => tx.get(from.ref.collection(collection).limit(1)))
       ]);
+      if (protectedRecords.some(snapshot => !snapshot.empty)) {
+        throw new Error('A source project contains files, messages, meetings, blockers or a brief. Reconcile these records before migration.');
+      }
       if (members.size !== roster.size ||
           new Set(members.docs.map(member => member.get('studentID'))).size !== roster.size) {
         throw new Error('A source project has missing or duplicate placement memberships.');

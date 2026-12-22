@@ -81,7 +81,7 @@ struct OpportunitySkillsSheet: View {
                 .background(UfuqTheme.surface)
         }
         .foregroundStyle(UfuqTheme.ink).tint(UfuqTheme.action)
-        .background(UfuqTheme.surface)
+        .background { WorkspaceBackground() }
         .presentationDetents([.fraction(0.85), .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(28)

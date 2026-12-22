@@ -4,6 +4,7 @@ struct SignInView: View {
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var email = ""
     @State private var password = ""
@@ -248,6 +249,11 @@ struct SignInView: View {
                     .foregroundStyle(UfuqTheme.ink)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .background(alignment: .top) {
+                    OrbitHeroView.topColor(for: colorScheme)
+                        .frame(height: 1)
+                        .ignoresSafeArea(edges: .top)
+                }
                 .background(UfuqTheme.background.ignoresSafeArea())
                 .toolbar(.hidden, for: .navigationBar)
             }
@@ -276,6 +282,12 @@ private struct OrbitHeroView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
+    static func topColor(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 0.08, green: 0.08, blue: 0.22)
+            : UfuqTheme.accent.opacity(0.2)
+    }
+
     private struct Planet {
         let asset: String
         let size: CGFloat
@@ -298,9 +310,7 @@ private struct OrbitHeroView: View {
                 ZStack {
                     LinearGradient(
                         colors: [
-                            colorScheme == .dark
-                                ? Color(red: 0.08, green: 0.08, blue: 0.22)
-                                : UfuqTheme.accent.opacity(0.2),
+                            Self.topColor(for: colorScheme),
                             UfuqTheme.background
                         ],
                         startPoint: .top,

@@ -37,6 +37,8 @@ final class OpportunityPostingService {
             "title": draft.title,
             "organizationName": draft.organizationName,
             "description": draft.description,
+            "objectives": draft.objectives,
+            "deliverables": draft.deliverables,
             "location": draft.location,
             "arrangement": draft.arrangement.rawValue,
             "startDate": dateValue(draft.startDate), "endDate": dateValue(draft.endDate),

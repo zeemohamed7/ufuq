@@ -62,6 +62,8 @@ struct StructureDateField: View {
                 DatePicker(title, selection: $selection, displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background { WorkspaceBackground() }
                     .navigationTitle(title)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
@@ -175,7 +177,7 @@ struct StructureStageEditorSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background {
-                UfuqSupervisionBackground()
+                WorkspaceBackground()
                     .ignoresSafeArea()
             }
             .navigationTitle(payload.isEditable ? "Edit stage" : "Stage details")
@@ -582,7 +584,7 @@ struct StructurePublishReviewView: View {
             .foregroundStyle(UfuqTheme.ink)
         }
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
         .navigationTitle("Review structure")
@@ -825,7 +827,7 @@ struct StructurePublishedConfirmationOverlay: View {
 
 #Preview("Draft Saved Confirmation — Dark") {
     ZStack {
-        UfuqSupervisionBackground().ignoresSafeArea()
+        WorkspaceBackground().ignoresSafeArea()
         DraftSavedConfirmationOverlay(onContinueEditing: {})
     }
     .preferredColorScheme(.dark)
@@ -833,7 +835,7 @@ struct StructurePublishedConfirmationOverlay: View {
 
 #Preview("Draft Saved Confirmation — Light") {
     ZStack {
-        UfuqSupervisionBackground().ignoresSafeArea()
+        WorkspaceBackground().ignoresSafeArea()
         DraftSavedConfirmationOverlay(onContinueEditing: {})
     }
     .preferredColorScheme(.light)
@@ -841,7 +843,7 @@ struct StructurePublishedConfirmationOverlay: View {
 
 #Preview("Structure Published Confirmation — Dark") {
     ZStack {
-        UfuqSupervisionBackground().ignoresSafeArea()
+        WorkspaceBackground().ignoresSafeArea()
         StructurePublishedConfirmationOverlay(onDone: {})
     }
     .preferredColorScheme(.dark)
@@ -849,7 +851,7 @@ struct StructurePublishedConfirmationOverlay: View {
 
 #Preview("Structure Published Confirmation — Light") {
     ZStack {
-        UfuqSupervisionBackground().ignoresSafeArea()
+        WorkspaceBackground().ignoresSafeArea()
         StructurePublishedConfirmationOverlay(onDone: {})
     }
     .preferredColorScheme(.light)

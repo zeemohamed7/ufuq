@@ -69,7 +69,7 @@ struct ReviewsView: View {
             .foregroundStyle(UfuqTheme.ink)
         }
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
         .navigationTitle("Reviews")
@@ -122,12 +122,16 @@ struct ReviewsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Picker("Review queue filter", selection: $selectedFilter) {
-                ForEach(ReviewFilter.allCases, id: \.self) { filter in
-                    Text(filter.rawValue).tag(filter)
+            UfuqFilterBar(
+                label: "Review queue filter", selection: $selectedFilter, options: ReviewFilter.allCases,
+                title: { $0.rawValue }, symbol: { filter in
+                    switch filter {
+                    case .all: "tray"
+                    case .awaitingReview: "doc.text.magnifyingglass"
+                    case .followUp: "clock.arrow.circlepath"
+                    }
                 }
-            }
-            .pickerStyle(.segmented)
+            )
 
             if isLoading && snapshot == nil {
                 UfuqCard {
@@ -347,35 +351,10 @@ struct ReviewsView: View {
         .foregroundStyle(colorScheme == .dark ? UfuqTheme.ink : .secondary)
     }
 
-    // MARK: - Upcoming Check-ins Card
-
     private var upcomingCheckInsCard: some View {
-        UfuqCard {
-            Text("Upcoming Check-Ins")
-                .font(.title3.bold())
-                .accessibilityAddTraits(.isHeader)
-
-            #if DEBUG
-            if isDemo {
-                Text("Noor Ahmed · 23 Oct, 10:00")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text("Ali Hassan · 23 Oct, 11:00")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                liveCheckInsUnavailableText
-            }
-            #else
-            liveCheckInsUnavailableText
-            #endif
-        }
-    }
-
-    private var liveCheckInsUnavailableText: some View {
-        Text("Live check-in schedules require meeting records, which are not connected yet.")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+        NavigationLink { MeetingsView() } label: {
+            WorkspaceRow(title: "Meetings", subtitle: "View requests and upcoming check-ins", symbol: "calendar")
+        }.buttonStyle(.plain)
     }
 
     // MARK: - Student Summary Sheet
@@ -427,7 +406,7 @@ struct ReviewsView: View {
                 .foregroundStyle(UfuqTheme.ink)
             }
             .background {
-                UfuqSupervisionBackground()
+                WorkspaceBackground()
                     .ignoresSafeArea()
             }
             .navigationTitle("Student Summary")

@@ -8,11 +8,56 @@ The app requires sign-in. There is no demo entry or role bypass. Projects are qu
 
 The workspace retains the user’s screenshot direction: planetary artwork, milestone card and action grid. Artwork is decorative, not a progress indicator. Titles, milestone instructions, dates, status, evidence requirements and Moodle URLs come from database records. No invented team names, feedback, activity or approval counts are shown.
 
-Discussion, blockers, Teams meeting links, project files and activity history need agreed backend contracts. They are explicitly unavailable. No local-only save or pretend notification is offered. Other unfinished tabs show unavailable states rather than their old sample screens. Legacy fixtures in other feature source files are unreachable from runtime navigation; this change does not implement those teammates’ features.
+The current stage appears beneath the project header when an assigned milestone is available. The full stage card shows its status, due date, instructions and required evidence, with an action to open the existing stage details.
+
+## Project discussion
+
+Students open **Journey → Project discussion**, supervisors open the discussion from a project or student progress, and assigned industry partners open **Overview → Project workspaces → project → Quick Actions → Project discussion**. All three roles share the same conversation, including messages sent before a partner joined. The screen identifies the audience; private blocker reports remain separate. Only current, active assigned participants can read history; completed or cancelled projects are read-only. Partner messages are labelled “Industry partner”. Publish the matching Firestore rules before hosted testing.
+
+To check, send messages in both directions using assigned student, supervisor and partner accounts, including an earlier message. Confirm an unrelated or suspended partner cannot access the discussion, then check that a completed project allows reading but not sending.
+
+## Project blockers
+
+Students open **Journey → Report blocker** to select a category and urgency, describe a problem and see their own reports. Reports are separate from the shared discussion. If a project is awaiting assignment, the next assigned supervisor can see the report when they join.
+
+Supervisors open **Students → Student progress → Project blockers** to review one student’s reports, or open **Blockers** in the project workspace for the whole project. Open reports appear in urgency order (high, medium, low, unspecified), then by newest date. Older reports without a classification show “Not specified”; resolved reports follow open reports. They open a report and can add an optional note before confirming **Mark resolved**. The student can open the resolved report to read the note. The supervisor's message shortcut opens the shared project discussion and never copies the report or note into chat. Pull to refresh for changes. Publish the matching Firestore rules before hosted testing.
+
+## Project meetings
+
+Students open **Journey → Next meeting** or **Home → View meetings**; supervisors open **Overview → Check-ins**; industry partners open **Overview → Meetings** or a project's Meetings screen. Select **Request a meeting**, choose up to 10 assigned participants, and enter a future time, location and agenda. A single available project is shown without a selector; when multiple projects are available, choose one.
+
+Each invitee accepts or declines, including when a supervisor invites one student; these new requests are not automatically scheduled. The organiser can cancel the meeting and can propose another future time once all invitees have accepted. Everyone must reconfirm before the new time takes effect; a decline keeps the original time. The organiser is prompted to include an existing Teams link when requesting the meeting or add one later; accepted invitees can also add it. Ufuq does not generate links, send calendar invitations or reserve time slots.
+
+Meeting invitations, responses, cancellation, rescheduling and Teams-link changes create in-app notifications. Open a notification to return to the project's Meetings screen; the **Meetings** notification preference controls visibility. Pull to refresh. The Journey row and supervisor Check-ins count include team meetings as well as existing student–supervisor meetings.
+
+Previously created student–supervisor requests and directly scheduled meetings remain available with their existing response, cancellation and rescheduling behaviour. Existing and new meetings are grouped by response needed, waiting for responses, upcoming and history. Cards identify whether an invitation or proposed new time needs attention. History includes passed or expired meetings, cancellations, declined invitations, meetings where all invitees declined, and inactive projects; future confirmed meetings remain under Upcoming. Older team meetings with more than 10 invitees remain viewable and answerable, but cancellation, Teams-link updates and rescheduling are blocked so the app never silently skips notifications. Publish the matching Firestore rules before hosted testing. Check both existing and new meetings, single and multiple invitees, the 10-invitee boundary, independent responses, notification routing/preferences, rescheduling, Teams links, cancellation and denial after removing an assignment.
+
+## Blocker escalation
+
+Students can escalate their own open report; assigned supervisors can escalate any open report. Choose **Escalate to coordinator** in its details and confirm. The report remains open, and its escalation time and actor are recorded. Under **Overview → Manage → Review escalated blockers**, authorised coordinators see individual reports across their cohorts and open a report directly. Reports from closed projects are read-only. Coordinators can resolve an escalated report on an active project with an optional note. The student and assigned supervisors continue to see the report and resolution. A coordinator cannot browse non-escalated reports or projects outside their cohort access. Refresh the queue to see new escalations; escalation does not send a separate notification.
+
+From an escalated report, a coordinator can start a private conversation with its student. The student opens **Private messages** from the report or its notification and can reply. Only that student and the coordinator who started the conversation can read its messages; each new message produces an in-app notification controlled by the supervisor-feedback preference. Active account, assignment and cohort access are rechecked. Publish the matching Firestore rules before hosted use.
+
+To check, escalate one report as a student and another as a supervisor. Verify each appears with the student name in the authorised coordinator's queue, including reports on closed projects, and that an out-of-scope coordinator cannot read or resolve them. Exchange messages in both directions and open their notifications; confirm another coordinator, the supervisor and other students cannot read the conversation. Check revoked access, closed-project read-only behaviour, and that resolving as coordinator is visible to the student. Confirm the assigned supervisor can still resolve an open report directly.
+
+## Shared files
+
+Students open **Journey → Shared files**. Supervisors open a student under **Students** and select **Shared files**, or open a project workspace. Industry partners open **Overview → Project workspaces → project → Quick Actions → Shared files**.
+
+The screen only displays shared PDFs; it does not display or create a project brief. Pull to refresh.
+
+Use the existing Cloudinary raw upload preset configured by `CloudinaryProposalUploadPreset` in `Ufuq/CVServiceConfig.plist` (default `ufuq_launch_unsigned`). It must allow JSON and client-supplied public IDs under `project-files/` as well as `launch-proposals/`. Publish the matching Firestore rules before testing shared files against hosted Firebase.
+
+### Manual checks
+
+1. As the assigned partner, upload a readable PDF up to 7 MiB. Check its filename, uploader, date and size.
+2. As an enrolled student, refresh, preview the PDF and save a copy to Files. No upload or removal control should appear.
+3. As an assigned supervisor, open the same file and add another PDF. Check that each uploader can only remove their own file. Cancel once, then confirm removal and refresh as the student.
+4. Check a revoked account, an oversized PDF, an offline upload and an empty project. Academic submissions stay separate.
 
 ## Backend prerequisite
 
-Participant-scoped Firestore rules are now implemented and emulator-tested; see BACKEND_PERMISSIONS.md. They still need review and deployment to the actual Firebase project before these queries can succeed under the previously deployed account-only policy. A permission failure must not be presented as an empty project list. Acceptance-to-project conversion and all workspace writes remain unimplemented.
+Deploy the updated Firestore rules before testing on hosted Firebase. The student filter uses the default single-field index. No Cloud Functions, new composite indexes or data migration are required. Activity history still needs backend support.
 
 ## Validation
 

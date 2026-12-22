@@ -18,6 +18,8 @@ struct SupervisorOverviewView: View {
 
     @State private var selectedFilter: QueueFilter = .all
     @State private var selectedItem: SupervisorQueueItem?
+    @State private var meetingCount: Int?
+    @State private var pendingCount: Int?
     @State private var requestID = UUID()
     @State private var snapshot: SupervisionSnapshot?
     @State private var isLoading = false
@@ -87,17 +89,18 @@ struct SupervisorOverviewView: View {
             .foregroundStyle(UfuqTheme.ink)
         }
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .navigationTitle("Overview")
-        .navigationBarTitleDisplayMode(.inline)
+        .workspaceScreenTitle("Home", presentation: .root)
         .modifier(SupervisorNameUpdates(snapshot: $snapshot, enabled: !isDemo && !isLoading))
         .task(id: sessionTaskKey) {
             await load()
         }
+        .task(id: sessionTaskKey) { await loadMeetings() }
         .refreshable {
             await load()
+            await loadMeetings()
         }
         .sheet(item: $selectedItem) { item in
             studentDetails(item)
@@ -108,10 +111,6 @@ struct SupervisorOverviewView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("Overview")
-                .font(.title2.bold())
-                .accessibilityAddTraits(.isHeader)
-
             Text("\(supervisorName) · Your students and priority reviews")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -143,40 +142,57 @@ struct SupervisorOverviewView: View {
                         title: "Assigned",
                         value: statValue { "\($0.assignedStudentCount)" },
                         color: UfuqTheme.ink,
-                        accessibilityHint: "Opens the Students tab"
+                        interactive: true
                     )
+                    .accessibilityHint("Opens the Students tab")
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
-                statisticCard(
-                    title: "Review",
-                    value: statValue { "\($0.pendingReviewCount)" },
-                    color: reviewColor,
-                    accessibilityHint: nil
-                )
+                NavigationLink {
+                    ReviewsView(isDemo: isDemo)
+                } label: {
+                    statisticCard(
+                        title: "Review",
+                        value: statValue { "\($0.pendingReviewCount)" },
+                        color: reviewColor,
+                        interactive: true
+                    )
+                    .accessibilityHint("Opens submission reviews")
+                }
+                .buttonStyle(.plain)
 
                 statisticCard(
                     title: "Follow-up",
                     value: statValue { "\($0.followUpCount)" },
-                    color: followUpColor,
-                    accessibilityHint: nil
+                    color: followUpColor
                 )
 
-                statisticCard(
-                    title: "Check-ins",
-                    value: isDemo ? "2" : "—",
-                    color: UfuqTheme.action,
-                    accessibilityHint: isDemo ? nil : "Unavailable. Live check-in records are not connected yet."
-                )
-            }
-
-            if !isDemo {
-                Text("Check-ins require live meeting records, which are not connected yet.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                NavigationLink { MeetingsView() } label: {
+                    statisticCard(
+                        title: "Check-ins",
+                        value: meetingCount.map { String($0) } ?? "—",
+                        color: UfuqTheme.action,
+                        interactive: true
+                    )
+                    .accessibilityHint("Open upcoming meetings and requests")
+                }.buttonStyle(.plain)
             }
         }
+    }
+
+    private func loadMeetings() async {
+        meetingCount = nil
+        pendingCount = nil
+        guard !isDemo, let uid = authentication.account?.id, authentication.role == .supervisor,
+              let inbox = try? await FirebaseMeetingService().load(uid: uid, role: .supervisor, resolveNames: false),
+              let team = try? await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid),
+              !Task.isCancelled, authentication.account?.id == uid else { return }
+        let now = Date()
+        let states = inbox.requests.map { $0.listState(uid: uid, role: .supervisor, active: inbox.active($0), at: now) } +
+            team.map { $0.listState(uid: uid, active: inbox.project($0.projectID)?.status == .active, at: now) }
+        meetingCount = states.filter { $0 == .confirmed }.count
+        pendingCount = states.filter { $0 == .responseNeeded || $0 == .waiting }.count
     }
 
     private func statValue(_ formatter: (SupervisionSnapshot) -> String) -> String {
@@ -193,7 +209,7 @@ struct SupervisorOverviewView: View {
         title: String,
         value: String,
         color: Color,
-        accessibilityHint: String?
+        interactive: Bool = false
     ) -> some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
             Text(title)
@@ -211,27 +227,15 @@ struct SupervisorOverviewView: View {
             alignment: .leading
         )
         .padding(UfuqTheme.contentSpacing)
-        .background(
-            UfuqTheme.surface,
-            in: RoundedRectangle(
-                cornerRadius: UfuqTheme.controlRadius
-            )
-        )
-        .overlay {
-            RoundedRectangle(
-                cornerRadius: UfuqTheme.controlRadius
-            )
-            .strokeBorder(UfuqTheme.border, lineWidth: 1)
-            .allowsHitTesting(false)
-        }
+        .ufuqGlass(radius: UfuqTheme.controlRadius, tint: color.opacity(0.08),
+                   interactive: interactive)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(accessibilityHint ?? "")
     }
 
     // MARK: - Checkpoint
 
     private var checkpointCard: some View {
-        UfuqCard {
+        UfuqGlassCard {
             HStack(
                 alignment: .center,
                 spacing: UfuqTheme.contentSpacing
@@ -358,13 +362,16 @@ struct SupervisorOverviewView: View {
     // MARK: - Filter Bar
 
     private var filterBar: some View {
-        Picker("Action queue filter", selection: $selectedFilter) {
-            ForEach(QueueFilter.allCases, id: \.self) { filter in
-                Text(filterLabel(filter))
-                    .tag(filter)
+        UfuqFilterBar(
+            label: "Action queue filter", selection: $selectedFilter, options: QueueFilter.allCases,
+            title: filterLabel, symbol: { filter in
+                switch filter {
+                case .all: "tray"
+                case .review: "doc.text.magnifyingglass"
+                case .followUp: "clock.arrow.circlepath"
+                }
             }
-        }
-        .pickerStyle(.segmented)
+        )
     }
 
     private func filterLabel(_ filter: QueueFilter) -> String {
@@ -448,7 +455,7 @@ struct SupervisorOverviewView: View {
             HStack(spacing: 4) {
                 Text(
                     item.category == .review
-                        ? "Moodle"
+                        ? (inAppReviewStage(item) == nil ? "Moodle" : "Review")
                         : "Progress"
                 )
 
@@ -480,9 +487,16 @@ struct SupervisorOverviewView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(
             item.category == .review
-                ? "Moodle submission details for \(item.studentLabel)"
+                ? "Submission details for \(item.studentLabel)"
                 : "Progress details for \(item.studentLabel)"
         )
+    }
+
+    private func inAppReviewStage(_ item: SupervisorQueueItem) -> JourneyStage? {
+        guard !isDemo, item.category == .review,
+              let stage = JourneyStage.defaults.first(where: { $0.workspaceName == item.stageName }),
+              stage.supportsInAppSubmission else { return nil }
+        return stage
     }
 
     // MARK: - Student Details Sheet
@@ -565,7 +579,15 @@ struct SupervisorOverviewView: View {
                     }
 
                     if item.category == .review {
-                        if let moodleURL = item.moodleURL {
+                        if let stage = inAppReviewStage(item) {
+                            NavigationLink {
+                                LaunchProposalReviewView(milestoneID: item.id, title: item.milestoneTitle,
+                                    isReflection: stage.isBiweeklyReflection, onReviewed: { await load() })
+                            } label: {
+                                Text("Review submission")
+                            }
+                            .buttonStyle(UfuqPrimaryButtonStyle())
+                        } else if let moodleURL = item.moodleURL {
                             Link(destination: moodleURL) {
                                 HStack(spacing: 6) {
                                     Text("Open Moodle")
@@ -585,7 +607,7 @@ struct SupervisorOverviewView: View {
                         }
                     }
 
-                    if !isDemo {
+                    if !isDemo && inAppReviewStage(item) == nil {
                         UfuqCard {
                             Label("Review Actions Require Backend", systemImage: "lock.shield")
                                 .font(.headline)
@@ -597,7 +619,7 @@ struct SupervisorOverviewView: View {
                 }
                 .padding(UfuqTheme.spacing)
             }
-            .background(UfuqTheme.background)
+            .background { WorkspaceBackground() }
             .navigationTitle(
                 item.category == .review
                     ? "Moodle"
@@ -627,7 +649,7 @@ struct SupervisorOverviewView: View {
             } label: {
                 WorkspaceRow(
                     title: "Meetings",
-                    subtitle: "Open supervision meeting tools.",
+                    subtitle: pendingCount.map { "\($0) pending · \(meetingCount ?? 0) upcoming" } ?? "View requests and upcoming meetings",
                     symbol: "calendar"
                 )
             }

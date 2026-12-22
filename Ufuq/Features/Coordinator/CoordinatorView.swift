@@ -75,7 +75,6 @@ struct CoordinatorView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                headerSection
                 statisticsSection
 
                 if let snapshot, !snapshot.warnings.isEmpty {
@@ -91,11 +90,10 @@ struct CoordinatorView: View {
             .foregroundStyle(UfuqTheme.ink)
         }
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .navigationTitle("Overview")
-        .navigationBarTitleDisplayMode(.inline)
+        .workspaceScreenTitle("Home", presentation: .root)
         .task(id: sessionTaskKey) {
             await load()
         }
@@ -133,7 +131,16 @@ struct CoordinatorView: View {
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            UfuqCard {
+            UfuqGlassCard {
+                NavigationLink {
+                    CoordinatorBlockerQueueView()
+                } label: {
+                    managementRow(title: "Review escalated blockers", symbol: "arrow.up.circle")
+                }
+                .buttonStyle(.plain)
+
+                Divider()
+
                 NavigationLink {
                     AcademicDirectoryView(role: .student)
                 } label: {
@@ -153,7 +160,7 @@ struct CoordinatorView: View {
                 Divider()
 
                 NavigationLink {
-                    CohortsView()
+                    CohortsView(presentation: .pushed)
                 } label: {
                     managementRow(title: "Manage cohorts", symbol: "person.3")
                 }
@@ -171,7 +178,7 @@ struct CoordinatorView: View {
                 Divider()
 
                 NavigationLink {
-                    StructureView()
+                    StructureView(presentation: .pushed)
                 } label: {
                     managementRow(title: "Manage CLP structure", symbol: "list.bullet.indent")
                 }
@@ -194,16 +201,6 @@ struct CoordinatorView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
-    }
-
-    // MARK: - Header
-
-    private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Overview")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
-                .accessibilityAddTraits(.isHeader)
-        }
     }
 
     // MARK: - Statistics Cards
@@ -237,8 +234,7 @@ struct CoordinatorView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(UfuqTheme.border) }
+        .ufuqGlass(radius: 16, tint: color.opacity(0.08))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(count.map { String($0) } ?? (isLoading ? "Loading" : "Unavailable"))
@@ -420,13 +416,10 @@ struct CoordinatorView: View {
     }
 
     private var filterBar: some View {
-        Picker("Action queue filter", selection: $selectedFilter) {
-            ForEach(ActionFilter.allCases, id: \.self) { filter in
-                Text(filterTitle(for: filter))
-                    .tag(filter)
-            }
-        }
-        .pickerStyle(.segmented)
+        UfuqFilterBar(
+            label: "Action queue filter", selection: $selectedFilter, options: ActionFilter.allCases,
+            title: filterTitle(for:), symbol: { $0 == .all ? "tray" : "person.crop.circle.badge.questionmark" }
+        )
     }
 
     private func filterTitle(for filter: ActionFilter) -> String {

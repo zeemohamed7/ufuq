@@ -49,6 +49,7 @@ struct CohortsView: View {
 
     private let previewConfig: PreviewConfig
     private let pageSize: Int
+    private let presentation: WorkspacePresentation
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
@@ -77,10 +78,12 @@ struct CohortsView: View {
     init(
         previewConfig: PreviewConfig = .none,
         initialSearchText: String = "",
-        pageSize: Int = 10
+        pageSize: Int = 10,
+        presentation: WorkspacePresentation = .root
     ) {
         self.previewConfig = previewConfig
         self.pageSize = max(1, pageSize)
+        self.presentation = presentation
         self._searchText = State(initialValue: initialSearchText)
         self._visibleCount = State(initialValue: max(1, pageSize))
     }
@@ -147,11 +150,10 @@ struct CohortsView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .navigationTitle("Cohort")
-        .navigationBarTitleDisplayMode(.inline)
+        .workspaceScreenTitle("Cohort", presentation: presentation)
         .task(id: sessionTaskKey) {
             await loadCohorts()
         }
@@ -222,8 +224,7 @@ struct CohortsView: View {
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).stroke(UfuqTheme.border, lineWidth: 1) }
+            .glassControl(selected: selectedProgrammeID != nil)
 
             Picker("Cohort", selection: $selectedCohortID) {
                 Text("All assigned cohorts").tag(String?.none)
@@ -235,8 +236,7 @@ struct CohortsView: View {
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).stroke(UfuqTheme.border, lineWidth: 1) }
+            .glassControl(selected: selectedCohortID != nil)
         }
         .onChange(of: selectedProgrammeID) { _, _ in
             selectedCohortID = nil
@@ -257,10 +257,6 @@ struct CohortsView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("Cohort")
-                .font(.title2.bold())
-                .accessibilityAddTraits(.isHeader)
-
             if snapshot != nil || !isLoading {
                 Text(headerSubtitle)
                     .font(.subheadline)
@@ -981,7 +977,7 @@ struct CoordinatorCohortStudentCard: View {
         )
         .padding(UfuqTheme.spacing)
     }
-    .background(UfuqSupervisionBackground())
+    .background(WorkspaceBackground())
     .preferredColorScheme(.light)
 }
 
@@ -993,7 +989,7 @@ struct CoordinatorCohortStudentCard: View {
         )
         .padding(UfuqTheme.spacing)
     }
-    .background(UfuqSupervisionBackground())
+    .background(WorkspaceBackground())
     .preferredColorScheme(.light)
 }
 
@@ -1007,7 +1003,7 @@ struct CoordinatorCohortStudentCard: View {
             .padding(UfuqTheme.spacing)
         }
     }
-    .background(UfuqSupervisionBackground())
+    .background(WorkspaceBackground())
     .preferredColorScheme(.light)
 }
 

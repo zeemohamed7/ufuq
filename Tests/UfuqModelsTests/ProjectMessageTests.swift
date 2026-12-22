@@ -1,0 +1,53 @@
+import Foundation
+import Testing
+import UfuqModels
+
+@Test func projectMessageTextValidationPreservesMultilineContent() {
+    #expect(ProjectMessage.validatedText("  First line\nSecond line  ") == "First line\nSecond line")
+    #expect(ProjectMessage.validatedText(String(repeating: "m", count: ProjectMessage.maximumLength))?.count == 2_000)
+}
+
+@Test func projectMessageTextValidationRejectsEmptyWhitespaceAndOverlongContent() {
+    #expect(ProjectMessage.validatedText("") == nil)
+    #expect(ProjectMessage.validatedText(" \n\t ") == nil)
+    #expect(ProjectMessage.validatedText(String(repeating: "m", count: ProjectMessage.maximumLength + 1)) == nil)
+}
+
+@Test func chatGroupsOnlyAdjacentSameDayMessagesFromTheSameSender() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    let midnight = Date(timeIntervalSince1970: 86400)
+    let previous = ProjectMessage(id: "1", senderID: "a", text: "Hello", createdAt: midnight.addingTimeInterval(-2))
+    var next = ProjectMessage(id: "2", senderID: "a", text: "Hi", createdAt: midnight.addingTimeInterval(-1))
+    #expect(next.continues(previous, calendar: calendar))
+    #expect(!next.continues(nil, calendar: calendar))
+    next.senderID = "b"
+    #expect(!next.continues(previous, calendar: calendar))
+    next.senderID = "a"
+    next.createdAt = midnight
+    #expect(!next.continues(previous, calendar: calendar))
+}
+
+@Test func chatReadBoundaryExcludesOwnAndAlreadySeenMessages() {
+    let date = Date(timeIntervalSince1970: 123456)
+    let incoming = ProjectMessage(id: "a", senderID: "peer", text: "Hi", createdAt: date)
+    #expect(incoming.isUnread(by: "me", since: nil))
+    #expect(incoming.isUnread(by: "me", since: date.addingTimeInterval(-1)))
+    #expect(!incoming.isUnread(by: "me", since: date))
+    #expect(!incoming.isUnread(by: "peer", since: nil))
+}
+
+@Test func syncedReadPositionHandlesHistoryAndEqualTimestamps() {
+    let date = Date(timeIntervalSince1970: 123456)
+    let marker = MessageReadPosition(createdAt: date, messageID: "b")
+    let earlier = ProjectMessage(id: "a", senderID: "peer", text: "Earlier", createdAt: date)
+    let later = ProjectMessage(id: "c", senderID: "peer", text: "Later", createdAt: date)
+    let own = ProjectMessage(id: "d", senderID: "me", text: "Mine", createdAt: date)
+    let pending = ProjectMessage(id: "e", senderID: "peer", text: "Pending", createdAt: nil)
+
+    #expect(earlier.isUnread(by: "me", after: nil))
+    #expect(!earlier.isUnread(by: "me", after: marker))
+    #expect(later.isUnread(by: "me", after: marker))
+    #expect(!own.isUnread(by: "me", after: marker))
+    #expect(!pending.isUnread(by: "me", after: nil))
+}

@@ -69,7 +69,7 @@ struct CVPreviewSheet: View {
                     ProgressView("Loading CV…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .background(UfuqTheme.background)
+            .background { WorkspaceBackground() }
             .navigationTitle("CV Preview").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

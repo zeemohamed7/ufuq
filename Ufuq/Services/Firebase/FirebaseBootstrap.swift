@@ -45,7 +45,13 @@ enum FirebaseBootstrap {
         guard !emulatorsConfigured else { return }
         let host = ProcessInfo.processInfo.environment["UFUQ_FIREBASE_EMULATOR_HOST"] ?? "127.0.0.1"
         Auth.auth().useEmulator(withHost: host, port: 9099)
-        Firestore.firestore().useEmulator(withHost: host, port: 8080)
+        // The local emulator serves plaintext gRPC. Keep demo data out of the hosted disk cache.
+        let firestore = Firestore.firestore()
+        let settings = firestore.settings
+        settings.host = "\(host):8080"
+        settings.isSSLEnabled = false
+        settings.cacheSettings = MemoryCacheSettings()
+        firestore.settings = settings
         Storage.storage().useEmulator(withHost: host, port: 9199)
         emulatorsConfigured = true
     }

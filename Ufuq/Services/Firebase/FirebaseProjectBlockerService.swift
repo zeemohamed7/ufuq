@@ -1,0 +1,65 @@
+import Foundation
+import FirebaseFirestore
+import UfuqModels
+
+@MainActor
+struct FirebaseProjectBlockerService {
+    let projectID: String
+
+    private var reports: CollectionReference {
+        Firestore.firestore().collection("projects").document(projectID).collection("blockers")
+    }
+
+    func load(studentID: String?, escalatedOnly: Bool = false) async throws -> [ProjectBlocker] {
+        var query: Query = reports
+        if let studentID { query = query.whereField("studentID", isEqualTo: studentID) }
+        if escalatedOnly { query = query.whereField("escalated", isEqualTo: true) }
+        let snapshot = try await query.getDocuments(source: .server)
+        return try snapshot.documents.map { doc in
+            let item = try doc.data(as: ProjectBlocker.self)
+            guard item.id == doc.documentID else { throw CocoaError(.coderReadCorrupt) }
+            return item
+        }.sorted { ProjectBlocker.prioritizes($0, over: $1) }
+    }
+
+    func coordinatorNames(project: Project, reports: [ProjectBlocker], directoryNames: [String: String]) async throws -> [String: String] {
+        guard project.id == projectID else { throw FirebaseProjectService.ReadError.invalidRecord }
+        var names = directoryNames.filter {
+            !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.value.contains("@")
+        }
+        let directory = FirebaseProjectMessagingService()
+        for id in Set(reports.map(\.studentID)) where names[id] == nil && project.studentIDs.contains(id) {
+            if let name = try await directory.studentDisplayName(projectID: projectID, studentID: id) {
+                names[id] = name
+            }
+        }
+        return names
+    }
+
+    func report(id: String, studentID: String, text: String,
+                category: ProjectBlocker.Category, urgency: ProjectBlocker.Urgency) async throws {
+        guard let value = ProjectBlocker.validatedText(text) else { throw CocoaError(.coderInvalidValue) }
+        try await reports.document(id).setData([
+            "id": id, "studentID": studentID, "text": value,
+            "category": category.rawValue, "urgency": urgency.rawValue,
+            "status": "open", "createdAt": FieldValue.serverTimestamp()
+        ])
+    }
+
+    func escalate(id: String, actorID: String) async throws {
+        try await reports.document(id).updateData([
+            "escalated": true, "escalatedBy": actorID, "escalatedAt": FieldValue.serverTimestamp()
+        ])
+    }
+
+    func resolve(id: String, resolverID: String, note: String) async throws {
+        var update: [String: Any] = [
+            "status": "resolved", "resolvedBy": resolverID, "resolvedAt": FieldValue.serverTimestamp()
+        ]
+        if !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard let value = ProjectBlocker.validatedText(note) else { throw CocoaError(.coderInvalidValue) }
+            update["resolutionNote"] = value
+        }
+        try await reports.document(id).updateData(update)
+    }
+}
