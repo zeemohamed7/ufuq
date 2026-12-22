@@ -9,6 +9,7 @@ struct FirebaseMeetingService {
         var requests: [MeetingRequest] = []
         var names: [String: String] = [:]
         var namesUnavailable = false
+        var academicInvitees: [String: Set<String>] = [:]
 
         func project(_ id: String) -> Project? { projects.first { $0.id == id } }
 
@@ -28,15 +29,36 @@ struct FirebaseMeetingService {
     }
 
     func load(uid: String, role: UserRole, projectID: String? = nil, resolveNames: Bool = true) async throws -> Inbox {
-        guard role == .student || role == .supervisor || role == .industryPartner else {
-            throw FirebaseProjectService.ReadError.assignmentUnavailable
-        }
         let directory = FirebaseProjectMessagingService()
         var inbox = Inbox()
         if let projectID {
             inbox.projects = [try await directory.project(id: projectID)]
         } else {
             inbox.projects = try await FirebaseProjectService().projects(uid: uid, role: role)
+        }
+        if role == .coordinator {
+            // Coordinators never query private student–supervisor requests or chat projections.
+            let directory = FirebaseAcademicAccessService()
+            for (cohortID, projects) in Dictionary(grouping: inbox.projects, by: \.cohortID) {
+                try Task.checkCancellation()
+                do {
+                    let students = try await directory.activeAcademicAccounts(cohortIDs: [cohortID], role: .student)
+                    let supervisors = try await directory.activeAcademicSupervisors(cohortID: cohortID)
+                    let studentIDs = Set(students.map(\.id))
+                    let supervisorIDs = Set(supervisors.map(\.id))
+                    for project in projects {
+                        inbox.academicInvitees[project.id] = studentIDs.intersection(project.studentIDs)
+                            .union(supervisorIDs.intersection(project.supervisorIDs)).subtracting([uid])
+                    }
+                    for entry in students + supervisors {
+                        inbox.names[entry.id] = entry.displayName
+                    }
+                } catch {
+                    try Task.checkCancellation()
+                    inbox.namesUnavailable = true
+                }
+            }
+            return inbox
         }
         for project in inbox.projects {
             try Task.checkCancellation()

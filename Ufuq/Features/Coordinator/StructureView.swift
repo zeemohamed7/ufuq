@@ -25,6 +25,7 @@ struct StructureView: View {
 
     private let previewMode: PreviewMode
     private let presentation: WorkspacePresentation
+    private let requiresSelectedScope: Bool
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
@@ -59,10 +60,13 @@ struct StructureView: View {
     init(
         previewMode: PreviewMode = .none,
         initialTab: VersionTab = .published,
-        presentation: WorkspacePresentation = .root
+        presentation: WorkspacePresentation = .root,
+        initialCohortID: String? = nil
     ) {
         self.previewMode = previewMode
         self.presentation = presentation
+        self.requiresSelectedScope = initialCohortID != nil
+        self._selectedCohortID = State(initialValue: initialCohortID)
         let resolvedTab: VersionTab = switch previewMode {
         case .publishedPopulated:
             .published
@@ -972,6 +976,9 @@ struct StructureView: View {
             let preferred = selectedCohortID ?? UserDefaults.standard.string(forKey: "ufuq.structure.selectedCohort.\(uid)")
             let loaded = try await CoordinatorStructureService().fetchSnapshot(uid: uid, cohortID: preferred)
             guard token == loadID, authentication.account?.id == uid, !Task.isCancelled else { return }
+            if requiresSelectedScope, let selectedCohortID, loaded.primaryCohortID != selectedCohortID {
+                throw FirebaseAcademicAccessService.ServiceError.notAuthorized
+            }
             let changedScope = snapshot?.primaryCohortID != loaded.primaryCohortID
             snapshot = loaded
             selectedCohortID = loaded.primaryCohortID

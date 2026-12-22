@@ -47,6 +47,76 @@ test('only active coordinators can list requests; applicants cannot see other su
  await no(getDoc(doc(db('partner'),'industryPartnerRegistrations/private')));
  await no(getDoc(doc(db('new'),'industryPartnerRegistrations/private')));
 });
+test('only active coordinators can read partner accounts, including inactive accounts',async()=>{
+ await seed({
+  'users/directory-active':{id:'directory-active',roles:['industryPartner'],status:'active'},
+  'users/directory-mixed':{id:'directory-mixed',roles:['student','industryPartner'],status:'active'},
+  'users/directory-suspended':{id:'directory-suspended',roles:['industryPartner'],status:'suspended'},
+  'users/directory-coordinator':{id:'directory-coordinator',roles:['coordinator'],status:'active'}
+ });
+ const activePartners=client=>query(collection(client,'users'),
+  where('roles','array-contains','industryPartner'),where('status','==','active'));
+ const allPartners=client=>query(collection(client,'users'),where('roles','array-contains','industryPartner'));
+ const results=await ok(getDocs(activePartners(db('coordinator'))));
+ const ids=results.docs.map(item=>item.id).sort();
+ assert.deepEqual(ids,['directory-active','directory-mixed','partner']);
+ await no(getDocs(collection(db('coordinator'),'users')));
+ const all=await ok(getDocs(allPartners(db('coordinator'))));
+ assert.ok(all.docs.some(item=>item.id==='directory-suspended'));
+ await no(getDocs(query(collection(db('coordinator'),'users'),where('status','==','active'))));
+ await no(getDocs(query(collection(db('coordinator'),'users'),
+  where('roles','array-contains','student'),where('status','==','active'))));
+ await ok(getDocs(query(collection(db('coordinator'),'users'),
+  where('roles','array-contains','industryPartner'),where('status','==','suspended'))));
+ await ok(getDoc(doc(db('coordinator'),'users/directory-active')));
+ await no(getDoc(doc(db('coordinator'),'users/student')));
+ for(const uid of ['partner','student','inactive']) {
+  await no(getDocs(activePartners(db(uid))));await no(getDocs(allPartners(db(uid))));
+ }
+ await no(getDocs(activePartners(env.unauthenticatedContext().firestore())));
+ await seed({'users/directory-active':{id:'directory-active',roles:['industryPartner'],status:'suspended'}});
+ const afterSuspension=await ok(getDocs(activePartners(db('coordinator'))));
+ assert.equal(afterSuspension.docs.some(item=>item.id==='directory-active'),false);
+ await seed({'users/directory-coordinator':{id:'directory-coordinator',roles:['coordinator'],status:'suspended'}});
+ await no(getDocs(activePartners(db('directory-coordinator'))));
+});
+async function changePartnerAccess(target,from,to,{actor='coordinator',operation='op-'+target+'-'+to,
+ audit=true,accountPatch={},auditPatch={}}={}) {
+ const client=db(actor),batch=writeBatch(client);
+ batch.update(doc(client,'users/'+target),{status:to,updatedAt:serverTimestamp(),
+  partnerAccessOperationID:operation,...accountPatch});
+ if(audit)batch.set(doc(client,'partnerAccountAccessOperations/'+operation),{
+  id:operation,targetUID:target,actorID:actor,fromStatus:from,toStatus:to,createdAt:serverTimestamp(),...auditPatch
+ });
+ return batch.commit();
+}
+test('coordinators can revoke and restore only partner-only accounts with an immutable audit',async()=>{
+ await seed({
+  'users/access-partner':{id:'access-partner',roles:['industryPartner'],status:'active'},
+  'users/access-mixed':{id:'access-mixed',roles:['industryPartner','student'],status:'active'},
+  'users/access-pending':{id:'access-pending',roles:['industryPartner'],status:'pending'},
+  'industryPartnerProfiles/access-partner':{id:'access-partner'}
+ });
+ await ok(getDoc(doc(db('access-partner'),'industryPartnerProfiles/access-partner')));
+ await no(updateDoc(doc(db('coordinator'),'users/access-partner'),{status:'suspended',updatedAt:serverTimestamp()}));
+ await no(changePartnerAccess('access-partner','active','suspended',{audit:false}));
+ await no(changePartnerAccess('access-partner','active','suspended',{auditPatch:{actorID:'other'}}));
+ await no(changePartnerAccess('access-partner','active','suspended',{auditPatch:{fromStatus:'suspended'}}));
+ await no(changePartnerAccess('access-partner','active','suspended',{accountPatch:{roles:['coordinator']}}));
+ await no(changePartnerAccess('access-partner','active','suspended',{accountPatch:{displayName:'Forged'}}));
+ for(const actor of ['partner','student','inactive','access-partner']) {
+  await no(changePartnerAccess('access-partner','active','suspended',{actor,operation:'bad-'+actor}));
+ }
+ await no(changePartnerAccess('access-mixed','active','suspended'));
+ await no(changePartnerAccess('access-pending','pending','active'));
+ await ok(changePartnerAccess('access-partner','active','suspended'));
+ await no(getDoc(doc(db('access-partner'),'industryPartnerProfiles/access-partner')));
+ const audit=doc(db('coordinator'),'partnerAccountAccessOperations/op-access-partner-suspended');
+ await ok(getDoc(audit));await no(updateDoc(audit,{toStatus:'active'}));await no(deleteDoc(audit));
+ await no(changePartnerAccess('access-partner','suspended','active',{operation:'op-access-partner-suspended'}));
+ await ok(changePartnerAccess('access-partner','suspended','active'));
+ await ok(getDoc(doc(db('access-partner'),'industryPartnerProfiles/access-partner')));
+});
 test('standalone role grants and reviews remain denied, including for coordinators',async()=>{
  await ok(create('review'));
  for(const uid of ['review','coordinator','partner','student']) {

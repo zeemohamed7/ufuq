@@ -222,6 +222,38 @@ public struct AcademicDirectoryEntry: Codable, Identifiable, Sendable {
         self.programmeID = programmeID
         self.updatedAt = updatedAt
     }
+
+    public static func activeUniqueAccounts(
+        _ entries: [AcademicDirectoryEntry],
+        activeIDsByCohort: [String: Set<String>]
+    ) -> [AcademicDirectoryEntry] {
+        AcademicDirectoryAccount.grouped(entries, activeIDsByCohort: activeIDsByCohort)
+            .filter(\.isActive).map(\.entry)
+    }
+}
+
+public struct AcademicDirectoryAccount: Identifiable, Sendable {
+    public let entry: AcademicDirectoryEntry
+    public let cohortEntries: [AcademicDirectoryEntry]
+    public let isActive: Bool
+    public var id: String { entry.id }
+
+    public static func grouped(
+        _ entries: [AcademicDirectoryEntry],
+        activeIDsByCohort: [String: Set<String>]
+    ) -> [AcademicDirectoryAccount] {
+        Dictionary(grouping: entries, by: \.id).values.compactMap { records in
+            let sorted = records.sorted { $0.cohortID < $1.cohortID }
+            guard let first = sorted.first else { return nil }
+            let active = sorted.first {
+                $0.accountStatus == .active && activeIDsByCohort[$0.cohortID]?.contains($0.id) == true
+            }
+            return AcademicDirectoryAccount(entry: active ?? first, cohortEntries: sorted, isActive: active != nil)
+        }.sorted {
+            let comparison = $0.entry.displayName.localizedCaseInsensitiveCompare($1.entry.displayName)
+            return comparison == .orderedSame ? $0.id < $1.id : comparison == .orderedAscending
+        }
+    }
 }
 
 public enum StudentEnrollmentStatus: String, Codable, Sendable {

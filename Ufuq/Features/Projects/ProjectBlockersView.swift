@@ -329,7 +329,7 @@ struct ProjectBlockersView: View {
         }
     }
 
-    private func metadata(_ report: ProjectBlocker, detail: Bool = false) -> some View {
+    private func metadata(_ report: ProjectBlocker) -> some View {
         let open = report.status == .open
         let tint = open ? amber : green
         let date = DateFormatter()
@@ -339,7 +339,7 @@ struct ProjectBlockersView: View {
         return HStack(spacing: 6) {
             Circle().fill(tint).frame(width: 8, height: 8)
             Text(open ? "Open" : "Resolved").bold().foregroundStyle(tint)
-            Text("· \(detail ? "Reported " : "")\(date.string(from: report.createdAt))").foregroundStyle(.secondary)
+            Text("· \(date.string(from: report.createdAt))").foregroundStyle(.secondary)
             if report.isEscalated {
                 Text("· Escalated").foregroundStyle(UfuqTheme.destructive).bold()
             }
@@ -354,38 +354,14 @@ struct ProjectBlockersView: View {
             (supervisor || (isStudent && report.studentID == session.account?.id))
         return NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if supervisor || isCoordinator {
-                        Text(names[report.studentID] ?? "Student").font(.title2.bold())
-                    }
-                    if let project { Text(project.title).font(.subheadline).foregroundStyle(.secondary) }
-                    VStack(alignment: .leading, spacing: 12) {
-                        metadata(report, detail: true)
-                        classification(report)
-                        Text(report.text).font(.title3.weight(.medium)).textSelection(.enabled)
-                            .padding(.leading, 14)
-                            .overlay(alignment: .leading) { Rectangle().fill(UfuqTheme.action).frame(width: 3) }
-                    }
-                    if let date = report.resolvedAt {
-                        Label("Resolved \(date.formatted())", systemImage: "checkmark.circle")
-                            .font(.subheadline).foregroundStyle(green)
-                        if let response = report.resolutionNote {
-                            let resolverIsSupervisor = project?.supervisorIDs.contains(report.resolvedBy ?? "") == true
-                            Text(resolverIsSupervisor ? (supervisor ? "Note to student" : "Supervisor note")
-                                 : (isCoordinator ? "Resolution note" : "Coordinator note")).font(.headline)
-                            Text(response).textSelection(.enabled)
-                        }
-                    } else if canEscalate || canResolve {
-                        if report.isEscalated {
-                            Label("Escalated to coordinator", systemImage: "arrow.up.circle")
-                                .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.destructive)
-                        }
-                    }
+                VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+                    reportIdentity(report)
+                    reportCard(report)
                     if let error, canEscalate && !canResolve {
                         Text(error).foregroundStyle(UfuqTheme.destructive)
                     }
                     if canResolve && report.status == .open {
-                        UfuqTextArea(label: "Note to student", prompt: "Add a note about how it was resolved",
+                        UfuqTextArea(label: "Resolution note", prompt: "How was this resolved?",
                                      text: $note, focus: $editingNote, optional: true)
                             .disabled(saving)
                         if noteCount >= 1800 {
@@ -408,8 +384,17 @@ struct ProjectBlockersView: View {
                             .buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
                             .disabled(saving || noteCount > ProjectBlocker.limit)
                         }
+                        if canResolve && canEscalate {
+                            Button("Escalate to coordinator", systemImage: "arrow.up.circle") {
+                                editingNote = false
+                                confirmEscalation = true
+                            }
+                            .font(.subheadline.bold()).foregroundStyle(UfuqTheme.action)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .disabled(saving)
+                        }
                         if supervisor && canResolve, let project, project.studentIDs.contains(report.studentID) {
-                            let first = names[report.studentID]?.split(separator: " ").first.map(String.init)
+                            let first = studentFirstName(report)
                             let direct = project.studentIDs.count == 1 && project.supervisorIDs.count == 1
                             NavigationLink {
                                 ProjectDiscussionView(projectID: projectID, studentID: report.studentID)
@@ -427,7 +412,7 @@ struct ProjectBlockersView: View {
                                     PrivateBlockerConversationsView(projectID: projectID, blockerID: report.id)
                                 }
                             } label: {
-                                Label(isCoordinator ? "Message student privately" : "Messages with coordinators",
+                                Label(isCoordinator ? "Message \(studentFirstName(report) ?? "student")" : "Messages with coordinators",
                                       systemImage: "bubble.left")
                                     .font(.subheadline.bold()).foregroundStyle(UfuqTheme.action)
                                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -478,6 +463,99 @@ struct ProjectBlockersView: View {
         }
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(saving)
+    }
+
+    private func studentName(_ report: ProjectBlocker) -> String {
+        let ownName = isStudent && report.studentID == session.account?.id ? session.account?.displayName : nil
+        let name = (names[report.studentID] ?? ownName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty || name.contains("@") ? "Student" : name
+    }
+
+    private func studentFirstName(_ report: ProjectBlocker) -> String? {
+        let name = studentName(report)
+        return name == "Student" ? nil : name.split(whereSeparator: \.isWhitespace).first.map(String.init)
+    }
+
+    private func reportIdentity(_ report: ProjectBlocker) -> some View {
+        let name = studentName(report)
+        let initials = name.split(whereSeparator: \.isWhitespace).prefix(2)
+            .compactMap(\.first).map(String.init).joined().uppercased()
+        return HStack(spacing: UfuqTheme.contentSpacing) {
+            Text(initials)
+                .font(.caption.bold())
+                .foregroundStyle(UfuqTheme.action)
+                .frame(width: 44, height: 44)
+                .background(UfuqTheme.action.opacity(0.15), in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.headline.bold())
+                if let project {
+                    Text(project.title).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func reportCard(_ report: ProjectBlocker) -> some View {
+        let status = report.status == .resolved ? "Resolved" : report.isEscalated ? "Escalated" : "Open"
+        let color = report.status == .resolved ? green : report.isEscalated ? UfuqTheme.destructive : amber
+        return UfuqGlassCard {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    reportStatus(status, color: color).fixedSize()
+                    Spacer(minLength: 12)
+                    reportTimestamp(report).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    reportStatus(status, color: color)
+                    reportTimestamp(report)
+                }
+            }
+            Text(report.text).font(.title3.weight(.medium)).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Divider()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { reportClassification(report) }.fixedSize()
+                VStack(alignment: .leading, spacing: 6) { reportClassification(report) }
+            }
+            .font(.footnote.weight(.medium))
+            if let date = report.resolvedAt {
+                Divider()
+                Text("Resolution date · \(date.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.footnote).foregroundStyle(.secondary)
+                if let response = report.resolutionNote {
+                    Text("Resolution note").font(.subheadline.bold())
+                    Text(response).textSelection(.enabled)
+                }
+            }
+        }
+    }
+
+    private func reportStatus(_ status: String, color: Color) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
+            Text(status).font(.footnote.bold()).foregroundStyle(color)
+        }
+    }
+
+    private func reportTimestamp(_ report: ProjectBlocker) -> some View {
+        Text(report.createdAt, format: .dateTime.day().month(.abbreviated).year().hour().minute())
+            .font(.footnote).foregroundStyle(.secondary)
+            .accessibilityLabel("Reported \(report.createdAt.formatted(date: .abbreviated, time: .shortened))")
+    }
+
+    @ViewBuilder
+    private func reportClassification(_ report: ProjectBlocker) -> some View {
+        if let category = report.category {
+            Label(category.title, systemImage: category.symbol).foregroundStyle(UfuqTheme.action)
+        } else {
+            Label("Category not specified", systemImage: "tag").foregroundStyle(.secondary)
+        }
+        if let urgency = report.urgency {
+            Label("\(urgency.title) urgency", systemImage: urgency.symbol).foregroundStyle(urgencyColor(urgency))
+        } else {
+            Label("Urgency not specified", systemImage: "exclamationmark.circle").foregroundStyle(.secondary)
+        }
     }
 
     private var noteCount: Int {
@@ -569,6 +647,10 @@ struct ProjectBlockersView: View {
         do {
             try await service.escalate(id: report.id, actorID: uid)
             guard identity == key else { return }
+            if initialReportID != nil {
+                dismiss()
+                return
+            }
             selected = nil
             await load()
             if identity == key { confirmation = "Blocker escalated to coordinator" }

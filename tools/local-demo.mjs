@@ -67,7 +67,7 @@ async function seed() {
   create('programmes/ict', {id: programmeID, name: programme, isActive:true, ...dates});
   create('programmes/design', {id:'design', name:'Bachelor of Visual Design', isActive:true, ...dates});
   const audit = {createdBy:coordinator, updatedBy:coordinator, ...dates};
-  for (const [id, programmeID, name] of [['spring','ict','Spring'], ['autumn','design','Autumn']]) {
+  for (const [id, programmeID, name] of [['spring','ict','Semester 1'], ['autumn','design','Semester 2']]) {
     const academicYear = now.getFullYear() + '-' + (now.getFullYear()+1);
     create('cohorts/'+id, {id, programmeID, name, academicYear, isActive:true, ...audit});
     const key = [programmeID, academicYear, name.toLowerCase()].join('|');
@@ -184,6 +184,15 @@ async function seed() {
 }
 
 async function verify() {
+  const academicYear = now.getFullYear() + '-' + (now.getFullYear()+1);
+  for (const [id, programmeID, name] of [['spring','ict','Semester 1'], ['autumn','design','Semester 2']]) {
+    const key = [programmeID, academicYear, name.toLowerCase()].join('|');
+    const [cohort, reservation] = await db.getAll(
+      db.doc('cohorts/'+id), db.doc('cohortNameReservations/'+key));
+    assert.equal(cohort.get('name'), name);
+    assert.equal(reservation.get('cohortID'), id);
+    assert.equal(reservation.get('normalizedName'), name.toLowerCase());
+  }
   const tokens = new Map();
   for (const [id] of people) {
     const response = await fetch('http://'+authHost+'/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo',

@@ -826,17 +826,54 @@ service cloud.firestore {
         ((request.auth.uid == coordinatorID && recipientID == report.studentID) ||
          (request.auth.uid == report.studentID && recipientID == coordinatorID));
     }
+    function validPartnerAccessUpdate(uid) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let operationID = after.partnerAccessOperationID;
+      let path = /databases/$(database)/documents/partnerAccountAccessOperations/$(operationID);
+      let operation = getAfter(path).data;
+      return role('coordinator') && uid != request.auth.uid &&
+        before.id == uid && before.roles == ['industryPartner'] &&
+        ((before.status == 'active' && after.status == 'suspended') ||
+         (before.status == 'suspended' && after.status == 'active')) &&
+        after.diff(before).affectedKeys().hasOnly(['status','updatedAt','partnerAccessOperationID']) &&
+        after.updatedAt == request.time && operationID is string &&
+        operationID.matches('[A-Za-z0-9_-]{1,128}') && !exists(path) &&
+        operation.id == operationID && operation.targetUID == uid &&
+        operation.actorID == request.auth.uid && operation.fromStatus == before.status &&
+        operation.toStatus == after.status && operation.createdAt == request.time;
+    }
+    match /partnerAccountAccessOperations/{operationID} {
+      allow read: if role('coordinator');
+      allow create: if role('coordinator') &&
+        request.resource.data.keys().hasOnly(['id','targetUID','actorID','fromStatus','toStatus','createdAt']) &&
+        request.resource.data.id == operationID &&
+        request.resource.data.actorID == request.auth.uid &&
+        request.resource.data.targetUID is string &&
+        request.resource.data.targetUID != request.auth.uid &&
+        request.resource.data.createdAt == request.time &&
+        get(/databases/$(database)/documents/users/$(request.resource.data.targetUID)).data.id == request.resource.data.targetUID &&
+        get(/databases/$(database)/documents/users/$(request.resource.data.targetUID)).data.roles == ['industryPartner'] &&
+        get(/databases/$(database)/documents/users/$(request.resource.data.targetUID)).data.status == request.resource.data.fromStatus &&
+        getAfter(/databases/$(database)/documents/users/$(request.resource.data.targetUID)).data.status == request.resource.data.toStatus &&
+        getAfter(/databases/$(database)/documents/users/$(request.resource.data.targetUID)).data.partnerAccessOperationID == operationID &&
+        ((request.resource.data.fromStatus == 'active' && request.resource.data.toStatus == 'suspended') ||
+         (request.resource.data.fromStatus == 'suspended' && request.resource.data.toStatus == 'active'));
+      allow update, delete: if false;
+    }
     match /users/{uid} {
       // Existence probe for first provisioning only. Existing account documents stay private.
       allow get: if universityCoordinator() &&
         !exists(/databases/$(database)/documents/users/$(uid));
       allow get: if request.auth != null && request.auth.uid == uid;
       allow get: if applicantProfileReader(uid);
+      allow get, list: if role('coordinator') && 'industryPartner' in resource.data.roles;
       // Avoid unrelated partner document reads during an atomic academic grant.
       allow create: if 'academicProvisioningOperationID' in request.resource.data
         ? validAcademicAccountCreate(uid) : approvedPartnerProvisioning(uid);
       allow update: if validOwnerDisplayNameUpdate(uid) ||
-        validAcademicAccountUpdate(uid);
+        validAcademicAccountUpdate(uid) ||
+        ('partnerAccessOperationID' in request.resource.data && validPartnerAccessUpdate(uid));
       match /savedOpportunities/{id} {
         allow read, delete: if owner(uid);
         allow create: if owner(uid) && role('student') && request.resource.data.keys().hasOnly(['id','studentID','opportunityID','createdAt']) &&
@@ -1713,7 +1750,8 @@ service cloud.firestore {
           return get(/databases/$(database)/documents/projects/$(id)).data;
         }
         function participant(p, d) {
-          return fileReader(p) && request.auth.uid in d.participantIDs;
+          return (fileReader(p) && request.auth.uid in d.participantIDs) ||
+            (cohort(p.cohortID) && d.organizerID == request.auth.uid && d.get('coordinatorOrganized', false) == true);
         }
         function validLink(d) {
           return !('teamsLink' in d) || (d.mode == 'teams' &&
@@ -1725,11 +1763,14 @@ service cloud.firestore {
             (d.notificationEventID is string && d.notificationEventID.matches('[A-Za-z0-9_-]{1,128}'));
         }
         function validCreate(p, d) {
-          let assigned = p.studentIDs.toSet().union(p.supervisorIDs.toSet()).union(p.industryPartnerIDs.toSet());
-          return p.status == 'active' && fileReader(p) &&
+          let academic = p.studentIDs.toSet().union(p.supervisorIDs.toSet());
+          let coordinator = d.get('coordinatorOrganized', false) == true;
+          let assigned = academic.union(coordinator ? [request.auth.uid].toSet() : p.industryPartnerIDs.toSet());
+          return p.status == 'active' &&
+            (coordinator ? cohort(p.cohortID) : (!('coordinatorOrganized' in d) && fileReader(p))) &&
             d.keys().hasOnly(['id','projectID','organizerID','participantIDs','responses','startsAt','mode',
               'agenda','createdAt','cancelled','teamsLink','notificationEventID','rescheduleStartsAt',
-              'rescheduleProposedBy','rescheduleResponses','reschedulePendingCount']) &&
+              'rescheduleProposedBy','rescheduleResponses','reschedulePendingCount','coordinatorOrganized']) &&
             d.keys().hasAll(['id','projectID','organizerID','participantIDs','responses','startsAt','mode',
               'agenda','createdAt','cancelled']) &&
             !('rescheduleStartsAt' in d) && !('rescheduleProposedBy' in d) &&

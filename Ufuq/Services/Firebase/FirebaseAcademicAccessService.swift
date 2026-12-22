@@ -104,6 +104,21 @@ final class FirebaseAcademicAccessService {
         return AcademicAccessCatalogue(programmes: programmes, cohorts: cohorts)
     }
 
+    func cohort(cohortID: String) async throws -> Cohort {
+        guard validDocumentID(cohortID) else {
+            throw ServiceError.invalidInput("Choose an authorized cohort.")
+        }
+        _ = try authenticatedCoordinatorID()
+        let snapshot = try await Firestore.firestore().collection("cohorts").document(cohortID)
+            .getDocument(source: .server)
+        guard snapshot.exists else { throw ServiceError.invalidResponse }
+        let cohort = try snapshot.data(as: Cohort.self)
+        guard cohort.id == cohortID, !cohort.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ServiceError.invalidResponse
+        }
+        return cohort
+    }
+
     func academicDirectory(cohortID: String, role: UserRole) async throws -> [AcademicDirectoryEntry] {
         guard validDocumentID(cohortID), role == .student || role == .supervisor else {
             throw ServiceError.invalidInput("Choose an authorized cohort and academic role.")
@@ -154,7 +169,25 @@ final class FirebaseAcademicAccessService {
         return entries.filter { $0.accountStatus == .active && activeIDs.contains($0.id) }
     }
 
-    func activeMemberIDs(cohortID: String, role: UserRole) async throws -> Set<String> {
+    func activeAcademicAccounts(cohortIDs: [String], role: UserRole) async throws -> [AcademicDirectoryEntry] {
+        try await academicAccounts(cohortIDs: cohortIDs, role: role).filter(\.isActive).map(\.entry)
+    }
+
+    func academicAccounts(cohortIDs: [String], role: UserRole,
+                          validateMemberships: Bool = false) async throws -> [AcademicDirectoryAccount] {
+        var entries: [AcademicDirectoryEntry] = []
+        var activeIDsByCohort: [String: Set<String>] = [:]
+        for cohortID in Set(cohortIDs).sorted() {
+            try Task.checkCancellation()
+            entries.append(contentsOf: try await academicDirectory(cohortID: cohortID, role: role))
+            activeIDsByCohort[cohortID] = try await activeMemberIDs(
+                cohortID: cohortID, role: role, validateRecords: validateMemberships
+            )
+        }
+        return AcademicDirectoryAccount.grouped(entries, activeIDsByCohort: activeIDsByCohort)
+    }
+
+    func activeMemberIDs(cohortID: String, role: UserRole, validateRecords: Bool = false) async throws -> Set<String> {
         guard validDocumentID(cohortID), role == .student || role == .supervisor else { throw ServiceError.invalidResponse }
         _ = try authenticatedCoordinatorID()
         let student = role == .student
@@ -162,13 +195,20 @@ final class FirebaseAcademicAccessService {
             .collection(student ? "studentEnrollments" : "supervisorParticipations")
             .whereField("cohortID", isEqualTo: cohortID)
             .getDocuments(source: .server)
-        return Set(participations.documents.compactMap { document -> String? in
-            guard document.data()["status"] as? String == "active",
-                  document.data()["cohortID"] as? String == cohortID,
-                  let id = document.data()[student ? "studentID" : "supervisorID"] as? String,
-                  document.documentID == "\(id)_\(cohortID)" else { return nil }
-            return id
-        })
+        var activeIDs = Set<String>()
+        for document in participations.documents {
+            let data = document.data()
+            guard let status = data["status"] as? String,
+                  (status == "active" || status == "inactive"),
+                  data["cohortID"] as? String == cohortID,
+                  let id = data[student ? "studentID" : "supervisorID"] as? String,
+                  (!validateRecords || validDocumentID(id)), document.documentID == "\(id)_\(cohortID)" else {
+                if validateRecords { throw ServiceError.invalidResponse }
+                continue
+            }
+            if status == "active" { activeIDs.insert(id) }
+        }
+        return activeIDs
     }
 
     func createCohort(programmeID: String, name: String, academicYear: String,

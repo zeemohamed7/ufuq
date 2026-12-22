@@ -9,6 +9,10 @@ struct SupervisorAssignmentsView: View {
     @State private var projectError: String?
     @State private var loadingCatalogue = true
     @State private var loadingProjects = false
+    @State private var visibleCount = 10
+
+    @State private var selectedProject: Project?
+    @State private var confirmation: SupervisorAssignmentConfirmation?
 
     private let academicService = FirebaseAcademicAccessService()
     private let projectService = FirebaseProjectService()
@@ -22,29 +26,21 @@ struct SupervisorAssignmentsView: View {
 
     var body: some View {
         WorkspacePage(title: "Supervisor Assignments") {
-            WorkspaceSection(title: "Cohort") {
-                if loadingCatalogue {
-                    ProgressView("Loading assigned cohorts…")
-                } else if let catalogueError {
-                    unavailable(catalogueError) { Task { await loadCatalogue() } }
-                } else if cohorts.isEmpty {
-                    ContentUnavailableView(
-                        "No Cohorts Available",
-                        systemImage: "person.3",
-                        description: Text("An authorized cohort is required to manage project assignments.")
-                    )
-                } else {
-                    Picker("Cohort", selection: $selectedCohortID) {
-                        Text("Select a cohort").tag(String?.none)
-                        ForEach(cohorts) { cohort in
-                            Text("\(cohort.name) · \(cohort.academicYear)\(cohort.isActive ? "" : " · Inactive")")
-                                .tag(Optional(cohort.id))
-                        }
-                    }
-                }
+            if loadingCatalogue {
+                ProgressView("Loading cohorts…")
+            } else if let catalogueError {
+                unavailable(catalogueError) { Task { await loadCatalogue() } }
+            } else if cohorts.isEmpty {
+                ContentUnavailableView("No Cohorts Available", systemImage: "person.3")
+            } else {
+                AcademicMenuField(
+                    title: "Cohort", icon: "person.3", placeholder: "Select a cohort",
+                    value: cohorts.first { $0.id == selectedCohortID }.map(cohortLabel),
+                    selection: $selectedCohortID, options: cohorts.map { ($0.id, cohortLabel($0)) }
+                )
             }
 
-            if let cohort = cohorts.first(where: { $0.id == selectedCohortID }) {
+            if !loadingCatalogue, catalogueError == nil, let cohort = cohorts.first(where: { $0.id == selectedCohortID }) {
                 if !cohort.isActive {
                     Label("This cohort is inactive. Existing assignments can be removed, but new supervisors cannot be assigned.",
                           systemImage: "pause.circle")
@@ -62,42 +58,47 @@ struct SupervisorAssignmentsView: View {
                             description: Text("Project assignments will appear here when projects are created.")
                         )
                     } else {
-                        ForEach(projects) { project in
-                            NavigationLink {
-                                SupervisorProjectAssignmentView(
-                                    project: project,
-                                    cohort: cohort,
-                                    onChanged: { await loadProjects() }
-                                )
-                            } label: {
-                                WorkspaceRow(
-                                    title: project.title,
-                                    subtitle: projectSupervisorSummary(project),
-                                    symbol: "person.2"
-                                )
+                        VStack(spacing: 0) {
+                            ForEach(Array(projects.prefix(visibleCount))) { project in
+                                if project.id != projects.first?.id { UfuqManagementDivider() }
+                                Button { selectedProject = project } label: {
+                                    CoordinatorProjectRow(project: project)
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, UfuqTheme.contentSpacing)
+                        .ufuqGlass()
+                        if projects.count > 10 {
+                            UfuqPaginationControl(visibleCount: $visibleCount, total: projects.count, pageSize: 10)
                         }
                     }
                 }
             }
         }
-        .task { await loadCatalogue() }
+        .sheet(item: $selectedProject) { project in
+            if let cohort = cohorts.first(where: { $0.id == project.cohortID }) {
+                CoordinatorAssignSupervisorView(project: project, cohort: cohort, projects: projects) {
+                    confirmation = $0
+                }
+            }
+        }
+        .overlay {
+            if let confirmation {
+                SupervisorAssignmentConfirmationOverlay(confirmation: confirmation) { self.confirmation = nil }
+            }
+        }
+        .task(id: CoordinatorRefreshCenter.shared.revision) { await loadCatalogue() }
         .onChange(of: selectedCohortID) { _, _ in
+            visibleCount = 10
+            projects = []
             Task { await loadProjects() }
         }
-        .refreshable {
-            await loadCatalogue()
-            await loadProjects()
-        }
+        .refreshable { await loadCatalogue() }
     }
 
-    private func projectSupervisorSummary(_ project: Project) -> String {
-        let names = project.supervisorIDs.compactMap { project.supervisorDisplayName(for: $0) }
-        if !names.isEmpty { return names.joined(separator: ", ") }
-        return project.supervisorIDs.isEmpty
-            ? "No supervisor assigned"
-            : "\(project.supervisorIDs.count) existing supervisor assignment(s)"
+    private func cohortLabel(_ cohort: Cohort) -> String {
+        "\(cohort.name) · \(cohort.academicYear)\(cohort.isActive ? "" : " · Inactive")"
     }
 
     private func unavailable(_ message: String, retry: @escaping () -> Void) -> some View {
@@ -115,7 +116,11 @@ struct SupervisorAssignmentsView: View {
         catalogueError = nil
         do {
             catalogue = try await academicService.catalogue(includeInactiveCohorts: true)
-            if selectedCohortID == nil { selectedCohortID = cohorts.first?.id }
+            if !cohorts.contains(where: { $0.id == selectedCohortID }) {
+                selectedCohortID = cohorts.first?.id
+            } else {
+                await loadProjects()
+            }
         } catch {
             catalogueError = error.localizedDescription
         }
@@ -132,159 +137,49 @@ struct SupervisorAssignmentsView: View {
         loadingProjects = true
         projectError = nil
         do {
-            projects = try await projectService.projects(cohortID: selectedCohortID)
+            let result = try await projectService.projects(cohortID: selectedCohortID)
+            guard selectedCohortID == self.selectedCohortID else { return }
+            projects = result
         } catch {
+            guard selectedCohortID == self.selectedCohortID else { return }
             projectError = error.localizedDescription
         }
         loadingProjects = false
     }
 }
 
-private struct SupervisorProjectAssignmentView: View {
-    @State private var project: Project
-    let cohort: Cohort
-    let onChanged: () async -> Void
-
-    @State private var supervisors = [AcademicDirectoryEntry]()
-    @State private var loading = true
-    @State private var savingID: String?
-    @State private var error: String?
-    @State private var supervisorToRemoveID: String?
-
-    private let academicService = FirebaseAcademicAccessService()
-    private let projectService = FirebaseProjectService()
-
-    init(project: Project, cohort: Cohort, onChanged: @escaping () async -> Void) {
-        _project = State(initialValue: project)
-        self.cohort = cohort
-        self.onChanged = onChanged
-    }
+struct CoordinatorProjectRow: View {
+    let project: Project
 
     var body: some View {
-        WorkspacePage(title: "Project Supervisors") {
-            WorkspaceSection(title: project.title) {
-                Text("\(cohort.name) · \(cohort.academicYear)")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                if let error {
-                    Text(error).font(.subheadline).foregroundStyle(UfuqTheme.destructive)
-                }
+        let unassigned = project.status == .active && project.supervisorIDs.isEmpty
+        let tint = unassigned ? Color.orange : UfuqTheme.action
+        return HStack(spacing: UfuqTheme.contentSpacing) {
+            Image(systemName: unassigned ? "person.badge.plus" : "folder")
+                .foregroundStyle(tint)
+                .frame(width: 32, height: 32)
+                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(project.title).font(.subheadline.weight(.semibold))
+                Text(project.status == .active ? projectSupervisorSummary(project) : project.status.rawValue.capitalized)
+                    .font(.footnote)
+                    .foregroundStyle(unassigned ? tint : Color.secondary)
             }
-
-            WorkspaceSection(title: "Current Assignments") {
-                if project.supervisorIDs.isEmpty {
-                    Text("No supervisor is assigned.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                } else {
-                    ForEach(project.supervisorIDs, id: \.self) { uid in
-                        let supervisor = supervisors.first { $0.id == uid }
-                        HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(supervisor?.displayName ?? project.supervisorDisplayName(for: uid) ?? "Existing supervisor")
-                                    .font(.headline)
-                                Text(supervisor?.email ?? (cohort.isActive
-                                     ? "No active participation in this cohort."
-                                     : "Inactive cohort · remove this assignment to revoke project access."))
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: UfuqTheme.compactSpacing)
-                            Button("Remove") { supervisorToRemoveID = uid }
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(UfuqTheme.destructive)
-                                .disabled(savingID != nil)
-                                .accessibilityLabel("Remove supervisor assignment")
-                        }
-                        .padding(.vertical, UfuqTheme.compactSpacing)
-                    }
-                }
-            }
-
-            WorkspaceSection(title: "Available Supervisors") {
-                if loading {
-                    ProgressView("Loading active supervisors…")
-                } else if supervisors.isEmpty {
-                    ContentUnavailableView(
-                        "No Active Supervisors",
-                        systemImage: "person.crop.circle.badge.questionmark",
-                        description: Text("Onboard a supervisor and activate their cohort participation before assigning them to a project.")
-                    )
-                } else {
-                    ForEach(supervisors) { supervisor in
-                        HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(supervisor.displayName).font(.headline)
-                                Text(supervisor.email).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: UfuqTheme.compactSpacing)
-                            if project.supervisorIDs.contains(supervisor.id) {
-                                Label("Assigned", systemImage: "checkmark.circle.fill")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(UfuqTheme.action)
-                            } else {
-                                Button(savingID == supervisor.id ? "Assigning…" : "Assign") {
-                                    Task { await setAssignment(supervisor.id, assigned: true) }
-                                }
-                                .buttonStyle(WorkspaceActionStyle())
-                                .disabled(savingID != nil || !cohort.isActive)
-                            }
-                        }
-                        .padding(.vertical, UfuqTheme.compactSpacing)
-                    }
-                }
-            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         }
-        .task { await loadSupervisors() }
-        .refreshable {
-            await loadSupervisors()
-            await reloadProject()
-        }
-        .alert("Remove supervisor assignment?", isPresented: Binding(
-            get: { supervisorToRemoveID != nil },
-            set: { if !$0 { supervisorToRemoveID = nil } }
-        )) {
-            Button("Cancel", role: .cancel) { supervisorToRemoveID = nil }
-            Button("Remove Assignment", role: .destructive) {
-                guard let supervisorID = supervisorToRemoveID else { return }
-                supervisorToRemoveID = nil
-                Task { await setAssignment(supervisorID, assigned: false) }
-            }
-        } message: {
-            Text("This removes the supervisor’s access to this project.")
-        }
+        .padding(.vertical, UfuqTheme.contentSpacing)
+        .frame(minHeight: 68)
+        .contentShape(Rectangle())
     }
 
-    @MainActor
-    private func loadSupervisors() async {
-        loading = true
-        error = nil
-        do {
-            supervisors = try await academicService.activeAcademicSupervisors(cohortID: cohort.id)
-        } catch {
-            self.error = error.localizedDescription
-        }
-        loading = false
-    }
-
-    @MainActor
-    private func reloadProject() async {
-        do {
-            project = try await projectService.projects(cohortID: cohort.id)
-                .first { $0.id == project.id } ?? project
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-
-    @MainActor
-    private func setAssignment(_ supervisorID: String, assigned: Bool) async {
-        savingID = supervisorID
-        error = nil
-        do {
-            try await projectService.setSupervisor(supervisorID, assigned: assigned, to: project.id)
-            await reloadProject()
-            await onChanged()
-        } catch {
-            self.error = error.localizedDescription
-        }
-        savingID = nil
+    private func projectSupervisorSummary(_ project: Project) -> String {
+        let names = project.supervisorIDs.compactMap { project.supervisorDisplayName(for: $0) }
+        if !names.isEmpty && names.count == project.supervisorIDs.count { return names.joined(separator: ", ") }
+        return project.supervisorIDs.isEmpty
+            ? "No supervisor assigned"
+            : "\(project.supervisorIDs.count) assigned supervisor\(project.supervisorIDs.count == 1 ? "" : "s")"
     }
 }

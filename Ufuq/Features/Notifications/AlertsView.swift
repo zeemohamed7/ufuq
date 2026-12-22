@@ -459,7 +459,7 @@ private struct RoleNotificationsView: View {
         case .notification(let item):
             notificationDestination(item)
         case .partnerRegistration:
-            PartnerRegistrationReviewsView()
+            PartnerDirectoryView(initialFilter: .pending)
         }
     }
 

@@ -8,6 +8,7 @@ public struct ProjectMeeting: Codable, Identifiable, Sendable {
     public let id: String
     public let projectID: String
     public let organizerID: String
+    public var coordinatorOrganized: Bool? = nil
     public let participantIDs: [String]
     public let responses: [String: Response]
     public let startsAt: Date

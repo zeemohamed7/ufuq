@@ -76,6 +76,7 @@ struct MeetingsView: View {
     @State private var teamFailed = false
     @State private var confirmation: String?
     @State private var refreshID = UUID()
+    @State private var visibleCount = 5
 
     private var key: String {
         "\(session.account?.id ?? "")/\(session.role?.rawValue ?? "")/\(projectID ?? "")"
@@ -84,6 +85,9 @@ struct MeetingsView: View {
     private var teamProjects: [Project] {
         guard let uid = session.account?.id, let role = session.role else { return [] }
         return inbox.projects.filter { project in
+            if role == .coordinator {
+                return project.status == .active && inbox.academicInvitees[project.id]?.isEmpty == false
+            }
             let assigned = project.studentIDs + project.supervisorIDs + project.industryPartnerIDs
             let own = switch role {
             case .student: project.studentIDs.contains(uid)
@@ -114,10 +118,12 @@ struct MeetingsView: View {
                     }
                     if !teamProjects.isEmpty {
                         Button { composingTeam = true } label: {
-                            Label("Request a meeting", systemImage: "calendar.badge.plus")
+                            Label(session.role == .coordinator ? "Schedule a meeting" : "Request a meeting", systemImage: "calendar.badge.plus")
                         }.buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
                     } else {
-                        Label("An active project with another assigned participant is needed to request a meeting.",
+                        Label(session.role == .coordinator
+                              ? "An active project with an assigned student or supervisor is required."
+                              : "An active project with another assigned participant is needed to request a meeting.",
                               systemImage: "info.circle")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -137,6 +143,7 @@ struct MeetingsView: View {
         .background { WorkspaceBackground() }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: key) {
+            visibleCount = 5
             composingTeam = false
             selected = nil
             selectedTeam = nil
@@ -163,7 +170,8 @@ struct MeetingsView: View {
         }
         .sheet(isPresented: $composingTeam) {
             if let uid = session.account?.id {
-                TeamMeetingComposer(projects: teamProjects, uid: uid, names: inbox.names) {
+                TeamMeetingComposer(projects: teamProjects, uid: uid, names: inbox.names,
+                                    academicInvitees: session.role == .coordinator ? inbox.academicInvitees : nil) {
                     composingTeam = false
                     didSave("Invitations sent")
                 }
@@ -189,14 +197,20 @@ struct MeetingsView: View {
                 let state = $0.state(uid: uid, role: role, inbox: inbox, at: now)
                 return state != .responseNeeded && state != .waiting && state != .confirmed
             }
+            let responses = responseItems.sorted { $0.startsAt < $1.startsAt }
+            let waiting = waitingItems.sorted { $0.startsAt < $1.startsAt }
+            let upcoming = upcomingItems.sorted { $0.startsAt < $1.startsAt }
+            let history = historyItems.sorted { $0.startsAt > $1.startsAt }
+            let shown = Set((responses + waiting + upcoming + history).prefix(visibleCount).map(\.id))
             VStack(alignment: .leading, spacing: 20) {
                 if items.isEmpty && !teamFailed {
                     ContentUnavailableView("No meetings yet", systemImage: "calendar")
                 }
-                group("Response needed", responseItems.sorted { $0.startsAt < $1.startsAt }, now, uid, role)
-                group("Waiting for responses", waitingItems.sorted { $0.startsAt < $1.startsAt }, now, uid, role)
-                group("Upcoming", upcomingItems.sorted { $0.startsAt < $1.startsAt }, now, uid, role)
-                group("History", historyItems.sorted { $0.startsAt > $1.startsAt }, now, uid, role)
+                group("Response needed", responses.filter { shown.contains($0.id) }, now, uid, role)
+                group("Waiting for responses", waiting.filter { shown.contains($0.id) }, now, uid, role)
+                group("Upcoming", upcoming.filter { shown.contains($0.id) }, now, uid, role)
+                group("History", history.filter { shown.contains($0.id) }, now, uid, role)
+                UfuqPaginationControl(visibleCount: $visibleCount, total: items.count, pageSize: 5)
             }
         } else {
             Text("Meeting access is unavailable. Please sign in again.")
@@ -267,7 +281,7 @@ struct MeetingsView: View {
             guard refreshID == token, !Task.isCancelled else { return }
             inbox = value
             do {
-                let meetings = try await FirebaseTeamMeetingService().load(projects: value.projects, uid: uid)
+                let meetings = try await FirebaseTeamMeetingService().load(projects: value.projects, uid: uid, coordinator: role == .coordinator)
                 guard refreshID == token, !Task.isCancelled else { return }
                 teamMeetings = meetings
             } catch {

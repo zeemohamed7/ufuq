@@ -182,3 +182,23 @@ import Testing
     #expect(team(["one": .accepted, "two": .pending], startsAt: now)
         .listState(uid: "two", active: true, at: now) == .expired)
 }
+
+@Test func coordinatorMeetingMarkerIsOptionalForExistingMeetings() throws {
+    let meeting = ProjectMeeting(id: "m", projectID: "p", organizerID: "coordinator",
+                                 coordinatorOrganized: true, participantIDs: ["coordinator", "student", "supervisor"],
+                                 responses: ["student": .pending, "supervisor": .pending],
+                                 startsAt: Date().addingTimeInterval(3600), mode: .campus, agenda: "Check in",
+                                 createdAt: Date(), cancelled: false, teamsLink: nil, updatedAt: nil,
+                                 rescheduleStartsAt: nil, rescheduleProposedBy: nil,
+                                 rescheduleResponses: nil, reschedulePendingCount: nil)
+    let encoded = try JSONEncoder().encode(meeting)
+    let decoded = try JSONDecoder().decode(ProjectMeeting.self, from: encoded)
+    #expect(decoded.coordinatorOrganized == true)
+    #expect(decoded.canCancel(uid: "coordinator", at: .now))
+    #expect(decoded.canRespond(uid: "student", at: .now))
+    #expect(decoded.canRespond(uid: "supervisor", at: .now))
+    var legacy = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    legacy.removeValue(forKey: "coordinatorOrganized")
+    let old = try JSONDecoder().decode(ProjectMeeting.self, from: JSONSerialization.data(withJSONObject: legacy))
+    #expect(old.coordinatorOrganized == nil)
+}
