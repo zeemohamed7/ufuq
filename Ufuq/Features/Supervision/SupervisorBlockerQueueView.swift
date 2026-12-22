@@ -88,6 +88,7 @@ struct SupervisorBlockerQueueView: View {
     @Bindable var store: SupervisorBlockerStore
     @Environment(AuthenticatedSession.self) private var session
     @State private var selected: SupervisorBlockerItem?
+    @State private var visibleCount = 10
 
     var body: some View {
         ScrollView {
@@ -109,7 +110,7 @@ struct SupervisorBlockerQueueView: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(store.items) { item in
+                    ForEach(Array(store.items.prefix(visibleCount))) { item in
                         Button { selected = item } label: {
                             HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
                                 VStack(alignment: .leading, spacing: 6) {
@@ -134,6 +135,7 @@ struct SupervisorBlockerQueueView: View {
                         .buttonStyle(.plain)
                         .multilineTextAlignment(.leading)
                     }
+                    UfuqPaginationControl(visibleCount: $visibleCount, total: store.items.count, pageSize: 10)
                 }
             }
             .padding(UfuqTheme.spacing)

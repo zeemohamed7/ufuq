@@ -18,6 +18,7 @@ struct SupervisionView: View {
     @State private var snapshot: SupervisionSnapshot?
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var visibleCount = 10
 
     init(isDemo: Bool = false) {
         self.isDemo = isDemo
@@ -116,7 +117,7 @@ struct SupervisionView: View {
             }
         } else {
             LazyVStack(spacing: UfuqTheme.contentSpacing) {
-                ForEach(students) { student in
+                ForEach(Array(students.prefix(visibleCount))) { student in
                     StudentProgressCard(
                         name: student.studentLabel,
                         status: student.statusLabel,
@@ -132,6 +133,7 @@ struct SupervisionView: View {
                         studentActionLink(student)
                     }
                 }
+                UfuqPaginationControl(visibleCount: $visibleCount, total: students.count, pageSize: 10)
             }
         }
     }

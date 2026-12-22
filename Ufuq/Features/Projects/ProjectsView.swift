@@ -21,6 +21,7 @@ struct ProjectsView: View {
     @State private var projectToOpen: Project?
     @State private var openProjectLink = false
     @State private var routeAfterOnboarding: Project?
+    @State private var visibleCount = 10
 
     private var studentProject: Project? {
         let active = projects.filter { $0.status == .active }
@@ -80,7 +81,7 @@ struct ProjectsView: View {
                                        systemImage: "folder",
                                        description: Text(activeOnly ? "Active projects will appear here." : "Your projects will appear here once you are assigned to them."))
             } else {
-                ForEach(projects) { project in
+                ForEach(Array(projects.prefix(visibleCount))) { project in
                     if authentication.role == .student,
                        project.status == .active,
                        !acknowledgedProjectIDs.contains(project.id) {
@@ -102,6 +103,7 @@ struct ProjectsView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                UfuqPaginationControl(visibleCount: $visibleCount, total: projects.count, pageSize: 10)
             }
         }
     }

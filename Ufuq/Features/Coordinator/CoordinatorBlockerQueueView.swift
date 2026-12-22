@@ -123,6 +123,7 @@ struct CoordinatorBlockerQueueView: View {
     @Bindable var store: CoordinatorBlockerStore
     @Environment(AuthenticatedSession.self) private var session
     @State private var selected: CoordinatorBlockerItem?
+    @State private var visibleCount = 10
 
     var body: some View {
         ScrollView {
@@ -144,7 +145,7 @@ struct CoordinatorBlockerQueueView: View {
                         Label("Some student names are unavailable.", systemImage: "exclamationmark.triangle")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    ForEach(store.items) { item in
+                    ForEach(Array(store.items.prefix(visibleCount))) { item in
                         Button { selected = item } label: {
                             HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
                                 VStack(alignment: .leading, spacing: 6) {
@@ -170,6 +171,7 @@ struct CoordinatorBlockerQueueView: View {
                             .contentShape(Rectangle())
                         }.buttonStyle(.plain).multilineTextAlignment(.leading)
                     }
+                    UfuqPaginationControl(visibleCount: $visibleCount, total: store.items.count, pageSize: 10)
                 }
             }
             .padding(UfuqTheme.spacing)

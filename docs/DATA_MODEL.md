@@ -8,7 +8,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 
 | Collection | Swift model | Ownership and relationship |
 | --- | --- | --- |
-| users | UserAccount | ID = Auth UID; roles/status assigned by trusted staff |
+| users | UserAccount | ID = Auth UID; roles assigned through trusted staff or explicitly rules-validated onboarding; partner-only account status changes use an audited coordinator transaction |
 | programmes | Programme | Admin-managed catalog; IDs are stable keys |
 | cohorts | Cohort | programmeID → programmes; created by a scoped coordinator transaction validated by rules |
 | cohortNameReservations | — | Unique programme, normalized cohort name and academic-year key |
@@ -23,6 +23,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | industryPartnerRegistrations | IndustryPartnerRegistration | ID = Auth UID; owner submits pending request, rules-validated coordinator transaction decides |
 | industryPartnerProfiles | Partner organisation metadata | ID = approved partner UID; provisioned by atomic coordinator approval |
 | industryPartnerRegistrationReviews | Registration review audit | ID = registration UID; immutable rules-validated review record |
+| partnerAccountAccessOperations | Partner account access audit | Auto ID; immutable, atomically linked to a partner-only account status change |
 | studentProfiles | StudentProfile | ID = student UID; private editable profile |
 | studentEnrollments | StudentEnrollment | ID = `{studentUID}_{cohortID}`; CLP participation, separate from account status |
 | supervisorParticipations | SupervisorParticipation | ID = `{supervisorUID}_{cohortID}`; cohort participation, not project assignment |
@@ -67,7 +68,21 @@ to the no-client-role-grants rule for IP onboarding only: an active coordinator 
 approve a verified pending request through an atomic, rules-validated transaction.
 Approval creates the account with exactly the industryPartner role, matching partner
 profile, reviewed request and immutable audit together. Rejection updates only the
-request and audit. Other client role/status grants remain denied.
+request and audit. Other client role grants remain denied except for the separately
+documented academic provisioning flow.
+The coordinator's partner directory queries `users` for `roles` containing
+`industryPartner`, including inactive and multi-role accounts, and exposes their complete
+account documents to active coordinators. Broader user lists and unrelated direct account
+reads remain denied. The KPI separately queries active partners and requires the `users`
+roles/status composite index. Partners need no registration record to appear.
+
+An active coordinator can suspend or restore a partner-only account, but cannot change
+roles or manage multi-role accounts. Each active/suspended transition atomically writes
+an immutable `partnerAccountAccessOperations` audit record and updates only the account
+status, update time and audit reference. The account-level change affects all roles and
+assignments; only partner-only accounts qualify. Pending accounts cannot be restored by
+this flow. Restoration may re-enable existing assignments and postings. Firestore rules
+enforce these constraints and validate both sides of the transaction.
 See [Industry partner onboarding](IP_ONBOARDING.md) for fields, recovery and deployment.
 
 ## Lifecycle rules
@@ -126,6 +141,8 @@ Account access, CLP enrollment and supervisor participation are distinct: a stud
 The email-keyed registry is trusted data and must stay synchronized with Firebase Authentication. Firestore rules cannot verify that an Auth UID still exists or that its password/email status has not changed; stale or incorrect records must be corrected by trusted administration. Existing UID-keyed registry and cohort lookup data are migrated once with `functions/migrate-academic-university-registry.js`; the script is dry-run by default, checks the Auth UID/email mapping and converts existing management projections. Routine onboarding uses only client Firestore transactions and rules; no Cloud Functions deployment or Blaze plan is required. The migration script uses the Admin SDK once and does not create Auth accounts.
 
 `createCohort` and `updateCohort` use rules-validated Firestore transactions. Creation checks the coordinator's authorized programme scope and atomically creates the cohort, an immutable request record, a unique name reservation and the addition to only that coordinator's `cohortIDs`. The reservation key is `programmeID|trimmed academicYear|lowercased trimmed cohortName`; rules permit creation but never overwrite an existing reservation, so concurrent duplicate creates cannot both succeed. Updates require existing cohort scope and atomically move the reservation when the name or year changes. The programme relationship cannot be reassigned. Inactive cohorts remain visible to coordinators but are excluded from onboarding.
+
+Before using cohort creation or editing on existing data, backfill reservations for all legacy cohorts using the dry-run-first procedure in [Firebase setup](FIREBASE_SETUP.md#backfill-cohort-name-reservations). Deactivation retains existing enrolments, participation, projects and historical records; it does not delete or publish anything.
 
 Supervisor project assignment changes are also rules-validated transactions. A coordinator may add only an active supervisor with active participation in the project's cohort, or explicitly remove an existing assignment. Deactivating participation does not remove a supervisor from project records; project reads require both an assignment and active participation. Revoking enrolment or participation blocks cohort and project reads immediately without changing the account or deleting project history.
 

@@ -79,11 +79,14 @@ struct CohortsView: View {
         previewConfig: PreviewConfig = .none,
         initialSearchText: String = "",
         pageSize: Int = 10,
-        presentation: WorkspacePresentation = .root
+        presentation: WorkspacePresentation = .root,
+        initialCohort: Cohort? = nil
     ) {
         self.previewConfig = previewConfig
         self.pageSize = max(1, pageSize)
         self.presentation = presentation
+        self._selectedProgrammeID = State(initialValue: initialCohort?.programmeID)
+        self._selectedCohortID = State(initialValue: initialCohort?.id)
         self._searchText = State(initialValue: initialSearchText)
         self._visibleCount = State(initialValue: max(1, pageSize))
     }
@@ -117,10 +120,6 @@ struct CohortsView: View {
 
     private var visibleStudents: [CoordinatorCohortStudentRecord] {
         Array(filteredAndSortedStudents.prefix(visibleCount))
-    }
-
-    private var hasMoreStudents: Bool {
-        visibleStudents.count < filteredAndSortedStudents.count
     }
 
     private var sessionTaskKey: String {
@@ -240,6 +239,7 @@ struct CohortsView: View {
         }
         .onChange(of: selectedProgrammeID) { _, _ in
             selectedCohortID = nil
+            visibleCount = pageSize
         }
         .onChange(of: selectedCohortID) { _, _ in
             snapshot = nil
@@ -601,31 +601,7 @@ struct CohortsView: View {
 
     @ViewBuilder
     private var paginationFooter: some View {
-        let total = filteredAndSortedStudents.count
-        let shown = visibleStudents.count
-
-        if hasMoreStudents {
-            Button {
-                visibleCount = min(visibleCount + pageSize, total)
-            } label: {
-                HStack(spacing: 4) {
-                    Text("Showing \(shown) of \(total) · Load more students")
-                    Image(systemName: "arrow.right")
-                        .accessibilityHidden(true)
-                }
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Showing \(shown) of \(total) students. Load more students.")
-        } else if total > 0 {
-            Text("Showing \(shown) of \(total) \(total == 1 ? "student" : "students")")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(.top, 2)
-        }
+        UfuqPaginationControl(visibleCount: $visibleCount, total: filteredAndSortedStudents.count, pageSize: pageSize)
     }
 
     // MARK: - Sorting Implementation

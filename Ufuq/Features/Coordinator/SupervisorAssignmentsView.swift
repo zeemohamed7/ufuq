@@ -9,6 +9,7 @@ struct SupervisorAssignmentsView: View {
     @State private var projectError: String?
     @State private var loadingCatalogue = true
     @State private var loadingProjects = false
+    @State private var visibleCount = 10
 
     private let academicService = FirebaseAcademicAccessService()
     private let projectService = FirebaseProjectService()
@@ -62,7 +63,7 @@ struct SupervisorAssignmentsView: View {
                             description: Text("Project assignments will appear here when projects are created.")
                         )
                     } else {
-                        ForEach(projects) { project in
+                        ForEach(Array(projects.prefix(visibleCount))) { project in
                             NavigationLink {
                                 SupervisorProjectAssignmentView(
                                     project: project,
@@ -78,12 +79,14 @@ struct SupervisorAssignmentsView: View {
                             }
                             .buttonStyle(.plain)
                         }
+                        UfuqPaginationControl(visibleCount: $visibleCount, total: projects.count, pageSize: 10)
                     }
                 }
             }
         }
-        .task { await loadCatalogue() }
+        .task(id: CoordinatorRefreshCenter.shared.revision) { await loadCatalogue() }
         .onChange(of: selectedCohortID) { _, _ in
+            visibleCount = 10
             Task { await loadProjects() }
         }
         .refreshable {

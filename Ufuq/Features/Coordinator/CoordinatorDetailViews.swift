@@ -134,11 +134,14 @@ struct CoordinatorAssignSupervisorView: View {
     @State private var selectedSupervisorID: String?
     @State private var isSubmitting = false
     @State private var assignmentErrorMessage: String?
+    @State private var loadingSupervisors = true
+    @State private var supervisorLoadError: String?
+    @State private var cohortName: String?
+    @State private var cohortNameUnavailable = false
 
     private var selectedCandidate: CoordinatorSupervisorCandidate? {
         eligible.first { $0.id == selectedSupervisorID }
     }
-
     private var primaryStudentLabel: String? {
         if let focusStudent {
             return focusStudent.label
@@ -153,8 +156,8 @@ struct CoordinatorAssignSupervisorView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                    projectSummaryCard
-                    supervisorSelectionCard
+                    projectSummary
+                    supervisorSelection
 
                     if let assignmentErrorMessage {
                         UfuqCard {
@@ -166,42 +169,32 @@ struct CoordinatorAssignSupervisorView: View {
                         }
                     }
 
-                    Button {
-                        Task { await submitAssignment() }
-                    } label: {
-                        HStack(spacing: UfuqTheme.compactSpacing) {
-                            if isSubmitting {
-                                ProgressView()
-                            }
-                            Text(isSubmitting ? "Assigning supervisor…" : "Confirm supervisor assignment")
-                        }
-                    }
-                    .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-                    .disabled(isSubmitting || selectedCandidate == nil || item.projectID.isEmpty)
-
-
                 }
                 .padding(UfuqTheme.spacing)
                 .foregroundStyle(UfuqTheme.ink)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Button {
+                    Task { await submitAssignment() }
+                } label: {
+                    HStack(spacing: UfuqTheme.compactSpacing) {
+                        if isSubmitting { ProgressView() }
+                        Text(isSubmitting ? "Assigning supervisor…" : "Assign supervisor")
+                    }
+                }
+                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                .disabled(isSubmitting || selectedCandidate == nil || item.projectID.isEmpty)
+                .padding(.horizontal, UfuqTheme.spacing)
+                .padding(.vertical, UfuqTheme.contentSpacing)
+                .background(UfuqTheme.background)
             }
             .background {
                 WorkspaceBackground()
                     .ignoresSafeArea()
             }
             .navigationTitle("Assign supervisor")
-            .task(id: item.cohortID) {
-                do {
-                    let entries = try await FirebaseAcademicAccessService().activeAcademicSupervisors(cohortID: item.cohortID)
-                    eligible = entries.map { entry in
-                        CoordinatorSupervisorCandidate(
-                            id: entry.id, displayName: entry.displayName,
-                            activeProjectCount: observedSupervisors.first { $0.id == entry.id }?.activeProjectCount ?? 0
-                        )
-                    }
-                } catch {
-                    assignmentErrorMessage = "Could not load supervisors for this cohort."
-                }
-            }
+            .task(id: item.cohortID) { await loadSupervisors() }
+            .task(id: item.cohortID) { await loadCohortName() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -210,88 +203,132 @@ struct CoordinatorAssignSupervisorView: View {
                 }
             }
         }
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(isSubmitting)
     }
 
-    private var projectSummaryCard: some View {
-        UfuqCard {
-            if let focusStudent {
-                Text(focusStudent.label)
-                    .font(.title3.bold())
-                Text("\(focusStudent.displayIdentifier) · \(item.projectTitle)")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text(item.projectTitle)
-                    .font(.title3.bold())
-                Text(item.supportingDescription)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+    private var projectSummary: some View {
+        let students = if let focusStudent, !item.students.contains(where: { $0.id == focusStudent.id }) {
+            item.students + [focusStudent]
+        } else {
+            item.students
+        }
+        let studentNames = students.isEmpty ? "No students recorded" : students.map(\.label).joined(separator: ", ")
+        return VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text(item.projectTitle).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: students.count == 1 ? "person" : "person.2")
+                    .accessibilityHidden(true)
+                Text("\(studentNames) · \(cohortName ?? (cohortNameUnavailable ? "Cohort name unavailable" : "Loading cohort…"))")
             }
-
-            if !item.students.isEmpty && focusStudent == nil {
-                Text("Students: \(item.students.map(\.label).joined(separator: ", "))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            if !item.cohortID.isEmpty {
-                Text("Cohort · \(item.cohortID)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            .font(.subheadline).foregroundStyle(.secondary)
         }
     }
 
-    private var supervisorSelectionCard: some View {
-        UfuqCard {
-            Text("Eligible supervisors in cohort scope")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-
-            if eligible.isEmpty {
+    private var supervisorSelection: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            HStack {
+                Text("Supervisors").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if !loadingSupervisors && supervisorLoadError == nil {
+                    Text("\(eligible.count)").font(.subheadline).foregroundStyle(.secondary)
+                        .accessibilityLabel("\(eligible.count) available supervisors")
+                }
+            }
+            if loadingSupervisors {
+                ProgressView("Loading supervisors…")
+            } else if let supervisorLoadError {
+                Text(supervisorLoadError).font(.subheadline).foregroundStyle(UfuqTheme.destructive)
+                Button("Try again") { Task { await loadSupervisors() } }.frame(minHeight: 44)
+            } else if eligible.isEmpty {
                 Text("No active supervisors in this cohort.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(Array(eligible.enumerated()), id: \.element.id) { index, candidate in
-                    if index > 0 {
-                        Divider()
-                    }
-                    Button {
-                        guard !isSubmitting else { return }
-                        selectedSupervisorID = candidate.id
-                        assignmentErrorMessage = nil
-                    } label: {
-                        HStack(spacing: UfuqTheme.contentSpacing) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(candidate.displayName)
-                                    .font(.subheadline.weight(.semibold))
-                                Text("\(candidate.activeProjectCount) active cohort \(candidate.activeProjectCount == 1 ? "project" : "projects")")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                UfuqGlassCard {
+                    ForEach(Array(eligible.enumerated()), id: \.element.id) { index, candidate in
+                        if index > 0 { Divider().padding(.leading, 52) }
+                        Button {
+                            selectedSupervisorID = candidate.id
+                            assignmentErrorMessage = nil
+                        } label: {
+                            HStack(spacing: UfuqTheme.contentSpacing) {
+                                supervisorAvatar(candidate)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(candidate.displayName).font(.subheadline.weight(.semibold))
+                                    Text(workload(candidate)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: UfuqTheme.compactSpacing)
+                                Image(systemName: selectedSupervisorID == candidate.id ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3)
+                                    .foregroundStyle(selectedSupervisorID == candidate.id ? UfuqTheme.action : .secondary)
+                                    .accessibilityHidden(true)
                             }
-
-                            Spacer(minLength: UfuqTheme.compactSpacing)
-
-                            Image(systemName: selectedSupervisorID == candidate.id ? "checkmark.circle.fill" : "circle")
-                                .font(.title3)
-                                .foregroundStyle(selectedSupervisorID == candidate.id ? UfuqTheme.action : .secondary)
-                                .accessibilityHidden(true)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .disabled(isSubmitting)
+                        .accessibilityValue(selectedSupervisorID == candidate.id ? "Selected" : "Not selected")
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isSubmitting)
-                    .accessibilityValue(selectedSupervisorID == candidate.id ? "Selected" : "Not selected")
                 }
-
-                Text("Only active supervisors participating in this cohort are shown.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 4)
             }
         }
+    }
+
+    private func supervisorAvatar(_ candidate: CoordinatorSupervisorCandidate) -> some View {
+        let initials = candidate.displayName.split(whereSeparator: \.isWhitespace).prefix(2)
+            .compactMap(\.first).map(String.init).joined().uppercased()
+        return Text(initials)
+            .font(.caption.bold())
+            .foregroundStyle(UfuqTheme.action)
+            .frame(width: 40, height: 40)
+            .background(UfuqTheme.action.opacity(0.15), in: Circle())
+            .accessibilityHidden(true)
+    }
+
+    private func workload(_ candidate: CoordinatorSupervisorCandidate) -> String {
+        switch candidate.activeProjectCount {
+        case 0: "No active projects"
+        case 1: "1 active project"
+        default: "\(candidate.activeProjectCount) active projects"
+        }
+    }
+
+    @MainActor
+    private func loadCohortName() async {
+        cohortName = nil
+        cohortNameUnavailable = false
+        do {
+            let cohort = try await FirebaseAcademicAccessService().cohort(cohortID: item.cohortID)
+            guard !Task.isCancelled else { return }
+            cohortName = cohort.name
+        } catch {
+            guard !Task.isCancelled else { return }
+            cohortNameUnavailable = true
+        }
+    }
+
+    @MainActor
+    private func loadSupervisors() async {
+        loadingSupervisors = true
+        supervisorLoadError = nil
+        selectedSupervisorID = nil
+        do {
+            let entries = try await FirebaseAcademicAccessService().activeAcademicSupervisors(cohortID: item.cohortID)
+            guard !Task.isCancelled else { return }
+            eligible = entries.map { entry in
+                CoordinatorSupervisorCandidate(
+                    id: entry.id, displayName: entry.displayName,
+                    activeProjectCount: observedSupervisors.first { $0.id == entry.id }?.activeProjectCount ?? 0
+                )
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            eligible = []
+            supervisorLoadError = "Could not load supervisors for this cohort."
+        }
+        loadingSupervisors = false
     }
 
     @MainActor

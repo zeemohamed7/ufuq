@@ -17,6 +17,7 @@ struct SupervisorOverviewView: View {
 
     @State private var selectedFilter: QueueFilter = .all
     @State private var selectedItem: SupervisorQueueItem?
+    @State private var fullQueueSelectedItem: SupervisorQueueItem?
     @State private var meetingCount: Int?
     @State private var pendingCount: Int?
     @State private var meetingCountError = false
@@ -293,22 +294,42 @@ struct SupervisorOverviewView: View {
     // MARK: - Action Queue
 
     private var actionQueueSection: some View {
-        VStack(
-            alignment: .leading,
-            spacing: UfuqTheme.contentSpacing
-        ) {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
             HStack {
                 Text("Action Queue")
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
-
                 Spacer()
-
-                Text("Priority first")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                NavigationLink {
+                    ScrollView {
+                        actionQueueContent(full: true)
+                            .padding(UfuqTheme.spacing)
+                            .foregroundStyle(UfuqTheme.ink)
+                    }
+                    .background { WorkspaceBackground().ignoresSafeArea() }
+                    .workspaceScreenTitle("Action queue", presentation: .pushed)
+                    .refreshable { await load() }
+                    .sheet(item: $fullQueueSelectedItem) { item in
+                        studentDetails(item)
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("View all")
+                        Image(systemName: "chevron.right").accessibilityHidden(true)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+                }
             }
+            actionQueueContent(full: false)
+        }
+    }
 
+    private func actionQueueContent(full: Bool) -> some View {
+        VStack(
+            alignment: .leading,
+            spacing: UfuqTheme.contentSpacing
+        ) {
             filterBar
 
             if isLoading && snapshot == nil {
@@ -345,8 +366,8 @@ struct SupervisorOverviewView: View {
                     )
                 )
             } else {
-                ForEach(filteredItems) { item in
-                    studentCard(item)
+                ForEach(full ? filteredItems : Array(filteredItems.prefix(3))) { item in
+                    studentCard(item, full: full)
                 }
             }
         }
@@ -385,7 +406,7 @@ struct SupervisorOverviewView: View {
 
     // MARK: - Student Card
 
-    private func studentCard(_ item: SupervisorQueueItem) -> some View {
+    private func studentCard(_ item: SupervisorQueueItem, full: Bool) -> some View {
         UfuqCard {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: UfuqTheme.contentSpacing) {
@@ -395,7 +416,7 @@ struct SupervisorOverviewView: View {
 
                     studentStatus(item)
 
-                    studentAction(item)
+                    studentAction(item, full: full)
                 }
 
                 VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
@@ -403,7 +424,7 @@ struct SupervisorOverviewView: View {
 
                     studentStatus(item)
 
-                    studentAction(item)
+                    studentAction(item, full: full)
                 }
             }
         }
@@ -440,10 +461,11 @@ struct SupervisorOverviewView: View {
     }
 
     private func studentAction(
-        _ item: SupervisorQueueItem
+        _ item: SupervisorQueueItem,
+        full: Bool
     ) -> some View {
         Button {
-            selectedItem = item
+            if full { fullQueueSelectedItem = item } else { selectedItem = item }
         } label: {
             HStack(spacing: 4) {
                 Text(
@@ -623,6 +645,7 @@ struct SupervisorOverviewView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         selectedItem = nil
+                        fullQueueSelectedItem = nil
                     }
                 }
             }

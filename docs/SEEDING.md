@@ -32,7 +32,7 @@ npm run demo
 
 | Name | Email | What to test |
 | --- | --- | --- |
-| Maha Nasser | coordinator@ufuq.test | Spring has a published template. Autumn starts empty. Assign a supervisor to Fatima Parker or test granting and revoking access. |
+| Maha Nasser | coordinator@ufuq.test | Semester 1 has a published template. Semester 2 starts empty. Assign a supervisor to Fatima Parker or test granting and revoking access. |
 
 ### Students
 
@@ -70,11 +70,11 @@ npm run demo
 
 ## Workflows to try
 
-- **Onboarding** — Sign in as Maha, choose Spring and add Laila through Student Management. Add Dr. Ahmed through Supervisor Management. Try the same email twice, then try a student email in the supervisor form.
+- **Onboarding** — Sign in as Maha, choose Semester 1 and add Laila through Student Management. Add Dr. Ahmed through Supervisor Management. Try the same email twice, then try a student email in the supervisor form.
 - **Assignment** — Open Fatima Parker’s placement, then switch to Maha and assign Dr. Sami. Check both Fatima’s team and Dr. Sami’s student list.
 - **Applications** — Review Sarah’s application as Hamed. Switch to Sarah to check the decision. Use Hiba for a pending offer you can accept or decline immediately.
 - **Collaboration** — Open Dana’s project, then switch to Dr. Leena to reply, resolve the blocker and respond to the meeting. Check Dana’s view again. Compare with Zainab and Noora’s confirmed meeting.
-- **CLP structure** — Compare Spring’s published template with Autumn’s empty state. Save a Spring draft, switch cohorts and return to check that the draft is restored.
+- **CLP structure** — Compare Semester 1’s published template with Semester 2’s empty state. Save a Semester 1 draft, switch cohorts and return to check that the draft is restored.
 
 ## Reset or return to hosted Firebase
 

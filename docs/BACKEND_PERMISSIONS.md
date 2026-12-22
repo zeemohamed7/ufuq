@@ -8,12 +8,13 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 
 | Collection | Reads | Client writes |
 | --- | --- | --- |
-| users | Own account; application-linked industry partner get only; coordinator may verify a missing account during onboarding but cannot read existing candidate documents | Owner displayName with directory sync; scoped academic role grant or approved IP account creation only |
+| users | Own account; application-linked industry partner get; active coordinator get/list partner accounts and verify missing academic onboarding candidates | Owner displayName with directory sync; scoped academic role grant; approved partner account creation; audited partner-only account suspension/restoration |
 | studentProfiles | Owner, application-linked industry partner get only, coordinator may verify absence | Owner student create/edit, scoped coordinator creation or first-enrolment cohort correction within an atomic grant |
 | publisherApplicantAccess/{partnerID}/students | Active owning partner get only | Partner writes an application reference validated against its current ownership, student, status and consent |
 | industryPartnerRegistrations | Applicant get own; active coordinator get/list | Auth owner create pending request, correct pending contact/company details, and record one-time verified-email proof; atomic coordinator review only |
 | industryPartnerProfiles | Own active partner or coordinator get | Matching atomic coordinator onboarding create only |
 | industryPartnerRegistrationReviews | Coordinator get | Matching atomic coordinator onboarding create only |
+| partnerAccountAccessOperations | Active coordinator | Immutable create with matching atomic partner-only account status transition |
 | coordinatorAccess | Own coordinator grant | Atomic cohort creation may append only the newly created cohort ID |
 | universityAccounts | Coordinator direct get by exact normalized email when coordinator access exists; no list | None; trusted university registry administration only |
 | academicAccountRegistry, academicAccountLookup | None; legacy migration sources are denied to clients | None |

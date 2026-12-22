@@ -1,7 +1,8 @@
 import SwiftUI
 import UfuqModels
 
-enum AcademicAccountOnboardingRole: Equatable {
+enum AcademicAccountOnboardingRole: String, Identifiable {
+    var id: String { rawValue }
     case student
     case academicSupervisor
 
@@ -14,8 +15,8 @@ enum AcademicAccountOnboardingRole: Equatable {
 
     var title: String {
         switch self {
-        case .student: "Student Management"
-        case .academicSupervisor: "Supervisor Management"
+        case .student: "Onboard students"
+        case .academicSupervisor: "Onboard supervisors"
         }
     }
 
@@ -57,8 +58,10 @@ struct AcademicAccountOnboardingView: View {
     @State private var isReviewing = false
     @State private var showingConfirmation = false
 
-    init(role: AcademicAccountOnboardingRole) {
+    init(role: AcademicAccountOnboardingRole, initialCohort: Cohort? = nil) {
         self.role = role
+        _selectedProgrammeID = State(initialValue: initialCohort?.programmeID)
+        _selectedCohortID = State(initialValue: initialCohort?.id)
     }
 
     private var emailReview: BulkEmailReview {
@@ -103,14 +106,12 @@ struct AcademicAccountOnboardingView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: role.title) {
-            WorkspaceSection(title: "Cohort") {
-                cohortSelection
-            }
-
+        AcademicFormSheet(title: role.title, busy: isProvisioning || isValidating,
+                          closeLabel: results.isEmpty ? "Cancel" : "Done") {
             if isReviewing {
                 reviewSection
             } else {
+                cohortSelection
                 emailEntrySection
             }
 
@@ -121,11 +122,10 @@ struct AcademicAccountOnboardingView: View {
             if !results.isEmpty {
                 resultsSection
             }
+        } footer: {
+            footer
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { footer }
-        .scrollDismissesKeyboard(.interactively)
-        .tint(UfuqTheme.action)
-        .task { await loadCatalogue() }
+        .task(id: CoordinatorRefreshCenter.shared.revision) { await loadCatalogue() }
         .onChange(of: emailText) { _, _ in
             isReviewing = false
             clearResults()
@@ -170,19 +170,13 @@ struct AcademicAccountOnboardingView: View {
                   systemImage: "exclamationmark.circle")
                 .font(.subheadline).foregroundStyle(.secondary)
         } else {
-            pickerField(title: "Programme", selection: $selectedProgrammeID) {
-                Text("Select a programme").tag(String?.none)
-                ForEach(programmes) { programme in
-                    Text(programme.name).tag(Optional(programme.id))
-                }
-            }
-            pickerField(title: "Cohort", selection: $selectedCohortID) {
-                Text("Select a cohort").tag(String?.none)
-                ForEach(availableCohorts) { cohort in
-                    Text("\(cohort.name) · \(cohort.academicYear)")
-                        .tag(Optional(cohort.id))
-                }
-            }
+            AcademicProgrammeField(programmes: programmes, selection: $selectedProgrammeID)
+            AcademicMenuField(
+                title: "Cohort", icon: "person.3", placeholder: "Select a cohort",
+                value: selectedCohort.map { "\($0.name) · \($0.academicYear)" },
+                selection: $selectedCohortID,
+                options: availableCohorts.map { ($0.id, "\($0.name) · \($0.academicYear)") }
+            )
             .disabled(selectedProgrammeID == nil || availableCohorts.isEmpty)
             if selectedProgrammeID != nil && availableCohorts.isEmpty {
                 Label("No active cohorts are assigned for this programme.",
@@ -193,22 +187,13 @@ struct AcademicAccountOnboardingView: View {
     }
 
     private var emailEntrySection: some View {
-        WorkspaceSection(title: "Email Addresses") {
-            Text("Paste university emails separated by new lines, commas or semicolons. Ufuq will check each address against the university registry.")
-                .font(.subheadline).foregroundStyle(.secondary)
-            TextField("Email addresses", text: $emailText, axis: .vertical)
-                .lineLimit(5...9)
-                .focused($emailFieldFocused)
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            UfuqTextArea(label: "University emails", prompt: "Paste email addresses",
+                         text: $emailText, focus: $emailFieldFocused)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .padding(14)
-                .frame(minHeight: 128, alignment: .topLeading)
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                .overlay {
-                    RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                        .stroke(UfuqTheme.border, lineWidth: 1)
-                }
-                .accessibilityLabel("University email addresses")
+            Text("Separate emails with commas, semicolons or new lines.")
+                .font(.footnote).foregroundStyle(.secondary)
             Label("\(emailReview.detectedCount) detected · \(emailReview.emails.count) valid and unique",
                   systemImage: "envelope")
                 .font(.footnote).foregroundStyle(.secondary)
@@ -285,7 +270,7 @@ struct AcademicAccountOnboardingView: View {
                     Button(isProvisioning ? "Onboarding…" : "Confirm & onboard \(eligibleEmails.count)") {
                         requestProvisioning(eligibleEmails, retry: false)
                     }
-                    .buttonStyle(UfuqPrimaryButtonStyle())
+                    .buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
                     .disabled(isProvisioning || selectedCohort == nil ||
                               eligibleEmails.isEmpty || emailReview.emails.count > maximumBatchSize)
                     Button("Edit emails or cohort") { returnToEditing() }
@@ -296,11 +281,11 @@ struct AcademicAccountOnboardingView: View {
                         Button(isProvisioning ? "Retrying…" : "Retry \(failedResults.count) failed") {
                             requestProvisioning(failedResults.map(\.email), retry: true)
                         }
-                        .buttonStyle(UfuqPrimaryButtonStyle())
+                        .buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
                         .disabled(isProvisioning)
                     } else {
                         Button("Start another batch") { startAnotherBatch() }
-                            .buttonStyle(UfuqPrimaryButtonStyle())
+                            .buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
                             .disabled(isProvisioning)
                     }
                     Button("Edit this batch") { returnToEditing() }
@@ -308,16 +293,13 @@ struct AcademicAccountOnboardingView: View {
                         .disabled(isProvisioning)
                 }
             } else {
-                Button(isValidating ? "Checking university registry…" : "Review \(emailReview.emails.count) addresses →") {
+                Button(isValidating ? "Checking university registry…" : "Review addresses") {
                     Task { await reviewAddresses() }
                 }
-                .buttonStyle(UfuqPrimaryButtonStyle())
+                .buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
                 .disabled(!canReview)
             }
         }
-        .padding(.horizontal, 20).padding(.vertical, 12)
-        .background(UfuqTheme.background)
-        .overlay(alignment: .top) { Divider() }
     }
 
     private var confirmationMessage: String {
@@ -331,25 +313,6 @@ struct AcademicAccountOnboardingView: View {
             return "Retry access for \(pendingEmails.count) failed \(role.accountNamePlural) in \(cohortName)."
         }
         return "Create or activate Ufuq access for \(pendingEmails.count) \(role.accountNamePlural) in \(cohortName). Addresses that did not match the university registry will be skipped."
-    }
-
-    private func pickerField<SelectionValue: Hashable, Content: View>(
-        title: String,
-        selection: Binding<SelectionValue>,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text(title).font(.subheadline.weight(.semibold))
-            Picker(title, selection: selection, content: content)
-                .pickerStyle(.menu)
-                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                .padding(.horizontal, 12)
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                .overlay {
-                    RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                        .stroke(UfuqTheme.border, lineWidth: 1)
-                }
-        }
     }
 
     @ViewBuilder
@@ -421,7 +384,11 @@ struct AcademicAccountOnboardingView: View {
         catalogueError = nil
         defer { isLoadingCatalogue = false }
         do {
-            catalogue = try await FirebaseAcademicAccessService().catalogue()
+            let loaded = try await FirebaseAcademicAccessService().catalogue()
+            catalogue = loaded
+            if let selectedCohortID, !loaded.cohorts.contains(where: { $0.id == selectedCohortID }) {
+                self.selectedCohortID = nil
+            }
         } catch {
             catalogueError = error.localizedDescription
         }

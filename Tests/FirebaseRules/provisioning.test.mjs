@@ -1140,6 +1140,38 @@ test('cohort creation and access-scope append must be one authorized transaction
   assert.equal((await privilegedRead(`cohorts/${partialID}`)).exists(), false);
   assert.equal((await privilegedRead(`cohortCreationRequests/${partialID}`)).exists(), false);
 
+  const unscopedID = `unscoped-coordinator-${fixture}`;
+  const unscopedCohortID = `unscoped-cohort-${fixture}`;
+  const unscopedName = 'Unscoped rules-test cohort';
+  const unscopedYear = '2100-2101';
+  const unscopedReservationID = reservationID(programmeID, unscopedYear, unscopedName);
+  await seed({
+    [`users/${unscopedID}`]: {id: unscopedID, roles: ['coordinator'], status: 'active'},
+    [`coordinatorAccess/${unscopedID}`]: {id: unscopedID, programmeIDs: [], cohortIDs: []}
+  });
+  const unscopedDB = dbFor(unscopedID);
+  const unscopedBatch = writeBatch(unscopedDB);
+  const unscopedTimestamp = serverTimestamp();
+  unscopedBatch.set(ref(unscopedDB, `cohortCreationRequests/${unscopedCohortID}`), {
+    id: unscopedCohortID, cohortID: unscopedCohortID, requestID: randomUUID(),
+    actorID: unscopedID, programmeID, scopeCohortID: null, name: unscopedName,
+    academicYear: unscopedYear, isActive: true, createdAt: unscopedTimestamp
+  });
+  unscopedBatch.set(ref(unscopedDB, `cohorts/${unscopedCohortID}`), {
+    id: unscopedCohortID, programmeID, name: unscopedName, academicYear: unscopedYear,
+    isActive: true, createdBy: unscopedID, updatedBy: unscopedID,
+    createdAt: unscopedTimestamp, updatedAt: unscopedTimestamp
+  });
+  unscopedBatch.set(ref(unscopedDB, `cohortNameReservations/${unscopedReservationID}`), {
+    id: unscopedReservationID, cohortID: unscopedCohortID, programmeID,
+    academicYear: unscopedYear, normalizedName: unscopedName.toLowerCase()
+  });
+  unscopedBatch.update(ref(unscopedDB, `coordinatorAccess/${unscopedID}`), {
+    cohortIDs: [unscopedCohortID], updatedAt: unscopedTimestamp
+  });
+  await assertFails(unscopedBatch.commit());
+  assert.equal((await privilegedRead(`cohorts/${unscopedCohortID}`)).exists(), false);
+
   const coordinatorWithoutScope = dbFor(outsideCoordinatorID);
   await assertFails(updateDoc(ref(coordinatorWithoutScope, `cohorts/${newCohortID}`), {
     name: 'Unauthorized edit',
@@ -1183,6 +1215,19 @@ test('cohort updates preserve immutable programme and creator fields and retry s
       normalizedName: 'updated rules-test cohort'
     });
   }));
+  const conflictingID = reservationID(programmeID, '2099-2100', 'Out of scope cohort');
+  await assertFails(runTransaction(db, async transaction => {
+    transaction.update(cohortRef, {
+      name: 'Out of scope cohort', academicYear: '2099-2100',
+      updatedBy: coordinatorID, updatedAt: serverTimestamp()
+    });
+    transaction.delete(ref(db, `cohortNameReservations/${newReservationID}`));
+    transaction.set(ref(db, `cohortNameReservations/${conflictingID}`), {
+      id: conflictingID, cohortID, programmeID, academicYear: '2099-2100',
+      normalizedName: 'out of scope cohort'
+    });
+  }));
+  assert.equal((await privilegedRead(`cohorts/${cohortID}`)).data().name, 'Updated rules-test cohort');
   await assertSucceeds(updateDoc(cohortRef, {
     isActive: false,
     updatedBy: coordinatorID,
@@ -1203,6 +1248,43 @@ test('cohort updates preserve immutable programme and creator fields and retry s
     updatedBy: outsideCoordinatorID,
     updatedAt: serverTimestamp()
   }));
+});
+
+test('cohort deactivation blocks onboarding and preserves historical records', async () => {
+  const db = coordinatorDB();
+  const cohortRef = ref(db, `cohorts/${cohortID}`);
+  const newStudent = `inactive-student-${fixture}`;
+  const newSupervisor = `inactive-supervisor-${fixture}`;
+  const newStudentEmail = `${newStudent}@university.test`;
+  const newSupervisorEmail = `${newSupervisor}@university.test`;
+  const oldEnrollment = `studentEnrollments/history-${fixture}_${cohortID}`;
+  const oldProject = `projects/history-${fixture}`;
+  const oldMilestone = `milestones/history-${fixture}`;
+  await registerAcademicAccount(newStudent, newStudentEmail, 'student');
+  await registerAcademicAccount(newSupervisor, newSupervisorEmail, 'supervisor');
+  await seed({
+    [oldEnrollment]: {cohortID, studentID: `history-${fixture}`, status: 'active'},
+    [oldProject]: {cohortID, title: 'Historical project', status: 'completed'},
+    [oldMilestone]: {projectID: `history-${fixture}`, status: 'approved'}
+  });
+  const historicalPaths = [oldEnrollment, oldProject, oldMilestone];
+  const before = await Promise.all(historicalPaths.map(async path => (await privilegedRead(path)).data()));
+  await assertSucceeds(updateDoc(cohortRef, {
+    isActive: false, updatedBy: coordinatorID, updatedAt: serverTimestamp()
+  }));
+  try {
+    await assertFails(grantAcademicAccess(newStudent, newStudentEmail, 'student'));
+    await assertFails(grantAcademicAccess(newSupervisor, newSupervisorEmail, 'supervisor'));
+    assert.equal((await privilegedRead(`users/${newStudent}`)).exists(), false);
+    assert.equal((await privilegedRead(`users/${newSupervisor}`)).exists(), false);
+    assert.deepEqual(await Promise.all(historicalPaths.map(async path => (await privilegedRead(path)).data())), before);
+  } finally {
+    await assertSucceeds(updateDoc(cohortRef, {
+      isActive: true, updatedBy: coordinatorID, updatedAt: serverTimestamp()
+    }));
+  }
+  await assertSucceeds(grantAcademicAccess(newStudent, newStudentEmail, 'student'));
+  await assertSucceeds(grantAcademicAccess(newSupervisor, newSupervisorEmail, 'supervisor'));
 });
 
 test('CLP draft timestamps, cohort publication query and immutable versions', async () => {

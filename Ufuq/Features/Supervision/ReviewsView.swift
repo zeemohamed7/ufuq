@@ -33,6 +33,7 @@ struct ReviewsView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var selectedStudentSummary: AssignedStudentRecord?
+    @State private var visibleCount = 5
 
     // MARK: - Filters
 
@@ -89,6 +90,7 @@ struct ReviewsView: View {
         .refreshable {
             await load()
         }
+        .onChange(of: selectedFilter) { _, _ in visibleCount = 5 }
         .sheet(item: $selectedStudentSummary) { student in
             studentSummarySheet(student)
         }
@@ -187,9 +189,10 @@ struct ReviewsView: View {
                     )
                 )
             } else {
-                ForEach(filteredItems) { item in
+                ForEach(Array(filteredItems.prefix(visibleCount))) { item in
                     reviewCard(item)
                 }
+                UfuqPaginationControl(visibleCount: $visibleCount, total: filteredItems.count, pageSize: 5)
             }
         }
     }
