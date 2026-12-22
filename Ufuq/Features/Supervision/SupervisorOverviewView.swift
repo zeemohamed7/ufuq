@@ -92,7 +92,7 @@ struct SupervisorOverviewView: View {
             WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .workspaceScreenTitle("Overview", presentation: .root)
+        .workspaceScreenTitle("Home", presentation: .root)
         .modifier(SupervisorNameUpdates(snapshot: $snapshot, enabled: !isDemo && !isLoading))
         .task(id: sessionTaskKey) {
             await load()
@@ -149,11 +149,18 @@ struct SupervisorOverviewView: View {
                 }
                 .buttonStyle(.plain)
 
-                statisticCard(
-                    title: "Review",
-                    value: statValue { "\($0.pendingReviewCount)" },
-                    color: reviewColor
-                )
+                NavigationLink {
+                    ReviewsView(isDemo: isDemo)
+                } label: {
+                    statisticCard(
+                        title: "Review",
+                        value: statValue { "\($0.pendingReviewCount)" },
+                        color: reviewColor,
+                        interactive: true
+                    )
+                    .accessibilityHint("Opens submission reviews")
+                }
+                .buttonStyle(.plain)
 
                 statisticCard(
                     title: "Follow-up",

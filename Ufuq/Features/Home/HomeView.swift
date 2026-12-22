@@ -3,6 +3,7 @@ import FirebaseFirestore
 import UfuqModels
 
 struct HomeView: View {
+    @Binding var projectToOpenFromLaunch: String?
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var programme = ""
@@ -16,6 +17,7 @@ struct HomeView: View {
     @State private var loadID = UUID()
     @State private var profile: StudentProfile?
     @State private var profileChecked = false
+    @State private var showJourneyStages = false
 
     private var studentName: String { authentication.account?.displayName ?? "" }
     private let supportingText = Color(red: 0.76, green: 0.79, blue: 0.86)
@@ -45,6 +47,9 @@ struct HomeView: View {
             if let project {
                 WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline)
             }
+        }
+        .navigationDestination(item: $projectToOpenFromLaunch) { projectID in
+            ProjectsView(initialProjectID: projectID)
         }
     }
 
@@ -126,6 +131,15 @@ struct HomeView: View {
                             .font(.subheadline).foregroundStyle(supportingText)
                     }
                     JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
+                    if !timeline.nodes.isEmpty {
+                        Button(showJourneyStages ? "Hide journey stages" : "View journey stages") {
+                            showJourneyStages.toggle()
+                        }
+                        .buttonStyle(HomeActionButtonStyle(emphasis: .primary))
+                        if showJourneyStages {
+                            JourneyStageTimeline(timeline: timeline) { selectedMilestone = $0 }
+                        }
+                    }
                     if let current = timeline.current {
                         Button { selectedMilestone = current } label: {
                             Text("View \((timeline.title(for: current.stage) ?? current.stage.summaryTitle).lowercased())")
@@ -133,6 +147,11 @@ struct HomeView: View {
                     }
                 }
                 advisorLabel(project)
+                NavigationLink {
+                    PlacementOnboardingView.PlacementJourneyEntryView(project: project)
+                } label: {
+                    actionLabel("Open project workspace")
+                }.buttonStyle(.plain)
                 if activeProjectCount > 1 {
                     NavigationLink { ProjectsView() } label: { actionLabel("View all projects") }.buttonStyle(.plain)
                 }
