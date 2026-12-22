@@ -224,8 +224,7 @@ struct CohortsView: View {
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).stroke(UfuqTheme.border, lineWidth: 1) }
+            .glassControl(selected: selectedProgrammeID != nil)
 
             Picker("Cohort", selection: $selectedCohortID) {
                 Text("All assigned cohorts").tag(String?.none)
@@ -237,8 +236,7 @@ struct CohortsView: View {
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).stroke(UfuqTheme.border, lineWidth: 1) }
+            .glassControl(selected: selectedCohortID != nil)
         }
         .onChange(of: selectedProgrammeID) { _, _ in
             selectedCohortID = nil

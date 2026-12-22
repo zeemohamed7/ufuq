@@ -243,15 +243,7 @@ struct StructureView: View {
             }
         }
         .padding(4)
-        .background(
-            UfuqTheme.surface,
-            in: RoundedRectangle(cornerRadius: 16)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .ufuqGlass(radius: 16)
     }
 
     private var publishedSelectorLabel: String {
@@ -405,9 +397,7 @@ struct StructureView: View {
             }
             .multilineTextAlignment(.leading)
             .padding(12)
-            .background(LinearGradient(colors: [.indigo.opacity(0.28), .cyan.opacity(0.08)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: RoundedRectangle(cornerRadius: 16))
+            .ufuqGlass(radius: 16, tint: UfuqTheme.accent.opacity(0.15), interactive: true)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Choose programme and cohort")
@@ -495,7 +485,7 @@ struct StructureView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
         .padding(.vertical, 12)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+        .ufuqGlass(radius: 14, tint: tint.opacity(0.12))
     }
 
     private var draftChangesCard: some View {

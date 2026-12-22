@@ -122,12 +122,16 @@ struct ReviewsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Picker("Review queue filter", selection: $selectedFilter) {
-                ForEach(ReviewFilter.allCases, id: \.self) { filter in
-                    Text(filter.rawValue).tag(filter)
+            UfuqFilterBar(
+                label: "Review queue filter", selection: $selectedFilter, options: ReviewFilter.allCases,
+                title: { $0.rawValue }, symbol: { filter in
+                    switch filter {
+                    case .all: "tray"
+                    case .awaitingReview: "doc.text.magnifyingglass"
+                    case .followUp: "clock.arrow.circlepath"
+                    }
                 }
-            }
-            .pickerStyle(.segmented)
+            )
 
             if isLoading && snapshot == nil {
                 UfuqCard {

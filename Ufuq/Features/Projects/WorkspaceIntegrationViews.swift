@@ -60,8 +60,6 @@ struct MilestoneDetails: View {
     var awaitingPriorReview = false
     var onOpenDetails: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorScheme) private var scheme
-
     private var statusColor: Color {
         if milestone.isLaunchOverdue(dueDate: node?.dueDate) { return UfuqTheme.destructive }
         return switch milestone.status {
@@ -113,13 +111,7 @@ struct MilestoneDetails: View {
         }
         .foregroundStyle(UfuqTheme.ink)
         .padding(16)
-        .background {
-            RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                .fill(LinearGradient(colors: [UfuqTheme.accent.opacity(scheme == .dark ? 0.23 : 0.10),
-                                               UfuqTheme.surface], startPoint: .topTrailing, endPoint: .center))
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-                .overlay { RoundedRectangle(cornerRadius: UfuqTheme.radius).strokeBorder(UfuqTheme.action.opacity(0.3)) }
-        }
+        .ufuqGlass(tint: UfuqTheme.accent.opacity(0.15))
     }
 
     private var instructions: String {

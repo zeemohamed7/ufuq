@@ -207,11 +207,7 @@ struct ProjectBlockersView: View {
                         .foregroundStyle(UfuqTheme.action)
                 }
                 .padding(14)
-                .background(UfuqTheme.surface.opacity(0.65), in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                .overlay {
-                    RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                        .strokeBorder(category == nil ? UfuqTheme.ink.opacity(0.4) : UfuqTheme.action)
-                }
+                .glassControl(selected: category != nil)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("Category")
@@ -250,8 +246,9 @@ struct ProjectBlockersView: View {
                 .foregroundStyle(tint)
                 .padding(.horizontal, 6)
                 .frame(maxWidth: .infinity, minHeight: 46)
-                .background(tint.opacity(active ? 0.18 : 0.06), in: shape)
-                .overlay { shape.strokeBorder(tint.opacity(active ? 1 : 0.35), lineWidth: active ? 2 : 1) }
+                .ufuqGlass(radius: UfuqTheme.controlRadius, tint: tint.opacity(active ? 0.18 : 0.04),
+                           interactive: true)
+                .overlay { shape.strokeBorder(tint.opacity(active ? 1 : 0.25), lineWidth: active ? 2 : 1) }
                 .contentShape(shape)
             }
             .buttonStyle(.plain)

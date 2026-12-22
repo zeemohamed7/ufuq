@@ -142,8 +142,9 @@ struct SupervisorOverviewView: View {
                         title: "Assigned",
                         value: statValue { "\($0.assignedStudentCount)" },
                         color: UfuqTheme.ink,
-                        accessibilityHint: "Opens the Students tab"
+                        interactive: true
                     )
+                    .accessibilityHint("Opens the Students tab")
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -151,15 +152,13 @@ struct SupervisorOverviewView: View {
                 statisticCard(
                     title: "Review",
                     value: statValue { "\($0.pendingReviewCount)" },
-                    color: reviewColor,
-                    accessibilityHint: nil
+                    color: reviewColor
                 )
 
                 statisticCard(
                     title: "Follow-up",
                     value: statValue { "\($0.followUpCount)" },
-                    color: followUpColor,
-                    accessibilityHint: nil
+                    color: followUpColor
                 )
 
                 NavigationLink { MeetingsView() } label: {
@@ -167,8 +166,9 @@ struct SupervisorOverviewView: View {
                         title: "Check-ins",
                         value: meetingCount.map { String($0) } ?? "—",
                         color: UfuqTheme.action,
-                        accessibilityHint: "Open upcoming meetings and requests"
+                        interactive: true
                     )
+                    .accessibilityHint("Open upcoming meetings and requests")
                 }.buttonStyle(.plain)
             }
         }
@@ -202,7 +202,7 @@ struct SupervisorOverviewView: View {
         title: String,
         value: String,
         color: Color,
-        accessibilityHint: String?
+        interactive: Bool = false
     ) -> some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
             Text(title)
@@ -220,27 +220,15 @@ struct SupervisorOverviewView: View {
             alignment: .leading
         )
         .padding(UfuqTheme.contentSpacing)
-        .background(
-            UfuqTheme.surface,
-            in: RoundedRectangle(
-                cornerRadius: UfuqTheme.controlRadius
-            )
-        )
-        .overlay {
-            RoundedRectangle(
-                cornerRadius: UfuqTheme.controlRadius
-            )
-            .strokeBorder(UfuqTheme.border, lineWidth: 1)
-            .allowsHitTesting(false)
-        }
+        .ufuqGlass(radius: UfuqTheme.controlRadius, tint: color.opacity(0.08),
+                   interactive: interactive)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(accessibilityHint ?? "")
     }
 
     // MARK: - Checkpoint
 
     private var checkpointCard: some View {
-        UfuqCard {
+        UfuqGlassCard {
             HStack(
                 alignment: .center,
                 spacing: UfuqTheme.contentSpacing
@@ -367,13 +355,16 @@ struct SupervisorOverviewView: View {
     // MARK: - Filter Bar
 
     private var filterBar: some View {
-        Picker("Action queue filter", selection: $selectedFilter) {
-            ForEach(QueueFilter.allCases, id: \.self) { filter in
-                Text(filterLabel(filter))
-                    .tag(filter)
+        UfuqFilterBar(
+            label: "Action queue filter", selection: $selectedFilter, options: QueueFilter.allCases,
+            title: filterLabel, symbol: { filter in
+                switch filter {
+                case .all: "tray"
+                case .review: "doc.text.magnifyingglass"
+                case .followUp: "clock.arrow.circlepath"
+                }
             }
-        }
-        .pickerStyle(.segmented)
+        )
     }
 
     private func filterLabel(_ filter: QueueFilter) -> String {

@@ -232,7 +232,7 @@ struct ProjectDiscussionView: View {
                     .disabled(viewModel.isSending)
                 }
             }
-            HStack(alignment: .bottom, spacing: UfuqTheme.compactSpacing) {
+            MessageComposerRow(sending: viewModel.isSending, canSend: canSubmit, send: sendDraft) {
                 TextField("Message", text: $draft, axis: .vertical)
                     .lineLimit(1...5)
                     .focused($composerFocused)
@@ -240,33 +240,8 @@ struct ProjectDiscussionView: View {
                     .padding(.horizontal, UfuqTheme.contentSpacing)
                     .padding(.vertical, 11)
                     .frame(minHeight: 44)
-                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 22))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 22)
-                            .strokeBorder(UfuqTheme.border)
-                    }
                     .accessibilityLabel("Message")
                     .accessibilityHint("Messages can be up to \(ProjectMessage.maximumLength) characters.")
-
-                Button(action: sendDraft) {
-                    Group {
-                        if viewModel.isSending {
-                            ProgressView().tint(UfuqTheme.onAction)
-                        } else {
-                            Image(systemName: "arrow.up")
-                                .font(.headline.weight(.bold))
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .frame(width: 44, height: 44)
-                    .foregroundStyle(UfuqTheme.onAction)
-                    .background(UfuqTheme.action, in: Circle())
-                    .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!canSubmit)
-                .opacity(canSubmit ? 1 : 0.48)
-                .accessibilityLabel(viewModel.isSending ? "Sending message" : "Send message")
             }
             if draft.count > 1_800 {
                 Text("\(draft.count) / \(ProjectMessage.maximumLength)")
@@ -278,12 +253,7 @@ struct ProjectDiscussionView: View {
             }
         }
         .padding(.horizontal, UfuqTheme.contentSpacing)
-        .padding(.top, UfuqTheme.contentSpacing)
-        .padding(.bottom, UfuqTheme.compactSpacing)
-        .background(UfuqTheme.background.opacity(0.98))
-        .overlay(alignment: .top) {
-            Rectangle().fill(UfuqTheme.border).frame(height: 1)
-        }
+        .padding(.vertical, UfuqTheme.compactSpacing)
     }
 
     private var canSubmit: Bool {

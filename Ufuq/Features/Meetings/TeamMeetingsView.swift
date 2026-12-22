@@ -80,10 +80,12 @@ struct TeamMeetingComposer: View {
                 }
                 Section("Meeting") {
                     DatePicker("Date and time", selection: $startsAt, in: Date()...)
+                        .meetingPickerRow()
                     Picker("Location", selection: $mode) {
                         Text("Microsoft Teams").tag(MeetingRequest.Mode.teams)
                         Text("On campus").tag(MeetingRequest.Mode.campus)
                     }
+                    .meetingPickerRow()
                     if mode == .teams {
                         TextField("Teams link (optional)", text: $link)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
@@ -389,5 +391,15 @@ struct TeamMeetingDetails: View {
         await perform(.reschedule(response)) {
             try await FirebaseTeamMeetingService().respondToReschedule(meeting, uid: uid, response: response)
         }
+    }
+}
+
+private extension View {
+    func meetingPickerRow() -> some View {
+        padding(UfuqTheme.contentSpacing)
+            .ufuqGlass(radius: UfuqTheme.controlRadius)
+            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
     }
 }
