@@ -119,11 +119,72 @@ final class CoordinatorBlockerStore {
     }
 }
 
+struct CoordinatorBlockerActionRow: View {
+    let item: CoordinatorBlockerItem
+    var showsDetails = false
+    let open: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    private var resolved: Bool { item.report.status != .open }
+    private var tint: Color {
+        resolved ? SupervisionToneStyle.color(for: .approved, colorScheme: scheme) : UfuqTheme.destructive
+    }
+    private var metadata: String {
+        [item.report.urgency.map { "\($0.title) urgency" }, item.report.category?.title]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
+            Image(systemName: resolved ? "checkmark.circle" : "flag")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: 40, height: 40)
+                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                Text(resolved ? "Resolved" : showsDetails ? "Open" : "Escalated blocker")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(tint)
+                Text(item.project.title).font(.headline)
+                Text(item.studentName)
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if item.report.escalatedBy != item.report.studentID {
+                    Text("Escalated by \(item.escalatorName ?? "name unavailable")")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Text((item.report.escalatedAt ?? item.report.createdAt).formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption).foregroundStyle(.secondary)
+                if showsDetails {
+                    if !metadata.isEmpty {
+                        Text(metadata).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                    Text(item.report.text).font(.subheadline).lineLimit(2)
+                }
+                Button(resolved ? "View report" : "Review blocker", action: open)
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+                    .accessibilityLabel("\(resolved ? "View report" : "Review blocker") for \(item.project.title)")
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
 struct CoordinatorBlockerQueueView: View {
     @Bindable var store: CoordinatorBlockerStore
     @Environment(AuthenticatedSession.self) private var session
     @State private var selected: CoordinatorBlockerItem?
     @State private var visibleCount = 10
+
+    private enum Filter: CaseIterable { case all, open, resolved }
+    @State private var filter: Filter = .all
+
+    private var reports: [CoordinatorBlockerItem] {
+        switch filter {
+        case .all: store.items
+        case .open: store.openItems
+        case .resolved: store.items.filter { $0.report.status != .open }
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -145,33 +206,39 @@ struct CoordinatorBlockerQueueView: View {
                         Label("Some student names are unavailable.", systemImage: "exclamationmark.triangle")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    ForEach(Array(store.items.prefix(visibleCount))) { item in
-                        Button { selected = item } label: {
-                            HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(item.studentName).font(.headline)
-                                    Text(item.project.title).font(.subheadline).foregroundStyle(.secondary)
-                                    HStack {
-                                        Text(item.report.status == .open ? "Open" : "Resolved").bold()
-                                        if let urgency = item.report.urgency {
-                                            Text("· \(urgency.title) urgency")
-                                        }
-                                        if let category = item.report.category {
-                                            Text("· \(category.title)")
-                                        }
-                                    }.font(.footnote).foregroundStyle(.secondary)
-                                    Text(item.report.text).lineLimit(2)
-                                }
-                                Spacer(minLength: 0)
-                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    let items = reports
+                    let openCount = store.openItems.count
+                    UfuqFilterBar(
+                        label: "Blocker status", selection: $filter, options: Filter.allCases,
+                        title: { option in
+                            switch option {
+                            case .all: "All \(store.items.count)"
+                            case .open: "Open \(openCount)"
+                            case .resolved: "Resolved \(store.items.count - openCount)"
                             }
-                            .padding(UfuqTheme.spacing)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-                            .contentShape(Rectangle())
-                        }.buttonStyle(.plain).multilineTextAlignment(.leading)
+                        }, symbol: { option in
+                            switch option {
+                            case .all: "tray"
+                            case .open: "flag"
+                            case .resolved: "checkmark.circle"
+                            }
+                        }
+                    )
+                    .onChange(of: filter) { _, _ in visibleCount = 10 }
+                    if items.isEmpty {
+                        ContentUnavailableView(filter == .open ? "No open blockers" : "No resolved blockers",
+                                               systemImage: "checkmark.circle")
+                    } else {
+                        UfuqGlassCard {
+                            ForEach(Array(items.prefix(visibleCount))) { item in
+                                if item.id != items.first?.id { Divider() }
+                                CoordinatorBlockerActionRow(item: item, showsDetails: true) { selected = item }
+                            }
+                        }
+                        if items.count > 10 {
+                            UfuqPaginationControl(visibleCount: $visibleCount, total: items.count, pageSize: 10)
+                        }
                     }
-                    UfuqPaginationControl(visibleCount: $visibleCount, total: store.items.count, pageSize: 10)
                 }
             }
             .padding(UfuqTheme.spacing)

@@ -307,6 +307,7 @@ final class CoordinatorDashboardService {
     func fetchSnapshot(
         uid: String,
         cohortID: String? = nil,
+        programmeCohortIDs: Set<String>? = nil,
         publish: (CoordinatorOverviewSnapshot) -> Void = { _ in }
     ) async throws -> CoordinatorOverviewSnapshot {
         guard FirebaseBootstrap.status == .ready else {
@@ -314,9 +315,9 @@ final class CoordinatorDashboardService {
         }
 
         let availableCohorts = try await fetchGrantedCohorts(uid: uid)
-        let grantedCohorts = cohortID.map { selected in
-            availableCohorts.filter { $0 == selected }
-        } ?? availableCohorts
+        let grantedCohorts = availableCohorts.filter { id in
+            (cohortID == nil || cohortID == id) && (programmeCohortIDs?.contains(id) ?? true)
+        }
         var warnings: [String] = []
 
         var projectsByID: [String: Project] = [:]

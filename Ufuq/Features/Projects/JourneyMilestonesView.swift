@@ -4,6 +4,18 @@ import UfuqModels
 struct JourneyMilestonesView: View {
     let project: Project
     let presentation: WorkspacePresentation
+    var cohortProjects: [Project] = []
+    @State private var selectedStudentID: String?
+    @State private var cohort: Cohort?
+    @State private var showingAssignment = false
+    @State private var confirmation: SupervisorAssignmentConfirmation?
+    @State private var cohortError = false
+    private var isCoordinator: Bool { authentication.role == .coordinator }
+    private var progressStudentID: String? {
+        guard isCoordinator else { return nil }
+        if let selectedStudentID, project.studentIDs.contains(selectedStudentID) { return selectedStudentID }
+        return project.studentIDs.first
+    }
     @Environment(AuthenticatedSession.self) private var authentication
     @State private var timeline = JourneyTimeline(milestones: [])
     @State private var loading = true
@@ -32,9 +44,16 @@ struct JourneyMilestonesView: View {
                                 .foregroundStyle(.secondary)
                         }.font(.subheadline)
                     }
-                    currentStage
-                    actions
-                    projectSection
+                    if isCoordinator {
+                        coordinatorActions
+                        if project.studentIDs.count > 1 { progressPicker }
+                        currentStage
+                        group("Progress") { journey }
+                    } else {
+                        currentStage
+                        actions
+                        projectSection
+                    }
                     expandedTimeline
                     team
                 }
@@ -51,9 +70,29 @@ struct JourneyMilestonesView: View {
         .workspaceScreenTitle(presentation == .root ? "Journey" : "Project workspace", presentation: presentation)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.visible, for: .tabBar)
-        .task(id: key) { expanded = false; await load() }
+        .task(id: key + "/" + (progressStudentID ?? "")) {
+            expanded = false
+            timeline = JourneyTimeline(milestones: [])
+            await load()
+        }
+        .sheet(isPresented: $showingAssignment) {
+            if isCoordinator, let cohort {
+                CoordinatorAssignSupervisorView(project: project, cohort: cohort, projects: cohortProjects) {
+                    confirmation = $0
+                }
+            }
+        }
+        .overlay {
+            if let confirmation {
+                SupervisorAssignmentConfirmationOverlay(confirmation: confirmation) { self.confirmation = nil }
+            }
+        }
         .task(id: key) {
             names = [:]
+            if isCoordinator {
+                await loadCoordinatorContext()
+                return
+            }
             let service = FirebaseProjectMessagingService()
             for id in project.studentIDs where id != authentication.account?.id {
                 let name = try? await service.studentDisplayName(projectID: project.id, studentID: id)
@@ -72,7 +111,10 @@ struct JourneyMilestonesView: View {
             partnerName = name.isEmpty ? nil : name
         }
         .task(id: key) { await loadMeeting() }
-        .refreshable { await load(); await loadMeeting() }
+        .refreshable {
+            await load()
+            if isCoordinator { await loadCoordinatorContext() } else { await loadMeeting() }
+        }
         .sheet(item: $selectedMilestone) { milestone in
             if authentication.role == .student && milestone.stage.supportsInAppSubmission {
                 LaunchMilestoneView(milestone: milestone, timeline: timeline, onSubmitted: { await load() })
@@ -117,6 +159,75 @@ struct JourneyMilestonesView: View {
                     onOpenDetails: { selectedMilestone = current }
                 )
             }
+        }
+    }
+
+    private var coordinatorActions: some View {
+        group("Actions") {
+            if cohortError {
+                Button("Retry loading cohort and team") { Task { await loadCoordinatorContext() } }
+                    .foregroundStyle(UfuqTheme.action).frame(minHeight: 52)
+                separator
+            }
+            if let cohort {
+                if cohort.isActive || !project.supervisorIDs.isEmpty {
+                    Button { showingAssignment = true } label: {
+                        ProjectProgressRow(
+                            title: project.supervisorIDs.isEmpty ? "Assign supervisor" : "Manage supervisors",
+                            subtitle: cohort.name, icon: "person.badge.shield.checkmark", tint: UfuqTheme.action
+                        )
+                    }
+                    separator
+                }
+                NavigationLink {
+                    CohortsView(initialSearchText: project.title, presentation: .pushed, initialCohort: cohort)
+                } label: {
+                    ProjectProgressRow(title: "Cohort progress", subtitle: cohort.name,
+                                       icon: "chart.bar", tint: UfuqTheme.action)
+                }
+                separator
+            } else if !cohortError {
+                ProgressView("Loading cohort…").frame(minHeight: 52)
+                separator
+            }
+            NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
+                ProjectProgressRow(title: "Escalated blockers", subtitle: "Review student reports",
+                                   icon: "flag", tint: UfuqTheme.gold)
+            }
+        }
+    }
+
+    private var progressPicker: some View {
+        Menu {
+            ForEach(Array(project.studentIDs.enumerated()), id: \.element) { index, id in
+                Button(names[id] ?? "Student \(index + 1)") { selectedStudentID = id }
+            }
+        } label: {
+            let index = project.studentIDs.firstIndex(of: progressStudentID ?? "") ?? 0
+            Label(names[progressStudentID ?? ""] ?? "Student \(index + 1)", systemImage: "person")
+                .font(.headline)
+            Image(systemName: "chevron.up.chevron.down")
+        }
+        .tint(UfuqTheme.action)
+        .accessibilityHint("Choose a student to view their progress")
+    }
+
+    private func loadCoordinatorContext() async {
+        let service = FirebaseAcademicAccessService()
+        cohortError = false
+        cohort = nil
+        names = [:]
+        do {
+            let result = try await service.cohort(cohortID: project.cohortID)
+            guard !Task.isCancelled, isCoordinator else { return }
+            cohort = result
+            let entries = try await service.academicDirectory(cohortID: project.cohortID, role: .student)
+            guard !Task.isCancelled, isCoordinator else { return }
+            names = Dictionary(uniqueKeysWithValues: entries.filter { project.studentIDs.contains($0.id) }
+                .map { ($0.id, $0.displayName) })
+        } catch {
+            guard !Task.isCancelled else { return }
+            cohortError = true
         }
     }
 
@@ -258,7 +369,7 @@ struct JourneyMilestonesView: View {
     }
 
     private func loadMeeting() async {
-        guard let uid = authentication.account?.id, let role = authentication.role else { return }
+        guard !isCoordinator, let uid = authentication.account?.id, let role = authentication.role else { return }
         do {
             let inbox = try await FirebaseMeetingService().load(uid: uid, role: role, projectID: project.id, resolveNames: false)
             let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid)
@@ -289,9 +400,10 @@ struct JourneyMilestonesView: View {
         error = nil
         defer { loading = false }
         guard let account = authentication.account, let role = authentication.role,
-              role == .student || role == .supervisor else { error = "Project unavailable."; return }
+              role == .student || role == .supervisor || role == .coordinator else { error = "Project unavailable."; return }
         do {
-            let records = try await FirebaseProjectService().journey(project: project, uid: account.id, role: role)
+            let records = try await FirebaseProjectService().journey(project: project, uid: account.id, role: role,
+                                                                     studentID: progressStudentID)
             guard !Task.isCancelled, authentication.account?.id == account.id, authentication.role == role else { return }
             timeline = records
         } catch {

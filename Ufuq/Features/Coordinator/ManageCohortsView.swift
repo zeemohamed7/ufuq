@@ -58,12 +58,6 @@ struct ManageCohortsView: View {
                                      value: countValue(scopedCohorts.filter { !$0.isActive }.count), color: .orange)
             }
 
-            Button { showingCreate = true } label: {
-                Label("New cohort", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 50)
-            }
-            .buttonStyle(UfuqPrimaryButtonStyle())
-            .disabled(loading || error != nil || !(catalogue?.programmes.contains(where: \.isActive) ?? false))
-
             UfuqSearchField(title: "Search cohorts", text: $search)
 
             Picker("Programme", selection: $programmeID) {
@@ -107,6 +101,13 @@ struct ManageCohortsView: View {
                     .buttonStyle(.plain)
                 }
                 UfuqPaginationControl(visibleCount: $visibleCount, total: filteredCohorts.count, pageSize: 10)
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Create cohort", systemImage: "plus") { showingCreate = true }
+                    .labelStyle(.iconOnly)
+                    .disabled(loading || error != nil || !(catalogue?.programmes.contains(where: \.isActive) ?? false))
             }
         }
         .sheet(isPresented: $showingCreate) {
@@ -215,7 +216,7 @@ private struct CohortManagementDetailView: View {
     let programmes: [Programme]
     @State private var students: [AcademicDirectoryAccount] = []
     @State private var supervisors: [AcademicDirectoryAccount] = []
-    @State private var projects: [Project] = []
+    @State private var activeProjectCount = 0
     @State private var structure: CoordinatorStructureSnapshot?
     @State private var studentsError: String?
     @State private var supervisorsError: String?
@@ -230,9 +231,6 @@ private struct CohortManagementDetailView: View {
     @State private var showingEdit = false
     @State private var confirmingStatus = false
     @State private var requestID = UUID()
-    @State private var visibleStudents = 5
-    @State private var visibleSupervisors = 5
-    @State private var visibleProjects = 10
 
     init(cohort: Cohort, programmes: [Programme]) {
         _cohort = State(initialValue: cohort)
@@ -252,111 +250,17 @@ private struct CohortManagementDetailView: View {
                                        description: Text(error))
                 Button("Try again") { Task { await load() } }.frame(minHeight: 44)
             } else {
-                WorkspaceSection(title: cohort.name) {
-                    UfuqCard {
-                        LabeledContent("Programme", value: programme?.name ?? cohort.programmeID)
-                        Divider()
-                        LabeledContent("Academic year", value: cohort.academicYear)
-                        Divider()
-                        LabeledContent("Status", value: cohort.isActive ? "Active" : "Inactive")
-                    }
-                    Button("Edit cohort") { showingEdit = true }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .buttonStyle(WorkspaceActionStyle())
-                    Button(cohort.isActive ? "Deactivate cohort" : "Activate cohort") {
-                        confirmingStatus = true
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .disabled(changingStatus)
-                    if let success {
-                        Label(success, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(.green)
-                    }
-                    if let actionError {
-                        Label(actionError, systemImage: "exclamationmark.triangle")
-                            .font(.footnote).foregroundStyle(UfuqTheme.destructive)
-                    }
-                }
-
-                WorkspaceSection(title: "Enrolled students") {
-                    if let studentsError {
-                        sectionError(studentsError)
-                    } else if students.isEmpty {
-                        Text("No students enrolled.").foregroundStyle(.secondary)
-                    } else {
-                        ForEach(Array(students.prefix(visibleStudents))) { account in
-                            UfuqAccountDirectoryRow(name: account.entry.displayName, email: account.entry.email,
-                                                    status: account.isActive ? "Active" : "Inactive",
-                                                    isActive: account.isActive)
-                        }
-                        UfuqPaginationControl(visibleCount: $visibleStudents, total: students.count, pageSize: 5)
-                        NavigationLink("Manage students") {
-                            AcademicDirectoryView(role: .student, initialCohort: cohort)
-                        }
-                    }
-                    Button("Onboard students") { onboardingRole = .student }
-                    .disabled(!canOnboard)
-                }
-
-                WorkspaceSection(title: "Participating supervisors") {
-                    if let supervisorsError {
-                        sectionError(supervisorsError)
-                    } else if supervisors.isEmpty {
-                        Text("No supervisors participating.").foregroundStyle(.secondary)
-                    } else {
-                        ForEach(Array(supervisors.prefix(visibleSupervisors))) { account in
-                            UfuqAccountDirectoryRow(name: account.entry.displayName, email: account.entry.email,
-                                                    status: account.isActive ? "Active" : "Inactive",
-                                                    isActive: account.isActive)
-                        }
-                        UfuqPaginationControl(visibleCount: $visibleSupervisors, total: supervisors.count, pageSize: 5)
-                        NavigationLink("Manage supervisors") {
-                            AcademicDirectoryView(role: .supervisor, initialCohort: cohort)
-                        }
-                    }
-                    Button("Onboard supervisors") { onboardingRole = .academicSupervisor }
-                    .disabled(!canOnboard)
-                }
-
-                WorkspaceSection(title: "Projects") {
-                    if let projectsError {
-                        sectionError(projectsError)
-                    } else if projects.isEmpty {
-                        Text("No projects in this cohort.").foregroundStyle(.secondary)
-                    } else {
-                        ForEach(Array(projects.prefix(visibleProjects))) { project in
-                            WorkspaceRow(title: project.title, subtitle: project.status.rawValue.capitalized,
-                                         symbol: "folder")
-                        }
-                        UfuqPaginationControl(visibleCount: $visibleProjects, total: projects.count, pageSize: 10)
-                    }
-                    NavigationLink("View cohort progress") {
-                        CohortsView(presentation: .pushed, initialCohort: cohort)
-                    }
-                }
-
-                WorkspaceSection(title: "CLP structure") {
-                    if let structureError {
-                        sectionError(structureError)
-                    } else if let published = structure?.publishedTemplate {
-                        Label("Published · Version \(published.version)", systemImage: "checkmark.circle")
-                    } else {
-                        Label("Not published", systemImage: "doc.text")
-                    }
-                    if let structure {
-                        let stages = structure.publishedTemplate?.stages ??
-                            (structure.lastSavedAt == nil ? [] : structure.initialDraftStages)
-                        if !stages.isEmpty {
-                            ForEach(Array(stages.enumerated()), id: \.offset) { _, stage in
-                                Text(stage.structureTitle).font(.subheadline)
-                            }
-                            if structure.lastSavedAt != nil {
-                                Text("A saved draft is available.").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    NavigationLink("Manage CLP structure") {
-                        StructureView(presentation: .pushed, initialCohortID: cohort.id)
-                    }
+                cohortHeader
+                membership
+                actions
+                statusControl
+            }
+        }
+        .toolbar {
+            if !loading && error == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Edit") { showingEdit = true }
+                        .disabled(changingStatus)
                 }
             }
         }
@@ -383,6 +287,150 @@ private struct CohortManagementDetailView: View {
             await load()
         }
         .refreshable { await load() }
+    }
+
+    private var cohortHeader: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text(cohort.name).font(.title.bold()).accessibilityAddTraits(.isHeader)
+            Text(programme?.name ?? cohort.programmeID).foregroundStyle(.secondary)
+            HStack(spacing: UfuqTheme.contentSpacing) {
+                DirectoryStatusBadge(title: cohort.isActive ? "Active" : "Inactive",
+                                     tone: cohort.isActive ? .approved : .neutral)
+                Label(cohort.academicYear, systemImage: "calendar")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.top, 4)
+        }
+    }
+
+    private var membership: some View {
+        UfuqManagementList(title: "PEOPLE & PROJECTS") {
+            NavigationLink {
+                AcademicDirectoryView(role: .student, initialCohort: cohort)
+            } label: {
+                membershipLabel("Manage students", symbol: "graduationcap",
+                               count: studentsError == nil ? students.count : nil)
+            }
+            if let studentsError { sectionError(studentsError) }
+            UfuqManagementDivider()
+
+            NavigationLink {
+                AcademicDirectoryView(role: .supervisor, initialCohort: cohort)
+            } label: {
+                membershipLabel("Manage supervisors", symbol: "person.badge.shield.checkmark",
+                               count: supervisorsError == nil ? supervisors.count : nil)
+            }
+            if let supervisorsError { sectionError(supervisorsError) }
+            UfuqManagementDivider()
+
+            NavigationLink {
+                ProjectsView(activeOnly: true, cohortID: cohort.id)
+            } label: {
+                membershipLabel("Active projects", symbol: "folder",
+                                count: projectsError == nil ? activeProjectCount : nil)
+            }
+            if let projectsError { sectionError(projectsError) }
+        }
+        .tint(UfuqTheme.action)
+    }
+
+    private func membershipLabel(_ title: String, symbol: String, count: Int?) -> some View {
+        HStack(spacing: UfuqTheme.contentSpacing) {
+            Image(systemName: symbol)
+                .foregroundStyle(UfuqTheme.action)
+                .frame(width: 32, height: 32)
+                .background(UfuqTheme.action.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                .accessibilityHidden(true)
+            Text(title)
+            Spacer()
+            Text(count.map { String($0) } ?? "—").monospacedDigit()
+            Image(systemName: "chevron.right")
+                .font(.caption.bold())
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(UfuqTheme.ink)
+        .frame(minHeight: 56)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var actions: some View {
+        UfuqManagementList(title: "ACTIONS") {
+            Button { onboardingRole = .student } label: {
+                UfuqManagementRow(title: "Onboard students", symbol: "person.badge.plus", color: UfuqTheme.action)
+            }
+            .disabled(!canOnboard)
+            UfuqManagementDivider()
+            Button { onboardingRole = .academicSupervisor } label: {
+                UfuqManagementRow(title: "Onboard supervisors", symbol: "person.2.fill", color: UfuqTheme.action)
+            }
+            .disabled(!canOnboard)
+            UfuqManagementDivider()
+            NavigationLink {
+                CohortsView(presentation: .pushed, initialCohort: cohort)
+            } label: {
+                UfuqManagementRow(title: "Cohort progress", symbol: "chart.bar", color: .teal)
+            }
+            UfuqManagementDivider()
+            NavigationLink {
+                StructureView(presentation: .pushed, initialCohortID: cohort.id)
+            } label: {
+                UfuqManagementRow(title: "CLP structure", symbol: "list.number", color: UfuqTheme.action)
+            }
+            structurePreview
+        }
+    }
+
+    @ViewBuilder
+    private var structurePreview: some View {
+        if let structureError {
+            sectionError(structureError)
+        } else {
+            let stages = structure?.publishedTemplate?.stages ??
+                (structure?.lastSavedAt == nil ? [] : structure?.initialDraftStages ?? [])
+            let version = structure?.publishedTemplate.map { "Published · v\($0.version)" } ?? "Not published"
+            VStack(alignment: .leading, spacing: 8) {
+                Text(version + (structure?.lastSavedAt == nil ? "" : " · Draft available"))
+                    .font(.footnote).foregroundStyle(.secondary)
+                if !stages.isEmpty {
+                    DisclosureGroup("\(stages.count) \(stages.count == 1 ? "stage" : "stages")") {
+                        ForEach(Array(stages.enumerated()), id: \.offset) { index, stage in
+                            Text("\(index + 1). \(stage.structureTitle)")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 4)
+                        }
+                    }
+                    .font(.subheadline)
+                    .tint(UfuqTheme.action)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 32 + UfuqTheme.contentSpacing)
+            .padding(.bottom, 12)
+        }
+    }
+
+    private var statusControl: some View {
+        VStack(spacing: UfuqTheme.compactSpacing) {
+            if let success {
+                Label(success, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(.green)
+            }
+            if let actionError {
+                Label(actionError, systemImage: "exclamationmark.triangle")
+                    .font(.footnote).foregroundStyle(UfuqTheme.destructive)
+            }
+            if cohort.isActive {
+                Button("Deactivate cohort", role: .destructive) { confirmingStatus = true }
+                    .buttonStyle(UfuqDestructiveButtonStyle())
+            } else {
+                Button("Activate cohort") { confirmingStatus = true }
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+            }
+        }
+        .disabled(changingStatus)
     }
 
     private var canOnboard: Bool {
@@ -445,7 +493,7 @@ private struct CohortManagementDetailView: View {
         do {
             let result = try await FirebaseProjectService().projects(cohortID: cohort.id)
             guard isCurrent() else { return }
-            projects = result
+            activeProjectCount = result.filter { $0.status == .active }.count
         } catch {
             guard isCurrent() else { return }
             projectsError = "Projects could not be loaded."

@@ -452,27 +452,8 @@ struct CoordinatorView: View {
     }
 
     private func blockerAction(_ item: CoordinatorBlockerItem, full: Bool) -> some View {
-        HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
-            actionIcon("flag", color: UfuqTheme.destructive)
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Text("Escalated blocker")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.destructive)
-                Text(item.project.title).font(.headline)
-                Text(item.studentName)
-                    .font(.subheadline).foregroundStyle(.secondary)
-                if item.report.escalatedBy != item.report.studentID {
-                    Text("Escalated by \(item.escalatorName ?? "name unavailable")")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                Text((item.report.escalatedAt ?? item.report.createdAt).formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption).foregroundStyle(.secondary)
-                Button("Review blocker") {
-                    if full { fullQueueBlocker = item } else { selectedBlocker = item }
-                }
-                    .buttonStyle(UfuqPrimaryButtonStyle())
-                    .accessibilityLabel("Review blocker for \(item.project.title)")
-            }
-            Spacer(minLength: 0)
+        CoordinatorBlockerActionRow(item: item) {
+            if full { fullQueueBlocker = item } else { selectedBlocker = item }
         }
     }
 

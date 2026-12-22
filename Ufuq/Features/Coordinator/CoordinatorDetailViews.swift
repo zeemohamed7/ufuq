@@ -124,10 +124,52 @@ struct CoordinatorAssignmentReviewView: View {
 // MARK: - 2. Assign Supervisor Sheet
 
 struct CoordinatorAssignSupervisorView: View {
-    let item: CoordinatorUnassignedProjectItem
-    var focusStudent: CoordinatorStudentInfo? = nil
-    let observedSupervisors: [CoordinatorSupervisorCandidate]
-    var onAssigned: (SupervisorAssignmentConfirmation) -> Void = { _ in }
+    private let projectID: String
+    private let projectTitle: String
+    private let cohortID: String
+    private let project: Project?
+    private let allowsAssignment: Bool
+    private let workloads: [String: Int]
+    private let focusStudent: CoordinatorStudentInfo?
+    private let onAssigned: (SupervisorAssignmentConfirmation) -> Void
+    @State private var studentLabels: [String]
+    @State private var supervisorNames: [String: String] = [:]
+    @State private var removalID: String?
+
+    init(item: CoordinatorUnassignedProjectItem, focusStudent: CoordinatorStudentInfo? = nil,
+         observedSupervisors: [CoordinatorSupervisorCandidate],
+         onAssigned: @escaping (SupervisorAssignmentConfirmation) -> Void = { _ in }) {
+        projectID = item.projectID
+        projectTitle = item.projectTitle
+        cohortID = item.cohortID
+        project = nil
+        allowsAssignment = true
+        self.focusStudent = focusStudent
+        self.onAssigned = onAssigned
+        workloads = Dictionary(observedSupervisors.map { ($0.id, $0.activeProjectCount) }, uniquingKeysWith: max)
+        var students = item.students
+        if let focusStudent, !students.contains(where: { $0.id == focusStudent.id }) {
+            students.append(focusStudent)
+        }
+        _studentLabels = State(initialValue: students.map(\.label))
+    }
+
+    init(project: Project, cohort: Cohort, projects: [Project],
+         onAssigned: @escaping (SupervisorAssignmentConfirmation) -> Void) {
+        projectID = project.id
+        projectTitle = project.title
+        cohortID = cohort.id
+        self.project = project
+        allowsAssignment = cohort.isActive
+        focusStudent = nil
+        self.onAssigned = onAssigned
+        workloads = projects.filter { $0.status == .active }.reduce(into: [:]) { counts, active in
+            for id in active.supervisorIDs { counts[id, default: 0] += 1 }
+        }
+        _cohortName = State(initialValue: cohort.name)
+        let count = project.studentIDs.count
+        _studentLabels = State(initialValue: count == 0 ? [] : [count == 1 ? "1 student" : "\(count) students"])
+    }
 
     @Environment(\.dismiss) private var dismiss
     @State private var eligible: [CoordinatorSupervisorCandidate] = []
@@ -143,13 +185,7 @@ struct CoordinatorAssignSupervisorView: View {
         eligible.first { $0.id == selectedSupervisorID }
     }
     private var primaryStudentLabel: String? {
-        if let focusStudent {
-            return focusStudent.label
-        }
-        if item.students.count == 1 {
-            return item.students.first?.label
-        }
-        return nil
+        focusStudent?.label ?? (studentLabels.count == 1 ? studentLabels.first : nil)
     }
 
     var body: some View {
@@ -157,7 +193,15 @@ struct CoordinatorAssignSupervisorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                     projectSummary
-                    supervisorSelection
+                    if let project, !project.supervisorIDs.isEmpty {
+                        assignedSupervisors(project)
+                    }
+                    if allowsAssignment {
+                        supervisorSelection
+                    } else {
+                        Label("This cohort is inactive. New assignments are paused.", systemImage: "pause.circle")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
 
                     if let assignmentErrorMessage {
                         UfuqCard {
@@ -174,27 +218,23 @@ struct CoordinatorAssignSupervisorView: View {
                 .foregroundStyle(UfuqTheme.ink)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                Button {
-                    Task { await submitAssignment() }
-                } label: {
-                    HStack(spacing: UfuqTheme.compactSpacing) {
-                        if isSubmitting { ProgressView() }
-                        Text(isSubmitting ? "Assigning supervisor…" : "Assign supervisor")
-                    }
-                }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-                .disabled(isSubmitting || selectedCandidate == nil || item.projectID.isEmpty)
-                .padding(.horizontal, UfuqTheme.spacing)
-                .padding(.vertical, UfuqTheme.contentSpacing)
-                .background(UfuqTheme.background)
+                if allowsAssignment { assignButton }
+            }
+            .alert("Remove supervisor assignment?", isPresented: Binding(
+                get: { removalID != nil }, set: { if !$0 { removalID = nil } }
+            ), presenting: removalID) { id in
+                Button("Cancel", role: .cancel) {}
+                Button("Remove", role: .destructive) { Task { await removeSupervisor(id) } }
+            } message: { _ in
+                Text("This removes the supervisor’s access to this project.")
             }
             .background {
                 WorkspaceBackground()
                     .ignoresSafeArea()
             }
-            .navigationTitle("Assign supervisor")
-            .task(id: item.cohortID) { await loadSupervisors() }
-            .task(id: item.cohortID) { await loadCohortName() }
+            .navigationTitle(allowsAssignment ? "Assign supervisor" : "Project supervisors")
+            .task(id: cohortID) { if allowsAssignment { await loadSupervisors() } }
+            .task(id: cohortID) { await loadSummary() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -207,17 +247,61 @@ struct CoordinatorAssignSupervisorView: View {
         .interactiveDismissDisabled(isSubmitting)
     }
 
-    private var projectSummary: some View {
-        let students = if let focusStudent, !item.students.contains(where: { $0.id == focusStudent.id }) {
-            item.students + [focusStudent]
-        } else {
-            item.students
+    private var assignButton: some View {
+        Button {
+            Task { await submitAssignment() }
+        } label: {
+            HStack(spacing: UfuqTheme.compactSpacing) {
+                if isSubmitting { ProgressView() }
+                Text(isSubmitting ? "Saving…" : "Assign supervisor")
+            }
         }
-        let studentNames = students.isEmpty ? "No students recorded" : students.map(\.label).joined(separator: ", ")
+        .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+        .disabled(isSubmitting || selectedCandidate == nil || projectID.isEmpty)
+        .padding(.horizontal, UfuqTheme.spacing)
+        .padding(.vertical, UfuqTheme.contentSpacing)
+        .background(UfuqTheme.background)
+    }
+
+    private func assignedSupervisors(_ project: Project) -> some View {
+        UfuqManagementList(title: "ASSIGNED") {
+            ForEach(project.supervisorIDs, id: \.self) { id in
+                if id != project.supervisorIDs.first { Divider() }
+                let name = project.supervisorDisplayName(for: id) ?? supervisorNames[id] ?? "Existing supervisor"
+                HStack {
+                    Text(name).font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Button("Remove", role: .destructive) { removalID = id }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(UfuqTheme.destructive)
+                        .accessibilityLabel("Remove \(name)")
+                        .disabled(isSubmitting)
+                }
+                .frame(minHeight: 52)
+            }
+        }
+    }
+
+    @MainActor
+    private func removeSupervisor(_ id: String) async {
+        guard !isSubmitting, project?.supervisorIDs.contains(id) == true else { return }
+        isSubmitting = true
+        defer { isSubmitting = false }
+        do {
+            try await FirebaseProjectService().setSupervisor(id, assigned: false, to: projectID)
+            dismiss()
+            CoordinatorRefreshCenter.shared.notifyDataDidChange()
+        } catch {
+            assignmentErrorMessage = error.localizedDescription
+        }
+    }
+
+    private var projectSummary: some View {
+        let studentNames = studentLabels.isEmpty ? "No students recorded" : studentLabels.joined(separator: ", ")
         return VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text(item.projectTitle).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text(projectTitle).font(.title2.bold()).accessibilityAddTraits(.isHeader)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: students.count == 1 ? "person" : "person.2")
+                Image(systemName: studentLabels.count == 1 ? "person" : "person.2")
                     .accessibilityHidden(true)
                 Text("\(studentNames) · \(cohortName ?? (cohortNameUnavailable ? "Cohort name unavailable" : "Loading cohort…"))")
             }
@@ -241,7 +325,7 @@ struct CoordinatorAssignSupervisorView: View {
                 Text(supervisorLoadError).font(.subheadline).foregroundStyle(UfuqTheme.destructive)
                 Button("Try again") { Task { await loadSupervisors() } }.frame(minHeight: 44)
             } else if eligible.isEmpty {
-                Text("No active supervisors in this cohort.")
+                Text("No supervisors available to assign.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
@@ -296,11 +380,19 @@ struct CoordinatorAssignSupervisorView: View {
     }
 
     @MainActor
-    private func loadCohortName() async {
+    private func loadSummary() async {
+        if let project {
+            guard !project.studentIDs.isEmpty else { return }
+            let entries = try? await FirebaseAcademicAccessService().academicDirectory(cohortID: cohortID, role: .student)
+            guard !Task.isCancelled, let entries else { return }
+            let names = entries.filter { project.studentIDs.contains($0.id) }.map(\.displayName)
+            if names.count == project.studentIDs.count { studentLabels = names }
+            return
+        }
         cohortName = nil
         cohortNameUnavailable = false
         do {
-            let cohort = try await FirebaseAcademicAccessService().cohort(cohortID: item.cohortID)
+            let cohort = try await FirebaseAcademicAccessService().cohort(cohortID: cohortID)
             guard !Task.isCancelled else { return }
             cohortName = cohort.name
         } catch {
@@ -315,12 +407,14 @@ struct CoordinatorAssignSupervisorView: View {
         supervisorLoadError = nil
         selectedSupervisorID = nil
         do {
-            let entries = try await FirebaseAcademicAccessService().activeAcademicSupervisors(cohortID: item.cohortID)
+            let entries = try await FirebaseAcademicAccessService().activeAcademicSupervisors(cohortID: cohortID)
             guard !Task.isCancelled else { return }
-            eligible = entries.map { entry in
+            let assigned = Set(project?.supervisorIDs ?? [])
+            supervisorNames = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.displayName) })
+            eligible = entries.filter { !assigned.contains($0.id) }.map { entry in
                 CoordinatorSupervisorCandidate(
                     id: entry.id, displayName: entry.displayName,
-                    activeProjectCount: observedSupervisors.first { $0.id == entry.id }?.activeProjectCount ?? 0
+                    activeProjectCount: workloads[entry.id, default: 0]
                 )
             }
         } catch {
@@ -345,8 +439,9 @@ struct CoordinatorAssignSupervisorView: View {
 
         do {
             let confirmation = try await CoordinatorDashboardService().assignSupervisor(
-                projectID: item.projectID,
-                projectTitle: item.projectTitle,
+                projectID: projectID,
+                projectTitle: projectTitle,
+                existingSupervisorIDs: project?.supervisorIDs ?? [],
                 studentLabel: primaryStudentLabel,
                 supervisor: candidate
             )

@@ -76,8 +76,9 @@ final class FirebaseProjectService {
 
     func journey(project: Project, uid: String, role: UserRole, studentID: String? = nil) async throws -> JourneyTimeline {
         let all = try await milestones(projectID: project.id, uid: uid, role: role)
-        let records = role == .supervisor && studentID != nil ? all.filter { $0.studentID == studentID } : all
-        guard role == .student || (role == .supervisor && Set(records.map(\.studentID)).count <= 1), !project.journeyTemplateID.isEmpty,
+        let staffJourney = role == .supervisor || role == .coordinator
+        let records = staffJourney && studentID != nil ? all.filter { $0.studentID == studentID } : all
+        guard role == .student || (staffJourney && Set(records.map(\.studentID)).count <= 1), !project.journeyTemplateID.isEmpty,
               !project.journeyTemplateID.contains("/") else { return JourneyTimeline(milestones: records) }
 
         // Always read the project's immutable version, never the newest cohort template.

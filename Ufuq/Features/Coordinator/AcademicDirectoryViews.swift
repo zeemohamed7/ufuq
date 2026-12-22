@@ -82,14 +82,7 @@ struct AcademicDirectoryView: View {
                     )
                 } else {
                     if !loadingEntries && directoryError == nil {
-                        UfuqDashboardKPIGrid {
-                            UfuqDashboardKPICard(title: "Total", symbol: "person.3",
-                                                 value: String(accounts.count), color: UfuqTheme.action)
-                            UfuqDashboardKPICard(title: "Active", symbol: "checkmark.circle",
-                                                 value: String(accounts.filter(\.isActive).count), color: .green)
-                            UfuqDashboardKPICard(title: "Inactive", symbol: "pause.circle",
-                                                 value: String(accounts.filter { !$0.isActive }.count), color: .orange)
-                        }
+                        DirectoryAccountMetrics(total: accounts.count, active: accounts.filter(\.isActive).count)
                     }
 
                     Text("Directory").font(.title3.bold())
@@ -294,112 +287,59 @@ private struct AcademicDirectoryDetailView: View {
     let programmes: [Programme]
 
     private var entry: AcademicDirectoryEntry { account.entry }
-    private var cohort: Cohort? { cohorts.first { $0.id == entry.cohortID } }
-    private var programmeName: String {
-        if Set(account.cohortEntries.map(\.programmeID)).count > 1 { return "Multiple programmes" }
-        return programmes.first { $0.id == entry.programmeID }?.name ?? entry.programmeID
-    }
 
     var body: some View {
         WorkspacePage(title: entry.role == .student ? "Student Details" : "Supervisor Details") {
-            if entry.role == .supervisor || entry.role == .student {
-                VStack(spacing: 8) {
-                    Text(initials)
-                        .font(.title2.bold())
-                        .foregroundStyle(.white)
-                        .frame(width: 68, height: 68)
-                        .background(Color.indigo.opacity(0.5), in: Circle())
-                    Text(entry.displayName)
-                        .font(.title2.bold())
-                    Text(entry.role == .student ? "\(programmeName)" : "Academic Supervisor")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Label("Account " + entry.accountStatus.rawValue, systemImage: "circle.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(entry.accountStatus == .active ? .green : .orange)
-                    if entry.role == .supervisor,
-                       let url = URL(string: "mailto:\(entry.email)") {
-                        Link(destination: url) {
-                            Label("Email supervisor", systemImage: "envelope")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.black)
-                                .padding(.horizontal, 18)
-                                .frame(minHeight: 44)
-                                .background(Color(red: 0.70, green: 0.55, blue: 1), in: Capsule())
-                        }
-                    }
+            DirectoryAccountSummary(name: entry.displayName, status: entry.accountStatus) {
+                if entry.role == .student {
+                    DirectoryDetailRow("Student ID", entry.universityStudentNumber ?? "Not recorded", symbol: "person.text.rectangle")
+                    Divider()
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 20)
-                .background(
-                    LinearGradient(
-                        colors: entry.role == .student
-                            ? [Color(red: 0.06, green: 0.09, blue: 0.17), Color(red: 0.07, green: 0.10, blue: 0.20)]
-                            : [Color.indigo.opacity(0.7), Color.purple.opacity(0.25)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ), in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-                )
+                DirectoryDetailRow("University email", entry.email, symbol: "envelope")
+                if account.cohortEntries.count == 1, let membership = account.cohortEntries.first {
+                    Divider()
+                    DirectoryDetailRow("Programme", programmeName(membership), symbol: "graduationcap")
+                    Divider()
+                    DirectoryDetailRow("Cohort", cohortName(membership), symbol: "person.3")
+                }
             }
-            WorkspaceSection(title: entry.displayName) {
-                UfuqCard {
-                    if entry.role == .student {
-                        detailRow("Student ID", entry.universityStudentNumber ?? "Not recorded", symbol: "person.text.rectangle", tint: .indigo)
-                        Divider()
-                    }
-                    detailRow("University email", entry.email, symbol: "envelope", tint: .teal)
-                    Divider()
-                    detailRow("Programme", programmeName, symbol: "graduationcap", tint: .purple)
-                    Divider()
-                    detailRow("Cohort", account.cohortEntries.count > 1 ? "Multiple cohorts" : cohort?.name ?? entry.cohortID,
-                              symbol: "person.3", tint: .indigo)
-                    Divider()
-                    detailRow("Account status", entry.accountStatus.rawValue.capitalized, symbol: "checkmark.circle", tint: entry.accountStatus == .active ? .green : .orange)
+            if entry.role == .supervisor, let url = URL(string: "mailto:\(entry.email)") {
+                Link(destination: url) {
+                    DirectoryActionRow(title: "Email supervisor", symbol: "paperplane")
                 }
+                .buttonStyle(.plain)
             }
 
             ForEach(account.cohortEntries, id: \.cohortID) { cohortEntry in
-                let cohortName = cohorts.first { $0.id == cohortEntry.cohortID }?.name ?? "Cohort \(cohortEntry.cohortID)"
-                let programme = programmes.first { $0.id == cohortEntry.programmeID }?.name ?? cohortEntry.programmeID
-                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                let cohort = cohorts.first { $0.id == cohortEntry.cohortID }
+                VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                     if account.cohortEntries.count > 1 {
-                        Text("\(programme) · \(cohortName)")
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(cohortName(cohortEntry)).font(.headline).accessibilityAddTraits(.isHeader)
+                            Text(programmeName(cohortEntry)).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    if entry.role == .student, let cohort {
+                        NavigationLink {
+                            CohortsView(initialSearchText: entry.displayName, presentation: .pushed, initialCohort: cohort)
+                        } label: {
+                            DirectoryActionRow(title: "View cohort progress", symbol: "chart.bar")
+                        }
+                        .buttonStyle(.plain)
                     }
                     CohortAccessCard(uid: cohortEntry.id, cohortID: cohortEntry.cohortID, role: cohortEntry.role,
-                                     displayName: cohortEntry.displayName, cohortName: cohortName)
-                }
-            }
-
-            if entry.role == .student {
-                UfuqCard {
-                    Text("Project progress")
-                        .font(.headline)
-                    Text("Open the Cohort page to review this student’s project, supervisor and milestone progress.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                                     displayName: cohortEntry.displayName, cohortName: cohortName(cohortEntry))
                 }
             }
         }
     }
 
-    private func detailRow(_ label: String, _ text: String, symbol: String, tint: Color) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .foregroundStyle(tint)
-                .frame(width: 32, height: 32)
-                .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(label).font(.caption).foregroundStyle(.secondary)
-                Text(text).font(.body.weight(.medium)).textSelection(.enabled)
-            }
-            Spacer(minLength: 0)
-        }
+    private func cohortName(_ membership: AcademicDirectoryEntry) -> String {
+        cohorts.first { $0.id == membership.cohortID }?.name ?? membership.cohortID
     }
 
-    private var initials: String {
-        entry.displayName.split(separator: " ").prefix(2).compactMap { $0.first }.map(String.init).joined().uppercased()
+    private func programmeName(_ membership: AcademicDirectoryEntry) -> String {
+        programmes.first { $0.id == membership.programmeID }?.name ?? membership.programmeID
     }
 }
 
@@ -418,21 +358,9 @@ struct CohortAccessCard: View {
         VStack(spacing: 8) {
             if let active = membershipActive {
                 let action = active ? "Revoke cohort access" : "Restore cohort access"
-                let progress = active ? "Revoking…" : "Restoring…"
-                Button {
+                DirectoryAccessButton(active: active, saving: saving, title: action) {
                     confirmingChange = true
-                } label: {
-                    Label(saving ? progress : action,
-                          systemImage: active ? "exclamationmark.triangle.fill" : "arrow.counterclockwise")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(active ? Color.white : Color.black)
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(active ? Color(red: 0.77, green: 0.12, blue: 0.18) : Color(red: 0.70, green: 0.61, blue: 1),
-                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .buttonStyle(.plain)
-                .disabled(saving)
                 .alert(action + "?", isPresented: $confirmingChange) {
                     Button("Cancel", role: .cancel) {}
                     Button(active ? "Revoke access" : "Restore access", role: active ? .destructive : nil) {

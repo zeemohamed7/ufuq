@@ -52,8 +52,6 @@ struct CohortsView: View {
     private let presentation: WorkspacePresentation
 
     @Environment(AuthenticatedSession.self) private var authentication
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var snapshot: CoordinatorOverviewSnapshot?
     @State private var availableCohorts: [Cohort] = []
@@ -73,7 +71,6 @@ struct CohortsView: View {
     @State private var reviewingProject: CoordinatorUnassignedProjectItem?
     @State private var selectedStudentRecord: CoordinatorCohortStudentRecord?
     @State private var assignmentConfirmation: SupervisorAssignmentConfirmation?
-    @State private var followUpAlertMessage: String?
 
     init(
         previewConfig: PreviewConfig = .none,
@@ -130,12 +127,10 @@ struct CohortsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+            VStack(alignment: .leading, spacing: 14) {
                 headerSection
-                cohortPicker
                 searchSection
                 filterBarSection
-                sortSection
 
                 if let snapshot, !snapshot.warnings.isEmpty {
                     warningsBanner(snapshot.warnings)
@@ -156,7 +151,7 @@ struct CohortsView: View {
         .task(id: sessionTaskKey) {
             await loadCohorts()
         }
-        .task(id: "\(sessionTaskKey)-\(selectedCohortID ?? "")") {
+        .task(id: studentTaskKey) {
             await load()
         }
         .refreshable {
@@ -188,19 +183,6 @@ struct CohortsView: View {
         .sheet(item: $selectedStudentRecord) { record in
             CoordinatorStudentSummaryView(cohortRecord: record)
         }
-        .alert(
-            "Follow-up unavailable",
-            isPresented: Binding(
-                get: { followUpAlertMessage != nil },
-                set: { if !$0 { followUpAlertMessage = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) {
-                followUpAlertMessage = nil
-            }
-        } message: {
-            Text(followUpAlertMessage ?? "")
-        }
         .overlay {
             if let assignmentConfirmation {
                 SupervisorAssignmentConfirmationOverlay(
@@ -211,41 +193,14 @@ struct CohortsView: View {
         }
     }
 
-    private var cohortPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Picker("Programme", selection: $selectedProgrammeID) {
-                Text("All programmes").tag(String?.none)
-                ForEach(availableProgrammes) { programme in
-                    Text(programme.name).tag(Optional(programme.id))
-                }
-            }
-            .pickerStyle(.menu)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-            .glassControl(selected: selectedProgrammeID != nil)
+    private var programmeCohortIDs: Set<String>? {
+        guard selectedProgrammeID != nil, selectedCohortID == nil else { return nil }
+        return Set(filteredAvailableCohorts.map(\.id))
+    }
 
-            Picker("Cohort", selection: $selectedCohortID) {
-                Text("All assigned cohorts").tag(String?.none)
-                ForEach(filteredAvailableCohorts) { cohort in
-                    Text(cohort.name).tag(Optional(cohort.id))
-                }
-            }
-            .pickerStyle(.menu)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-            .glassControl(selected: selectedCohortID != nil)
-        }
-        .onChange(of: selectedProgrammeID) { _, _ in
-            selectedCohortID = nil
-            visibleCount = pageSize
-        }
-        .onChange(of: selectedCohortID) { _, _ in
-            snapshot = nil
-            isLoading = true
-            visibleCount = pageSize
-        }
+    private var studentTaskKey: String {
+        let scope = programmeCohortIDs?.sorted().joined(separator: ",") ?? "*"
+        return "\(sessionTaskKey)/\(selectedProgrammeID ?? "")/\(selectedCohortID ?? "")/\(scope)"
     }
 
     private var filteredAvailableCohorts: [Cohort] {
@@ -281,110 +236,59 @@ struct CohortsView: View {
         let countLabel = snapshot.studentsCount == 1
             ? "1 student"
             : "\(snapshot.studentsCount) students"
-        return "\(snapshot.programmeTitle) · \(countLabel)"
+        let programme = availableProgrammes.first { $0.id == selectedProgrammeID }?.name
+        let cohort = availableCohorts.first { $0.id == selectedCohortID }?.name
+        return [programme ?? snapshot.programmeTitle, cohort, countLabel].compactMap { $0 }.joined(separator: " · ")
     }
 
     // MARK: - Search
 
     private var searchSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("Find a student or project")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: UfuqTheme.compactSpacing) {
-                TextField("Search name, ID or project", text: $searchText)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .accessibilityLabel("Find a student or project")
-
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                            .frame(minWidth: 32, minHeight: 32)
+        HStack(spacing: UfuqTheme.compactSpacing) {
+            UfuqSearchField(title: "Search name, ID or project", text: $searchText)
+            Menu {
+                Picker("Programme", selection: $selectedProgrammeID) {
+                    Text("All programmes").tag(String?.none)
+                    ForEach(availableProgrammes) { programme in
+                        Text(programme.name).tag(Optional(programme.id))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear search")
+                }.pickerStyle(.menu)
+                Picker("Cohort", selection: $selectedCohortID) {
+                    Text("All cohorts").tag(String?.none)
+                    ForEach(filteredAvailableCohorts) { cohort in
+                        Text("\(cohort.name) · \(cohort.academicYear)").tag(Optional(cohort.id))
+                    }
+                }.pickerStyle(.menu)
+                Picker("Sort by", selection: $selectedSort) {
+                    ForEach(CoordinatorCohortSort.allCases) { Text($0.title).tag($0) }
+                }.pickerStyle(.menu)
+                Button("Reset filters", systemImage: "arrow.counterclockwise") {
+                    selectedProgrammeID = nil
+                    selectedCohortID = nil
+                    selectedSort = .actionPriority
+                    selectedFilter = .all
                 }
+            } label: {
+                let scoped = selectedProgrammeID != nil || selectedCohortID != nil || selectedSort != .actionPriority
+                Image(systemName: "slider.horizontal.3")
+                    .foregroundStyle(scoped ? UfuqTheme.action : UfuqTheme.ink)
+                    .frame(width: 52, height: 52)
+                    .ufuqGlass(radius: 16, tint: scoped ? UfuqTheme.accent.opacity(0.18) : nil)
             }
-            .padding(.horizontal, UfuqTheme.contentSpacing)
-            .frame(minHeight: 46)
-            .background(
-                UfuqTheme.surface,
-                in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+            .accessibilityLabel("Programme, cohort and sort options")
+        }
+        .onChange(of: selectedProgrammeID) { _, _ in
+            selectedCohortID = nil
+        }
+        .onChange(of: studentTaskKey) { _, _ in
+            visibleCount = pageSize
         }
     }
-
-    // MARK: - Filter Controls
 
     private var filterBarSection: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: UfuqTheme.compactSpacing),
-                        GridItem(.flexible(), spacing: UfuqTheme.compactSpacing)
-                    ],
-                    spacing: UfuqTheme.compactSpacing
-                ) {
-                    ForEach(CoordinatorCohortFilter.allCases) { filter in
-                        filterPillButton(filter)
-                    }
-                }
-            } else {
-                HStack(spacing: 4) {
-                    ForEach(CoordinatorCohortFilter.allCases) { filter in
-                        filterPillButton(filter)
-                    }
-                }
-            }
-        }
-        .padding(4)
-        .background(
-            UfuqTheme.surface,
-            in: RoundedRectangle(cornerRadius: 16)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-    }
-
-    private func filterPillButton(_ filter: CoordinatorCohortFilter) -> some View {
-        let isSelected = selectedFilter == filter
-        return Button {
-            selectedFilter = filter
-        } label: {
-            Text(filterLabel(for: filter))
-                .font(.caption.weight(isSelected ? .bold : .medium))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.85)
-                .foregroundStyle(isSelected ? UfuqTheme.action : UfuqTheme.ink)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(UfuqTheme.action.opacity(colorScheme == .dark ? 0.22 : 0.14))
-                    }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        UfuqFilterBar(label: "Student status", selection: $selectedFilter,
+                      options: CoordinatorCohortFilter.allCases, title: filterLabel(for:),
+                      symbol: nil)
     }
 
     private func filterLabel(for filter: CoordinatorCohortFilter) -> String {
@@ -403,56 +307,6 @@ struct CohortsView: View {
             count = snapshot.overdueStudentsCount
         }
         return "\(filter.rawValue) (\(count))"
-    }
-
-    // MARK: - Sorting Control
-
-    private var sortSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("Sort by")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Menu {
-                ForEach(CoordinatorCohortSort.allCases) { option in
-                    Button {
-                        selectedSort = option
-                    } label: {
-                        if selectedSort == option {
-                            Label(option.title, systemImage: "checkmark")
-                        } else {
-                            Text(option.title)
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(selectedSort.title)
-                        .font(.subheadline)
-                        .foregroundStyle(UfuqTheme.ink)
-
-                    Text("▾")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, UfuqTheme.contentSpacing)
-                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-                .background(
-                    UfuqTheme.surface,
-                    in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                        .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Sort by \(selectedSort.title)")
-        }
     }
 
     // MARK: - Warnings
@@ -525,14 +379,11 @@ struct CohortsView: View {
                         },
                         onViewStudent: {
                             selectedStudentRecord = record
-                        },
-                        onSendFollowUp: {
-                            Task { await triggerFollowUp(for: record) }
                         }
                     )
                 }
 
-                paginationFooter
+                if filteredAndSortedStudents.count > pageSize { paginationFooter }
             }
         }
     }
@@ -697,18 +548,6 @@ struct CohortsView: View {
     // MARK: - Actions & Data Loading
 
     @MainActor
-    private func triggerFollowUp(for record: CoordinatorCohortStudentRecord) async {
-        do {
-            try await CoordinatorDashboardService().sendOverdueFollowUp(
-                studentID: record.student.id,
-                milestoneID: record.progressDetailItem?.milestoneID ?? ""
-            )
-        } catch {
-            followUpAlertMessage = error.localizedDescription
-        }
-    }
-
-    @MainActor
     private func load() async {
         if isPreview {
             #if DEBUG
@@ -724,6 +563,8 @@ struct CohortsView: View {
         let loadID = UUID()
         currentLoadID = loadID
         let cohortID = selectedCohortID
+        let scope = programmeCohortIDs
+        snapshot = nil
         errorMessage = nil
         isLoading = true
         defer {
@@ -739,8 +580,10 @@ struct CohortsView: View {
 
         do {
             // Partial snapshots lack milestones and can change card status and sort order.
-            let loaded = try await CoordinatorDashboardService().fetchSnapshot(uid: account.id, cohortID: cohortID)
-            guard !Task.isCancelled, currentLoadID == loadID, selectedCohortID == cohortID,
+            let loaded = try await CoordinatorDashboardService().fetchSnapshot(
+                uid: account.id, cohortID: cohortID, programmeCohortIDs: scope
+            )
+            guard !Task.isCancelled, currentLoadID == loadID, selectedCohortID == cohortID, programmeCohortIDs == scope,
                   authentication.account?.id == account.id,
                   authentication.role == .coordinator else { return }
             snapshot = loaded
@@ -759,7 +602,6 @@ struct CohortsView: View {
             let catalogue = try await FirebaseAcademicAccessService().catalogue(includeInactiveCohorts: true)
             availableCohorts = catalogue.cohorts
             availableProgrammes = catalogue.programmes
-            if selectedProgrammeID == nil { selectedProgrammeID = availableProgrammes.first?.id }
         } catch {
             availableCohorts = []
         }
@@ -774,7 +616,6 @@ struct CoordinatorCohortStudentCard: View {
     var onAssignSupervisor: (CoordinatorUnassignedProjectItem) -> Void = { _ in }
     var onReviewAssignment: (CoordinatorUnassignedProjectItem) -> Void = { _ in }
     var onViewStudent: () -> Void = {}
-    var onSendFollowUp: () -> Void = {}
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -784,17 +625,27 @@ struct CoordinatorCohortStudentCard: View {
             name: record.student.label,
             identifier: record.student.displayIdentifier,
             onViewStudent: onViewStudent,
-            status: record.statusHeaderText,
-            statusColor: SupervisionToneStyle.color(for: record.statusTone, colorScheme: colorScheme),
+            status: shortStatus,
+            statusColor: SupervisionToneStyle.color(for: record.statusKind == .noSupervisor ? .review : record.statusTone, colorScheme: colorScheme),
             project: record.projectTitle ?? "No project assigned yet",
             milestone: milestoneSummary,
             approved: record.approvedMilestonesCount,
             total: record.statusKind == .statusUnavailable ? 0 : record.applicableMilestonesCount,
             dueAt: record.currentDueAt,
-            supervisor: record.supervisorDisplay == "No supervisor assigned"
-                ? "No supervisor yet" : "Supervisor · \(record.supervisorDisplay)"
+            compact: true,
+            overdue: record.statusKind == .checkpointOverdue
         ) {
             actionArea
+        }
+    }
+
+    private var shortStatus: String {
+        switch record.statusKind {
+        case .noSupervisor: "No supervisor"
+        case .checkpointOverdue: "Overdue"
+        case .onTrack: "On track"
+        case .noProject: "No project"
+        case .statusUnavailable: "Status unavailable"
         }
     }
 
@@ -810,118 +661,44 @@ struct CoordinatorCohortStudentCard: View {
         }
     }
 
-    @ViewBuilder
     private var actionArea: some View {
-        switch record.statusKind {
-        case .noSupervisor:
-            if let projectItem = record.unassignedProjectItem {
-                Button {
-                    onAssignSupervisor(projectItem)
-                } label: {
-                    Text("Assign supervisor")
-                }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-                .padding(.top, 4)
-                .accessibilityLabel("Assign supervisor for \(record.student.label)")
-
-                secondaryLinksRow {
-                    Button("Review assignment") {
-                        onReviewAssignment(projectItem)
-                    }
-                    .buttonStyle(.plain)
-
-                    Button("Student details") {
-                        onViewStudent()
-                    }
-                    .buttonStyle(.plain)
-                }
-            } else {
-                inlineTextAction(title: "View student", action: onViewStudent)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            if record.projectID != nil {
+                let supervisor = record.hasUnassignedProject ? "Unassigned" : record.supervisorDisplay
+                Text("Supervisor: \(supervisor)")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-
-        case .checkpointOverdue:
-            inlineTextAction(title: "Send follow-up", action: onSendFollowUp)
-
-            secondaryLinksRow {
-                Button("Student details", action: onViewStudent)
-                    .buttonStyle(.plain)
-
-                if let detailItem = record.progressDetailItem {
-                    NavigationLink {
-                        CoordinatorCheckpointProgressView(
-                            item: detailItem,
-                            isDemo: isPreview
-                        )
-                    } label: {
-                        Text("Checkpoint progress")
+            HStack(spacing: 10) {
+                if let project = record.unassignedProjectItem {
+                    Button("Assign") { onAssignSupervisor(project) }
+                        .buttonStyle(.borderedProminent).tint(UfuqTheme.action)
+                        .foregroundStyle(UfuqTheme.onAction)
+                        .accessibilityLabel("Assign supervisor for \(record.student.label)")
+                } else if let detail = record.progressDetailItem {
+                    NavigationLink("Progress") {
+                        CoordinatorCheckpointProgressView(item: detail, isDemo: isPreview)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.bordered)
                 }
-            }
-
-        case .onTrack:
-            if let detailItem = record.progressDetailItem {
-                NavigationLink {
-                    CoordinatorCheckpointProgressView(
-                        item: detailItem,
-                        isDemo: isPreview
-                    )
-                } label: {
-                    HStack(spacing: 5) {
-                        Text("View progress")
-                        Image(systemName: "arrow.right")
-                            .accessibilityHidden(true)
+                if let project = record.unassignedProjectItem {
+                    Menu("Details") {
+                        Button("Student details", action: onViewStudent)
+                        Button("Review assignment") { onReviewAssignment(project) }
                     }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(UfuqTheme.ink)
                     .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                } else {
+                    Button("Details", action: onViewStudent)
+                        .frame(minHeight: 44)
+                        .accessibilityLabel("Student details for \(record.student.label)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("View checkpoint progress for \(record.student.label)")
             }
-
-            secondaryLinksRow {
-                Button("Student details", action: onViewStudent)
-                    .buttonStyle(.plain)
-            }
-
-        case .noProject, .statusUnavailable:
-            inlineTextAction(title: "View student", action: onViewStudent)
-        }
-    }
-
-    private func inlineTextAction(title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Text(title)
-                Image(systemName: "arrow.right")
-                    .accessibilityHidden(true)
-            }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(UfuqTheme.ink)
-            .frame(minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private func secondaryLinksRow<Content: View>(
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                content()
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(UfuqTheme.action)
-        } else {
-            HStack(spacing: UfuqTheme.spacing) {
-                content()
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(UfuqTheme.action)
+            .font(.subheadline.weight(.semibold))
+            .tint(UfuqTheme.action)
+            .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
         }
     }
 }

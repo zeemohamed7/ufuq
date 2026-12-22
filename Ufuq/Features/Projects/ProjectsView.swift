@@ -5,11 +5,14 @@ struct ProjectsView: View {
     let initialProjectID: String?
     let presentation: WorkspacePresentation
     let activeOnly: Bool
+    let cohortID: String?
 
-    init(initialProjectID: String? = nil, presentation: WorkspacePresentation = .pushed, activeOnly: Bool = false) {
+    init(initialProjectID: String? = nil, presentation: WorkspacePresentation = .pushed, activeOnly: Bool = false,
+         cohortID: String? = nil) {
         self.initialProjectID = initialProjectID
         self.presentation = presentation
         self.activeOnly = activeOnly
+        self.cohortID = cohortID
     }
 
     @Environment(AuthenticatedSession.self) private var authentication
@@ -22,6 +25,7 @@ struct ProjectsView: View {
     @State private var openProjectLink = false
     @State private var routeAfterOnboarding: Project?
     @State private var visibleCount = 10
+    @State private var coordinatorProjectID: String?
 
     private var studentProject: Project? {
         let active = projects.filter { $0.status == .active }
@@ -43,6 +47,20 @@ struct ProjectsView: View {
                     projectList
                 }
             }
+        }
+        .navigationDestination(item: $coordinatorProjectID) { id in
+            if authentication.role == .coordinator, let project = projects.first(where: { $0.id == id }) {
+                JourneyMilestonesView(project: project, presentation: .pushed,
+                                      cohortProjects: projects.filter { $0.cohortID == project.cohortID })
+            } else if loading {
+                ProgressView()
+            } else {
+                ContentUnavailableView("Project unavailable", systemImage: "folder",
+                                       description: Text(error ?? "Check your cohort access."))
+            }
+        }
+        .onChange(of: CoordinatorRefreshCenter.shared.revision) { _, _ in
+            if authentication.role == .coordinator { Task { await load(keepSelection: true) } }
         }
         .navigationDestination(isPresented: $openProjectLink) {
             if let projectToOpen {
@@ -80,6 +98,21 @@ struct ProjectsView: View {
                 ContentUnavailableView(activeOnly ? "No Active Projects" : "No Projects Assigned",
                                        systemImage: "folder",
                                        description: Text(activeOnly ? "Active projects will appear here." : "Your projects will appear here once you are assigned to them."))
+            } else if authentication.role == .coordinator {
+                VStack(spacing: 0) {
+                    ForEach(Array(projects.prefix(visibleCount))) { project in
+                        if project.id != projects.first?.id { UfuqManagementDivider() }
+                        Button { coordinatorProjectID = project.id } label: {
+                            CoordinatorProjectRow(project: project)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, UfuqTheme.contentSpacing)
+                .ufuqGlass()
+                if projects.count > 10 {
+                    UfuqPaginationControl(visibleCount: $visibleCount, total: projects.count, pageSize: 10)
+                }
             } else {
                 ForEach(Array(projects.prefix(visibleCount))) { project in
                     if authentication.role == .student,
@@ -122,14 +155,22 @@ struct ProjectsView: View {
             acknowledgedProjectIDs.contains(project.id)
     }
 
-    @MainActor private func load() async {
-        projects = []; error = nil; loading = true
+    @MainActor private func load(keepSelection: Bool = false) async {
+        if !keepSelection { projects = [] }
+        error = nil
+        loading = true
         defer { loading = false }
         guard let account = authentication.account, let role = authentication.role else {
             error = "Sign in to view your projects."; return
         }
         do {
-            let result = try await FirebaseProjectService().projects(uid: account.id, role: role)
+            let service = FirebaseProjectService()
+            let result: [Project]
+            if role == .coordinator, let cohortID {
+                result = try await service.projects(cohortID: cohortID)
+            } else {
+                result = try await service.projects(uid: account.id, role: role)
+            }
             guard authentication.account?.id == account.id, authentication.role == role else { return }
             projects = activeOnly ? result.filter { $0.status == .active } : result
             if role == .student {
@@ -146,6 +187,7 @@ struct ProjectsView: View {
             }
         } catch {
             guard authentication.account?.id == account.id, authentication.role == role else { return }
+            projects = []
             self.error = error.localizedDescription
         }
     }

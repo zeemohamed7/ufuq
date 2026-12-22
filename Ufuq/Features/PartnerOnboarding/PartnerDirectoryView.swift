@@ -69,6 +69,10 @@ struct PartnerDirectoryView: View {
 
     var body: some View {
         WorkspacePage(title: "Industry partners") {
+            if !loading && accountsError == nil {
+                DirectoryAccountMetrics(total: accounts.count, active: accounts.filter { $0.status == .active }.count)
+            }
+            Text("Directory").font(.title3.bold())
             UfuqSearchField(title: "Search partners or requests", text: $search)
             UfuqFilterBar(
                 label: "Industry partner filter", selection: $filter, options: Filter.allCases,
@@ -229,47 +233,32 @@ private struct PartnerAccountDetailView: View {
 
     var body: some View {
         WorkspacePage(title: "Partner Details") {
-            VStack(spacing: 8) {
-                Text(
-                    account.displayName.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
-                        .uppercased()
-                )
-                .font(.title2.bold()).foregroundStyle(.white)
-                .frame(width: 68, height: 68).background(Color.indigo.opacity(0.5), in: Circle())
-                Text(account.displayName).font(.title2.bold())
-                Text("Industry partner").font(.subheadline).foregroundStyle(.secondary)
-                Text("Account \(account.status.rawValue.capitalized)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(account.status == .active ? .green : .orange)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 20)
-            .background(
-                LinearGradient(
-                    colors: [Color.indigo.opacity(0.7), Color.purple.opacity(0.25)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-            )
-            WorkspaceSection(title: account.displayName) {
-                UfuqCard {
-                    Label(account.email, systemImage: "envelope").textSelection(.enabled)
+            DirectoryAccountSummary(name: account.displayName, status: account.status) {
+                DirectoryDetailRow("Email", account.email, symbol: "envelope")
+                if let registration {
                     Divider()
-                    Label("Account \(account.status.rawValue.capitalized)", systemImage: "checkmark.circle")
+                    DirectoryDetailRow("Organisation", registration.organizationName, symbol: "building.2")
+                    if !registration.jobTitle.isEmpty {
+                        Divider()
+                        DirectoryDetailRow("Job title", registration.jobTitle, symbol: "briefcase")
+                    }
                 }
             }
             if let registration {
-                NavigationLink("View approved registration") {
+                NavigationLink {
                     PartnerRegistrationReviewView(request: registration)
+                } label: {
+                    DirectoryActionRow(title: "View approved registration", symbol: "doc.text")
                 }
+                .buttonStyle(.plain)
             } else if registrationUnavailable {
                 Text("Registration details are unavailable. Return and retry.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if canChangeAccess {
-                if account.status == .active {
-                    accessButton.buttonStyle(UfuqDestructiveButtonStyle())
-                } else {
-                    accessButton.buttonStyle(UfuqPrimaryButtonStyle())
+                DirectoryAccessButton(active: account.status == .active, saving: saving,
+                                      title: account.status == .active ? "Revoke access" : "Restore access") {
+                    confirming = true
                 }
             } else {
                 Text(
@@ -299,19 +288,6 @@ private struct PartnerAccountDetailView: View {
                     ? "This suspends the entire account across all projects and postings. Records are kept."
                     : "This restores access to the account's existing projects and postings.")
         }
-    }
-
-    private var accessButton: some View {
-        Button {
-            confirming = true
-        } label: {
-            Label(
-                saving ? "Updating access…" : (account.status == .active ? "Revoke access" : "Restore access"),
-                systemImage: account.status == .active ? "exclamationmark.triangle.fill" : "arrow.counterclockwise"
-            )
-            .frame(maxWidth: .infinity, minHeight: 50)
-        }
-        .disabled(saving)
     }
 
     @MainActor
