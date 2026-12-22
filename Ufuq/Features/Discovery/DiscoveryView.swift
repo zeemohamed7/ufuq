@@ -603,11 +603,12 @@ struct OpportunityDetailView: View {
     @Environment(AuthenticatedSession.self) private var authentication
     let opportunity: Opportunity
     var savedStore: SavedOpportunitiesStore?
+    var previewOnly = false
 
     var body: some View {
         if let account = authentication.account {
             LiveOpportunityDetail(
-                account: account, opportunity: opportunity, savedStore: savedStore
+                account: account, opportunity: opportunity, savedStore: savedStore, previewOnly: previewOnly
             )
             .id(account.id)
         }
@@ -619,11 +620,13 @@ private struct LiveOpportunityDetail: View {
     @State private var loaded = false
     let opportunity: Opportunity
     let savedStore: SavedOpportunitiesStore?
+    let previewOnly: Bool
 
-    init(account: UserAccount, opportunity: Opportunity, savedStore: SavedOpportunitiesStore?) {
+    init(account: UserAccount, opportunity: Opportunity, savedStore: SavedOpportunitiesStore?, previewOnly: Bool) {
         _store = State(initialValue: LiveApplications(account: account))
         self.opportunity = opportunity
         self.savedStore = savedStore
+        self.previewOnly = previewOnly
     }
 
     private var isSaved: Bool { savedStore?.isSaved(opportunity.id) ?? false }
@@ -756,36 +759,42 @@ private struct LiveOpportunityDetail: View {
             .padding(UfuqTheme.spacing)
         }
         .background(WorkspaceBackground())
-        .navigationTitle("Opportunity Details")
+        .navigationTitle(previewOnly ? "Opportunity Preview" : "Opportunity Details")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .tabBar)
         .safeAreaInset(edge: .bottom) {
-            HStack(spacing: UfuqTheme.contentSpacing) {
-                Button {
-                    Task { await savedStore?.toggle(opportunity.id) }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
-                        Text(isSaved ? "Saved" : "Save")
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 18)
-                    .frame(minHeight: 48)
-                    .contentShape(Rectangle())
-                    .foregroundStyle(isSaved ? UfuqTheme.action : UfuqTheme.ink)
-                }
-                .buttonStyle(.plain)
-                .disabled(savedStore == nil || (savedStore?.busyIDs.contains(opportunity.id) ?? false))
-                .accessibilityLabel(isSaved ? "Remove from saved" : "Save opportunity")
-
-                applicationAction
-            }
-            .padding(6)
-            .ufuqGlass(radius: 18)
-            .padding(.horizontal, UfuqTheme.contentSpacing)
-            .padding(.vertical, UfuqTheme.compactSpacing)
+            if !previewOnly { studentActions }
         }
-        .task { await load() }
+        .task {
+            if !previewOnly { await load() }
+        }
+    }
+
+    private var studentActions: some View {
+        HStack(spacing: UfuqTheme.contentSpacing) {
+            Button {
+                Task { await savedStore?.toggle(opportunity.id) }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
+                    Text(isSaved ? "Saved" : "Save")
+                }
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 18)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+                .foregroundStyle(isSaved ? UfuqTheme.action : UfuqTheme.ink)
+            }
+            .buttonStyle(.plain)
+            .disabled(savedStore == nil || (savedStore?.busyIDs.contains(opportunity.id) ?? false))
+            .accessibilityLabel(isSaved ? "Remove from saved" : "Save opportunity")
+
+            applicationAction
+        }
+        .padding(6)
+        .ufuqGlass(radius: 18)
+        .padding(.horizontal, UfuqTheme.contentSpacing)
+        .padding(.vertical, UfuqTheme.compactSpacing)
     }
 
     @ViewBuilder
