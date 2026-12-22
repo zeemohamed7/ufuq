@@ -3,6 +3,22 @@ import XCTest
 @testable import UfuqModels
 
 final class IdentityProvisioningTests: XCTestCase {
+    func testActiveDirectoryAccountsRespectCohortAccessAndDeduplicatePeople() {
+        func entry(_ id: String, _ cohort: String, _ status: AccountStatus = .active) -> AcademicDirectoryEntry {
+            AcademicDirectoryEntry(id: id, cohortID: cohort, role: .student, email: "\(id)@example.test",
+                                   displayName: id, accountStatus: status, programmeID: "p", updatedAt: .distantPast)
+        }
+        let entries = [
+            entry("alice", "b"), entry("alice", "a"), entry("bob", "a", .suspended),
+            entry("carol", "a"), entry("dana", "a"), entry("dana", "b")
+        ]
+        let active = AcademicDirectoryEntry.activeUniqueAccounts(
+            entries, activeIDsByCohort: ["a": ["alice", "bob"], "b": ["alice", "dana"]]
+        )
+        XCTAssertEqual(active.map(\.id), ["alice", "dana"])
+        XCTAssertEqual(active.map(\.cohortID), ["a", "b"])
+    }
+
     func testDirectoryNeverUsesFirebaseUIDAsStudentNumber() throws {
         let json = Data(#"{"id":"firebase-id","cohortID":"cohort","role":"student","email":"student@example.test","displayName":"Student","accountStatus":"active","programmeID":"p","updatedAt":0}"#.utf8)
         var entry = try JSONDecoder().decode(AcademicDirectoryEntry.self, from: json)

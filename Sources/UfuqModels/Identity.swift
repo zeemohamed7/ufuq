@@ -222,6 +222,24 @@ public struct AcademicDirectoryEntry: Codable, Identifiable, Sendable {
         self.programmeID = programmeID
         self.updatedAt = updatedAt
     }
+
+    public static func activeUniqueAccounts(
+        _ entries: [AcademicDirectoryEntry],
+        activeIDsByCohort: [String: Set<String>]
+    ) -> [AcademicDirectoryEntry] {
+        var accounts: [String: AcademicDirectoryEntry] = [:]
+        for entry in entries.sorted(by: { $0.cohortID < $1.cohortID }) {
+            guard entry.accountStatus == .active,
+                  activeIDsByCohort[entry.cohortID]?.contains(entry.id) == true else { continue }
+            if accounts[entry.id] == nil {
+                accounts[entry.id] = entry
+            }
+        }
+        return accounts.values.sorted {
+            let comparison = $0.displayName.localizedCaseInsensitiveCompare($1.displayName)
+            return comparison == .orderedSame ? $0.id < $1.id : comparison == .orderedAscending
+        }
+    }
 }
 
 public enum StudentEnrollmentStatus: String, Codable, Sendable {

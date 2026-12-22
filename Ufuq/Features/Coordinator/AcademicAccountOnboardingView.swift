@@ -455,6 +455,9 @@ struct AcademicAccountOnboardingView: View {
                 cohortID: cohortID,
                 emails: emails
             )
+            if updated.contains(where: { $0.status == "access_granted" }) {
+                CoordinatorRefreshCenter.shared.notifyDataDidChange()
+            }
             if retry {
                 for result in updated {
                     if let index = results.firstIndex(where: { $0.email == result.email }) {

@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import UfuqModels
 
-private enum RegistrationFilter: String, CaseIterable, Identifiable {
+enum RegistrationFilter: String, CaseIterable, Identifiable {
     case pending
     case approved
     case declined
@@ -33,6 +33,10 @@ struct PartnerRegistrationReviewsView: View {
     @State private var hasLoaded = false
     @State private var lastUpdatedAt: Date?
     @State private var error: String?
+
+    init(initialFilter: RegistrationFilter = .pending) {
+        _selectedFilter = State(initialValue: initialFilter)
+    }
 
     var body: some View {
         WorkspacePage(title: "") {

@@ -4,10 +4,12 @@ import UfuqModels
 struct ProjectsView: View {
     let initialProjectID: String?
     let presentation: WorkspacePresentation
+    let activeOnly: Bool
 
-    init(initialProjectID: String? = nil, presentation: WorkspacePresentation = .pushed) {
+    init(initialProjectID: String? = nil, presentation: WorkspacePresentation = .pushed, activeOnly: Bool = false) {
         self.initialProjectID = initialProjectID
         self.presentation = presentation
+        self.activeOnly = activeOnly
     }
 
     @Environment(AuthenticatedSession.self) private var authentication
@@ -67,14 +69,16 @@ struct ProjectsView: View {
     }
 
     private var projectList: some View {
-        WorkspacePage(title: "Projects") {
+        WorkspacePage(title: activeOnly ? "Active projects" : "Projects") {
             if loading {
                 ProgressView("Loading projects…").frame(maxWidth: .infinity)
             } else if let error {
                 ContentUnavailableView("Unable to Load Projects", systemImage: "exclamationmark.triangle", description: Text(error))
                 Button("Try again") { Task { await load() } }.buttonStyle(WorkspaceActionStyle())
             } else if projects.isEmpty {
-                ContentUnavailableView("No Projects Assigned", systemImage: "folder", description: Text("Your projects will appear here once you are assigned to them."))
+                ContentUnavailableView(activeOnly ? "No Active Projects" : "No Projects Assigned",
+                                       systemImage: "folder",
+                                       description: Text(activeOnly ? "Active projects will appear here." : "Your projects will appear here once you are assigned to them."))
             } else {
                 ForEach(projects) { project in
                     if authentication.role == .student,
@@ -125,7 +129,7 @@ struct ProjectsView: View {
         do {
             let result = try await FirebaseProjectService().projects(uid: account.id, role: role)
             guard authentication.account?.id == account.id, authentication.role == role else { return }
-            projects = result
+            projects = activeOnly ? result.filter { $0.status == .active } : result
             if role == .student {
                 acknowledgedProjectIDs = try await FirebasePlacementOnboardingService()
                     .acknowledgedProjectIDs(uid: account.id)

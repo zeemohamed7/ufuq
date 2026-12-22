@@ -14,12 +14,14 @@ struct SupervisorOverviewView: View {
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var selectedFilter: QueueFilter = .all
     @State private var selectedItem: SupervisorQueueItem?
     @State private var meetingCount: Int?
     @State private var pendingCount: Int?
+    @State private var meetingCountError = false
+    @State private var meetingRequestID = UUID()
+    @State private var blockerStore = SupervisorBlockerStore()
     @State private var requestID = UUID()
     @State private var snapshot: SupervisionSnapshot?
     @State private var isLoading = false
@@ -98,9 +100,11 @@ struct SupervisorOverviewView: View {
             await load()
         }
         .task(id: sessionTaskKey) { await loadMeetings() }
+        .task(id: sessionTaskKey) { await loadBlockers() }
         .refreshable {
             await load()
             await loadMeetings()
+            await loadBlockers()
         }
         .sheet(item: $selectedItem) { item in
             studentDetails(item)
@@ -127,22 +131,13 @@ struct SupervisorOverviewView: View {
 
     private var statisticsSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            LazyVGrid(
-                columns: Array(
-                    repeating: GridItem(
-                        .flexible(),
-                        spacing: UfuqTheme.compactSpacing
-                    ),
-                    count: dynamicTypeSize.isAccessibilitySize ? 2 : 4
-                ),
-                spacing: UfuqTheme.compactSpacing
-            ) {
+            UfuqDashboardKPIGrid {
                 Button(action: onShowStudents) {
-                    statisticCard(
+                    UfuqDashboardKPICard(
                         title: "Assigned",
+                        symbol: "person.2",
                         value: statValue { "\($0.assignedStudentCount)" },
-                        color: UfuqTheme.ink,
-                        interactive: true
+                        color: UfuqTheme.ink
                     )
                     .accessibilityHint("Opens the Students tab")
                     .contentShape(Rectangle())
@@ -150,30 +145,37 @@ struct SupervisorOverviewView: View {
                 .buttonStyle(.plain)
 
                 NavigationLink {
-                    ReviewsView(isDemo: isDemo)
+                    ReviewsView(isDemo: isDemo, initialFilter: .awaitingReview)
                 } label: {
-                    statisticCard(
+                    UfuqDashboardKPICard(
                         title: "Review",
+                        symbol: "doc.text.magnifyingglass",
                         value: statValue { "\($0.pendingReviewCount)" },
-                        color: reviewColor,
-                        interactive: true
+                        color: reviewColor
                     )
                     .accessibilityHint("Opens submission reviews")
                 }
                 .buttonStyle(.plain)
 
-                statisticCard(
-                    title: "Follow-up",
-                    value: statValue { "\($0.followUpCount)" },
-                    color: followUpColor
-                )
+                NavigationLink {
+                    ReviewsView(isDemo: isDemo, initialFilter: .followUp)
+                } label: {
+                    UfuqDashboardKPICard(
+                        title: "Follow-up",
+                        symbol: "clock.arrow.circlepath",
+                        value: statValue { "\($0.followUpCount)" },
+                        color: followUpColor
+                    )
+                    .accessibilityHint("Opens checkpoints requiring follow-up")
+                }
+                .buttonStyle(.plain)
 
                 NavigationLink { MeetingsView() } label: {
-                    statisticCard(
+                    UfuqDashboardKPICard(
                         title: "Check-ins",
+                        symbol: "calendar",
                         value: meetingCount.map { String($0) } ?? "—",
-                        color: UfuqTheme.action,
-                        interactive: true
+                        color: UfuqTheme.action
                     )
                     .accessibilityHint("Open upcoming meetings and requests")
                 }.buttonStyle(.plain)
@@ -182,17 +184,35 @@ struct SupervisorOverviewView: View {
     }
 
     private func loadMeetings() async {
+        let request = UUID()
+        meetingRequestID = request
         meetingCount = nil
         pendingCount = nil
-        guard !isDemo, let uid = authentication.account?.id, authentication.role == .supervisor,
-              let inbox = try? await FirebaseMeetingService().load(uid: uid, role: .supervisor, resolveNames: false),
-              let team = try? await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid),
-              !Task.isCancelled, authentication.account?.id == uid else { return }
-        let now = Date()
-        let states = inbox.requests.map { $0.listState(uid: uid, role: .supervisor, active: inbox.active($0), at: now) } +
-            team.map { $0.listState(uid: uid, active: inbox.project($0.projectID)?.status == .active, at: now) }
-        meetingCount = states.filter { $0 == .confirmed }.count
-        pendingCount = states.filter { $0 == .responseNeeded || $0 == .waiting }.count
+        meetingCountError = false
+        guard !isDemo, let uid = authentication.account?.id, authentication.role == .supervisor else { return }
+        do {
+            let inbox = try await FirebaseMeetingService().load(uid: uid, role: .supervisor, resolveNames: false)
+            let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid)
+            guard !Task.isCancelled, meetingRequestID == request,
+                  authentication.account?.id == uid, authentication.role == .supervisor else { return }
+            let now = Date()
+            let states = inbox.requests.map { $0.listState(uid: uid, role: .supervisor, active: inbox.active($0), at: now) } +
+                team.map { $0.listState(uid: uid, active: inbox.project($0.projectID)?.status == .active, at: now) }
+            meetingCount = states.filter { $0 == .confirmed }.count
+            pendingCount = states.filter { $0 == .responseNeeded || $0 == .waiting }.count
+        } catch {
+            guard !Task.isCancelled, meetingRequestID == request,
+                  authentication.account?.id == uid, authentication.role == .supervisor else { return }
+            meetingCountError = true
+        }
+    }
+
+    private func loadBlockers() async {
+        guard !isDemo, let uid = authentication.account?.id, authentication.role == .supervisor else {
+            blockerStore.clear()
+            return
+        }
+        await blockerStore.load(uid: uid)
     }
 
     private func statValue(_ formatter: (SupervisionSnapshot) -> String) -> String {
@@ -203,33 +223,6 @@ struct SupervisorOverviewView: View {
             return formatter(snapshot)
         }
         return "—"
-    }
-
-    private func statisticCard(
-        title: String,
-        value: String,
-        color: Color,
-        interactive: Bool = false
-    ) -> some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-
-            Text(value)
-                .font(.title2.bold())
-                .monospacedDigit()
-                .foregroundStyle(color)
-        }
-        .frame(
-            maxWidth: .infinity,
-            minHeight: 60,
-            alignment: .leading
-        )
-        .padding(UfuqTheme.contentSpacing)
-        .ufuqGlass(radius: UfuqTheme.controlRadius, tint: color.opacity(0.08),
-                   interactive: interactive)
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Checkpoint
@@ -639,35 +632,62 @@ struct SupervisorOverviewView: View {
     // MARK: - Existing Project Tools
 
     private var projectToolsSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Project Tools")
-                .font(.title2.bold())
-                .padding(.bottom, UfuqTheme.compactSpacing)
-
-            NavigationLink {
-                MeetingsView()
-            } label: {
-                WorkspaceRow(
-                    title: "Meetings",
-                    subtitle: pendingCount.map { "\($0) pending · \(meetingCount ?? 0) upcoming" } ?? "View requests and upcoming meetings",
-                    symbol: "calendar"
-                )
+        VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+            UfuqManagementList(title: "PROJECT MANAGEMENT") {
+                NavigationLink { ProjectsView() } label: {
+                    UfuqManagementRow(title: "Project workspaces", symbol: "folder", color: UfuqTheme.action)
+                }
+                UfuqManagementDivider()
+                NavigationLink { MeetingsView() } label: {
+                    UfuqManagementRow(title: "Meetings", symbol: "calendar", color: .blue, count: pendingCount)
+                }
             }
-            .buttonStyle(.plain)
 
-            Divider()
-
-            NavigationLink {
-                ProjectsView()
-            } label: {
-                WorkspaceRow(
-                    title: "Project workspaces",
-                    subtitle: "Open project and collaboration tools.",
-                    symbol: "folder"
-                )
+            UfuqManagementList(title: "REVIEWS & FOLLOW-UPS") {
+                NavigationLink {
+                    ReviewsView(isDemo: isDemo, initialFilter: .awaitingReview)
+                } label: {
+                    UfuqManagementRow(title: "Submission reviews", symbol: "doc.text.magnifyingglass",
+                                      color: reviewColor, count: verifiedSnapshot?.pendingReviewCount)
+                }
+                UfuqManagementDivider()
+                NavigationLink { SupervisorBlockerQueueView(store: blockerStore) } label: {
+                    UfuqManagementRow(title: "Reported blockers", symbol: "flag",
+                                      color: UfuqTheme.destructive, count: blockerStore.openCount)
+                }
+                UfuqManagementDivider()
+                NavigationLink {
+                    ReviewsView(isDemo: isDemo, initialFilter: .overdue)
+                } label: {
+                    UfuqManagementRow(title: "Overdue checkpoints", symbol: "calendar.badge.exclamationmark",
+                                      color: .indigo,
+                                      count: verifiedSnapshot.map { $0.queueItems.filter { $0.kind == .overdue }.count })
+                }
             }
-            .buttonStyle(.plain)
+
+            if meetingCountError || blockerStore.error != nil {
+                HStack {
+                    Label("Some counts unavailable", systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Retry") {
+                        Task {
+                            if meetingCountError { await loadMeetings() }
+                            if blockerStore.error != nil { await loadBlockers() }
+                        }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .frame(minHeight: 44)
+                }
+                .padding(.horizontal, UfuqTheme.contentSpacing)
+            }
         }
+    }
+
+    private var verifiedSnapshot: SupervisionSnapshot? {
+        guard let snapshot, !snapshot.isLoadingDetails, snapshot.warnings.isEmpty else { return nil }
+        return snapshot
     }
 
     // MARK: - Data Loading

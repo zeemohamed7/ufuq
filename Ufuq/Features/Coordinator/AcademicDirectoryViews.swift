@@ -3,6 +3,12 @@ import UfuqModels
 
 struct AcademicDirectoryView: View {
     let role: UserRole
+    private let activeOnly: Bool
+
+    init(role: UserRole, activeOnly: Bool = false) {
+        self.role = role
+        self.activeOnly = activeOnly
+    }
 
     @State private var catalogue: AcademicAccessCatalogue?
     @State private var selectedProgrammeID: String?
@@ -48,7 +54,8 @@ struct AcademicDirectoryView: View {
 
     var body: some View {
         WorkspacePage(title: title) {
-            WorkspaceSection(title: role == .student ? "Students" : "Academic supervisors") {
+            WorkspaceSection(title: activeOnly ? (role == .student ? "Active students" : "Active supervisors")
+                             : (role == .student ? "Students" : "Academic supervisors")) {
                 if loadingCatalogue {
                     ProgressView("Loading assigned cohorts…")
                 } else if let catalogueError {
@@ -83,7 +90,7 @@ struct AcademicDirectoryView: View {
                         Image(systemName: "person.3")
                             .foregroundStyle(UfuqTheme.action)
                         Picker("Cohort", selection: $selectedCohortID) {
-                            Text("Select a cohort").tag(String?.none)
+                            Text(activeOnly ? "All cohorts" : "Select a cohort").tag(String?.none)
                             ForEach(filteredCohorts) { cohort in
                                 Text("\(cohort.name)\(cohort.isActive ? "" : " · Inactive")")
                                     .tag(Optional(cohort.id))
@@ -95,14 +102,16 @@ struct AcademicDirectoryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel("Select cohort")
 
-                    if selectedCohortID != nil {
+                    if selectedCohortID != nil || activeOnly {
                         TextField(role == .student ? "Search students" : "Search supervisors", text: $searchText)
                             .textFieldStyle(.roundedBorder)
                             .accessibilityLabel("Search directory")
 
-                        HStack(spacing: UfuqTheme.compactSpacing) {
-                            directoryStat(title: role == .student ? "Students" : "Supervisors", value: entries.count)
-                            directoryStat(title: "Active", value: entries.filter { $0.accountStatus == .active && activeIDs.contains($0.id) }.count)
+                        if !activeOnly {
+                            HStack(spacing: UfuqTheme.compactSpacing) {
+                                directoryStat(title: role == .student ? "Students" : "Supervisors", value: entries.count)
+                                directoryStat(title: "Active", value: entries.filter { $0.accountStatus == .active && activeIDs.contains($0.id) }.count)
+                            }
                         }
                     }
 
@@ -112,11 +121,13 @@ struct AcademicDirectoryView: View {
                         }
                     } else if loadingEntries {
                         ProgressView("Loading academic accounts…")
-                    } else if selectedCohortID != nil && entries.isEmpty {
+                    } else if (selectedCohortID != nil || activeOnly) && entries.isEmpty {
                         ContentUnavailableView(
-                            role == .student ? "No Students Yet" : "No Supervisors Yet",
+                            activeOnly ? (role == .student ? "No Active Students" : "No Active Supervisors")
+                                : (role == .student ? "No Students Yet" : "No Supervisors Yet"),
                             systemImage: "person.2",
-                            description: Text("Accounts appear after they are onboarded to this cohort.")
+                            description: Text(activeOnly ? "No active accounts in this selection."
+                                              : "Accounts appear after they are onboarded to this cohort.")
                         )
                     } else {
                         HStack {
@@ -169,7 +180,7 @@ struct AcademicDirectoryView: View {
             }
         }
         .task { await loadCatalogue() }
-        .task(id: "\(selectedCohortID ?? "")-\(CoordinatorRefreshCenter.shared.revision)") {
+        .task(id: "\(selectedCohortID ?? "")-\(filteredCohorts.map(\.id).joined(separator: ","))-\(CoordinatorRefreshCenter.shared.revision)") {
             await loadEntries()
         }
         .onChange(of: selectedProgrammeID) { _, _ in
@@ -293,7 +304,7 @@ struct AcademicDirectoryView: View {
         do {
             let loaded = try await service.catalogue(includeInactiveCohorts: true)
             catalogue = loaded
-            if selectedCohortID == nil {
+            if selectedCohortID == nil && !activeOnly {
                 selectedCohortID = cohorts.first?.id
             }
         } catch {
@@ -306,23 +317,33 @@ struct AcademicDirectoryView: View {
     private func loadEntries() async {
         entries = []
         activeIDs = []
-        guard let selectedCohortID else {
+        let selected = selectedCohortID
+        let cohortIDs = selected.map { [$0] } ?? (activeOnly ? filteredCohorts.map(\.id) : [])
+        guard !cohortIDs.isEmpty else {
             directoryError = nil
+            loadingEntries = false
             return
         }
         loadingEntries = true
         directoryError = nil
+        defer { if !Task.isCancelled { loadingEntries = false } }
         do {
-            let directory = try await service.academicDirectory(cohortID: selectedCohortID, role: role)
-            let members = try await service.activeMemberIDs(cohortID: selectedCohortID, role: role)
-            guard !Task.isCancelled, self.selectedCohortID == selectedCohortID else { return }
-            activeIDs = members
-            entries = directory
+            if activeOnly {
+                let directory = try await service.activeAcademicAccounts(cohortIDs: cohortIDs, role: role)
+                guard !Task.isCancelled, self.selectedCohortID == selected else { return }
+                activeIDs = Set(directory.map(\.id))
+                entries = directory
+            } else if let selected {
+                let directory = try await service.academicDirectory(cohortID: selected, role: role)
+                let members = try await service.activeMemberIDs(cohortID: selected, role: role)
+                guard !Task.isCancelled, self.selectedCohortID == selected else { return }
+                activeIDs = members
+                entries = directory
+            }
         } catch {
-            guard !Task.isCancelled, self.selectedCohortID == selectedCohortID else { return }
+            guard !Task.isCancelled, self.selectedCohortID == selected else { return }
             directoryError = error.localizedDescription
         }
-        loadingEntries = false
     }
 }
 

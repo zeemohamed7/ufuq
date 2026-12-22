@@ -154,6 +154,17 @@ final class FirebaseAcademicAccessService {
         return entries.filter { $0.accountStatus == .active && activeIDs.contains($0.id) }
     }
 
+    func activeAcademicAccounts(cohortIDs: [String], role: UserRole) async throws -> [AcademicDirectoryEntry] {
+        var entries: [AcademicDirectoryEntry] = []
+        var activeIDsByCohort: [String: Set<String>] = [:]
+        for cohortID in Set(cohortIDs).sorted() {
+            try Task.checkCancellation()
+            entries.append(contentsOf: try await academicDirectory(cohortID: cohortID, role: role))
+            activeIDsByCohort[cohortID] = try await activeMemberIDs(cohortID: cohortID, role: role)
+        }
+        return AcademicDirectoryEntry.activeUniqueAccounts(entries, activeIDsByCohort: activeIDsByCohort)
+    }
+
     func activeMemberIDs(cohortID: String, role: UserRole) async throws -> Set<String> {
         guard validDocumentID(cohortID), role == .student || role == .supervisor else { throw ServiceError.invalidResponse }
         _ = try authenticatedCoordinatorID()
