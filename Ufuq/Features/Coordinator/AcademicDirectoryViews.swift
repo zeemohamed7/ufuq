@@ -281,6 +281,53 @@ struct AcademicDirectoryView: View {
     }
 }
 
+/// Resolve a progress record to the same directory account used by Student Management.
+struct StudentDirectoryDestination: View {
+    let studentID: String
+    let cohortID: String?
+    @Environment(AuthenticatedSession.self) private var session
+    @State private var catalogue: AcademicAccessCatalogue?
+    @State private var account: AcademicDirectoryAccount?
+    @State private var failed = false
+    @State private var retry = 0
+
+    var body: some View {
+        Group {
+            if let account, let catalogue {
+                AcademicDirectoryDetailView(account: account, cohorts: catalogue.cohorts,
+                                            programmes: catalogue.programmes)
+            } else {
+                WorkspacePage(title: "Student Details") {
+                    if failed {
+                        ContentUnavailableView("Student details unavailable", systemImage: "person.crop.circle.badge.exclamationmark")
+                        Button("Try again") { retry += 1 }.buttonStyle(UfuqPrimaryButtonStyle())
+                    } else {
+                        ProgressView("Loading student…").frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+        .task(id: "\(session.account?.id ?? "")/\(session.role?.rawValue ?? "")/\(studentID)/\(cohortID ?? "")/\(retry)") {
+            account = nil
+            failed = false
+            guard session.role == .coordinator else { failed = true; return }
+            let service = FirebaseAcademicAccessService()
+            do {
+                let scope = try await service.catalogue(includeInactiveCohorts: true)
+                let ids = scope.cohorts.map(\.id).filter { cohortID == nil || $0 == cohortID }
+                guard !ids.isEmpty else { failed = true; return }
+                let accounts = try await service.academicAccounts(cohortIDs: ids, role: .student)
+                guard !Task.isCancelled else { return }
+                catalogue = scope
+                account = accounts.first { $0.id == studentID }
+                failed = account == nil
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
+        }
+    }
+}
+
 private struct AcademicDirectoryDetailView: View {
     let account: AcademicDirectoryAccount
     let cohorts: [Cohort]

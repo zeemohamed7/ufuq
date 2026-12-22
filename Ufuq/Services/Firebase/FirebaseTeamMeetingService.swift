@@ -8,16 +8,20 @@ struct FirebaseTeamMeetingService {
         Firestore.firestore().collection("projects").document(projectID).collection("teamMeetings")
     }
 
-    func load(projects: [Project], uid: String) async throws -> [ProjectMeeting] {
+    func load(projects: [Project], uid: String, coordinator: Bool = false) async throws -> [ProjectMeeting] {
         var meetings: [ProjectMeeting] = []
         for project in projects {
             try Task.checkCancellation()
-            let snapshot = try await collection(project.id)
-                .whereField("participantIDs", arrayContains: uid).getDocuments(source: .server)
+            let meetingsRef = collection(project.id)
+            let query = coordinator
+                ? meetingsRef.whereField("organizerID", isEqualTo: uid).whereField("coordinatorOrganized", isEqualTo: true)
+                : meetingsRef.whereField("participantIDs", arrayContains: uid)
+            let snapshot = try await query.getDocuments(source: .server)
             for document in snapshot.documents {
                 let meeting = try document.data(as: ProjectMeeting.self)
                 guard meeting.id == document.documentID, meeting.projectID == project.id,
-                      meeting.participantIDs.contains(uid) else {
+                      meeting.participantIDs.contains(uid),
+                      !coordinator || (meeting.organizerID == uid && meeting.coordinatorOrganized == true) else {
                     throw FirebaseProjectService.ReadError.invalidRecord
                 }
                 meetings.append(meeting)
@@ -27,9 +31,10 @@ struct FirebaseTeamMeetingService {
     }
 
     func create(id: String, project: Project, organizerID: String, invitees: Set<String>,
-                startsAt: Date, mode: MeetingRequest.Mode, agenda: String, teamsLink: String) async throws {
-        let assigned = Set(project.studentIDs + project.supervisorIDs + project.industryPartnerIDs)
-        guard project.status == .active, assigned.contains(organizerID), !invitees.isEmpty,
+                startsAt: Date, mode: MeetingRequest.Mode, agenda: String, teamsLink: String,
+                coordinator: Bool = false) async throws {
+        let assigned = Set(project.studentIDs + project.supervisorIDs + (coordinator ? [] : project.industryPartnerIDs))
+        guard project.status == .active, coordinator || assigned.contains(organizerID), !invitees.isEmpty,
               !invitees.contains(organizerID), invitees.isSubset(of: assigned),
               startsAt > Date(), let text = MeetingRequest.validated(agenda),
               teamsLink.isEmpty || (mode == .teams && MeetingRequest.teamsURL(teamsLink) != nil) else {
@@ -44,6 +49,7 @@ struct FirebaseTeamMeetingService {
             "startsAt": Timestamp(date: startsAt), "mode": mode.rawValue, "agenda": text,
             "createdAt": FieldValue.serverTimestamp(), "cancelled": false, "notificationEventID": eventID
         ]
+        if coordinator { fields["coordinatorOrganized"] = true }
         if !teamsLink.isEmpty { fields["teamsLink"] = teamsLink }
         let batch = Firestore.firestore().batch()
         batch.setData(fields, forDocument: collection(project.id).document(id))

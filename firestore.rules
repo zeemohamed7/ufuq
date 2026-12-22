@@ -1726,7 +1726,8 @@ service cloud.firestore {
           return get(/databases/$(database)/documents/projects/$(id)).data;
         }
         function participant(p, d) {
-          return fileReader(p) && request.auth.uid in d.participantIDs;
+          return (fileReader(p) && request.auth.uid in d.participantIDs) ||
+            (cohort(p.cohortID) && d.organizerID == request.auth.uid && d.get('coordinatorOrganized', false) == true);
         }
         function validLink(d) {
           return !('teamsLink' in d) || (d.mode == 'teams' &&
@@ -1738,11 +1739,14 @@ service cloud.firestore {
             (d.notificationEventID is string && d.notificationEventID.matches('[A-Za-z0-9_-]{1,128}'));
         }
         function validCreate(p, d) {
-          let assigned = p.studentIDs.toSet().union(p.supervisorIDs.toSet()).union(p.industryPartnerIDs.toSet());
-          return p.status == 'active' && fileReader(p) &&
+          let academic = p.studentIDs.toSet().union(p.supervisorIDs.toSet());
+          let coordinator = d.get('coordinatorOrganized', false) == true;
+          let assigned = academic.union(coordinator ? [request.auth.uid].toSet() : p.industryPartnerIDs.toSet());
+          return p.status == 'active' &&
+            (coordinator ? cohort(p.cohortID) : (!('coordinatorOrganized' in d) && fileReader(p))) &&
             d.keys().hasOnly(['id','projectID','organizerID','participantIDs','responses','startsAt','mode',
               'agenda','createdAt','cancelled','teamsLink','notificationEventID','rescheduleStartsAt',
-              'rescheduleProposedBy','rescheduleResponses','reschedulePendingCount']) &&
+              'rescheduleProposedBy','rescheduleResponses','reschedulePendingCount','coordinatorOrganized']) &&
             d.keys().hasAll(['id','projectID','organizerID','participantIDs','responses','startsAt','mode',
               'agenda','createdAt','cancelled']) &&
             !('rescheduleStartsAt' in d) && !('rescheduleProposedBy' in d) &&

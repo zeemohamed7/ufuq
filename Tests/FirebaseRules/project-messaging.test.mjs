@@ -1004,6 +1004,53 @@ test('team invitations cap notifyable invitees and protect older oversized meeti
   }));
 });
 
+test('coordinator schedules a private academic meeting, receives a response and loses access on revocation', async () => {
+  const id = 'coordinator-academic';
+  const coordinator = db(ids.coordinator);
+  const ref = doc(coordinator, 'projects', ids.project, 'teamMeetings', id);
+  const invitees = [ids.student, ids.supervisor];
+  const batch = writeBatch(coordinator);
+  batch.set(ref, teamRequest(id, ids.coordinator, invitees, {
+    coordinatorOrganized: true, notificationEventID: 'coord-invite'
+  }));
+  for (const uid of invitees) addMeetingNote(batch, coordinator, uid, 'coord-invite', id, 'team', 'invited');
+  await assertSucceeds(batch.commit());
+  const inbox = query(ref.parent, where('organizerID', '==', ids.coordinator), where('coordinatorOrganized', '==', true));
+  assert.equal((await assertSucceeds(getDocs(inbox))).size, 1);
+  for (const uid of invitees) await assertSucceeds(getDoc(teamMeeting(uid, id)));
+  for (const uid of [ids.peer, ids.partner, ids.unassignedCoordinator]) await assertFails(getDoc(teamMeeting(uid, id)));
+  const student = db(ids.student);
+  const accept = writeBatch(student);
+  accept.update(doc(student, 'projects', ids.project, 'teamMeetings', id),
+    new FieldPath('responses', ids.student), 'accepted',
+    'updatedAt', serverTimestamp(), 'notificationEventID', 'coord-accepted');
+  addMeetingNote(accept, student, ids.coordinator, 'coord-accepted', id, 'team', 'accepted');
+  await assertSucceeds(accept.commit());
+  await assertFails(updateDoc(ref, { coordinatorOrganized: false, updatedAt: serverTimestamp() }));
+  await seed({ ['coordinatorAccess/' + ids.coordinator]: {cohortIDs: []} });
+  try {
+    await assertFails(getDoc(ref));
+    await assertFails(getDocs(inbox));
+    await assertFails(updateDoc(ref, {cancelled: true, updatedAt: serverTimestamp()}));
+  } finally {
+    await seed({ ['coordinatorAccess/' + ids.coordinator]: {cohortIDs: [ids.cohort]} });
+  }
+  await assertSucceeds(updateDoc(ref, {cancelled: true, updatedAt: serverTimestamp()}));
+});
+
+test('coordinator invitations require cohort authority and assigned academic invitees', async () => {
+  const id = 'coord-scope';
+  for (const [organizer, invitee] of [
+    [ids.student, ids.supervisor], [ids.unassignedCoordinator, ids.student],
+    [ids.coordinator, ids.partner], [ids.coordinator, ids.unassignedSupervisor]
+  ]) {
+    await assertFails(setDoc(teamMeeting(organizer, id),
+      teamRequest(id, organizer, [invitee], {coordinatorOrganized: true})));
+  }
+  await assertSucceeds(setDoc(teamMeeting(ids.supervisor, id), teamRequest(id, ids.supervisor, [ids.student])));
+  await assertFails(getDoc(teamMeeting(ids.coordinator, id)));
+});
+
 test('team invitations reject forged, unassigned and invalid participants or decisions', async () => {
   const id = 'team-invalid';
   const reference = teamMeeting(ids.student, id);

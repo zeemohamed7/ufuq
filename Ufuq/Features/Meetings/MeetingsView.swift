@@ -85,6 +85,9 @@ struct MeetingsView: View {
     private var teamProjects: [Project] {
         guard let uid = session.account?.id, let role = session.role else { return [] }
         return inbox.projects.filter { project in
+            if role == .coordinator {
+                return project.status == .active && inbox.academicInvitees[project.id]?.isEmpty == false
+            }
             let assigned = project.studentIDs + project.supervisorIDs + project.industryPartnerIDs
             let own = switch role {
             case .student: project.studentIDs.contains(uid)
@@ -115,10 +118,12 @@ struct MeetingsView: View {
                     }
                     if !teamProjects.isEmpty {
                         Button { composingTeam = true } label: {
-                            Label("Request a meeting", systemImage: "calendar.badge.plus")
+                            Label(session.role == .coordinator ? "Schedule a meeting" : "Request a meeting", systemImage: "calendar.badge.plus")
                         }.buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
                     } else {
-                        Label("An active project with another assigned participant is needed to request a meeting.",
+                        Label(session.role == .coordinator
+                              ? "An active project with an assigned student or supervisor is required."
+                              : "An active project with another assigned participant is needed to request a meeting.",
                               systemImage: "info.circle")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -165,7 +170,8 @@ struct MeetingsView: View {
         }
         .sheet(isPresented: $composingTeam) {
             if let uid = session.account?.id {
-                TeamMeetingComposer(projects: teamProjects, uid: uid, names: inbox.names) {
+                TeamMeetingComposer(projects: teamProjects, uid: uid, names: inbox.names,
+                                    academicInvitees: session.role == .coordinator ? inbox.academicInvitees : nil) {
                     composingTeam = false
                     didSave("Invitations sent")
                 }
@@ -275,7 +281,7 @@ struct MeetingsView: View {
             guard refreshID == token, !Task.isCancelled else { return }
             inbox = value
             do {
-                let meetings = try await FirebaseTeamMeetingService().load(projects: value.projects, uid: uid)
+                let meetings = try await FirebaseTeamMeetingService().load(projects: value.projects, uid: uid, coordinator: role == .coordinator)
                 guard refreshID == token, !Task.isCancelled else { return }
                 teamMeetings = meetings
             } catch {

@@ -134,8 +134,8 @@ struct CoordinatorView: View {
                 }
             )
         }
-        .sheet(item: $selectedStudentItem) { item in
-            CoordinatorStudentSummaryView(item: item)
+        .navigationDestination(item: $selectedStudentItem) { item in
+            StudentDirectoryDestination(studentID: item.student.id, cohortID: item.cohortID)
         }
         .sheet(item: $selectedBlocker, onDismiss: { Task { await loadBlockers() } }) { item in
             ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
@@ -722,6 +722,31 @@ private struct CoordinatorManagementSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+            UfuqManagementList(title: "FOLLOW-UP") {
+                NavigationLink {
+                    MeetingsView()
+                } label: {
+                    UfuqManagementRow(title: "Meetings", symbol: "calendar", color: UfuqTheme.action)
+                }
+                UfuqManagementDivider()
+                NavigationLink {
+                    CoordinatorBlockerQueueView(store: blockerStore)
+                        .onDisappear {
+                            Task {
+                                if let uid = session.account?.id, session.role == .coordinator {
+                                    await blockerStore.load(uid: uid)
+                                } else {
+                                    blockerStore.clear()
+                                }
+                            }
+                        }
+                } label: {
+                    UfuqManagementRow(title: "Escalated blockers", symbol: "arrow.up.circle",
+                                      color: UfuqTheme.destructive,
+                                      count: blockerStore.hasLoaded ? blockerStore.openItems.count : nil)
+                }
+            }
+
             UfuqManagementList(title: "MANAGEMENT") {
                 NavigationLink {
                     AcademicDirectoryView(role: .student)
@@ -754,23 +779,6 @@ private struct CoordinatorManagementSection: View {
                     StructureView(presentation: .pushed)
                 } label: {
                     UfuqManagementRow(title: "CLP structure", symbol: "list.bullet.indent", color: .indigo)
-                }
-                UfuqManagementDivider()
-                NavigationLink {
-                    CoordinatorBlockerQueueView(store: blockerStore)
-                        .onDisappear {
-                            Task {
-                                if let uid = session.account?.id, session.role == .coordinator {
-                                    await blockerStore.load(uid: uid)
-                                } else {
-                                    blockerStore.clear()
-                                }
-                            }
-                        }
-                } label: {
-                    UfuqManagementRow(title: "Escalated blockers", symbol: "arrow.up.circle",
-                                      color: UfuqTheme.destructive,
-                                      count: blockerStore.hasLoaded ? blockerStore.openItems.count : nil)
                 }
             }
 

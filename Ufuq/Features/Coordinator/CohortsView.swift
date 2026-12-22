@@ -68,7 +68,6 @@ struct CohortsView: View {
     @State private var visibleCount: Int
 
     @State private var assignmentSelection: CohortAssignmentSelection?
-    @State private var reviewingProject: CoordinatorUnassignedProjectItem?
     @State private var selectedStudentRecord: CoordinatorCohortStudentRecord?
     @State private var assignmentConfirmation: SupervisorAssignmentConfirmation?
 
@@ -128,7 +127,11 @@ struct CohortsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                headerSection
+                if isPreview {
+                    Label("Preview data", systemImage: "eye")
+                        .font(.caption)
+                        .foregroundStyle(UfuqTheme.action)
+                }
                 searchSection
                 filterBarSection
 
@@ -177,11 +180,9 @@ struct CohortsView: View {
                 }
             )
         }
-        .sheet(item: $reviewingProject) { projectItem in
-            CoordinatorAssignmentReviewView(item: projectItem)
-        }
-        .sheet(item: $selectedStudentRecord) { record in
-            CoordinatorStudentSummaryView(cohortRecord: record)
+        .navigationDestination(item: $selectedStudentRecord) { record in
+            StudentDirectoryDestination(studentID: record.student.id,
+                                        cohortID: selectedCohortID ?? record.student.cohortID)
         }
         .overlay {
             if let assignmentConfirmation {
@@ -206,39 +207,6 @@ struct CohortsView: View {
     private var filteredAvailableCohorts: [Cohort] {
         guard let selectedProgrammeID else { return availableCohorts }
         return availableCohorts.filter { $0.programmeID == selectedProgrammeID }
-    }
-
-    // MARK: - Header
-
-    private var headerSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            if snapshot != nil || !isLoading {
-                Text(headerSubtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
-            if isPreview {
-                Label("Preview data", systemImage: "eye")
-                    .font(.caption)
-                    .foregroundStyle(UfuqTheme.action)
-            }
-        }
-    }
-
-    private var headerSubtitle: String {
-        if errorMessage != nil && snapshot == nil {
-            return "Cohort snapshot unavailable"
-        }
-        guard let snapshot else {
-            return "Sign in as an authorized coordinator"
-        }
-        let countLabel = snapshot.studentsCount == 1
-            ? "1 student"
-            : "\(snapshot.studentsCount) students"
-        let programme = availableProgrammes.first { $0.id == selectedProgrammeID }?.name
-        let cohort = availableCohorts.first { $0.id == selectedCohortID }?.name
-        return [programme ?? snapshot.programmeTitle, cohort, countLabel].compactMap { $0 }.joined(separator: " · ")
     }
 
     // MARK: - Search
@@ -373,9 +341,6 @@ struct CohortsView: View {
                                 projectItem: projectItem,
                                 student: record.student
                             )
-                        },
-                        onReviewAssignment: { projectItem in
-                            reviewingProject = projectItem
                         },
                         onViewStudent: {
                             selectedStudentRecord = record
@@ -614,7 +579,6 @@ struct CoordinatorCohortStudentCard: View {
     let record: CoordinatorCohortStudentRecord
     let isPreview: Bool
     var onAssignSupervisor: (CoordinatorUnassignedProjectItem) -> Void = { _ in }
-    var onReviewAssignment: (CoordinatorUnassignedProjectItem) -> Void = { _ in }
     var onViewStudent: () -> Void = {}
 
     @Environment(\.colorScheme) private var colorScheme
@@ -684,17 +648,9 @@ struct CoordinatorCohortStudentCard: View {
                     }
                     .buttonStyle(.bordered)
                 }
-                if let project = record.unassignedProjectItem {
-                    Menu("Details") {
-                        Button("Student details", action: onViewStudent)
-                        Button("Review assignment") { onReviewAssignment(project) }
-                    }
+                Button("Details", action: onViewStudent)
                     .frame(minHeight: 44)
-                } else {
-                    Button("Details", action: onViewStudent)
-                        .frame(minHeight: 44)
-                        .accessibilityLabel("Student details for \(record.student.label)")
-                }
+                    .accessibilityLabel("Student details for \(record.student.label)")
             }
             .font(.subheadline.weight(.semibold))
             .tint(UfuqTheme.action)

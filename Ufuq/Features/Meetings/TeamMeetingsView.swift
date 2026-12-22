@@ -16,6 +16,11 @@ private func participantName(_ id: String, project: Project, names: [String: Str
 }
 
 private extension ProjectMeeting {
+    func displayName(_ id: String, project: Project, names: [String: String], uid: String) -> String {
+        if id != uid && id == organizerID && coordinatorOrganized == true { return "Coordinator" }
+        return participantName(id, project: project, names: names, uid: uid)
+    }
+
     func canAddTeamsLink(uid: String, project: Project, at now: Date) -> Bool {
         project.status == .active && mode == .teams && teamsLink == nil &&
         canJoin(uid: uid) && startsAt > now && participantIDs.count <= 11 &&
@@ -27,6 +32,7 @@ struct TeamMeetingComposer: View {
     let projects: [Project]
     let uid: String
     let names: [String: String]
+    let academicInvitees: [String: Set<String>]?
     let sent: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var projectID = ""
@@ -42,6 +48,10 @@ struct TeamMeetingComposer: View {
     private var project: Project? { projects.first { $0.id == projectID } }
     private var candidates: [String] {
         guard let project else { return [] }
+        if let academicInvitees {
+            let eligible = academicInvitees[project.id] ?? []
+            return (project.studentIDs + project.supervisorIDs).filter { eligible.contains($0) }
+        }
         var seen: Set<String> = [uid]
         return (project.studentIDs + project.supervisorIDs + project.industryPartnerIDs)
             .filter { seen.insert($0).inserted }
@@ -66,7 +76,9 @@ struct TeamMeetingComposer: View {
                 if let project {
                     Section {
                         ForEach(candidates, id: \.self) { id in
-                            Toggle(participantName(id, project: project, names: names, uid: uid),
+                            let name = participantName(id, project: project, names: names, uid: uid)
+                            let role = project.studentIDs.contains(id) ? "Student" : "Supervisor"
+                            Toggle(academicInvitees == nil ? name : "\(names[id] ?? name) · \(role)",
                                    isOn: Binding(get: { invitees.contains(id) }, set: {
                                        if $0 { invitees.insert(id) } else { invitees.remove(id) }
                                    }))
@@ -103,7 +115,7 @@ struct TeamMeetingComposer: View {
                 }
                 if let error { Text(error).foregroundStyle(UfuqTheme.destructive) }
             }
-            .navigationTitle("Request a meeting")
+            .navigationTitle(academicInvitees == nil ? "Request a meeting" : "Schedule a meeting")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
@@ -121,7 +133,7 @@ struct TeamMeetingComposer: View {
     }
 
     private func send() async {
-        guard let project, !saving else { return }
+        guard let project, !saving, invitees.isSubset(of: Set(candidates)) else { return }
         saving = true
         error = nil
         defer { saving = false }
@@ -129,7 +141,8 @@ struct TeamMeetingComposer: View {
             try await FirebaseTeamMeetingService().create(
                 id: meetingID, project: project, organizerID: uid, invitees: invitees,
                 startsAt: startsAt, mode: mode, agenda: agenda,
-                teamsLink: mode == .teams ? link.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+                teamsLink: mode == .teams ? link.trimmingCharacters(in: .whitespacesAndNewlines) : "",
+                coordinator: academicInvitees != nil
             )
             sent()
         } catch {
@@ -154,7 +167,7 @@ struct TeamMeetingRow: View {
                 Text(meeting.startsAt, format: .dateTime.day().month().year().hour().minute())
                     .font(.subheadline.weight(.medium))
                 Text(meeting.organizerID == uid ? "Organised by you" :
-                     "Organised by \(participantName(meeting.organizerID, project: project, names: names, uid: uid))")
+                     "Organised by \(meeting.displayName(meeting.organizerID, project: project, names: names, uid: uid))")
                     .font(.footnote).foregroundStyle(.secondary)
                 HStack {
                     MeetingStateBadge(state: state, rescheduling: meeting.rescheduleStartsAt != nil)
@@ -199,7 +212,7 @@ struct TeamMeetingDetails: View {
     private var others: [String] { meeting.participantIDs.filter { $0 != uid } }
     private var identity: String {
         guard others.count == 1, let other = others.first else { return "Project meeting" }
-        return participantName(other, project: project, names: names, uid: uid)
+        return meeting.displayName(other, project: project, names: names, uid: uid)
     }
     private var canAddLink: Bool {
         meeting.canAddTeamsLink(uid: uid, project: project, at: .now)
@@ -228,7 +241,7 @@ struct TeamMeetingDetails: View {
                     section("Participants") {
                         ForEach(meeting.participantIDs, id: \.self) { id in
                             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                Text(participantName(id, project: project, names: names, uid: uid))
+                                Text(meeting.displayName(id, project: project, names: names, uid: uid))
                                 Spacer(minLength: 8)
                                 Text(id == meeting.organizerID ? "Organiser" : meeting.responses[id]?.rawValue.capitalized ?? "Unavailable")
                                     .foregroundStyle(.secondary)
