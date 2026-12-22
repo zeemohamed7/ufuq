@@ -42,7 +42,7 @@ struct IndustryPartnerDashboardView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 if let error {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Couldn’t refresh your overview.").font(.subheadline.bold())
@@ -56,7 +56,8 @@ struct IndustryPartnerDashboardView: View {
                     if let next = current.deadlines.first, let due = next.applicationDeadline {
                         NavigationLink(value: Destination.posting(next.id)) {
                             dashboardRow("Next closing date · \(due.formatted(.dateTime.day().month(.abbreviated)))",
-                                         detail: next.title, icon: "calendar", tint: UfuqTheme.action)
+                                         detail: next.title, icon: "calendar.badge.clock", tint: UfuqTheme.action)
+                                .ufuqGlass(tint: UfuqTheme.accent.opacity(0.14), interactive: true)
                         }.buttonStyle(.plain)
                     }
 
@@ -64,13 +65,17 @@ struct IndustryPartnerDashboardView: View {
                     if !queue.isEmpty {
                         LazyVStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                             sectionTitle("Action queue")
-                            ForEach(queue, id: \.listing.id) { item in
-                                NavigationLink(value: Destination.applicants(item.listing.id)) {
-                                    dashboardRow(item.listing.title,
-                                                 detail: item.count == 1 ? "1 application to review" : "\(item.count) applications to review",
-                                                 icon: "person.2", tint: UfuqTheme.destructive)
-                                }.buttonStyle(.plain)
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(queue.enumerated()), id: \.element.listing.id) { index, item in
+                                    if index > 0 { rowDivider }
+                                    NavigationLink(value: Destination.applicants(item.listing.id)) {
+                                        dashboardRow(item.listing.title,
+                                                     detail: item.count == 1 ? "1 application to review" : "\(item.count) applications to review",
+                                                     icon: "person.2", tint: UfuqTheme.destructive)
+                                    }.buttonStyle(.plain)
+                                }
                             }
+                            .ufuqGlass()
                         }
                     }
                 } else if error == nil {
@@ -85,21 +90,26 @@ struct IndustryPartnerDashboardView: View {
                         if current.deadlines.isEmpty {
                             Text("No upcoming posting deadlines.").font(.subheadline).foregroundStyle(.secondary)
                         } else {
-                            ForEach(current.deadlines.prefix(3)) { listing in
-                                if let due = listing.applicationDeadline {
-                                    NavigationLink(value: Destination.posting(listing.id)) {
-                                        dashboardRow(listing.title,
-                                                     detail: "Closes \(due.formatted(.dateTime.day().month(.abbreviated)))",
-                                                     icon: "calendar", tint: deadlineTint)
-                                    }.buttonStyle(.plain)
+                            VStack(spacing: 0) {
+                                ForEach(Array(current.deadlines.prefix(3).enumerated()), id: \.element.id) { index, listing in
+                                    if let due = listing.applicationDeadline {
+                                        if index > 0 { rowDivider }
+                                        NavigationLink(value: Destination.posting(listing.id)) {
+                                            dashboardRow(listing.title,
+                                                         detail: "Closes \(due.formatted(.dateTime.day().month(.abbreviated)))",
+                                                         icon: "calendar", tint: deadlineTint)
+                                        }.buttonStyle(.plain)
+                                    }
                                 }
                             }
+                            .ufuqGlass()
                         }
                     }
                 } else if error == nil {
                     VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                         sectionTitle("Upcoming deadlines")
                         dashboardRow("Opportunity name", detail: "Closing date", icon: "calendar", tint: deadlineTint)
+                            .ufuqGlass()
                             .redacted(reason: .placeholder)
                             .accessibilityHidden(true)
                     }
@@ -107,6 +117,7 @@ struct IndustryPartnerDashboardView: View {
 
                 NavigationLink { MeetingsView() } label: {
                     dashboardRow("Meetings", detail: "View meetings and invitations.", icon: "calendar", tint: UfuqTheme.action)
+                        .ufuqGlass(interactive: true)
                 }
                 .buttonStyle(.plain)
             }
@@ -157,16 +168,7 @@ struct IndustryPartnerDashboardView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: 20)
-                    .fill(UfuqTheme.surface)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 20).fill(UfuqTheme.action.opacity(0.06))
-                    }
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 20).strokeBorder(UfuqTheme.action.opacity(0.3))
-            }
+            .ufuqGlass(tint: UfuqTheme.accent.opacity(0.20), interactive: true)
             .contentShape(Rectangle())
             .accessibilityElement(children: .combine)
         }
@@ -174,7 +176,7 @@ struct IndustryPartnerDashboardView: View {
     }
 
     private func sectionTitle(_ text: String) -> some View {
-        Text(text).font(.headline).accessibilityAddTraits(.isHeader)
+        Text(text).font(.title3.bold()).accessibilityAddTraits(.isHeader)
     }
 
     private var metricColumns: [GridItem] {
@@ -182,7 +184,7 @@ struct IndustryPartnerDashboardView: View {
     }
 
     private var loadingSummary: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
             LazyVGrid(columns: metricColumns, spacing: 8) {
                 metric("Live posts", 0, tint: UfuqTheme.ink)
                 metric("Applications", 0, tint: deadlineTint)
@@ -190,7 +192,8 @@ struct IndustryPartnerDashboardView: View {
                 metric("Open offers", 0, tint: UfuqTheme.action)
             }
 
-            dashboardRow("Next closing date", detail: "Opportunity name", icon: "calendar", tint: UfuqTheme.action)
+            dashboardRow("Next closing date", detail: "Opportunity name", icon: "calendar.badge.clock", tint: UfuqTheme.action)
+                .ufuqGlass(tint: UfuqTheme.accent.opacity(0.14))
         }
         .redacted(reason: .placeholder)
         .accessibilityElement(children: .ignore)
@@ -221,8 +224,8 @@ struct IndustryPartnerDashboardView: View {
             Text(count.formatted()).font(.title2.bold()).monospacedDigit().foregroundStyle(tint)
         }
         .padding(8)
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .ufuqGlass(radius: UfuqTheme.controlRadius, tint: tint.opacity(0.10))
         .accessibilityElement(children: .combine)
     }
 
@@ -230,12 +233,18 @@ struct IndustryPartnerDashboardView: View {
         scheme == .dark ? UfuqTheme.gold : Color(red: 0.45, green: 0.28, blue: 0.06)
     }
 
+    private var rowDivider: some View {
+        Divider().padding(.leading, 66).padding(.trailing, 12)
+            .accessibilityHidden(true)
+    }
+
     private func dashboardRow(_ title: String, detail: String, icon: String, tint: Color) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.title2.weight(.medium))
                 .foregroundStyle(tint)
-                .frame(width: 32)
+                .frame(width: 44, height: 44)
+                .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.subheadline.weight(.semibold))
@@ -250,7 +259,6 @@ struct IndustryPartnerDashboardView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 12)
         .frame(minHeight: 64)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
