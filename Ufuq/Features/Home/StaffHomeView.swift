@@ -12,9 +12,9 @@ struct StaffHomeView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(role == .supervisor ? "Project tools" : "Placement tools")
                         .font(.title2.bold()).padding(.bottom, UfuqTheme.compactSpacing)
-                    if role == .supervisor {
+                    if role == .supervisor || role == .industryPartner {
                         NavigationLink { MeetingsView() } label: {
-                            WorkspaceRow(title: "Meetings", subtitle: "Open supervision meeting tools.", symbol: "calendar")
+                            WorkspaceRow(title: "Meetings", subtitle: "View meetings and invitations.", symbol: "calendar")
                         }.buttonStyle(.plain)
                         Divider()
                     }

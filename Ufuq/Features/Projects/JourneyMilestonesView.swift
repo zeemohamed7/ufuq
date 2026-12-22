@@ -3,6 +3,7 @@ import UfuqModels
 
 struct JourneyMilestonesView: View {
     let project: Project
+    let presentation: WorkspacePresentation
     @Environment(AuthenticatedSession.self) private var authentication
     @State private var timeline = JourneyTimeline(milestones: [])
     @State private var loading = true
@@ -46,8 +47,7 @@ struct JourneyMilestonesView: View {
         }
         .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink)
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
+        .workspaceScreenTitle(presentation == .root ? "Journey" : "Project workspace", presentation: presentation)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.visible, for: .tabBar)
         .task(id: key) { expanded = false; await load() }
@@ -256,12 +256,23 @@ struct JourneyMilestonesView: View {
         guard let uid = authentication.account?.id, let role = authentication.role else { return }
         do {
             let inbox = try await FirebaseMeetingService().load(uid: uid, role: role, projectID: project.id, resolveNames: false)
+            let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid)
             guard !Task.isCancelled, uid == authentication.account?.id else { return }
-            let upcoming = inbox.upcoming(at: .now)
-            if let next = upcoming.first(where: { $0.status == .accepted }) {
-                meetingSummary = next.startsAt.formatted(.dateTime.day().month().hour().minute())
+            let now = Date()
+            let requestStates = inbox.requests.map {
+                ($0.startsAt, $0.listState(uid: uid, role: role, active: inbox.active($0), at: now))
+            }
+            let teamStates = team.map { ($0.startsAt, $0.listState(uid: uid, active: project.status == .active, at: now)) }
+            let states = requestStates + teamStates
+            let confirmedDates = states.filter { $0.1 == .confirmed }.map(\.0)
+            if let next = confirmedDates.min() {
+                meetingSummary = next.formatted(.dateTime.day().month().hour().minute())
+            } else if states.contains(where: { $0.1 == .responseNeeded }) {
+                meetingSummary = "Response needed"
+            } else if states.contains(where: { $0.1 == .waiting }) {
+                meetingSummary = "Waiting for responses"
             } else {
-                meetingSummary = upcoming.isEmpty ? "None scheduled" : "Request pending"
+                meetingSummary = "None scheduled"
             }
         } catch {
             if !Task.isCancelled { meetingSummary = "View meetings" }

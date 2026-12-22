@@ -52,11 +52,14 @@ public struct ProjectBlocker: Codable, Identifiable, Sendable {
     public let status: Status
     public let category: Category?
     public let urgency: Urgency?
+    public let escalatedAt: Date?
+    public let escalatedBy: String?
     public let resolvedAt: Date?
     public let resolvedBy: String?
     public let resolutionNote: String?
 
     public static let limit = 2000
+    public var isEscalated: Bool { escalatedAt != nil && escalatedBy != nil }
 
     public static func prioritizes(_ lhs: ProjectBlocker, over rhs: ProjectBlocker) -> Bool {
         if lhs.status != rhs.status { return lhs.status == .open }

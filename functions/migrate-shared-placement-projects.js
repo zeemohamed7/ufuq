@@ -46,7 +46,7 @@ try {
     let submissionsMoved = 0;
     for (const from of sources) {
       const roster = new Set(from.get('studentIDs'));
-      const protectedCollections = ['files', 'messages', 'meetingRequests', 'blockers', 'brief'];
+      const protectedCollections = ['files', 'messages', 'meetingRequests', 'teamMeetings', 'blockers', 'brief'];
       const [members, milestones, submissions, display, ...protectedRecords] = await Promise.all([
         ...['projectMemberships', 'milestones', 'progressSubmissions'].map(collection =>
           tx.get(db.collection(collection).where('projectID', '==', from.id))),

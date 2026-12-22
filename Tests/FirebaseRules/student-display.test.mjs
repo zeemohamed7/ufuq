@@ -14,6 +14,10 @@ before(async()=>{
    'users/s2':{status:'active',roles:['student'],displayName:'Another Student'},
    'users/outsider':{status:'active',roles:['student']},
    'users/blocked':{status:'suspended',roles:['supervisor']},'users/partner':{status:'active',roles:['industryPartner']},
+   'users/coordinator':{status:'active',roles:['coordinator']},
+   'users/outsideCoordinator':{status:'active',roles:['coordinator']},
+   'coordinatorAccess/coordinator':{cohortIDs:['c']},
+   'coordinatorAccess/outsideCoordinator':{cohortIDs:[]},
    'supervisorParticipations/t_c':{supervisorID:'t',cohortID:'c',status:'active'},
    'studentEnrollments/s_c':{studentID:'s',cohortID:'c',status:'active'},
    'studentEnrollments/s2_c':{studentID:'s2',cohortID:'c',status:'active'},
@@ -35,6 +39,9 @@ test('active assigned participants can get only assigned project names',async()=
  await ok(read('s','projects/p/studentDisplay/s2'));
  await ok(read('s2','projects/p/studentDisplay/s'));
  await ok(read('partner','projects/p/studentDisplay/s'));
+ await ok(read('coordinator','projects/p/studentDisplay/s'));
+ await no(read('outsideCoordinator','projects/p/studentDisplay/s'));
+ await no(read('coordinator','projects/p/studentDisplay/unassigned'));
  for(const uid of ['other','outsider','blocked','missing']) await no(read(uid,'projects/p/studentDisplay/s'));
  await no(getDoc(doc(env.unauthenticatedContext().firestore(),'projects/p/studentDisplay/s')));
  await no(read('t','projects/q/studentDisplay/s'));
@@ -48,6 +55,7 @@ test('active assigned participants can get only assigned project names',async()=
  await no(getDocs(collection(env.authenticatedContext('t').firestore(),'projects/p/studentDisplay')));
  await no(getDocs(collection(env.authenticatedContext('s').firestore(),'projects/p/studentDisplay')));
  await no(getDocs(collection(env.authenticatedContext('partner').firestore(),'projects/p/studentDisplay')));
+ await no(getDocs(collection(env.authenticatedContext('coordinator').firestore(),'projects/p/studentDisplay')));
 });
 test('clients cannot forge, change or delete display names',async()=>{
  for(const uid of ['t','s']) {

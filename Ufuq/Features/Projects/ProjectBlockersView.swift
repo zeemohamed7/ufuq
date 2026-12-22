@@ -4,7 +4,9 @@ import UfuqModels
 struct ProjectBlockersView: View {
     let projectID: String
     var studentID: String?
+    var initialReportID: String?
     @Environment(AuthenticatedSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
     @State private var project: Project?
     @State private var reports: [ProjectBlocker] = []
     @State private var names: [String: String] = [:]
@@ -14,6 +16,7 @@ struct ProjectBlockersView: View {
     @State private var reportID = UUID().uuidString
     @State private var selected: ProjectBlocker?
     @State private var confirmResolution = false
+    @State private var confirmEscalation = false
     @Environment(\.colorScheme) private var scheme
     @State private var loading = true
     @State private var saving = false
@@ -25,6 +28,7 @@ struct ProjectBlockersView: View {
 
     private var service: FirebaseProjectBlockerService { .init(projectID: projectID) }
     private var isStudent: Bool { session.role == .student }
+    private var isCoordinator: Bool { session.role == .coordinator }
     private var key: String {
         "\(projectID)/\(studentID ?? "")/\(session.account?.id ?? "")/\(session.role?.rawValue ?? "")"
     }
@@ -34,6 +38,51 @@ struct ProjectBlockersView: View {
     private var green: Color { scheme == .dark ? .mint : Color(red: 0.03, green: 0.42, blue: 0.23) }
 
     var body: some View {
+        Group {
+            if initialReportID != nil {
+                if let selected {
+                    details(selected)
+                } else if loading {
+                    ProgressView("Loading report…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack {
+                        ContentUnavailableView("Couldn’t load report", systemImage: "exclamationmark.triangle",
+                                               description: Text(error ?? "This report is no longer available."))
+                        Button("Try again") { Task { await loadInitialReport() } }
+                            .buttonStyle(UfuqPrimaryButtonStyle())
+                        Button("Done") { dismiss() }.frame(minHeight: 44)
+                    }.padding(UfuqTheme.spacing)
+                }
+            } else {
+                overview
+            }
+        }
+        .task(id: key) {
+            project = nil
+            reports = []
+            names = [:]
+            draft = ""
+            category = nil
+            urgency = nil
+            selected = nil
+            confirmation = nil
+            reportID = UUID().uuidString
+            await loadInitialReport()
+        }
+        .sheet(item: Binding(get: { initialReportID == nil ? selected : nil },
+                             set: { if initialReportID == nil { selected = $0 } })) { report in
+            details(report)
+        }
+    }
+
+    private func loadInitialReport() async {
+        await load()
+        if let initialReportID {
+            selected = reports.first { $0.id == initialReportID }
+        }
+    }
+
+    private var overview: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -104,30 +153,15 @@ struct ProjectBlockersView: View {
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled { confirmation = nil }
         }
-        .task(id: key) {
-            project = nil
-            reports = []
-            names = [:]
-            draft = ""
-            category = nil
-            urgency = nil
-            selected = nil
-            confirmation = nil
-            reportID = UUID().uuidString
-            await load()
-        }
         .refreshable { if !saving && !loading { await load() } }
-        .sheet(item: $selected) { report in
-            details(report)
-        }
     }
 
     private func form(_ project: Project) -> some View {
         let count = draft.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count
         let privacy = switch project.supervisorIDs.count {
-        case 0: "Your supervisor can see this once assigned."
-        case 1: "Only you and your supervisor can see this."
-        default: "Only you and your supervisors can see this."
+        case 0: "Your supervisor can see this once assigned. Escalated reports are visible to your cohort coordinator."
+        case 1: "Only you and your supervisor can see this. Escalated reports are also visible to your cohort coordinator."
+        default: "Only you and your supervisors can see this. Escalated reports are also visible to your cohort coordinator."
         }
         return VStack(alignment: .leading, spacing: 9) {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
@@ -229,7 +263,7 @@ struct ProjectBlockersView: View {
 
     private var history: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(isStudent ? "My reports" : "Reported blockers")
+            Text(isStudent ? "My reports" : isCoordinator ? "Escalated blockers" : "Reported blockers")
                 .textCase(.uppercase).font(.footnote.bold()).foregroundStyle(.secondary)
                 .accessibilityAddTraits(.isHeader)
             if reports.isEmpty {
@@ -249,6 +283,10 @@ struct ProjectBlockersView: View {
                                     metadata(report)
                                     if !isStudent { Text(names[report.studentID] ?? "Student").font(.headline) }
                                     classification(report)
+                                    if report.isEscalated {
+                                        Label("Escalated to coordinator", systemImage: "arrow.up.circle")
+                                            .font(.footnote.weight(.medium)).foregroundStyle(UfuqTheme.destructive)
+                                    }
                                     Text(report.text).lineLimit(2)
                                 }
                                 Spacer(minLength: 8)
@@ -305,16 +343,22 @@ struct ProjectBlockersView: View {
             Circle().fill(tint).frame(width: 8, height: 8)
             Text(open ? "Open" : "Resolved").bold().foregroundStyle(tint)
             Text("· \(detail ? "Reported " : "")\(date.string(from: report.createdAt))").foregroundStyle(.secondary)
+            if report.isEscalated {
+                Text("· Escalated").foregroundStyle(UfuqTheme.destructive).bold()
+            }
         }.font(.footnote)
     }
 
     private func details(_ report: ProjectBlocker) -> some View {
         let supervisor = session.role == .supervisor
-        let canResolve = supervisor && project?.status == .active && report.status == .open
+        let canResolve = project?.status == .active && report.status == .open &&
+            (supervisor || (isCoordinator && report.isEscalated))
+        let canEscalate = project?.status == .active && report.status == .open && !report.isEscalated &&
+            (supervisor || (isStudent && report.studentID == session.account?.id))
         return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if supervisor {
+                    if supervisor || isCoordinator {
                         Text(names[report.studentID] ?? "Student").font(.title2.bold())
                     }
                     if let project { Text(project.title).font(.subheadline).foregroundStyle(.secondary) }
@@ -329,10 +373,21 @@ struct ProjectBlockersView: View {
                         Label("Resolved \(date.formatted())", systemImage: "checkmark.circle")
                             .font(.subheadline).foregroundStyle(green)
                         if let response = report.resolutionNote {
-                            Text(supervisor ? "Note to student" : "Supervisor note").font(.headline)
+                            let resolverIsSupervisor = project?.supervisorIDs.contains(report.resolvedBy ?? "") == true
+                            Text(resolverIsSupervisor ? (supervisor ? "Note to student" : "Supervisor note")
+                                 : (isCoordinator ? "Resolution note" : "Coordinator note")).font(.headline)
                             Text(response).textSelection(.enabled)
                         }
-                    } else if canResolve {
+                    } else if canEscalate || canResolve {
+                        if report.isEscalated {
+                            Label("Escalated to coordinator", systemImage: "arrow.up.circle")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.destructive)
+                        }
+                    }
+                    if let error, canEscalate && !canResolve {
+                        Text(error).foregroundStyle(UfuqTheme.destructive)
+                    }
+                    if canResolve && report.status == .open {
                         UfuqTextArea(label: "Note to student", prompt: "Add a note about how it was resolved",
                                      text: $note, focus: $editingNote, optional: true)
                             .disabled(saving)
@@ -346,20 +401,17 @@ struct ProjectBlockersView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if canResolve {
+                if canResolve || (report.isEscalated && (isCoordinator || isStudent)) {
                     VStack(spacing: 6) {
-                        Button(saving ? "Resolving…" : "Mark resolved") {
-                            editingNote = false
-                            confirmResolution = true
+                        if canResolve {
+                            Button(saving ? "Resolving…" : "Mark resolved") {
+                                editingNote = false
+                                confirmResolution = true
+                            }
+                            .buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
+                            .disabled(saving || noteCount > ProjectBlocker.limit)
                         }
-                        .buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
-                        .disabled(saving || noteCount > ProjectBlocker.limit)
-                        .confirmationDialog("Mark this blocker as resolved?", isPresented: $confirmResolution,
-                                            titleVisibility: .visible) {
-                            Button("Mark resolved") { Task { await save(resolving: report) } }
-                            Button("Cancel", role: .cancel) {}
-                        }
-                        if let project, project.studentIDs.contains(report.studentID) {
+                        if supervisor && canResolve, let project, project.studentIDs.contains(report.studentID) {
                             let first = names[report.studentID]?.split(separator: " ").first.map(String.init)
                             let direct = project.studentIDs.count == 1 && project.supervisorIDs.count == 1
                             NavigationLink {
@@ -370,15 +422,60 @@ struct ProjectBlockersView: View {
                                     .frame(maxWidth: .infinity, minHeight: 44)
                             }.disabled(saving)
                         }
+                        if report.isEscalated && (isCoordinator || (isStudent && report.studentID == session.account?.id)) {
+                            NavigationLink {
+                                if isCoordinator, let uid = session.account?.id {
+                                    PrivateBlockerConversationView(projectID: projectID, blockerID: report.id, coordinatorID: uid)
+                                } else {
+                                    PrivateBlockerConversationsView(projectID: projectID, blockerID: report.id)
+                                }
+                            } label: {
+                                Label(isCoordinator ? "Message student privately" : "Messages with coordinators",
+                                      systemImage: "bubble.left")
+                                    .font(.subheadline.bold()).foregroundStyle(UfuqTheme.action)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }.disabled(saving)
+                        }
                     }.padding(.horizontal, UfuqTheme.spacing).padding(.top, 12)
                         .background(UfuqTheme.background).overlay(alignment: .top) { Divider() }
+                } else if canEscalate {
+                    Button("Escalate to coordinator", systemImage: "arrow.up.circle") {
+                        confirmEscalation = true
+                    }
+                    .buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
+                    .disabled(saving)
+                    .padding(.horizontal, UfuqTheme.spacing).padding(.vertical, 12)
+                    .background(UfuqTheme.background).overlay(alignment: .top) { Divider() }
                 }
+            }
+            .alert(confirmEscalation ? "Escalate this blocker?" : "Mark this blocker as resolved?",
+                   isPresented: Binding(
+                    get: { confirmEscalation || confirmResolution },
+                    set: { if !$0 { confirmEscalation = false; confirmResolution = false } }
+                   )) {
+                Button("Cancel", role: .cancel) {}
+                Button(confirmEscalation ? "Escalate" : "Mark resolved",
+                       role: confirmEscalation ? .destructive : nil) {
+                    if confirmEscalation {
+                        confirmEscalation = false
+                        Task { await escalate(report) }
+                    } else {
+                        confirmResolution = false
+                        Task { await save(resolving: report) }
+                    }
+                }
+            } message: {
+                Text(confirmEscalation
+                     ? "The authorised coordinator for this cohort will be able to review and resolve it."
+                     : "The student will see that this report has been resolved.")
             }
             .background { WorkspaceBackground() }
             .navigationTitle("Report details").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { selected = nil }.disabled(saving)
+                    Button("Done") {
+                        if initialReportID != nil { dismiss() } else { selected = nil }
+                    }.disabled(saving)
                 }
             }
         }
@@ -391,7 +488,8 @@ struct ProjectBlockersView: View {
     }
 
     private func load() async {
-        guard let uid = session.account?.id, session.role == .student || session.role == .supervisor else {
+        guard let uid = session.account?.id,
+              session.role == .student || session.role == .supervisor || session.role == .coordinator else {
             loading = false
             error = "Project unavailable."
             return
@@ -403,12 +501,18 @@ struct ProjectBlockersView: View {
         do {
             let directory = FirebaseProjectMessagingService()
             let current = try await directory.project(id: projectID)
-            let items = try await service.load(studentID: isStudent ? uid : studentID)
+            let items = try await service.load(studentID: isStudent ? uid : studentID,
+                                               escalatedOnly: isCoordinator)
             var display: [String: String] = [:]
-            if !isStudent {
+            if session.role == .supervisor {
                 for id in Set(items.map(\.studentID)) where current.studentIDs.contains(id) {
                     display[id] = try? await directory.studentDisplayName(projectID: projectID, studentID: id)
                 }
+            } else if isCoordinator {
+                let entries = try await FirebaseAcademicAccessService()
+                    .academicDirectory(cohortID: current.cohortID, role: .student)
+                display = try await service.coordinatorNames(project: current, reports: items,
+                    directoryNames: Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.displayName) }))
             }
             guard !Task.isCancelled, identity == key else { return }
             names = display
@@ -432,7 +536,7 @@ struct ProjectBlockersView: View {
         defer { saving = false }
         do {
             if let report {
-                try await service.resolve(id: report.id, supervisorID: uid, note: note)
+                try await service.resolve(id: report.id, resolverID: uid, note: note)
             } else {
                 guard let category, let urgency else {
                     error = "Choose a category and urgency."
@@ -442,6 +546,10 @@ struct ProjectBlockersView: View {
                                          category: category, urgency: urgency)
             }
             guard identity == key else { return }
+            if report != nil && initialReportID != nil {
+                dismiss()
+                return
+            }
             selected = nil
             draft = ""
             category = nil
@@ -452,6 +560,24 @@ struct ProjectBlockersView: View {
         } catch {
             guard identity == key else { return }
             self.error = report == nil ? "Couldn’t send. Try again." : "Couldn’t resolve. Try again."
+        }
+    }
+
+    private func escalate(_ report: ProjectBlocker) async {
+        guard !saving, let uid = session.account?.id else { return }
+        let identity = key
+        saving = true
+        error = nil
+        defer { saving = false }
+        do {
+            try await service.escalate(id: report.id, actorID: uid)
+            guard identity == key else { return }
+            selected = nil
+            await load()
+            if identity == key { confirmation = "Blocker escalated to coordinator" }
+        } catch {
+            guard identity == key else { return }
+            self.error = "Couldn’t escalate. Refresh and try again."
         }
     }
 }

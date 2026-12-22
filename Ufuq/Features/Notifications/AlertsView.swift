@@ -82,6 +82,7 @@ private struct RoleNotificationsView: View {
     @AppStorage(NotificationPreferenceCategory.applications.storageKey) private var applications = true
     @AppStorage(NotificationPreferenceCategory.recommendations.storageKey) private var recommendations = true
     @AppStorage(NotificationPreferenceCategory.partnerRegistrations.storageKey) private var partnerRegistrations = true
+    @AppStorage(NotificationPreferenceCategory.meetings.storageKey) private var meetings = true
     @AppStorage(PartnerRegistrationAlertState.storageKey) private var seenPartnerRegistrations = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -106,7 +107,8 @@ private struct RoleNotificationsView: View {
             supervisorFeedback: supervisorFeedback,
             applications: applications,
             recommendations: recommendations,
-            partnerRegistrations: partnerRegistrations
+            partnerRegistrations: partnerRegistrations,
+            meetings: meetings
         )
     }
 
@@ -155,6 +157,7 @@ private struct RoleNotificationsView: View {
             case .applications: applications = true
             case .recommendations: recommendations = true
             case .partnerRegistrations: partnerRegistrations = true
+            case .meetings: meetings = true
             }
         }
     }
@@ -477,6 +480,16 @@ private struct RoleNotificationsView: View {
             }
         case .project:
             ProjectNotificationDestination(account: store.account, role: role, projectID: item.recordID)
+        case .meeting:
+            MeetingsView(projectID: item.recordID)
+        case .blockerMessage:
+            if let blockerID = item.blockerID, let coordinatorID = item.coordinatorID {
+                PrivateBlockerConversationView(projectID: item.recordID, blockerID: blockerID,
+                                               coordinatorID: coordinatorID)
+            } else {
+                ContentUnavailableView("Message unavailable", systemImage: "exclamationmark.triangle",
+                                       description: Text("This notification is missing its conversation details."))
+            }
         case .milestone, .submission:
             MilestoneNotificationDestination(account: store.account, role: role, recordID: item.recordID)
         case .opportunity:

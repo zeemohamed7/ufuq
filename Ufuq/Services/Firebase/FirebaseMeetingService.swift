@@ -8,6 +8,7 @@ struct FirebaseMeetingService {
         var projects: [Project] = []
         var requests: [MeetingRequest] = []
         var names: [String: String] = [:]
+        var namesUnavailable = false
 
         func project(_ id: String) -> Project? { projects.first { $0.id == id } }
 
@@ -27,7 +28,9 @@ struct FirebaseMeetingService {
     }
 
     func load(uid: String, role: UserRole, projectID: String? = nil, resolveNames: Bool = true) async throws -> Inbox {
-        guard role == .student || role == .supervisor else { throw FirebaseProjectService.ReadError.assignmentUnavailable }
+        guard role == .student || role == .supervisor || role == .industryPartner else {
+            throw FirebaseProjectService.ReadError.assignmentUnavailable
+        }
         let directory = FirebaseProjectMessagingService()
         var inbox = Inbox()
         if let projectID {
@@ -37,21 +40,28 @@ struct FirebaseMeetingService {
         }
         for project in inbox.projects {
             try Task.checkCancellation()
-            let page = try await collection(project.id)
-                .whereField(role == .student ? "studentID" : "supervisorID", isEqualTo: uid)
-                .getDocuments(source: .server)
-            for doc in page.documents {
-                let item = try doc.data(as: MeetingRequest.self)
-                guard item.id == doc.documentID, item.projectID == project.id else {
-                    throw FirebaseProjectService.ReadError.invalidRecord
+            if role != .industryPartner {
+                let page = try await collection(project.id)
+                    .whereField(role == .student ? "studentID" : "supervisorID", isEqualTo: uid)
+                    .getDocuments(source: .server)
+                for doc in page.documents {
+                    let item = try doc.data(as: MeetingRequest.self)
+                    guard item.id == doc.documentID, item.projectID == project.id else {
+                        throw FirebaseProjectService.ReadError.invalidRecord
+                    }
+                    inbox.requests.append(item)
                 }
-                inbox.requests.append(item)
             }
-            if resolveNames && role == .supervisor {
-                for student in project.studentIDs where inbox.names[student] == nil {
+            if resolveNames {
+                for student in project.studentIDs where student != uid && inbox.names[student] == nil {
                     try Task.checkCancellation()
-                    inbox.names[student] = try? await directory.studentDisplayName(
-                        projectID: project.id, studentID: student)
+                    do {
+                        inbox.names[student] = try await directory.studentDisplayName(
+                            projectID: project.id, studentID: student)
+                    } catch {
+                        try Task.checkCancellation()
+                        inbox.namesUnavailable = true
+                    }
                 }
             }
         }
@@ -67,17 +77,25 @@ struct FirebaseMeetingService {
               project.status == .active, project.studentIDs.contains(student),
               project.supervisorIDs.contains(supervisor), startsAt > Date(),
               let text = MeetingRequest.validated(agenda) else { throw FirebaseProjectService.ReadError.invalidRecord }
+        let eventID = UUID().uuidString
         var fields: [String: Any] = [
             "id": id, "projectID": project.id, "studentID": student, "supervisorID": supervisor,
             "startsAt": Timestamp(date: startsAt), "mode": mode.rawValue, "agenda": text,
-            "createdAt": FieldValue.serverTimestamp(), "status": role == .supervisor ? "accepted" : "pending"
+            "createdAt": FieldValue.serverTimestamp(), "status": role == .supervisor ? "accepted" : "pending",
+            "notificationEventID": eventID
         ]
         if role == .supervisor { fields["scheduledBySupervisor"] = true }
         if role == .supervisor && mode == .teams && !teamsLink.isEmpty {
             guard MeetingRequest.teamsURL(teamsLink) != nil else { throw FirebaseProjectService.ReadError.invalidRecord }
             fields["teamsLink"] = teamsLink
         }
-        try await collection(project.id).document(id).setData(fields)
+        let batch = Firestore.firestore().batch()
+        batch.setData(fields, forDocument: collection(project.id).document(id))
+        try MeetingNotifications.add(to: batch, eventID: eventID,
+                                     event: role == .supervisor ? .scheduled : .invited,
+                                     projectID: project.id, meetingID: id, kind: "legacy",
+                                     recipients: [participant])
+        try await batch.commit()
     }
 
     func change(_ item: MeetingRequest, to status: MeetingRequest.Status,
@@ -85,7 +103,9 @@ struct FirebaseMeetingService {
         guard item.canChange(to: status, uid: uid, role: role, at: .now) else {
             throw FirebaseProjectService.ReadError.assignmentUnavailable
         }
-        var fields: [String: Any] = ["status": status.rawValue, "updatedAt": FieldValue.serverTimestamp()]
+        let eventID = UUID().uuidString
+        var fields: [String: Any] = ["status": status.rawValue, "updatedAt": FieldValue.serverTimestamp(),
+                                     "notificationEventID": eventID]
         if role == .supervisor, !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             guard let text = MeetingRequest.validated(reply) else { throw FirebaseProjectService.ReadError.invalidRecord }
             fields["reply"] = text
@@ -94,6 +114,64 @@ struct FirebaseMeetingService {
             guard MeetingRequest.teamsURL(teamsLink) != nil else { throw FirebaseProjectService.ReadError.invalidRecord }
             fields["teamsLink"] = teamsLink
         }
-        try await collection(item.projectID).document(item.id).updateData(fields)
+        let recipient = uid == item.studentID ? item.supervisorID : item.studentID
+        let event: MeetingNotifications.Event = status == .cancelled ? .cancelled :
+            status == .accepted ? .accepted : .declined
+        let batch = Firestore.firestore().batch()
+        batch.updateData(fields, forDocument: collection(item.projectID).document(item.id))
+        try MeetingNotifications.add(to: batch, eventID: eventID, event: event, projectID: item.projectID,
+                                     meetingID: item.id, kind: "legacy", recipients: [recipient])
+        try await batch.commit()
+    }
+
+    func proposeReschedule(_ item: MeetingRequest, startsAt: Date, uid: String, role: UserRole) async throws {
+        guard item.canProposeReschedule(uid: uid, role: role, at: .now),
+              startsAt > .now, startsAt != item.startsAt else {
+            throw FirebaseProjectService.ReadError.assignmentUnavailable
+        }
+        let eventID = UUID().uuidString
+        let invitee = uid == item.studentID ? item.supervisorID : item.studentID
+        let batch = Firestore.firestore().batch()
+        batch.updateData([
+            "rescheduleStartsAt": Timestamp(date: startsAt),
+            "rescheduleProposedBy": uid,
+            "rescheduleResponses": [invitee: "pending"],
+            "reschedulePendingCount": 1,
+            "updatedAt": FieldValue.serverTimestamp(),
+            "notificationEventID": eventID
+        ], forDocument: collection(item.projectID).document(item.id))
+        try MeetingNotifications.add(to: batch, eventID: eventID, event: .rescheduleProposed,
+                                     projectID: item.projectID, meetingID: item.id, kind: "legacy",
+                                     recipients: [invitee])
+        try await batch.commit()
+    }
+
+    func respondToReschedule(_ item: MeetingRequest, uid: String,
+                             response: MeetingRequest.RescheduleResponse) async throws {
+        guard item.canRespondToReschedule(uid: uid, at: .now), response != .pending,
+              let proposed = item.rescheduleStartsAt, let organizer = item.rescheduleProposedBy else {
+            throw FirebaseProjectService.ReadError.assignmentUnavailable
+        }
+        let eventID = UUID().uuidString
+        var fields: [AnyHashable: Any] = [
+            FieldPath(["rescheduleResponses", uid]): response.rawValue,
+            "updatedAt": FieldValue.serverTimestamp(),
+            "notificationEventID": eventID,
+            "rescheduleStartsAt": FieldValue.delete(),
+            "rescheduleProposedBy": FieldValue.delete(),
+            "reschedulePendingCount": FieldValue.delete()
+        ]
+        let event: MeetingNotifications.Event
+        if response == .accepted {
+            fields["startsAt"] = Timestamp(date: proposed)
+            event = .rescheduled
+        } else {
+            event = .rescheduleDeclined
+        }
+        let batch = Firestore.firestore().batch()
+        batch.updateData(fields, forDocument: collection(item.projectID).document(item.id))
+        try MeetingNotifications.add(to: batch, eventID: eventID, event: event, projectID: item.projectID,
+                                     meetingID: item.id, kind: "legacy", recipients: [organizer])
+        try await batch.commit()
     }
 }

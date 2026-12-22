@@ -8,7 +8,9 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   Bytes,
+  FieldPath,
   collection,
+  deleteField,
   deleteDoc,
   doc,
   getDoc,
@@ -20,7 +22,8 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
-  where
+  where,
+  writeBatch
 } from 'firebase/firestore';
 
 let environment;
@@ -34,6 +37,7 @@ const ids = {
   unassignedPartner: 'discussion-unassigned-partner',
   suspendedPartner: 'discussion-suspended-partner',
   coordinator: 'discussion-coordinator',
+  unassignedCoordinator: 'discussion-unassigned-coordinator',
   cohort: 'discussion-cohort',
   project: 'discussion-project',
   otherProject: 'discussion-other-project'
@@ -90,6 +94,9 @@ before(async () => {
     [`users/${ids.unassignedPartner}`]: { id: ids.unassignedPartner, status: 'active', roles: ['industryPartner'] },
     [`users/${ids.suspendedPartner}`]: { id: ids.suspendedPartner, status: 'suspended', roles: ['industryPartner'] },
     [`users/${ids.coordinator}`]: { id: ids.coordinator, status: 'active', roles: ['coordinator'] },
+    [`users/${ids.unassignedCoordinator}`]: {
+      id: ids.unassignedCoordinator, status: 'active', roles: ['coordinator']
+    },
     [`studentEnrollments/${ids.student}_${ids.cohort}`]: {
       id: `${ids.student}_${ids.cohort}`, studentID: ids.student, cohortID: ids.cohort, status: 'active'
     },
@@ -107,6 +114,7 @@ before(async () => {
       supervisorID: ids.unassignedSupervisor, cohortID: ids.cohort, status: 'active'
     },
     [`coordinatorAccess/${ids.coordinator}`]: { cohortIDs: [ids.cohort] },
+    [`coordinatorAccess/${ids.unassignedCoordinator}`]: { cohortIDs: [] },
     [`projects/${ids.project}`]: {
       id: ids.project,
       cohortID: ids.cohort,
@@ -444,7 +452,558 @@ test('only the resolving supervisor can attach a valid immutable note', async ()
   await assertFails(updateDoc(supervisor, { resolutionNote: 'changed' }));
 });
 
+test('students and supervisors can escalate; only scoped coordinators can resolve escalations', async () => {
+  const id = 'coordinator-escalation';
+  const student = blocker(ids.student, id);
+  const supervisor = blocker(ids.supervisor, id);
+  const coordinator = blocker(ids.coordinator, id);
+  await assertSucceeds(setDoc(student, report(id)));
+  await assertFails(getDoc(coordinator));
+  await assertFails(getDocs(coordinator.parent));
+  await assertFails(updateDoc(student, {
+    escalated: true, escalatedBy: ids.peer, escalatedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(blocker(ids.unassignedCoordinator, id), {
+    status: 'resolved', resolvedBy: ids.unassignedCoordinator, resolvedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(student, {
+    escalated: true, escalatedBy: ids.student, escalatedAt: serverTimestamp()
+  }));
+  assert.equal((await assertSucceeds(getDoc(coordinator))).data().escalated, true);
+  const escalated = await assertSucceeds(getDocs(query(coordinator.parent, where('escalated', '==', true))));
+  assert.equal(escalated.docs.some(item => item.id === id), true);
+  await assertFails(updateDoc(coordinator, {
+    status: 'resolved', resolvedBy: ids.peer, resolvedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(coordinator, {
+    status: 'resolved', resolvedBy: ids.coordinator, resolvedAt: serverTimestamp(),
+    resolutionNote: 'Coordinator contacted the placement office.'
+  }));
+  assert.equal((await getDoc(student)).data().resolvedBy, ids.coordinator);
+
+  const supervisorReport = blocker(ids.student, 'supervisor-escalation');
+  await assertSucceeds(setDoc(supervisorReport, report('supervisor-escalation')));
+  await assertSucceeds(updateDoc(blocker(ids.supervisor, 'supervisor-escalation'), {
+    escalated: true, escalatedBy: ids.supervisor, escalatedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(blocker(ids.peer, 'supervisor-escalation'), {
+    escalated: true, escalatedBy: ids.peer, escalatedAt: serverTimestamp()
+  }));
+});
+
+test('private blocker conversations are pair-scoped and require atomic notifications', async () => {
+  const blockerID = 'private-conversation';
+  const otherCoordinator = 'private-other-coordinator';
+  const path = `projects/${ids.project}/blockers/${blockerID}/conversations/${ids.coordinator}`;
+  await seed({
+    [`users/${otherCoordinator}`]: { id: otherCoordinator, status: 'active', roles: ['coordinator'] },
+    [`coordinatorAccess/${otherCoordinator}`]: { cohortIDs: [ids.cohort] },
+    [`projects/${ids.project}/blockers/${blockerID}`]: {
+      id: blockerID, studentID: ids.student, text: 'Need help', status: 'open',
+      createdAt: Timestamp.now(), escalated: true, escalatedBy: ids.student, escalatedAt: Timestamp.now()
+    }
+  });
+  const message = (store, id) => doc(store, `${path}/messages/${id}`);
+  const note = (id, recipient) => ({
+    id, recipientID: recipient, title: 'New private message',
+    message: 'You have a new private blocker message.', destination: 'blockerMessage',
+    recordID: ids.project, blockerID, coordinatorID: ids.coordinator,
+    createdAt: serverTimestamp(), readAt: null
+  });
+  const coordinator = db(ids.coordinator);
+  const student = db(ids.student);
+  await assertSucceeds(getDoc(doc(coordinator, path)));
+  await assertSucceeds(getDoc(message(coordinator, 'private-one')));
+  await assertFails(setDoc(doc(student, path), {
+    id: ids.coordinator, studentID: ids.student, coordinatorName: 'Coordinator', createdAt: serverTimestamp()
+  }));
+  const withoutEscalation = 'private-unreported';
+  await seed({
+    [`projects/${ids.project}/blockers/${withoutEscalation}`]: {
+      id: withoutEscalation, studentID: ids.student, text: 'Not escalated', status: 'open', createdAt: Timestamp.now()
+    }
+  });
+  await assertFails(getDocs(collection(coordinator,
+    `projects/${ids.project}/blockers/${withoutEscalation}/conversations/${ids.coordinator}/messages`)));
+  const first = writeBatch(coordinator);
+  first.set(doc(coordinator, path), {
+    id: ids.coordinator, studentID: ids.student, coordinatorName: 'Coordinator', createdAt: serverTimestamp()
+  });
+  first.set(message(coordinator, 'private-one'), validMessage('private-one', ids.coordinator));
+  first.set(doc(coordinator, `users/${ids.student}/notifications/private-one`), note('private-one', ids.student));
+  await assertSucceeds(first.commit());
+  assert.equal((await assertSucceeds(getDocs(collection(student, `${path}/messages`)))).size, 1);
+  assert.equal((await assertSucceeds(getDocs(collection(student,
+    `projects/${ids.project}/blockers/${blockerID}/conversations`)))).size, 1);
+  for (const uid of [ids.peer, ids.supervisor, ids.partner, ids.unassignedCoordinator, otherCoordinator]) {
+    await assertFails(getDocs(collection(db(uid), `${path}/messages`)));
+  }
+  await assertFails(setDoc(message(student, 'missing-note'), validMessage('missing-note', ids.student)));
+  await assertFails(setDoc(doc(student, `users/${ids.coordinator}/notifications/forged-note`),
+    note('forged-note', ids.coordinator)));
+  const forged = writeBatch(student);
+  forged.set(message(student, 'forged-recipient'), validMessage('forged-recipient', ids.student));
+  forged.set(doc(student, `users/${ids.peer}/notifications/forged-recipient`), note('forged-recipient', ids.peer));
+  await assertFails(forged.commit());
+  const reply = writeBatch(student);
+  reply.set(message(student, 'private-reply'), validMessage('private-reply', ids.student));
+  reply.set(doc(student, `users/${ids.coordinator}/notifications/private-reply`), note('private-reply', ids.coordinator));
+  await assertSucceeds(reply.commit());
+  await assertFails(updateDoc(message(coordinator, 'private-one'), { text: 'changed' }));
+  await assertFails(deleteDoc(message(coordinator, 'private-one')));
+  await seed({ [`coordinatorAccess/${ids.coordinator}`]: { cohortIDs: [] } });
+  await assertFails(getDocs(collection(coordinator, `${path}/messages`)));
+  await assertFails(getDocs(collection(student, `${path}/messages`)));
+  await seed({ [`coordinatorAccess/${ids.coordinator}`]: { cohortIDs: [ids.cohort] } });
+  await seed({ [`studentEnrollments/${ids.student}_${ids.cohort}`]: {
+    studentID: ids.student, cohortID: ids.cohort, status: 'inactive'
+  } });
+  await assertFails(getDocs(collection(coordinator, `${path}/messages`)));
+  await assertFails(getDocs(collection(student, `${path}/messages`)));
+  await seed({ [`studentEnrollments/${ids.student}_${ids.cohort}`]: {
+    studentID: ids.student, cohortID: ids.cohort, status: 'active'
+  } });
+});
+
 const meeting = (uid, id) => doc(db(uid), 'projects', ids.project, 'meetingRequests', id);
+const teamMeeting = (uid, id) => doc(db(uid), 'projects', ids.project, 'teamMeetings', id);
+const teamRequest = (id, organizerID, invitees, patch = {}) => ({
+  id, projectID: ids.project, organizerID, participantIDs: [organizerID, ...invitees],
+  responses: Object.fromEntries(invitees.map(uid => [uid, 'pending'])),
+  startsAt: Timestamp.fromMillis(Date.now() + 3600000), mode: 'teams',
+  agenda: 'Discuss the project', createdAt: serverTimestamp(), cancelled: false, ...patch
+});
+
+const meetingNotes = {
+  invited: ['Meeting invitation', 'You have been invited to a project meeting.'],
+  scheduled: ['Meeting scheduled', 'A project meeting has been scheduled for you.'],
+  accepted: ['Meeting accepted', 'A participant accepted your meeting invitation.'],
+  declined: ['Meeting declined', 'A participant declined your meeting invitation.'],
+  cancelled: ['Meeting cancelled', 'A project meeting has been cancelled.'],
+  link: ['Teams link added', 'A Teams link was added to a project meeting.'],
+  rescheduleProposed: ['Meeting time proposed', 'A new time was proposed for a project meeting.'],
+  rescheduleAccepted: ['Meeting time accepted', 'A participant accepted the proposed meeting time.'],
+  rescheduleDeclined: ['Meeting time declined', 'A participant declined the proposed time; the original time remains.'],
+  rescheduled: ['Meeting rescheduled', 'The new meeting time was confirmed.']
+};
+const addMeetingNote = (batch, store, recipient, eventID, meetingID, kind, event, patch = {}) => {
+  const [title, message] = meetingNotes[event];
+  batch.set(doc(store, 'users', recipient, 'notifications', eventID), {
+    id: eventID, recipientID: recipient, title, message, destination: 'meeting',
+    recordID: ids.project, meetingID, meetingKind: kind,
+    createdAt: serverTimestamp(), readAt: null, ...patch
+  });
+};
+
+test('meeting notifications accompany team invitations, responses, links and cancellations', async () => {
+  const id = 'notification-team';
+  const partner = db(ids.partner);
+  let batch = writeBatch(partner);
+  batch.set(doc(partner, 'projects', ids.project, 'teamMeetings', id),
+    teamRequest(id, ids.partner, [ids.student, ids.supervisor], {notificationEventID: 'team-invite'}));
+  for (const recipient of [ids.student, ids.supervisor]) {
+    addMeetingNote(batch, partner, recipient, 'team-invite', id, 'team', 'invited');
+  }
+  await assertSucceeds(batch.commit());
+
+  const student = db(ids.student);
+  batch = writeBatch(student);
+  batch.update(doc(student, 'projects', ids.project, 'teamMeetings', id),
+    new FieldPath('responses', ids.student), 'accepted',
+    'updatedAt', serverTimestamp(), 'notificationEventID', 'team-accept');
+  addMeetingNote(batch, student, ids.partner, 'team-accept', id, 'team', 'accepted');
+  await assertSucceeds(batch.commit());
+
+  const supervisor = db(ids.supervisor);
+  batch = writeBatch(supervisor);
+  batch.update(doc(supervisor, 'projects', ids.project, 'teamMeetings', id),
+    new FieldPath('responses', ids.supervisor), 'declined',
+    'updatedAt', serverTimestamp(), 'notificationEventID', 'team-decline');
+  addMeetingNote(batch, supervisor, ids.partner, 'team-decline', id, 'team', 'declined');
+  await assertSucceeds(batch.commit());
+
+  batch = writeBatch(student);
+  batch.update(doc(student, 'projects', ids.project, 'teamMeetings', id), {
+    teamsLink: 'https://teams.microsoft.com/meet/123', updatedAt: serverTimestamp(),
+    notificationEventID: 'team-link-note'
+  });
+  for (const recipient of [ids.partner, ids.supervisor]) {
+    addMeetingNote(batch, student, recipient, 'team-link-note', id, 'team', 'link');
+  }
+  await assertSucceeds(batch.commit());
+
+  batch = writeBatch(partner);
+  batch.update(doc(partner, 'projects', ids.project, 'teamMeetings', id), {
+    cancelled: true, updatedAt: serverTimestamp(), notificationEventID: 'team-cancel'
+  });
+  for (const recipient of [ids.student, ids.supervisor]) {
+    addMeetingNote(batch, partner, recipient, 'team-cancel', id, 'team', 'cancelled');
+  }
+  await assertSucceeds(batch.commit());
+  for (const [recipient, eventID] of [[ids.student, 'team-invite'], [ids.partner, 'team-accept'],
+    [ids.partner, 'team-decline'], [ids.supervisor, 'team-link-note'], [ids.student, 'team-cancel']]) {
+    assert.equal((await assertSucceeds(getDoc(doc(db(recipient), 'users', recipient, 'notifications', eventID)))).exists(), true);
+  }
+});
+
+test('meeting notifications accompany legacy requests, decisions and cancellations', async () => {
+  const student = db(ids.student);
+  const supervisor = db(ids.supervisor);
+  let batch = writeBatch(student);
+  batch.set(doc(student, 'projects', ids.project, 'meetingRequests', 'notification-legacy'),
+    {...request('notification-legacy'), notificationEventID: 'legacy-invite'});
+  addMeetingNote(batch, student, ids.supervisor, 'legacy-invite', 'notification-legacy', 'legacy', 'invited');
+  await assertSucceeds(batch.commit());
+  batch = writeBatch(supervisor);
+  batch.update(doc(supervisor, 'projects', ids.project, 'meetingRequests', 'notification-legacy'), {
+    status: 'accepted', updatedAt: serverTimestamp(), notificationEventID: 'legacy-accept'
+  });
+  addMeetingNote(batch, supervisor, ids.student, 'legacy-accept', 'notification-legacy', 'legacy', 'accepted');
+  await assertSucceeds(batch.commit());
+  batch = writeBatch(student);
+  batch.update(doc(student, 'projects', ids.project, 'meetingRequests', 'notification-legacy'), {
+    status: 'cancelled', updatedAt: serverTimestamp(), notificationEventID: 'legacy-cancel'
+  });
+  addMeetingNote(batch, student, ids.supervisor, 'legacy-cancel', 'notification-legacy', 'legacy', 'cancelled');
+  await assertSucceeds(batch.commit());
+
+  batch = writeBatch(supervisor);
+  batch.set(doc(supervisor, 'projects', ids.project, 'meetingRequests', 'notification-direct'), {
+    ...request('notification-direct'), status: 'accepted', scheduledBySupervisor: true,
+    notificationEventID: 'legacy-scheduled'
+  });
+  addMeetingNote(batch, supervisor, ids.student, 'legacy-scheduled', 'notification-direct', 'legacy', 'scheduled');
+  await assertSucceeds(batch.commit());
+
+  await assertSucceeds(setDoc(meeting(ids.student, 'notification-old'), request('notification-old')));
+  batch = writeBatch(supervisor);
+  batch.update(doc(supervisor, 'projects', ids.project, 'meetingRequests', 'notification-old'), {
+    status: 'declined', updatedAt: serverTimestamp(), notificationEventID: 'legacy-decline'
+  });
+  addMeetingNote(batch, supervisor, ids.student, 'legacy-decline', 'notification-old', 'legacy', 'declined');
+  await assertSucceeds(batch.commit());
+});
+
+test('legacy rescheduling requires the organiser and preserves the old time when declined', async () => {
+  const projectID = ids.project;
+  const meetingID = 'legacy-reschedule';
+  const supervisor = db(ids.supervisor);
+  const student = db(ids.student);
+  const supervisorRef = doc(supervisor, 'projects', projectID, 'meetingRequests', meetingID);
+  const studentRef = doc(student, 'projects', projectID, 'meetingRequests', meetingID);
+  const original = Timestamp.fromMillis(Date.now() + 3600000);
+  const proposed = Timestamp.fromMillis(Date.now() + 7200000);
+  await assertSucceeds(setDoc(supervisorRef, {
+    ...request(meetingID), status: 'accepted', scheduledBySupervisor: true,
+    startsAt: original, notificationEventID: 'legacy-base'
+  }));
+  let batch = writeBatch(supervisor);
+  batch.update(supervisorRef, {
+    rescheduleStartsAt: proposed, rescheduleProposedBy: ids.supervisor,
+    rescheduleResponses: {[ids.student]: 'pending'}, reschedulePendingCount: 1,
+    updatedAt: serverTimestamp(), notificationEventID: 'legacy-reschedule-proposal'
+  });
+  addMeetingNote(batch, supervisor, ids.student, 'legacy-reschedule-proposal', meetingID,
+    'legacy', 'rescheduleProposed');
+  await assertSucceeds(batch.commit());
+
+  batch = writeBatch(student);
+  batch.update(studentRef, new FieldPath('rescheduleResponses', ids.student), 'declined',
+    'rescheduleStartsAt', deleteField(), 'rescheduleProposedBy', deleteField(),
+    'reschedulePendingCount', deleteField(), 'updatedAt', serverTimestamp(),
+    'notificationEventID', 'legacy-reschedule-declined');
+  addMeetingNote(batch, student, ids.supervisor, 'legacy-reschedule-declined', meetingID,
+    'legacy', 'rescheduleDeclined');
+  await assertSucceeds(batch.commit());
+  assert.equal((await getDoc(studentRef)).data().startsAt.toMillis(), original.toMillis());
+
+  batch = writeBatch(supervisor);
+  batch.update(supervisorRef, {
+    rescheduleStartsAt: proposed, rescheduleProposedBy: ids.supervisor,
+    rescheduleResponses: {[ids.student]: 'pending'}, reschedulePendingCount: 1,
+    updatedAt: serverTimestamp(), notificationEventID: 'legacy-reschedule-proposal-2'
+  });
+  addMeetingNote(batch, supervisor, ids.student, 'legacy-reschedule-proposal-2', meetingID,
+    'legacy', 'rescheduleProposed');
+  await assertSucceeds(batch.commit());
+  batch = writeBatch(student);
+  batch.update(studentRef, new FieldPath('rescheduleResponses', ids.student), 'accepted',
+    'startsAt', proposed, 'rescheduleStartsAt', deleteField(), 'rescheduleProposedBy', deleteField(),
+    'reschedulePendingCount', deleteField(), 'updatedAt', serverTimestamp(),
+    'notificationEventID', 'legacy-reschedule-accepted');
+  addMeetingNote(batch, student, ids.supervisor, 'legacy-reschedule-accepted', meetingID,
+    'legacy', 'rescheduled');
+  await assertSucceeds(batch.commit());
+  assert.equal((await getDoc(studentRef)).data().startsAt.toMillis(), proposed.toMillis());
+  await assertFails(updateDoc(studentRef, {
+    rescheduleStartsAt: original, rescheduleProposedBy: ids.student,
+    rescheduleResponses: {[ids.supervisor]: 'pending'}, reschedulePendingCount: 1,
+    updatedAt: serverTimestamp(), notificationEventID: 'forged-organizer'
+  }));
+});
+
+test('team rescheduling applies only after every invitee accepts', async () => {
+  const meetingID = 'team-reschedule';
+  const organizer = db(ids.partner);
+  const student = db(ids.student);
+  const supervisor = db(ids.supervisor);
+  const stores = {[ids.partner]: organizer, [ids.student]: student, [ids.supervisor]: supervisor};
+  const ref = uid => doc(stores[uid], 'projects', ids.project, 'teamMeetings', meetingID);
+  const original = Timestamp.fromMillis(Date.now() + 3600000);
+  const proposed = Timestamp.fromMillis(Date.now() + 7200000);
+  await assertSucceeds(setDoc(ref(ids.partner), teamRequest(meetingID, ids.partner, [ids.student, ids.supervisor], {
+    startsAt: original
+  })));
+  await assertSucceeds(updateDoc(ref(ids.student), {
+    responses: {[ids.student]: 'accepted', [ids.supervisor]: 'pending'}, updatedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(ref(ids.supervisor), {
+    responses: {[ids.student]: 'accepted', [ids.supervisor]: 'accepted'}, updatedAt: serverTimestamp()
+  }));
+  let batch = writeBatch(organizer);
+  batch.update(ref(ids.partner), {
+    rescheduleStartsAt: proposed, rescheduleProposedBy: ids.partner,
+    rescheduleResponses: {[ids.student]: 'pending', [ids.supervisor]: 'pending'},
+    reschedulePendingCount: 2, updatedAt: serverTimestamp(),
+    notificationEventID: 'team-reschedule-proposal'
+  });
+  for (const recipient of [ids.student, ids.supervisor]) {
+    addMeetingNote(batch, organizer, recipient, 'team-reschedule-proposal', meetingID,
+      'team', 'rescheduleProposed');
+  }
+  await assertSucceeds(batch.commit());
+
+  batch = writeBatch(student);
+  batch.update(ref(ids.student), new FieldPath('rescheduleResponses', ids.student), 'accepted',
+    'reschedulePendingCount', 1, 'updatedAt', serverTimestamp(),
+    'notificationEventID', 'team-reschedule-first');
+  addMeetingNote(batch, student, ids.partner, 'team-reschedule-first', meetingID,
+    'team', 'rescheduleAccepted');
+  await assertSucceeds(batch.commit());
+  assert.equal((await getDoc(ref(ids.partner))).data().startsAt.toMillis(), original.toMillis());
+
+  batch = writeBatch(supervisor);
+  batch.update(ref(ids.supervisor), new FieldPath('rescheduleResponses', ids.supervisor), 'accepted',
+    'startsAt', proposed, 'rescheduleStartsAt', deleteField(), 'rescheduleProposedBy', deleteField(),
+    'reschedulePendingCount', deleteField(), 'updatedAt', serverTimestamp(),
+    'notificationEventID', 'team-reschedule-final');
+  for (const recipient of [ids.partner, ids.student]) {
+    addMeetingNote(batch, supervisor, recipient, 'team-reschedule-final', meetingID,
+      'team', 'rescheduled');
+  }
+  await assertSucceeds(batch.commit());
+  assert.equal((await getDoc(ref(ids.partner))).data().startsAt.toMillis(), proposed.toMillis());
+});
+
+test('meeting notifications reject unrelated recipients, forged content and replay', async () => {
+  const student = db(ids.student);
+  for (const [eventID, recipient, patch] of [
+    ['fake-recipient', ids.peer, {}],
+    ['fake-content', ids.supervisor, {message: 'Forged message'}],
+    ['fake-kind', ids.supervisor, {meetingKind: 'team'}]
+  ]) {
+    const batch = writeBatch(student);
+    batch.set(doc(student, 'projects', ids.project, 'meetingRequests', eventID),
+      {...request(eventID), notificationEventID: eventID});
+    addMeetingNote(batch, student, recipient, eventID, eventID, 'legacy', 'invited', patch);
+    await assertFails(batch.commit());
+    await assertFails(getDoc(doc(student, 'projects', ids.project, 'meetingRequests', eventID)));
+  }
+  const replay = writeBatch(student);
+  addMeetingNote(replay, student, ids.supervisor, 'legacy-invite', 'notification-legacy', 'legacy', 'invited');
+  await assertFails(replay.commit());
+  const outsider = db(ids.peer);
+  const forged = writeBatch(outsider);
+  addMeetingNote(forged, outsider, ids.supervisor, 'fake-actor', 'notification-legacy', 'legacy', 'invited');
+  await assertFails(forged.commit());
+});
+
+test('meeting notifications preserve simultaneous responses', async () => {
+  const id = 'notification-concurrent';
+  const partner = db(ids.partner);
+  await assertSucceeds(setDoc(doc(partner, 'projects', ids.project, 'teamMeetings', id),
+    teamRequest(id, ids.partner, [ids.student, ids.supervisor])));
+  await Promise.all([[ids.student, 'accepted'], [ids.supervisor, 'declined']].map(async ([uid, decision]) => {
+    const store = db(uid);
+    const batch = writeBatch(store);
+    batch.update(doc(store, 'projects', ids.project, 'teamMeetings', id),
+      new FieldPath('responses', uid), decision, 'updatedAt', serverTimestamp(), 'notificationEventID', `concurrent-${uid}`);
+    addMeetingNote(batch, store, ids.partner, `concurrent-${uid}`, id, 'team', decision);
+    await assertSucceeds(batch.commit());
+  }));
+  const result = await getDoc(doc(partner, 'projects', ids.project, 'teamMeetings', id));
+  assert.deepEqual(result.data().responses, {[ids.student]: 'accepted', [ids.supervisor]: 'declined'});
+
+});
+
+test('assigned participants can organise meetings with individual responses', async () => {
+  const id = 'team-participation';
+  const invitees = [ids.student, ids.supervisor];
+  await assertSucceeds(setDoc(teamMeeting(ids.partner, id), teamRequest(id, ids.partner, invitees)));
+  for (const uid of [ids.partner, ...invitees]) {
+    await assertSucceeds(getDoc(teamMeeting(uid, id)));
+    await assertSucceeds(getDocs(query(teamMeeting(uid, id).parent, where('participantIDs', 'array-contains', uid))));
+  }
+  await assertFails(getDoc(teamMeeting(ids.peer, id)));
+  await assertFails(getDoc(teamMeeting(ids.coordinator, id)));
+  await assertFails(getDocs(teamMeeting(ids.peer, id).parent));
+  await assertFails(updateDoc(teamMeeting(ids.student, id), {
+    responses: { [ids.student]: 'accepted', [ids.supervisor]: 'accepted' }, updatedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(teamMeeting(ids.student, id), {
+    responses: { [ids.student]: 'accepted', [ids.supervisor]: 'pending' }, updatedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(teamMeeting(ids.supervisor, id), {
+    responses: { [ids.student]: 'accepted', [ids.supervisor]: 'declined' }, updatedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(teamMeeting(ids.supervisor, id), {
+    responses: { [ids.student]: 'accepted', [ids.supervisor]: 'accepted' }, updatedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(teamMeeting(ids.student, id), { cancelled: true, updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(teamMeeting(ids.partner, id), { cancelled: true, updatedAt: serverTimestamp() }));
+  await assertFails(deleteDoc(teamMeeting(ids.partner, id)));
+});
+
+test('independent concurrent responses preserve other invitees, including UIDs with dots', async () => {
+  const projectID = 'team-concurrent-project';
+  const dotted = 'student.with.dots';
+  const id = 'concurrent';
+  await seed({
+    [`users/${dotted}`]: { id: dotted, status: 'active', roles: ['student'] },
+    [`studentEnrollments/${dotted}_${ids.cohort}`]: {
+      studentID: dotted, cohortID: ids.cohort, status: 'active'
+    },
+    [`projects/${projectID}`]: {
+      id: projectID, cohortID: ids.cohort, status: 'active',
+      studentIDs: [dotted], supervisorIDs: [ids.supervisor], industryPartnerIDs: [ids.partner]
+    }
+  });
+  const ref = uid => doc(db(uid), 'projects', projectID, 'teamMeetings', id);
+  await assertSucceeds(setDoc(ref(ids.partner), teamRequest(id, ids.partner, [dotted, ids.supervisor], {
+    projectID
+  })));
+  await Promise.all([
+    assertSucceeds(updateDoc(ref(dotted), new FieldPath('responses', dotted), 'accepted',
+      'updatedAt', serverTimestamp())),
+    assertSucceeds(updateDoc(ref(ids.supervisor), new FieldPath('responses', ids.supervisor), 'declined',
+      'updatedAt', serverTimestamp()))
+  ]);
+  assert.deepEqual((await getDoc(ref(ids.partner))).data().responses, {
+    [dotted]: 'accepted', [ids.supervisor]: 'declined'
+  });
+});
+
+test('team invitations cap notifyable invitees and protect older oversized meetings', async () => {
+  const projectID = 'team-large-project';
+  const students = Array.from({ length: 12 }, (_, index) => `team-large-student-${index}`);
+  const id = 'maximum-notifyable';
+  await seed({
+    [`projects/${projectID}`]: {
+      id: projectID, cohortID: ids.cohort, status: 'active',
+      studentIDs: students, supervisorIDs: [ids.supervisor], industryPartnerIDs: [ids.partner]
+    }
+  });
+  const organizer = db(ids.supervisor);
+  const invitees = [ids.partner, ...students.slice(0, 9)];
+  const reference = doc(organizer, 'projects', projectID, 'teamMeetings', id);
+  const batch = writeBatch(organizer);
+  batch.set(reference, teamRequest(id, ids.supervisor, invitees, {
+    projectID, notificationEventID: 'maximum-invite'
+  }));
+  for (const recipient of invitees) {
+    addMeetingNote(batch, organizer, recipient, 'maximum-invite', id, 'team', 'invited', {recordID: projectID});
+  }
+  await assertSucceeds(batch.commit());
+  await assertSucceeds(getDoc(doc(db(ids.partner), 'projects', projectID, 'teamMeetings', id)));
+
+  const oversizedID = 'too-many-invitees';
+  const oversized = doc(organizer, 'projects', projectID, 'teamMeetings', oversizedID);
+  await assertFails(setDoc(oversized, teamRequest(oversizedID, ids.supervisor, [ids.partner, ...students], {
+    projectID
+  })));
+
+  const existingID = 'existing-oversized';
+  const participants = [ids.supervisor, ids.partner, ...students];
+  await environment.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), 'projects', projectID, 'teamMeetings', existingID),
+      teamRequest(existingID, ids.supervisor, participants.slice(1), {projectID}));
+  });
+  await assertFails(updateDoc(doc(organizer, 'projects', projectID, 'teamMeetings', existingID), {
+    cancelled: true, updatedAt: serverTimestamp(), notificationEventID: 'oversized-cancel'
+  }));
+  await assertFails(updateDoc(doc(organizer, 'projects', projectID, 'teamMeetings', existingID), {
+    teamsLink: 'https://teams.microsoft.com/meet/123', updatedAt: serverTimestamp(),
+    notificationEventID: 'oversized-link'
+  }));
+});
+
+test('team invitations reject forged, unassigned and invalid participants or decisions', async () => {
+  const id = 'team-invalid';
+  const reference = teamMeeting(ids.student, id);
+  for (const patch of [
+    { organizerID: ids.partner }, { participantIDs: [ids.student, ids.student] },
+    { participantIDs: [ids.student, ids.partner, ids.coordinator], responses: { [ids.partner]: 'pending', [ids.coordinator]: 'pending' } },
+    { responses: { [ids.partner]: 'accepted' } }, { responses: {} },
+    { agenda: ' ' }, { startsAt: Timestamp.fromMillis(1) }, { cancelled: true },
+    { teamsLink: 'https://other.example/meet/123' }, { mode: 'campus', teamsLink: 'https://teams.live.com/meet/123' }
+  ]) {
+    await assertFails(setDoc(reference, teamRequest(id, ids.student, [ids.partner], patch)));
+  }
+  await assertFails(setDoc(teamMeeting(ids.coordinator, id), teamRequest(id, ids.coordinator, [ids.student])));
+  await assertSucceeds(setDoc(reference, teamRequest(id, ids.student, [ids.partner])));
+  await assertFails(updateDoc(teamMeeting(ids.partner, id), {
+    responses: { [ids.partner]: 'accepted' }, agenda: 'Forged', updatedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(teamMeeting(ids.student, id), {
+    responses: { [ids.partner]: 'accepted' }, updatedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(teamMeeting(ids.partner, id), {
+    responses: { [ids.partner]: 'accepted' }, updatedAt: serverTimestamp()
+  }));
+});
+
+test('team Teams links are validated and only an organiser or accepted invitee may add one', async () => {
+  const id = 'team-link';
+  const link = 'https://teams.microsoft.com/meet/123?p=abc';
+  await assertSucceeds(setDoc(teamMeeting(ids.student, id), teamRequest(id, ids.student, [ids.partner])));
+  await assertFails(updateDoc(teamMeeting(ids.partner, id), { teamsLink: link, updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(teamMeeting(ids.partner, id), {
+    responses: { [ids.partner]: 'accepted' }, updatedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(teamMeeting(ids.partner, id), { teamsLink: 'https://example.org/meet/123', updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(teamMeeting(ids.partner, id), { teamsLink: link, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(teamMeeting(ids.student, id), { teamsLink: 'https://teams.live.com/meet/456', updatedAt: serverTimestamp() }));
+});
+
+test('team meeting permissions follow live membership, account status and project closure', async () => {
+  const id = 'team-revocation';
+  const project = `projects/${ids.project}`;
+  const account = `users/${ids.partner}`;
+  const update = (path, fields) => environment.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), path), fields);
+  });
+  await assertSucceeds(setDoc(teamMeeting(ids.student, id), teamRequest(id, ids.student, [ids.partner])));
+  try {
+    await update(project, { industryPartnerIDs: [] });
+    await assertFails(getDoc(teamMeeting(ids.partner, id)));
+    await assertFails(updateDoc(teamMeeting(ids.partner, id), {
+      responses: { [ids.partner]: 'accepted' }, updatedAt: serverTimestamp()
+    }));
+    await update(project, { industryPartnerIDs: [ids.partner] });
+    await update(account, { status: 'suspended' });
+    await assertFails(getDoc(teamMeeting(ids.partner, id)));
+    await update(account, { status: 'active' });
+    await update(project, { status: 'completed' });
+    await assertSucceeds(getDoc(teamMeeting(ids.partner, id)));
+    await assertFails(updateDoc(teamMeeting(ids.partner, id), {
+      responses: { [ids.partner]: 'accepted' }, updatedAt: serverTimestamp()
+    }));
+  } finally {
+    await update(account, { status: 'active' });
+    await update(project, { status: 'active', industryPartnerIDs: [ids.partner] });
+  }
+});
+
 const request = id => ({
   id, projectID: ids.project, studentID: ids.student, supervisorID: ids.supervisor,
   status: 'pending', mode: 'teams', agenda: 'Review proposal',

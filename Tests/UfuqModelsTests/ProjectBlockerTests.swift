@@ -24,8 +24,11 @@ import UfuqModels
 
     let legacy = try decode("legacy", date: 9)
     #expect(legacy.category == nil && legacy.urgency == nil)
+    #expect(!legacy.isEscalated)
     let high = try decode("high", urgency: "high", category: "technicalIssue", date: 1)
     #expect(high.category == .technicalIssue && high.urgency == .high)
+    let escalated = try decodeEscalated()
+    #expect(escalated.isEscalated)
     let reports = try [
         decode("resolved", status: "resolved", urgency: "high", date: 10),
         legacy,
@@ -38,5 +41,14 @@ import UfuqModels
             ["newerHigh", "high", "medium", "low", "legacy", "resolved"])
     #expect(throws: (any Error).self) {
         try decode("invalid", urgency: "urgent", date: 1)
+    }
+
+    func decodeEscalated() throws -> ProjectBlocker {
+        let values: [String: Any] = [
+            "id": "escalated", "studentID": "student", "text": "Help",
+            "createdAt": 1, "status": "open", "escalated": true,
+            "escalatedAt": 2, "escalatedBy": "student"
+        ]
+        return try JSONDecoder().decode(ProjectBlocker.self, from: JSONSerialization.data(withJSONObject: values))
     }
 }

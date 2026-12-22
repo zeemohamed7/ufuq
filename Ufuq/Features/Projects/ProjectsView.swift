@@ -3,9 +3,11 @@ import UfuqModels
 
 struct ProjectsView: View {
     let initialProjectID: String?
+    let presentation: WorkspacePresentation
 
-    init(initialProjectID: String? = nil) {
+    init(initialProjectID: String? = nil, presentation: WorkspacePresentation = .pushed) {
         self.initialProjectID = initialProjectID
+        self.presentation = presentation
     }
 
     @Environment(AuthenticatedSession.self) private var authentication
@@ -30,14 +32,18 @@ struct ProjectsView: View {
     var body: some View {
         Group {
             if let project = studentProject {
-                JourneyMilestonesView(project: project)
+                JourneyMilestonesView(project: project, presentation: presentation)
             } else {
-                projectList
+                if presentation == .root {
+                    projectList.workspaceScreenTitle("Journey", presentation: .root)
+                } else {
+                    projectList
+                }
             }
         }
         .navigationDestination(isPresented: $openProjectLink) {
             if let projectToOpen {
-                JourneyMilestonesView(project: projectToOpen)
+                JourneyMilestonesView(project: projectToOpen, presentation: .pushed)
             }
         }
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")/\(initialProjectID ?? "")") {
@@ -81,7 +87,7 @@ struct ProjectsView: View {
                     } else {
                         NavigationLink {
                             if authentication.role == .student || authentication.role == .supervisor {
-                                JourneyMilestonesView(project: project)
+                                JourneyMilestonesView(project: project, presentation: .pushed)
                             } else {
                                 StaffProjectWorkspaceView(project: project)
                             }
@@ -220,6 +226,9 @@ private struct StaffProjectWorkspaceView: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
                     action("Microsoft Teams", icon: "person.3.fill", tint: UfuqTheme.action)
                     if authentication.role == .industryPartner {
+                        NavigationLink { MeetingsView(projectID: project.id) } label: {
+                            WorkspaceActionTile(title: "Meetings", icon: "calendar", tint: .mint)
+                        }
                         NavigationLink { ProjectDiscussionView(projectID: project.id) } label: {
                             WorkspaceActionTile(title: "Project discussion", icon: "bubble.left", tint: UfuqTheme.action)
                         }

@@ -41,7 +41,7 @@ test('shared project migration preserves submitted revisions, evidence and feedb
   try {
     await run(process.execPath, command);
     assert.equal((await db.doc('projects/' + projectID).get()).exists, false);
-    for (const collection of ['files', 'messages', 'meetingRequests', 'blockers', 'brief']) {
+    for (const collection of ['files', 'messages', 'meetingRequests', 'teamMeetings', 'blockers', 'brief']) {
       const record = db.doc(`projects/${sourceID}/${collection}/record`);
       await record.set({value: 'preserve'});
       await assert.rejects(run(process.execPath, [...command, '--apply']), /Reconcile these records before migration/);

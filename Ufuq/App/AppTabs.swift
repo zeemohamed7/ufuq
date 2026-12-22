@@ -99,7 +99,7 @@ struct AppTabs: View {
                 Tab("Home", systemImage: "house", value: 0) { destination("Home") { HomeView() } }
                 Tab("Explore", systemImage: "safari", value: 1) { destination("Explore") { DiscoveryView() } }
                 Tab("Journey", systemImage: "point.topleft.down.to.point.bottomright.curvepath", value: 2) {
-                    destination("Journey") { ProjectsView(initialProjectID: projectToOpenFromLaunch) }
+                    destination("Journey") { ProjectsView(initialProjectID: projectToOpenFromLaunch, presentation: .root) }
                 }
             case .supervisor:
                 Tab("Overview", systemImage: "house", value: 0) {
@@ -167,7 +167,9 @@ struct AppTabs: View {
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         WorkspaceNavigation(onHome: { postingExit.request { selectedTab = 0 } },
                             showNotifications: !(authentication.role == .student && title == "Home"),
-                            showBranding: title != "Journey") {
+                            showBranding: title != "Journey" &&
+                                !(authentication.role == .supervisor && title == "Overview") &&
+                                !(authentication.role == .coordinator && ["Overview", "Cohort", "Structure"].contains(title))) {
             if (authentication.role == .supervisor && (title == "Overview" || title == "Students" || title == "Reviews")) ||
                 (authentication.role == .coordinator && (title == "Overview" || title == "Cohort" || title == "Structure")) {
                 content()

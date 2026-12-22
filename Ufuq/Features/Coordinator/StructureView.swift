@@ -24,6 +24,7 @@ struct StructureView: View {
     }
 
     private let previewMode: PreviewMode
+    private let presentation: WorkspacePresentation
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
@@ -57,9 +58,11 @@ struct StructureView: View {
 
     init(
         previewMode: PreviewMode = .none,
-        initialTab: VersionTab = .published
+        initialTab: VersionTab = .published,
+        presentation: WorkspacePresentation = .root
     ) {
         self.previewMode = previewMode
+        self.presentation = presentation
         let resolvedTab: VersionTab = switch previewMode {
         case .publishedPopulated:
             .published
@@ -153,8 +156,7 @@ struct StructureView: View {
             WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .navigationTitle("CLP structure")
-        .navigationBarTitleDisplayMode(.inline)
+        .workspaceScreenTitle("CLP structure", presentation: presentation)
         .navigationDestination(isPresented: $isShowingPublishReview) {
             StructurePublishReviewView(
                 cohortID: snapshot?.primaryCohortID,
@@ -216,10 +218,6 @@ struct StructureView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("CLP structure")
-                .font(.title2.bold())
-                .accessibilityAddTraits(.isHeader)
-
             if isPreview {
                 Label("Preview data", systemImage: "eye")
                     .font(.caption)

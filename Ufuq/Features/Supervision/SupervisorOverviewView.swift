@@ -92,8 +92,7 @@ struct SupervisorOverviewView: View {
             WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .navigationTitle("Overview")
-        .navigationBarTitleDisplayMode(.inline)
+        .workspaceScreenTitle("Overview", presentation: .root)
         .modifier(SupervisorNameUpdates(snapshot: $snapshot, enabled: !isDemo && !isLoading))
         .task(id: sessionTaskKey) {
             await load()
@@ -112,10 +111,6 @@ struct SupervisorOverviewView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("Overview")
-                .font(.title2.bold())
-                .accessibilityAddTraits(.isHeader)
-
             Text("\(supervisorName) · Your students and priority reviews")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -184,10 +179,13 @@ struct SupervisorOverviewView: View {
         pendingCount = nil
         guard !isDemo, let uid = authentication.account?.id, authentication.role == .supervisor,
               let inbox = try? await FirebaseMeetingService().load(uid: uid, role: .supervisor, resolveNames: false),
+              let team = try? await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid),
               !Task.isCancelled, authentication.account?.id == uid else { return }
-        let upcoming = inbox.upcoming(at: .now)
-        meetingCount = upcoming.filter { $0.status == .accepted }.count
-        pendingCount = upcoming.filter { $0.status == .pending }.count
+        let now = Date()
+        let states = inbox.requests.map { $0.listState(uid: uid, role: .supervisor, active: inbox.active($0), at: now) } +
+            team.map { $0.listState(uid: uid, active: inbox.project($0.projectID)?.status == .active, at: now) }
+        meetingCount = states.filter { $0 == .confirmed }.count
+        pendingCount = states.filter { $0 == .responseNeeded || $0 == .waiting }.count
     }
 
     private func statValue(_ formatter: (SupervisionSnapshot) -> String) -> String {
