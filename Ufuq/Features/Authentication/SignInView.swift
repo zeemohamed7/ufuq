@@ -10,7 +10,6 @@ struct SignInView: View {
     @State private var password = ""
     @State private var showsPassword = false
     @State private var showsEmailPrompt = false
-    @State private var contentHeight: CGFloat = 0
 
     @FocusState private var focusedField: Field?
 
@@ -45,17 +44,18 @@ struct SignInView: View {
         NavigationStack {
             GeometryReader { geometry in
                 let compact = geometry.size.height < 680
+                let editingWithLimitedSpace = focusedField != nil && geometry.size.height < 440
                 let heroHeight = min(300, max(0, geometry.size.height - (compact ? 420 : 490)))
 
-                ScrollView {
-                    VStack(spacing: 0) {
-                        if heroHeight >= 72 {
-                            OrbitHeroView(isPaused: focusedField != nil || scenePhase != .active)
-                                .frame(height: heroHeight)
-                                .clipped()
-                        }
+                VStack(spacing: 0) {
+                    if heroHeight >= 72 {
+                        OrbitHeroView(isPaused: focusedField != nil || scenePhase != .active)
+                            .frame(minHeight: 0, maxHeight: heroHeight)
+                            .clipped()
+                    }
 
-                        VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !editingWithLimitedSpace {
                             Text("Welcome Back")
                                 .font(.largeTitle.bold())
                                 .accessibilityAddTraits(.isHeader)
@@ -64,160 +64,162 @@ struct SignInView: View {
                                 .font(.body)
                                 .foregroundStyle(.secondary)
                                 .padding(.top, 4)
+                        }
 
-                            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text("Email")
-                                        .font(.subheadline.weight(.semibold))
+                        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Email")
+                                    .font(.subheadline.weight(.semibold))
 
-                                    HStack(spacing: 12) {
-                                        Image(systemName: "envelope")
-                                            .foregroundStyle(.secondary)
-                                            .accessibilityHidden(true)
-
-                                        TextField("name@ufuq.com", text: $email)
-                                            .accessibilityLabel("Email")
-                                            .focused($focusedField, equals: .email)
-                                            .submitLabel(.next)
-                                            .onSubmit { focusedField = .password }
-                                            .keyboardType(.emailAddress)
-                                            .textContentType(.username)
-                                            .textInputAutocapitalization(.never)
-                                            .autocorrectionDisabled()
-                                            .foregroundStyle(UfuqTheme.ink)
-                                    }
-                                    .padding(.horizontal, 16)
-                                    .frame(minHeight: compact ? 48 : 58)
-                                    .background(
-                                        UfuqTheme.surface,
-                                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    )
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                            .strokeBorder(fieldBorder(for: .email), lineWidth: 1)
-                                    }
-                                    .tint(UfuqTheme.action)
-                                }
-
-                                VStack(alignment: .leading, spacing: 8) {
-                                    HStack {
-                                        Text("Password")
-                                            .font(.subheadline.weight(.semibold))
-                                        Spacer()
-                                        Button {
-                                            guard !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                                                focusedField = nil
-                                                showsEmailPrompt = true
-                                                return
-                                            }
-
-                                            focusedField = nil
-                                            Task {
-                                                await authentication.requestPasswordReset(email: email)
-                                            }
-                                        } label: {
-                                            HStack(spacing: 4) {
-                                                Text(
-                                                    authentication.sendingPasswordReset
-                                                        ? "Sending…"
-                                                        : "Forgot password?"
-                                                )
-                                                if authentication.sendingPasswordReset {
-                                                    ProgressView()
-                                                        .controlSize(.mini)
-                                                }
-                                            }
-                                        }
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(UfuqTheme.action)
-                                        .disabled(
-                                            authentication.busy ||
-                                            FirebaseBootstrap.status != .ready
-                                        )
-                                    }
-
-                                    HStack(spacing: 12) {
-                                        Image(systemName: "lock")
-                                            .foregroundStyle(.secondary)
-                                            .accessibilityHidden(true)
-
-                                        Group {
-                                            if showsPassword {
-                                                TextField("Password", text: $password)
-                                            } else {
-                                                SecureField("Password", text: $password)
-                                            }
-                                        }
-                                        .accessibilityLabel("Password")
-                                        .focused($focusedField, equals: .password)
-                                        .submitLabel(.go)
-                                        .onSubmit(signIn)
-                                        .textContentType(.password)
-                                        .textInputAutocapitalization(.never)
-                                        .foregroundStyle(UfuqTheme.ink)
-
-                                        Button {
-                                            showsPassword.toggle()
-                                        } label: {
-                                            Image(systemName: showsPassword ? "eye.slash" : "eye")
-                                                .foregroundStyle(.secondary)
-                                                .frame(minWidth: 44, minHeight: 44)
-                                                .contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel(showsPassword ? "Hide password" : "Show password")
-                                    }
-                                    .padding(.horizontal, 16)
-                                    .frame(minHeight: compact ? 48 : 58)
-                                    .background(
-                                        UfuqTheme.surface,
-                                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    )
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                            .strokeBorder(fieldBorder(for: .password), lineWidth: 1)
-                                    }
-                                    .tint(UfuqTheme.action)
-                                }
-
-                                if let error = authentication.errorMessage {
-                                    Label(error, systemImage: "exclamationmark.circle")
-                                        .font(.footnote)
-                                        .foregroundStyle(UfuqTheme.destructive)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-
-                                if let status = authentication.statusMessage {
-                                    Label(status, systemImage: "envelope.badge")
-                                        .font(.footnote)
-                                        .foregroundStyle(UfuqTheme.ink)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-
-                                if FirebaseBootstrap.status != .ready {
-                                    Text("Sign-in is unavailable because Firebase is not configured. Contact your coordinator.")
-                                        .font(.footnote)
+                                HStack(spacing: 12) {
+                                    Image(systemName: "envelope")
                                         .foregroundStyle(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
+                                        .accessibilityHidden(true)
 
-                                Button(action: signIn) {
-                                    HStack(spacing: 10) {
-                                        Text(authentication.signingIn ? "Signing in…" : "Sign in")
-                                        if authentication.signingIn {
-                                            ProgressView().tint(UfuqTheme.onAction)
+                                    TextField("name@ufuq.com", text: $email)
+                                        .accessibilityLabel("Email")
+                                        .focused($focusedField, equals: .email)
+                                        .submitLabel(.next)
+                                        .onSubmit { focusedField = .password }
+                                        .keyboardType(.emailAddress)
+                                        .textContentType(.username)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                        .foregroundStyle(UfuqTheme.ink)
+                                }
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: compact ? 48 : 58)
+                                .background(
+                                    UfuqTheme.surface,
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                )
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .strokeBorder(fieldBorder(for: .email), lineWidth: 1)
+                                }
+                                .tint(UfuqTheme.action)
+                            }
+
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text("Password")
+                                        .font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                    Button {
+                                        guard !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                                            focusedField = nil
+                                            showsEmailPrompt = true
+                                            return
+                                        }
+
+                                        focusedField = nil
+                                        Task {
+                                            await authentication.requestPasswordReset(email: email)
+                                        }
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Text(
+                                                authentication.sendingPasswordReset
+                                                    ? "Sending…"
+                                                    : "Forgot password?"
+                                            )
+                                            if authentication.sendingPasswordReset {
+                                                ProgressView()
+                                                    .controlSize(.mini)
+                                            }
                                         }
                                     }
-                                    .frame(maxWidth: .infinity, minHeight: 54)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(UfuqTheme.action)
+                                    .disabled(
+                                        authentication.busy ||
+                                        FirebaseBootstrap.status != .ready
+                                    )
                                 }
-                                .buttonStyle(UfuqPrimaryButtonStyle())
-                                .clipShape(Capsule())
-                                .disabled(!canSignIn)
-                                .padding(.top, 4)
-                            }
-                            .padding(.top, compact ? 12 : 28)
-                            .disabled(authentication.busy)
 
+                                HStack(spacing: 12) {
+                                    Image(systemName: "lock")
+                                        .foregroundStyle(.secondary)
+                                        .accessibilityHidden(true)
+
+                                    Group {
+                                        if showsPassword {
+                                            TextField("Password", text: $password)
+                                        } else {
+                                            SecureField("Password", text: $password)
+                                        }
+                                    }
+                                    .accessibilityLabel("Password")
+                                    .focused($focusedField, equals: .password)
+                                    .submitLabel(.go)
+                                    .onSubmit(signIn)
+                                    .textContentType(.password)
+                                    .textInputAutocapitalization(.never)
+                                    .foregroundStyle(UfuqTheme.ink)
+
+                                    Button {
+                                        showsPassword.toggle()
+                                    } label: {
+                                        Image(systemName: showsPassword ? "eye.slash" : "eye")
+                                            .foregroundStyle(.secondary)
+                                            .frame(minWidth: 44, minHeight: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(showsPassword ? "Hide password" : "Show password")
+                                }
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: compact ? 48 : 58)
+                                .background(
+                                    UfuqTheme.surface,
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                )
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .strokeBorder(fieldBorder(for: .password), lineWidth: 1)
+                                }
+                                .tint(UfuqTheme.action)
+                            }
+
+                            if let error = authentication.errorMessage {
+                                Label(error, systemImage: "exclamationmark.circle")
+                                    .font(.footnote)
+                                    .foregroundStyle(UfuqTheme.destructive)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            if let status = authentication.statusMessage {
+                                Label(status, systemImage: "envelope.badge")
+                                    .font(.footnote)
+                                    .foregroundStyle(UfuqTheme.ink)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            if FirebaseBootstrap.status != .ready {
+                                Text("Sign-in is unavailable because Firebase is not configured. Contact your coordinator.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            Button(action: signIn) {
+                                HStack(spacing: 10) {
+                                    Text(authentication.signingIn ? "Signing in…" : "Sign in")
+                                    if authentication.signingIn {
+                                        ProgressView().tint(UfuqTheme.onAction)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 54)
+                            }
+                            .buttonStyle(UfuqPrimaryButtonStyle())
+                            .clipShape(Capsule())
+                            .disabled(!canSignIn)
+                            .padding(.top, 4)
+                        }
+                        .padding(.top, compact ? 12 : 28)
+                        .disabled(authentication.busy)
+
+                        if !editingWithLimitedSpace {
                             NavigationLink {
                                 IndustryPartnerSignUpView(resuming: false)
                             } label: {
@@ -230,8 +232,6 @@ struct SignInView: View {
                             .disabled(authentication.busy)
                             .padding(.top, 8)
 
-                            Spacer(minLength: compact ? 8 : 32)
-
                             HStack(spacing: 5) {
                                 Text("Need access?")
                                     .foregroundStyle(.secondary)
@@ -241,28 +241,24 @@ struct SignInView: View {
                             }
                             .font(.footnote)
                             .frame(maxWidth: .infinity)
-                            .padding(.top, compact ? 4 : 24)
+                            .padding(.top, compact ? 12 : 56)
                         }
-                        .padding(.horizontal, UfuqTheme.spacing)
-                        .padding(.top, 12)
-                        .padding(.bottom, UfuqTheme.spacing)
-                        .frame(maxWidth: 520, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
-                    .frame(minHeight: geometry.size.height, alignment: .top)
-                    .foregroundStyle(UfuqTheme.ink)
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.size.height
-                    } action: { height in
-                        contentHeight = height
-                    }
+                    .padding(.horizontal, UfuqTheme.spacing)
+                    .padding(.top, 12)
+                    .padding(.bottom, UfuqTheme.spacing)
+                    .layoutPriority(1)
+                    .frame(maxWidth: 520, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-                .scrollDisabled(contentHeight <= geometry.size.height + 1)
-                .scrollDismissesKeyboard(.interactively)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .foregroundStyle(UfuqTheme.ink)
                 .background(alignment: .top) {
-                    OrbitHeroView.topColor(for: colorScheme)
-                        .frame(height: 1)
-                        .ignoresSafeArea(edges: .top)
+                    if heroHeight >= 72 {
+                        OrbitHeroView.topColor(for: colorScheme)
+                            .frame(height: geometry.safeAreaInsets.top + 1)
+                            .offset(y: -geometry.safeAreaInsets.top)
+                    }
                 }
                 .background(UfuqTheme.background.ignoresSafeArea())
                 .toolbar(.hidden, for: .navigationBar)
@@ -326,6 +322,7 @@ private struct OrbitHeroView: View {
                         startPoint: .top,
                         endPoint: .bottom
                     )
+                    .background(UfuqTheme.background)
                     stars(in: size)
                     orbit(width: size.width * 0.80, height: size.height * 0.34, rotation: -12)
                     orbit(width: size.width * 0.60, height: size.height * 0.25, rotation: 12)
