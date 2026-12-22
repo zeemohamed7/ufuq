@@ -7,6 +7,7 @@ struct UfuqFilterBar<Value: Hashable>: View {
     let options: [Value]
     let title: (Value) -> String
     let symbol: ((Value) -> String)?
+    var usesAccentSelection = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var opaque
@@ -36,7 +37,7 @@ struct UfuqFilterBar<Value: Hashable>: View {
 
     private var selectionColor: Color {
         if opaque || contrast == .increased { return UfuqTheme.action }
-        if symbol == nil { return UfuqTheme.accent.opacity(0.32) }
+        if symbol == nil || usesAccentSelection { return UfuqTheme.accent.opacity(0.32) }
         return scheme == .dark ? .white.opacity(0.21) : .white.opacity(0.85)
     }
 
