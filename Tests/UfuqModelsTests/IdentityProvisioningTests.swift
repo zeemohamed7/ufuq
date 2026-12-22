@@ -19,6 +19,25 @@ final class IdentityProvisioningTests: XCTestCase {
         XCTAssertEqual(active.map(\.cohortID), ["a", "b"])
     }
 
+    func testDirectoryGroupingRetainsCohortAccessAndMatchesActiveKpi() throws {
+        func entry(_ id: String, _ cohort: String, _ status: AccountStatus = .active) -> AcademicDirectoryEntry {
+            AcademicDirectoryEntry(id: id, cohortID: cohort, role: .supervisor, email: "\(id)@example.test",
+                                   displayName: id, accountStatus: status, programmeID: "p", updatedAt: .distantPast)
+        }
+        let entries = [entry("alice", "a"), entry("alice", "b"), entry("bob", "a"),
+                       entry("carol", "b", .suspended), entry("dana", "a")]
+        let activeIDs: [String: Set<String>] = ["a": ["carol", "dana"], "b": ["alice", "carol"]]
+        let accounts = AcademicDirectoryAccount.grouped(entries, activeIDsByCohort: activeIDs)
+        XCTAssertEqual(accounts.map(\.id), ["alice", "bob", "carol", "dana"])
+        XCTAssertEqual(accounts.filter(\.isActive).map(\.id), ["alice", "dana"])
+        XCTAssertEqual(accounts.filter { !$0.isActive }.map(\.id), ["bob", "carol"])
+        let alice = try XCTUnwrap(accounts.first { $0.id == "alice" })
+        XCTAssertEqual(alice.entry.cohortID, "b")
+        XCTAssertEqual(alice.cohortEntries.map(\.cohortID), ["a", "b"])
+        XCTAssertEqual(AcademicDirectoryEntry.activeUniqueAccounts(entries, activeIDsByCohort: activeIDs).map(\.id),
+                       accounts.filter(\.isActive).map(\.id))
+    }
+
     func testDirectoryNeverUsesFirebaseUIDAsStudentNumber() throws {
         let json = Data(#"{"id":"firebase-id","cohortID":"cohort","role":"student","email":"student@example.test","displayName":"Student","accountStatus":"active","programmeID":"p","updatedAt":0}"#.utf8)
         var entry = try JSONDecoder().decode(AcademicDirectoryEntry.self, from: json)

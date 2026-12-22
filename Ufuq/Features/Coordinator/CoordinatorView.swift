@@ -15,6 +15,12 @@ struct CoordinatorView: View {
         case emptyQueue
     }
 
+    private enum ActionFilter: String, CaseIterable {
+        case all = "All"
+        case unassigned = "Unassigned"
+        case blockers = "Blockers"
+    }
+
     private let previewMode: PreviewMode
 
     @Environment(AuthenticatedSession.self) private var authentication
@@ -33,8 +39,10 @@ struct CoordinatorView: View {
     @State private var countRequestID = UUID()
     @State private var countAccountID: String?
     @State private var managementRefreshID = 0
+    @State private var blockerStore = CoordinatorBlockerStore()
+    @State private var selectedFilter: ActionFilter = .all
+    @State private var selectedBlocker: CoordinatorBlockerItem?
 
-    @State private var reviewingAssignment: CoordinatorUnassignedProjectItem?
     @State private var assigningSupervisor: CoordinatorUnassignedProjectItem?
     @State private var selectedStudentItem: CoordinatorOverdueCheckpointItem?
     @State private var assignmentConfirmation: SupervisorAssignmentConfirmation?
@@ -49,8 +57,11 @@ struct CoordinatorView: View {
         previewMode != .none
     }
 
-    private var actionItems: [CoordinatorActionItem] {
-        (snapshot?.actionItems ?? []).filter(\.isUnassigned)
+    private var actionItems: [CoordinatorUnassignedProjectItem] {
+        (snapshot?.actionItems ?? []).compactMap {
+            if case .unassignedProject(let project) = $0 { return project }
+            return nil
+        }
     }
 
     private var alertBadgeColor: Color {
@@ -84,7 +95,8 @@ struct CoordinatorView: View {
 
                 actionQueueSection
 
-                CoordinatorManagementSection(isPreview: isPreview, refreshID: managementRefreshID)
+                CoordinatorManagementSection(isPreview: isPreview, refreshID: managementRefreshID,
+                                             blockerStore: blockerStore)
             }
             .padding(UfuqTheme.spacing)
             .padding(.bottom, UfuqTheme.spacing)
@@ -101,13 +113,14 @@ struct CoordinatorView: View {
         .task(id: sessionTaskKey) {
             await loadCounts()
         }
+        .task(id: sessionTaskKey) {
+            await loadBlockers()
+        }
         .refreshable {
             managementRefreshID += 1
             await loadCounts()
             await load()
-        }
-        .sheet(item: $reviewingAssignment) { item in
-            CoordinatorAssignmentReviewView(item: item)
+            await loadBlockers()
         }
         .sheet(item: $assigningSupervisor) { item in
             CoordinatorAssignSupervisorView(
@@ -120,6 +133,9 @@ struct CoordinatorView: View {
         }
         .sheet(item: $selectedStudentItem) { item in
             CoordinatorStudentSummaryView(item: item)
+        }
+        .sheet(item: $selectedBlocker, onDismiss: { Task { await loadBlockers() } }) { item in
+            ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
         }
         .overlay {
             if let assignmentConfirmation {
@@ -136,7 +152,7 @@ struct CoordinatorView: View {
     private var statisticsSection: some View {
         UfuqDashboardKPIGrid {
             NavigationLink {
-                AcademicDirectoryView(role: .student, activeOnly: true)
+                AcademicDirectoryView(role: .student, initialStatus: .active)
             } label: {
                 UfuqDashboardKPICard(title: "Students", symbol: "person.2",
                                      value: countValue(studentCount), color: UfuqTheme.ink)
@@ -148,7 +164,7 @@ struct CoordinatorView: View {
                                      value: countValue(projectCount), color: UfuqTheme.action)
             }
             NavigationLink {
-                AcademicDirectoryView(role: .supervisor, activeOnly: true)
+                AcademicDirectoryView(role: .supervisor, initialStatus: .active)
             } label: {
                 UfuqDashboardKPICard(title: "Supervisors", symbol: "person.badge.shield.checkmark",
                                      value: countValue(supervisorCount),
@@ -268,38 +284,95 @@ struct CoordinatorView: View {
     // MARK: - Action Queue
 
     private var actionQueueSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            Text("Action queue")
-                .font(.title3.bold())
-                .accessibilityAddTraits(.isHeader)
+        let showAssignments = selectedFilter != .blockers
+        let showBlockers = selectedFilter != .unassigned
+        let projects = showAssignments ? actionItems : []
+        let blockers = showBlockers ? blockerStore.openItems : []
+        let assignmentsLoading = showAssignments && ((isLoading && snapshot == nil)
+            || (snapshot?.isLoadingDetails == true && actionItems.isEmpty))
+        let blockersLoading = showBlockers && !isPreview && (blockerStore.loading
+            || (!blockerStore.hasLoaded && !blockerStore.failed))
+        let assignmentsFailed = showAssignments && errorMessage != nil && snapshot == nil
+        let blockersFailed = showBlockers && blockerStore.failed
 
-            if (isLoading && snapshot == nil) || (snapshot?.isLoadingDetails == true && actionItems.isEmpty) {
-                ProgressView("Loading actions…")
-                    .font(.subheadline)
-            } else if let errorMessage, snapshot == nil {
+        return VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            HStack {
+                Text("Action queue")
+                    .font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text("Priority first").font(.caption).foregroundStyle(.secondary)
+            }
+
+            UfuqFilterBar(
+                label: "Action queue filter", selection: $selectedFilter, options: ActionFilter.allCases,
+                title: actionFilterLabel, symbol: { filter in
+                    switch filter {
+                    case .all: "tray"
+                    case .unassigned: "person.crop.circle.badge.questionmark"
+                    case .blockers: "flag"
+                    }
+                }
+            )
+
+            if assignmentsLoading || blockersLoading {
+                ProgressView("Loading actions…").font(.subheadline)
+            }
+            if assignmentsFailed {
                 VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                    Label("Unable to load actions", systemImage: "exclamationmark.triangle")
+                    Label("Unable to load assignments", systemImage: "exclamationmark.triangle")
                         .font(.subheadline.weight(.semibold))
-                    Text(errorMessage).font(.caption).foregroundStyle(.secondary)
+                    if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(.secondary) }
                     Button("Try again") {
                         Task { await load() }
                     }
                     .frame(minHeight: 44)
                 }
-            } else if actionItems.isEmpty {
-                Label(emptyQueueTitle, systemImage: "checkmark.circle")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(actionItems) { item in
-                    switch item {
-                    case .unassignedProject(let projectItem):
-                        unassignedProjectCard(projectItem)
-                    case .overdueCheckpoint:
-                        EmptyView()
-                    }
+            }
+            if blockersFailed {
+                HStack {
+                    Label("Unable to load escalated blockers", systemImage: "exclamationmark.triangle")
+                        .font(.subheadline)
+                    Spacer()
+                    Button("Retry") { Task { await loadBlockers() } }.frame(minHeight: 44)
                 }
             }
+            if showBlockers && blockerStore.namesUnavailable {
+                Label("Some student names are unavailable.", systemImage: "exclamationmark.triangle")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if !blockers.isEmpty || !projects.isEmpty {
+                UfuqGlassCard {
+                    ForEach(Array(blockers.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 { Divider() }
+                        blockerAction(item)
+                    }
+                    ForEach(Array(projects.enumerated()), id: \.element.id) { index, item in
+                        if !blockers.isEmpty || index > 0 { Divider() }
+                        unassignedProjectCard(item)
+                    }
+                }
+            } else if !assignmentsLoading && !blockersLoading && !assignmentsFailed && !blockersFailed {
+                Label(selectedFilter == .all ? emptyQueueTitle : "No actions in this category", systemImage: "checkmark.circle")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func actionFilterLabel(_ filter: ActionFilter) -> String {
+        let assignmentsReady = snapshot != nil && snapshot?.isLoadingDetails == false
+        let blockersReady = isPreview || blockerStore.hasLoaded
+        switch filter {
+        case .all:
+            guard assignmentsReady && blockersReady else { return filter.rawValue }
+            return "\(filter.rawValue) \(actionItems.count + blockerStore.openItems.count)"
+        case .unassigned:
+            guard assignmentsReady else { return filter.rawValue }
+            return "\(filter.rawValue) \(actionItems.count)"
+        case .blockers:
+            guard blockersReady else { return filter.rawValue }
+            return "\(filter.rawValue) \(blockerStore.openItems.count)"
         }
     }
 
@@ -313,30 +386,53 @@ struct CoordinatorView: View {
     // MARK: - Unassigned Project Card
 
     private func unassignedProjectCard(_ item: CoordinatorUnassignedProjectItem) -> some View {
-        UfuqGlassCard {
-            Text(item.projectTitle)
-                .font(.headline)
-            Label("Supervisor needed", systemImage: "person.crop.circle.badge.questionmark")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(alertBadgeColor)
-            Label(item.students.isEmpty ? "No students assigned" : item.students.map(\.label).joined(separator: ", "),
-                  systemImage: "person.2")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            Button {
-                assigningSupervisor = item
-            } label: {
-                Text("Assign supervisor")
+        let assignmentColor = SupervisionToneStyle.color(for: .review, colorScheme: colorScheme)
+        let studentNames = item.students.isEmpty ? "No students assigned" : item.students.map(\.label).joined(separator: ", ")
+        return HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
+            actionIcon("person.badge.plus", color: assignmentColor)
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                Text("Needs assignment").font(.subheadline.weight(.semibold)).foregroundStyle(assignmentColor)
+                Text(studentNames).font(.headline)
+                Text("Project created \(item.createdAt.formatted(date: .abbreviated, time: .omitted))")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Assign supervisor") { assigningSupervisor = item }
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+                    .accessibilityLabel("Assign supervisor for \(studentNames)")
             }
-            .buttonStyle(UfuqPrimaryButtonStyle())
-            .accessibilityLabel("Assign supervisor for \(item.projectTitle)")
-
-            Button("Review assignment") { reviewingAssignment = item }
-                .font(.subheadline.weight(.semibold))
-                .frame(minHeight: 44)
-                .accessibilityLabel("Review assignment for \(item.projectTitle)")
+            Spacer(minLength: 0)
         }
+    }
+
+    private func blockerAction(_ item: CoordinatorBlockerItem) -> some View {
+        HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
+            actionIcon("flag", color: UfuqTheme.destructive)
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                Text("Escalated blocker")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.destructive)
+                Text(item.project.title).font(.headline)
+                Text(item.studentName)
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if item.report.escalatedBy != item.report.studentID {
+                    Text("Escalated by \(item.escalatorName ?? "name unavailable")")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Text((item.report.escalatedAt ?? item.report.createdAt).formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Review blocker") { selectedBlocker = item }
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+                    .accessibilityLabel("Review blocker for \(item.project.title)")
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func actionIcon(_ symbol: String, color: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(color)
+            .frame(width: 40, height: 40)
+            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            .accessibilityHidden(true)
     }
 
     // MARK: - Overdue Checkpoint Card
@@ -427,6 +523,15 @@ struct CoordinatorView: View {
     }
 
     // MARK: - Data Loading
+
+    @MainActor
+    private func loadBlockers() async {
+        guard !isPreview, let uid = authentication.account?.id, authentication.role == .coordinator else {
+            blockerStore.clear()
+            return
+        }
+        await blockerStore.load(uid: uid)
+    }
 
     @MainActor
     private func load() async {
@@ -572,10 +677,10 @@ struct CoordinatorView: View {
 private struct CoordinatorManagementSection: View {
     let isPreview: Bool
     let refreshID: Int
+    @Bindable var blockerStore: CoordinatorBlockerStore
 
     @Environment(AuthenticatedSession.self) private var session
     @Environment(\.colorScheme) private var colorScheme
-    @State private var blockerCount: Int?
     @State private var registrationCount: Int?
     @State private var countsUnavailable = false
     @State private var requestID = UUID()
@@ -615,11 +720,20 @@ private struct CoordinatorManagementSection: View {
             VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                 UfuqManagementList(title: "REQUESTS & ESCALATIONS") {
                     NavigationLink {
-                        CoordinatorBlockerQueueView()
-                            .onDisappear { Task { await loadPendingCounts() } }
+                        CoordinatorBlockerQueueView(store: blockerStore)
+                            .onDisappear {
+                                Task {
+                                    if let uid = session.account?.id, session.role == .coordinator {
+                                        await blockerStore.load(uid: uid)
+                                    } else {
+                                        blockerStore.clear()
+                                    }
+                                }
+                            }
                     } label: {
                         UfuqManagementRow(title: "Escalated blockers", symbol: "arrow.up.circle",
-                                          color: UfuqTheme.destructive, count: blockerCount)
+                                          color: UfuqTheme.destructive,
+                                          count: blockerStore.hasLoaded ? blockerStore.openItems.count : nil)
                     }
                     UfuqManagementDivider()
                     NavigationLink {
@@ -653,7 +767,6 @@ private struct CoordinatorManagementSection: View {
     private func loadPendingCounts() async {
         let currentRequest = UUID()
         requestID = currentRequest
-        blockerCount = nil
         registrationCount = nil
         countsUnavailable = false
         guard !isPreview, let uid = session.account?.id, session.role == .coordinator else { return }
@@ -663,33 +776,15 @@ private struct CoordinatorManagementSection: View {
                 session.account?.id == uid && session.role == .coordinator
         }
 
-        var failed = false
-        do {
-            let projects = try await FirebaseProjectService().projects(uid: uid, role: .coordinator)
-            var total = 0
-            for projectID in Set(projects.map(\.id)) {
-                try Task.checkCancellation()
-                let reports = try await FirebaseProjectBlockerService(projectID: projectID)
-                    .load(studentID: nil, escalatedOnly: true)
-                total += reports.filter { $0.status == .open }.count
-            }
-            guard isCurrent() else { return }
-            blockerCount = total
-        } catch {
-            guard isCurrent() else { return }
-            failed = true
-        }
-
         do {
             let requests = try await FirebasePartnerRegistrationService().pendingRequests()
             guard isCurrent() else { return }
             registrationCount = requests.count
+            countsUnavailable = false
         } catch {
             guard isCurrent() else { return }
-            failed = true
+            countsUnavailable = true
         }
-        guard isCurrent() else { return }
-        countsUnavailable = failed
     }
 }
 

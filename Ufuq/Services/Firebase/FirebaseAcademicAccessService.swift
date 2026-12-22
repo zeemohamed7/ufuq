@@ -155,6 +155,10 @@ final class FirebaseAcademicAccessService {
     }
 
     func activeAcademicAccounts(cohortIDs: [String], role: UserRole) async throws -> [AcademicDirectoryEntry] {
+        try await academicAccounts(cohortIDs: cohortIDs, role: role).filter(\.isActive).map(\.entry)
+    }
+
+    func academicAccounts(cohortIDs: [String], role: UserRole) async throws -> [AcademicDirectoryAccount] {
         var entries: [AcademicDirectoryEntry] = []
         var activeIDsByCohort: [String: Set<String>] = [:]
         for cohortID in Set(cohortIDs).sorted() {
@@ -162,7 +166,7 @@ final class FirebaseAcademicAccessService {
             entries.append(contentsOf: try await academicDirectory(cohortID: cohortID, role: role))
             activeIDsByCohort[cohortID] = try await activeMemberIDs(cohortID: cohortID, role: role)
         }
-        return AcademicDirectoryEntry.activeUniqueAccounts(entries, activeIDsByCohort: activeIDsByCohort)
+        return AcademicDirectoryAccount.grouped(entries, activeIDsByCohort: activeIDsByCohort)
     }
 
     func activeMemberIDs(cohortID: String, role: UserRole) async throws -> Set<String> {
