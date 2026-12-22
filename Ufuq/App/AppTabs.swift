@@ -12,6 +12,7 @@ struct AppTabs: View {
     @State private var postingExit = OpportunityExitGuard()
     @State private var studentLaunchState: StudentLaunchState?
     @State private var projectToOpenFromLaunch: String?
+    @State private var chatStore = ChatInboxStore()
 
     private struct StudentLaunchState {
         enum Outcome {
@@ -40,6 +41,14 @@ struct AppTabs: View {
             selectedTab = .home
             if role == .student { studentLaunchState = nil }
         }
+        .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") {
+            guard let uid = authentication.account?.id, let role = authentication.role else {
+                chatStore.stop()
+                return
+            }
+            chatStore.start(uid: uid, role: role)
+        }
+        .onDisappear { chatStore.stop() }
     }
 
     @ViewBuilder private var studentLaunchContent: some View {
@@ -103,9 +112,6 @@ struct AppTabs: View {
             case .student:
                 Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { HomeView(projectToOpenFromLaunch: $projectToOpenFromLaunch) } }
                 Tab("Explore", systemImage: "safari", value: AppTab.explore) { destination("Explore") { DiscoveryView() } }
-                Tab("Journey", systemImage: "point.topleft.down.to.point.bottomright.curvepath", value: AppTab.journey) {
-                    destination("Journey") { ProjectsView(initialProjectID: projectToOpenFromLaunch, presentation: .root) }
-                }
             case .supervisor:
                 Tab("Home", systemImage: "house", value: AppTab.home) {
                     destination("Home") {
@@ -113,19 +119,20 @@ struct AppTabs: View {
                     }
                 }
                 Tab("Students", systemImage: "person.2", value: AppTab.students) { destination("Students") { SupervisionView(isDemo: false) } }
-                Tab("Reviews", systemImage: "checkmark.bubble", value: AppTab.reviews) { destination("Reviews") { ReviewsView(isDemo: false) } }
             case .industryPartner:
                 Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { StaffHomeView(role: .industryPartner) } }
                 Tab("Postings", systemImage: "list.bullet.rectangle", value: AppTab.postings) { destination("Postings") { PublishingView() } }
-                Tab("Applicants", systemImage: "person.2", value: AppTab.applicants) { destination("Applicants") { ApplicationsView() } }
             case .coordinator:
                 Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { CoordinatorView() } }
                 Tab("Cohort", systemImage: "person.3", value: AppTab.cohort) { destination("Cohort") { CohortsView() } }
-                Tab("Structure", systemImage: "list.bullet.indent", value: AppTab.structure) { destination("Structure") { StructureView() } }
             case nil:
                 Tab("Welcome", systemImage: "house", value: AppTab.home) { SignInView() }
             }
             if authentication.role != nil {
+                Tab("Chat", systemImage: "bubble.left.and.bubble.right", value: AppTab.chat) {
+                    destination("Chat") { ChatInboxView(store: chatStore) }
+                }
+                .badge(chatStore.unreadCount)
                 Tab("Profile", systemImage: "person.crop.circle", value: AppTab.profile) { destination("Profile") { ProfileView() } }
             }
         }
@@ -172,13 +179,13 @@ struct AppTabs: View {
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         WorkspaceNavigation(onHome: { postingExit.request { selectedTab = .home } },
                             showNotifications: !(authentication.role == .student && title == "Home"),
-                            showBranding: title != "Journey" &&
+                            showBranding: title != "Chat" &&
                                 !(authentication.role == .supervisor && title == "Home") &&
                                 !(authentication.role == .coordinator && ["Home", "Cohort", "Structure"].contains(title))) {
             if (authentication.role == .supervisor && (title == "Home" || title == "Students" || title == "Reviews")) ||
                 (authentication.role == .coordinator && (title == "Home" || title == "Cohort" || title == "Structure")) {
                 content()
-            } else if title == "Home" || title == "Explore" || title == "Journey" ||
+            } else if title == "Home" || title == "Explore" || title == "Chat" ||
                         ((title == "Postings" || title == "Applicants") && authentication.role == .industryPartner) {
                 content()
             } else if authentication.role == .coordinator &&

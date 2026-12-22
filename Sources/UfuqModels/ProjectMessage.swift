@@ -22,6 +22,20 @@ public struct ProjectMessage: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+public struct MessageReadPosition: Equatable, Comparable, Sendable {
+    public let createdAt: Date
+    public let messageID: String
+
+    public init(createdAt: Date, messageID: String) {
+        self.createdAt = createdAt
+        self.messageID = messageID
+    }
+
+    public static func < (lhs: Self, rhs: Self) -> Bool {
+        lhs.createdAt == rhs.createdAt ? lhs.messageID < rhs.messageID : lhs.createdAt < rhs.createdAt
+    }
+}
+
 extension ProjectMessage {
     public func continues(_ previous: Self?, calendar: Calendar = .current) -> Bool {
         guard let previous, senderID == previous.senderID,
@@ -32,5 +46,11 @@ extension ProjectMessage {
     public func isUnread(by accountID: String, since lastRead: Date?) -> Bool {
         guard senderID != accountID, let createdAt else { return false }
         return lastRead.map { createdAt > $0 } ?? true
+    }
+
+    public func isUnread(by accountID: String, after position: MessageReadPosition?) -> Bool {
+        guard senderID != accountID, let createdAt else { return false }
+        let current = MessageReadPosition(createdAt: createdAt, messageID: id)
+        return position.map { current > $0 } ?? true
     }
 }

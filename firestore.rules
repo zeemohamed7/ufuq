@@ -1897,7 +1897,50 @@ service cloud.firestore {
               request.resource.data.createdAt == request.time && notificationCreated(report());
             allow update, delete: if false;
           }
+          match /readStates/{userID} {
+            function validReadState(d) {
+              let message = get(/databases/$(database)/documents/projects/$(id)/blockers/$(reportID)/conversations/$(coordinatorID)/messages/$(d.messageID)).data;
+              return d.keys().hasOnly(['messageID', 'createdAt']) &&
+                d.keys().hasAll(['messageID', 'createdAt']) &&
+                d.messageID is string && d.messageID.matches('[A-Za-z0-9_-]{1,128}') &&
+                d.createdAt is timestamp && message.id == d.messageID &&
+                message.createdAt == d.createdAt;
+            }
+            function advances(d) {
+              return d.createdAt > resource.data.createdAt ||
+                (d.createdAt == resource.data.createdAt && d.messageID >= resource.data.messageID);
+            }
+            allow get: if request.auth.uid == userID && participant(projectData(), report());
+            allow create: if request.auth.uid == userID && participant(projectData(), report()) &&
+              validReadState(request.resource.data);
+            allow update: if request.auth.uid == userID && participant(projectData(), report()) &&
+              validReadState(request.resource.data) && advances(request.resource.data);
+            allow list, delete: if false;
+          }
         }
+      }
+      match /messageReadStates/{userID} {
+        function validReadState(d) {
+          let message = get(/databases/$(database)/documents/projects/$(id)/messages/$(d.messageID)).data;
+          return d.keys().hasOnly(['messageID', 'createdAt']) &&
+            d.keys().hasAll(['messageID', 'createdAt']) &&
+            d.messageID is string && d.messageID.matches('[A-Za-z0-9_-]{1,128}') &&
+            d.createdAt is timestamp && message.id == d.messageID &&
+            message.createdAt == d.createdAt;
+        }
+        function advances(d) {
+          return d.createdAt > resource.data.createdAt ||
+            (d.createdAt == resource.data.createdAt && d.messageID >= resource.data.messageID);
+        }
+        allow get: if request.auth.uid == userID && fileReader(
+          get(/databases/$(database)/documents/projects/$(id)).data);
+        allow create: if request.auth.uid == userID &&
+          fileReader(get(/databases/$(database)/documents/projects/$(id)).data) &&
+          validReadState(request.resource.data);
+        allow update: if request.auth.uid == userID &&
+          fileReader(get(/databases/$(database)/documents/projects/$(id)).data) &&
+          validReadState(request.resource.data) && advances(request.resource.data);
+        allow list, delete: if false;
       }
       match /messages/{messageID} {
         function validMessage(d) {
