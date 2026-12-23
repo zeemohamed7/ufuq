@@ -57,53 +57,19 @@ struct StudentProfileView: View {
         .sheet(isPresented: $showingAppearance) { AppearancePickerSheet() }
     }
 
-    // MARK: - Header (avatar, name, email, "ID · Programme")
-
     private var header: some View {
-        VStack(spacing: UfuqTheme.compactSpacing) {
-            ZStack {
-                Circle().fill(colorScheme == .dark ? UfuqTheme.surface : UfuqTheme.accent.opacity(0.22))
-                Circle().strokeBorder(UfuqTheme.accent.opacity(0.6), lineWidth: 2)
-                Text(viewModel.initials).font(.title.bold())
-            }
-            .frame(width: 88, height: 88)
-            .accessibilityHidden(true)
-
-            HStack(spacing: 4) {
-                // Same width as the pencil button, so the name stays centred.
-                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
-                Text(viewModel.account.displayName)
-                    .font(.title2.bold())
-                    .multilineTextAlignment(.center)
-                    .accessibilityAddTraits(.isHeader)
-                Button {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            ProfileIdentityHeader(
+                account: viewModel.account,
+                details: [viewModel.profile?.programme ?? "", detailLine],
+                onEditName: {
+                    guard !savingName else { return }
                     proposedName = viewModel.account.displayName
                     editingName = true
-                } label: {
-                    Group {
-                        if savingName { ProgressView() } else { Image(systemName: "pencil") }
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(width: 44, height: 44)
                 }
-                .foregroundStyle(UfuqTheme.action)
-                .disabled(savingName)
-                .accessibilityLabel("Edit name")
-            }
-
-            if let programme = viewModel.profile?.programme, !programme.isEmpty {
-                Text(programme)
-                    .font(.subheadline)
-                    .foregroundStyle(UfuqTheme.ink.opacity(0.75))
-                    .multilineTextAlignment(.center)
-            }
-            Text(detailLine)
-                .font(.subheadline)
-                .foregroundStyle(UfuqTheme.ink.opacity(0.65))
-                .multilineTextAlignment(.center)
+            )
             profileLinks
         }
-        .frame(maxWidth: .infinity)
     }
 
     private var detailLine: String {
@@ -138,34 +104,37 @@ struct StudentProfileView: View {
     }
 
     private func actionTile(_ title: String, detail: String, symbol: String, prominent: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: UfuqTheme.radius, style: .continuous)
         return VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: symbol).font(.title3)
-            Spacer(minLength: 0)
+            Image(systemName: symbol)
+                .font(.title2.weight(.medium))
+                .foregroundStyle(UfuqTheme.action)
+                .frame(width: 40, height: 40)
+                .background(UfuqTheme.action.opacity(0.12), in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                .accessibilityHidden(true)
             Text(title).font(.subheadline.weight(.semibold))
             Text(detail).font(.caption).opacity(0.8)
         }
-        .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
         .padding(UfuqTheme.contentSpacing)
-        .foregroundStyle(prominent ? UfuqTheme.onAction : UfuqTheme.ink)
-        .background(prominent ? UfuqTheme.action : UfuqTheme.surface, in: shape)
-        .overlay(shape.strokeBorder(UfuqTheme.border, lineWidth: prominent ? 0 : 1))
+        .foregroundStyle(UfuqTheme.ink)
+        .ufuqGlass(tint: UfuqTheme.accent.opacity(prominent ? 0.18 : 0.08), interactive: true)
         .contentShape(shape)
     }
     
     private struct LinkItem: Identifiable {
         let id: String        // also the button title
-        let symbol: String
+        let asset: String
         let url: URL
     }
 
     private var linkItems: [LinkItem] {
         var items: [LinkItem] = []
         if let text = viewModel.profile?.githubURL, let url = URL(string: text), url.scheme == "https" {
-            items.append(LinkItem(id: "GitHub", symbol: "chevron.left.forwardslash.chevron.right", url: url))
+            items.append(LinkItem(id: "GitHub", asset: "ProfileLink-github", url: url))
         }
         if let text = viewModel.profile?.linkedInURL, let url = URL(string: text), url.scheme == "https" {
-            items.append(LinkItem(id: "LinkedIn", symbol: "link", url: url))
+            items.append(LinkItem(id: "LinkedIn", asset: "ProfileLink-linkedin", url: url))
         }
         return items
     }
@@ -176,15 +145,18 @@ struct StudentProfileView: View {
             HStack(spacing: UfuqTheme.contentSpacing) {
                 ForEach(linkItems) { item in
                     Link(destination: item.url) {
-                        Label(item.id, systemImage: item.symbol)
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(UfuqTheme.ink)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(UfuqTheme.surface, in: Capsule())
-                            .overlay(Capsule().strokeBorder(UfuqTheme.border, lineWidth: 1))
+                        Image(item.asset)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 22, height: 22)
+                            .foregroundStyle(UfuqTheme.action)
+                            .frame(width: 44, height: 44)
+                            .ufuqGlass(radius: UfuqTheme.controlRadius, interactive: true)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Open \(item.id) profile")
                 }
             }
             .padding(.top, UfuqTheme.compactSpacing)
@@ -284,8 +256,9 @@ struct StudentProfileView: View {
         } label: {
             HStack(spacing: UfuqTheme.contentSpacing) {
                 Image(systemName: symbol)
+                    .font(.title3)
                     .foregroundStyle(UfuqTheme.action)
-                    .frame(width: 24)
+                    .frame(width: 32, height: 32)
                     .accessibilityHidden(true)
                 Text(title).font(.subheadline.weight(.medium))
                 Spacer(minLength: UfuqTheme.compactSpacing)
@@ -295,7 +268,7 @@ struct StudentProfileView: View {
                     .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(.vertical, 4)
+            .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -314,9 +287,10 @@ struct StudentProfileView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
             sectionLabel(title)
-            UfuqCard {
-                VStack(spacing: 0) { content() }
-            }
+            VStack(spacing: 0) { content() }
+                .padding(.horizontal, UfuqTheme.contentSpacing)
+                .padding(.vertical, 4)
+                .ufuqGlass()
         }
     }
 
