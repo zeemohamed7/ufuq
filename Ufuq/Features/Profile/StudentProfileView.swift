@@ -185,13 +185,15 @@ struct StudentProfileView: View {
     }
 
     private var appearanceMenu: some View {
-        UfuqCard {
+        VStack(spacing: 0) {
             Button {
                 showingAppearance = true
             } label: {
                 HStack(spacing: UfuqTheme.contentSpacing) {
                     Image(systemName: colorScheme == .light ? "sun.max" : "moon")
-                        .frame(width: 24)
+                        .foregroundStyle(UfuqTheme.action)
+                        .font(.title3)
+                        .frame(width: 32, height: 32)
                         .accessibilityHidden(true)
                     Text("Appearance · \(appearance.summaryLabel(systemScheme: colorScheme))")
                         .font(.subheadline.weight(.medium))
@@ -202,10 +204,14 @@ struct StudentProfileView: View {
                         .accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.vertical, 8)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
+        .padding(.horizontal, UfuqTheme.contentSpacing)
+        .padding(.vertical, 4)
+        .ufuqGlass(interactive: true)
     }
 
     private func menuRow<Destination: View>(
@@ -300,22 +306,29 @@ struct StudentProfileView: View {
     }
 
     private var signOutCard: some View {
-        UfuqCard {
+        VStack(spacing: 0) {
             Button(role: .destructive) {
                 authentication.signOut()
             } label: {
                 HStack(spacing: UfuqTheme.contentSpacing) {
                     Image(systemName: "rectangle.portrait.and.arrow.right")
-                        .frame(width: 24)
+                        .font(.title3)
+                        .frame(width: 32, height: 32)
                         .accessibilityHidden(true)
                     Text("Sign out").font(.subheadline.weight(.medium))
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.vertical, 8)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(UfuqTheme.destructive)
         }
+        .padding(.horizontal, UfuqTheme.contentSpacing)
+        .padding(.vertical, 4)
+        .ufuqGlass(interactive: true)
     }
+
+
 }
