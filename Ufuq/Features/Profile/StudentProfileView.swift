@@ -61,27 +61,23 @@ struct StudentProfileView: View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
             ProfileIdentityHeader(
                 account: viewModel.account,
-                details: [viewModel.profile?.programme ?? "", detailLine],
+                details: [viewModel.profile?.programme ?? ""],
                 onEditName: {
                     guard !savingName else { return }
                     proposedName = viewModel.account.displayName
                     editingName = true
                 }
             )
+            if let introduction = viewModel.profile?.introduction,
+               !introduction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("About me").font(.subheadline.weight(.semibold))
+                    Text(introduction).font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             profileLinks
         }
-    }
-
-    private var detailLine: String {
-        [viewModel.profile?.studentNumber, viewModel.account.email]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-            .joined(separator: " · ")
-    }
-    // MARK: - Action tiles
-
-    private var cvDetail: String {
-        viewModel.profile?.cv == nil ? "Not uploaded yet" : "Uploaded"
     }
 
     private var actionTiles: some View {
@@ -89,39 +85,28 @@ struct StudentProfileView: View {
             NavigationLink {
                 EditProfileView(viewModel: viewModel)
             } label: {
-                actionTile("Edit profile", detail: "Skills, goals, links",
-                           symbol: "person.crop.circle.badge.checkmark", prominent: true)
+                profileActionLabel("Edit profile")
             }
             .buttonStyle(.plain)
 
             NavigationLink {
                 CVDocumentView(viewModel: viewModel)
             } label: {
-                actionTile("My CV", detail: cvDetail, symbol: "doc.text", prominent: false)
+                profileActionLabel("My CV")
             }
             .buttonStyle(.plain)
         }
     }
 
-    private func actionTile(_ title: String, detail: String, symbol: String, prominent: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: UfuqTheme.radius, style: .continuous)
-        return VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: symbol)
-                .font(.title2.weight(.medium))
-                .foregroundStyle(UfuqTheme.action)
-                .frame(width: 40, height: 40)
-                .background(UfuqTheme.action.opacity(0.12), in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                .accessibilityHidden(true)
-            Text(title).font(.subheadline.weight(.semibold))
-            Text(detail).font(.caption).opacity(0.8)
-        }
-        .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
-        .padding(UfuqTheme.contentSpacing)
-        .foregroundStyle(UfuqTheme.ink)
-        .ufuqGlass(tint: UfuqTheme.accent.opacity(prominent ? 0.18 : 0.08), interactive: true)
-        .contentShape(shape)
+    private func profileActionLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .foregroundStyle(UfuqTheme.ink)
+            .ufuqGlass(radius: UfuqTheme.controlRadius, interactive: true)
+            .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
     }
-    
+
     private struct LinkItem: Identifiable {
         let id: String        // also the button title
         let asset: String
