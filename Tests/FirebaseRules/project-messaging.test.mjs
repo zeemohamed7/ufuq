@@ -1449,3 +1449,29 @@ test('only self-removal from a named chat is allowed and former members lose acc
   await assertSucceeds(updateDoc(group(ids.peer), { memberIDs: [ids.supervisor] }));
   await assertFails(deleteDoc(group(ids.supervisor)));
 });
+
+test('coordinator chat requires cohort scope and explicit room membership without blocker access', async () => {
+  await seed({['users/' + ids.coordinator]: {id:ids.coordinator, roles:['coordinator'], status:'active', displayName:'Coordinator'}});
+  const path = 'projects/' + ids.project + '/rooms/';
+  const members = [ids.coordinator, ids.student].sort();
+  const key = 'dm_' + members[0].length + '_' + members.join('');
+  const direct = {memberIDs:members, title:'', coordinatorID:ids.coordinator,
+    coordinatorName:'Coordinator', createdAt:serverTimestamp()};
+  const coord = db(ids.coordinator);
+  await assertFails(setDoc(doc(coord, path + key), {...direct, coordinatorName:'Someone else'}));
+  await assertFails(setDoc(doc(db(ids.student), path + key), direct));
+  await assertSucceeds(setDoc(doc(coord, path + key), direct));
+  await assertSucceeds(getDocs(query(collection(coord, 'projects', ids.project, 'rooms'), where('memberIDs','array-contains',ids.coordinator))));
+  await assertFails(setDoc(doc(coord,path+'group_outside'), {...direct,title:'Team',memberIDs:[...members,ids.unassignedSupervisor]}));
+  await assertSucceeds(setDoc(doc(coord,path+'group_support'), {...direct,title:'Team',memberIDs:[...members,ids.supervisor]}));
+  const message = path + key + '/messages/first';
+  await assertSucceeds(setDoc(doc(coord, message), validMessage('first',ids.coordinator)));
+  await assertSucceeds(getDoc(doc(db(ids.student), message)));
+  await assertFails(getDoc(doc(db(ids.supervisor), message)));
+  await assertFails(getDocs(collection(coord, 'projects',ids.project,'messages')));
+  await assertSucceeds(setDoc(doc(db(ids.student), path+key+'/messages/reply'),
+    validMessage('reply',ids.student,{text:'@Coordinator Thanks',mentionIDs:[ids.coordinator]})));
+  await seed({['coordinatorAccess/' + ids.coordinator]:{cohortIDs:[]}});
+  try { await assertFails(getDoc(doc(coord, message))); }
+  finally { await seed({['coordinatorAccess/' + ids.coordinator]:{cohortIDs:[ids.cohort]}}); }
+});

@@ -132,19 +132,11 @@ struct ChatInboxView: View {
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if authentication.role == .coordinator {
-                    NavigationLink {
-                        NewMessageView(mode: .message)
-                    } label: {
-                        Label("New message", systemImage: "square.and.pencil")
-                    }
-                } else {
-                    Menu {
-                        Button(ComposeMode.message.rawValue, systemImage: "person") { compose = .message }
-                        Button(ComposeMode.group.rawValue, systemImage: "person.3") { compose = .group }
-                    } label: {
-                        Label("Compose", systemImage: "square.and.pencil")
-                    }
+                Menu {
+                    Button(ComposeMode.message.rawValue, systemImage: "person") { compose = .message }
+                    Button(ComposeMode.group.rawValue, systemImage: "person.3") { compose = .group }
+                } label: {
+                    Label("Compose", systemImage: "square.and.pencil")
                 }
             }
         }
@@ -259,171 +251,195 @@ private enum ComposeMode: String, Hashable {
 }
 
 private struct NewMessageView: View {
-    let mode: ComposeMode
-    @Environment(AuthenticatedSession.self) private var session
-    @State private var blockers = CoordinatorBlockerStore()
-    @State private var projects: [Project] = []
-    @State private var loading = true
-    @State private var failed = false
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                if loading {
-                    ProgressView().frame(maxWidth: .infinity)
-                } else if failed {
-                    Button("Couldn’t load conversations. Try again") { Task { await load() } }
-                } else if session.role == .coordinator, let uid = session.account?.id {
-                    let items = blockers.openItems.filter { $0.project.status == .active }
-                    if items.isEmpty {
-                        ContentUnavailableView("No open escalated blockers", systemImage: "lock.bubble")
-                    }
-                    ForEach(items) { item in
-                        NavigationLink {
-                            PrivateBlockerConversationView(projectID: item.project.id,
-                                                           blockerID: item.report.id, coordinatorID: uid)
-                        } label: {
-                            Label {
-                                VStack(alignment: .leading) {
-                                    Text(item.studentName).font(.headline)
-                                    Text(item.project.title).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            } icon: { Image(systemName: "lock.fill") }
-                        }
-                    }
-                } else {
-                    if projects.isEmpty {
-                        ContentUnavailableView("No active projects", systemImage: "folder")
-                    }
-                    ForEach(projects) { project in
-                        NavigationLink {
-                            ProjectChatPicker(project: project, mode: mode)
-                        } label: {
-                            Label(project.title, systemImage: "bubble.left.and.bubble.right")
-                        }
-                    }
-                }
-            }
-            .padding(UfuqTheme.spacing)
-        }
-        .background { WorkspaceBackground() }
-        .navigationTitle(mode.rawValue)
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: session.account?.id) { await load() }
+    struct Contact: Identifiable {
+        let projectID: String
+        let projectTitle: String
+        let member: DiscussionMember
+        var id: String { "\(projectID.utf8.count)_\(projectID)\(member.id)" }
     }
 
-    private func load() async {
-        loading = true
-        failed = false
-        projects = []
-        blockers.clear()
-        guard let uid = session.account?.id, let role = session.role else { return }
-        defer { if !Task.isCancelled { loading = false } }
-        if role == .coordinator {
-            await blockers.load(uid: uid)
-            failed = blockers.failed
-        } else {
-            do {
-                let assigned = try await FirebaseProjectService().projects(uid: uid, role: role)
-                try Task.checkCancellation()
-                projects = assigned.filter { $0.status == .active }
-            } catch {
-                if !Task.isCancelled { failed = true }
-            }
-        }
+    struct Destination: Hashable {
+        let projectID: String
+        let room: ProjectRoom
     }
-}
 
-private struct ProjectChatPicker: View {
-    let project: Project
     let mode: ComposeMode
     @Environment(AuthenticatedSession.self) private var session
     @Environment(ChatInboxStore.self) private var inbox: ChatInboxStore?
-    @State private var roster: [DiscussionMember] = []
-    @State private var selected = Set<String>()
+    @State private var contacts: [Contact] = []
+    @State private var selected: [Contact] = []
+    @State private var search = ""
     @State private var title = ""
-    @State private var room: ProjectRoom?
+    @State private var naming = false
+    @State private var destination: Destination?
     @State private var loading = true
-    @State private var saving = false
     @State private var failed = false
+    @State private var saving = false
+    @State private var creationFailed = false
 
-    private var canOpen: Bool {
-        switch mode {
-        case .message: selected.count == 1
-        case .group: (2...19).contains(selected.count) && title.count <= 60 &&
-            !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private var matches: [Contact] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return contacts.filter { contact in
+            (selected.isEmpty || selected.first?.projectID == contact.projectID) &&
+            (query.isEmpty || [contact.member.name, contact.member.role, contact.projectTitle]
+                .contains { $0.localizedCaseInsensitiveContains(query) })
         }
     }
 
     var body: some View {
-        WorkspacePage(title: mode.rawValue) {
-            Text(project.title).font(.headline)
-            if mode == .message {
-                NavigationLink {
-                    ProjectDiscussionView(projectID: project.id)
-                } label: {
-                    Label("Whole project", systemImage: "person.3")
-                }
-            } else {
-                TextField("Group name", text: $title)
-                    .padding().background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 14))
-                    .disabled(saving)
-                Text("\(title.count) / 60").font(.caption)
-                    .foregroundStyle(title.count > 60 ? UfuqTheme.destructive : UfuqTheme.ink.opacity(0.7))
-            }
-            if loading {
-                ProgressView()
-            } else if mode == .group && roster.count < 2 {
-                Text("You need at least two other project members to create a group.")
-            } else if roster.isEmpty {
-                Text("No other participants available.")
-            } else {
-                Text(mode == .group ? "Select 2–19 teammates · \(selected.count) selected" : "Select one teammate to message privately.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-            ForEach(roster) { person in
-                Button {
-                    if mode == .message {
-                        selected = [person.id]
-                    } else if !selected.insert(person.id).inserted {
-                        selected.remove(person.id)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                if loading {
+                    ProgressView().frame(maxWidth: .infinity)
+                } else if failed {
+                    Button("Couldn’t load contacts. Retry") { Task { await load() } }
+                } else if contacts.isEmpty {
+                    ContentUnavailableView("No contacts available", systemImage: "person.2",
+                        description: Text("People from active projects will appear here."))
+                } else if naming {
+                    Text("Group name").font(.headline)
+                    TextField("Enter a group name", text: $title)
+                        .padding(14).glassControl()
+                    Text("\(title.count) / 60").font(.caption).foregroundStyle(.secondary)
+                    Text("Participants · \(selected.count)").font(.headline)
+                    ForEach(selected) { contact in contactLabel(contact) }
+                } else {
+                    UfuqSearchField(title: "Search name, role or project", text: $search)
+                    if mode == .group {
+                        Text("Choose 2–19 people from one project · \(selected.count) selected")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        if !selected.isEmpty { selectedPeople }
                     }
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(person.name).foregroundStyle(UfuqTheme.ink)
-                            Text(person.role).font(.caption).foregroundStyle(.secondary)
+                    let results = matches
+                    if results.isEmpty {
+                        Text("No matching contacts").foregroundStyle(.secondary)
+                    }
+                    ForEach(results) { contact in
+                        let checked = selected.contains { $0.id == contact.id }
+                        Button {
+                            if mode == .message {
+                                open([contact])
+                            } else if checked {
+                                selected.removeAll { $0.id == contact.id }
+                            } else if selected.count < 19 {
+                                selected.append(contact)
+                                search = ""
+                            }
+                        } label: {
+                            HStack {
+                                contactLabel(contact)
+                                Spacer()
+                                if mode == .group {
+                                    Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(UfuqTheme.action)
+                                }
+                            }.contentShape(Rectangle())
                         }
-                        Spacer()
-                        Image(systemName: selected.contains(person.id) ? "checkmark.circle.fill" : "circle")
+                        .buttonStyle(.plain)
+                        .disabled(!checked && selected.count >= 19)
+                        .accessibilityAddTraits(checked ? .isSelected : [])
+                        Divider().padding(.leading, 56)
                     }
-                    .frame(minHeight: 44).contentShape(Rectangle())
                 }
-                .accessibilityAddTraits(selected.contains(person.id) ? .isSelected : [])
-                .disabled(saving || (mode == .group && selected.count >= 19 && !selected.contains(person.id)))
-            }
-            if failed { Text("Couldn’t open this chat. Check your access and try again.").foregroundStyle(UfuqTheme.destructive) }
-            Button(mode == .group ? "Create group" : "Message") {
-                guard let uid = session.account?.id else { return }
-                saving = true
-                failed = false
-                Task {
-                    defer { saving = false }
-                    do {
-                        room = try await ProjectRoom.open(project: project.id, members: selected.union([uid]), title: title)
-                        await inbox?.refresh()
-                    } catch { failed = true }
+            }.padding(UfuqTheme.spacing)
+        }
+        .disabled(saving)
+        .scrollDismissesKeyboard(.interactively)
+        .background { WorkspaceBackground() }
+        .foregroundStyle(UfuqTheme.ink)
+        .navigationTitle(mode.rawValue)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if mode == .group {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(naming ? "Create" : "Next") {
+                        if naming { open(selected) } else { naming = true }
+                    }
+                    .disabled(saving || selected.count < 2 ||
+                        (naming && (title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.count > 60)))
+                }
+                if naming {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Edit") { naming = false }.disabled(saving)
+                    }
                 }
             }
-            .buttonStyle(UfuqPrimaryButtonStyle())
-            .disabled(saving || !canOpen)
         }
-        .task {
-            roster = await DiscussionMember.roster(project).filter { $0.id != session.account?.id }
-            loading = false
+        .overlay { if saving { ProgressView().padding().ufuqGlass() } }
+        .alert("Couldn’t open chat", isPresented: $creationFailed) {
+            Button("OK") {}
+        } message: { Text("Check your connection and project access, then try again.") }
+        .task(id: session.account?.id) { await load() }
+        .navigationDestination(item: $destination) { chat in
+            ProjectDiscussionView(projectID: chat.projectID, room: chat.room)
         }
-        .navigationDestination(item: $room) { selectedRoom in
-            ProjectDiscussionView(projectID: project.id, room: selectedRoom)
+    }
+
+    private var selectedPeople: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack {
+                ForEach(selected) { contact in
+                    Button {
+                        selected.removeAll { $0.id == contact.id }
+                    } label: {
+                        Label(contact.member.name, systemImage: "xmark.circle.fill")
+                            .font(.subheadline).padding(.horizontal, 12).frame(minHeight: 44).ufuqGlass()
+                    }.accessibilityLabel("Remove \(contact.member.name)")
+                }
+            }
         }
+    }
+
+    private func contactLabel(_ contact: Contact) -> some View {
+        HStack(spacing: 12) {
+            Text(String(contact.member.name.split(separator: " ").prefix(2).compactMap(\.first)).uppercased())
+                .font(.headline).foregroundStyle(UfuqTheme.action)
+                .frame(width: 44, height: 44).background(UfuqTheme.action.opacity(0.15), in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(contact.member.name).font(.headline)
+                Text("\(contact.member.role) · \(contact.projectTitle)").font(.caption).foregroundStyle(.secondary)
+            }
+        }.multilineTextAlignment(.leading)
+    }
+
+    private func open(_ people: [Contact]) {
+        guard !saving, let account = session.account, let first = people.first,
+              people.allSatisfy({ $0.projectID == first.projectID }) else { return }
+        let coordinator = session.role == .coordinator ? account : nil
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                let room = try await ProjectRoom.open(project: first.projectID,
+                    members: Set(people.map(\.member.id)).union([account.id]), title: title, coordinator: coordinator)
+                guard account.id == session.account?.id else { return }
+                destination = Destination(projectID: first.projectID, room: room)
+                await inbox?.refresh()
+            } catch { creationFailed = true }
+        }
+    }
+
+    private func load() async {
+        guard let uid = session.account?.id, let role = session.role else { return }
+        loading = true
+        failed = false
+        contacts = []
+        selected = []
+        naming = false
+        defer { if !Task.isCancelled { loading = false } }
+        do {
+            let projects = try await FirebaseProjectService().projects(uid: uid, role: role)
+            var list: [Contact] = []
+            for project in projects where project.status == .active {
+                try Task.checkCancellation()
+                var seen: Set<String> = [uid]
+                for member in await DiscussionMember.roster(project) where seen.insert(member.id).inserted {
+                    list.append(Contact(projectID: project.id, projectTitle: project.title, member: member))
+                }
+            }
+            try Task.checkCancellation()
+            contacts = list.sorted { $0.member.name.localizedCaseInsensitiveCompare($1.member.name) == .orderedAscending }
+        } catch { if !Task.isCancelled { failed = true } }
     }
 }

@@ -210,21 +210,20 @@ final class ChatInboxStore {
                 result.append(Conversation(id: .project(project.id), cohort: project.cohortID, title: project.title,
                                            projectTitle: project.title, isPrivate: false))
             }
-            if role != .coordinator {
-                do {
-                    let rooms = try await ProjectRoom.load(project: project.id, uid: uid)
-                    let peers = rooms.filter(\.isDirect).flatMap(\.memberIDs).filter { $0 != uid }
-                    let roster = await DiscussionMember.roster(project, ids: peers)
-                    for room in rooms {
-                        let name = roster.first { room.memberIDs.contains($0.id) }?.name
-                        result.append(Conversation(id: .room(project.id, room),
-                            cohort: project.cohortID, title: room.isDirect ? (name ?? "Former member") : room.title,
-                            projectTitle: project.title, isPrivate: room.isDirect))
-                    }
-                } catch {
-                    try Task.checkCancellation()
-                    hadErrors = true
+            do {
+                let rooms = try await ProjectRoom.load(project: project.id, uid: uid)
+                let peers = rooms.filter(\.isDirect).flatMap(\.memberIDs).filter { $0 != uid }
+                let roster = await DiscussionMember.roster(project, ids: peers)
+                for room in rooms {
+                    let name = room.coordinatorID != nil && room.coordinatorID != uid
+                        ? room.coordinatorName : roster.first { room.memberIDs.contains($0.id) }?.name
+                    result.append(Conversation(id: .room(project.id, room),
+                        cohort: project.cohortID, title: room.isDirect ? (name ?? "Former member") : room.title,
+                        projectTitle: project.title, isPrivate: room.isDirect))
                 }
+            } catch {
+                try Task.checkCancellation()
+                hadErrors = true
             }
             guard role == .student || role == .coordinator else { continue }
             let reports: [ProjectBlocker]

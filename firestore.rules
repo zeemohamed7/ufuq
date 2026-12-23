@@ -2041,7 +2041,7 @@ service cloud.firestore {
         let mentions = d.get('mentionIDs', []);
         return d.text is string && d.text == d.text.trim() &&
           d.text.size() > 0 && d.text.size() <= 2000 &&
-          mentions is list && mentions.size() <= 20 && mentions.hasOnly(members) && mentions.hasOnly(teamIDs(chatProject())) &&
+          mentions is list && mentions.size() <= 20 && mentions.toSet().hasOnly(members) &&
           !(request.auth.uid in mentions) && (mentions.size() == 0 || d.text.matches('(?s).*@.*'));
       }
       function chatCreate(mid, members) {
@@ -2075,24 +2075,40 @@ service cloud.firestore {
       }
       match /messages/{messageID} {
         allow get, list: if fileReader(chatProject());
-        allow create: if fileReader(chatProject()) && chatCreate(messageID, teamIDs(chatProject()));
-        allow update: if fileReader(chatProject()) && chatEdit(teamIDs(chatProject()));
+        allow create: if fileReader(chatProject()) && chatCreate(messageID, teamIDs(chatProject()).toSet());
+        allow update: if fileReader(chatProject()) && chatEdit(teamIDs(chatProject()).toSet());
       }
       match /rooms/{roomID} {
         function roomMembers() {
           return get(/databases/$(database)/documents/projects/$(id)/rooms/$(roomID)).data.memberIDs;
         }
+        function eligibleRoomUser() {
+          let p = chatProject();
+          return fileReader(p) || cohort(p.cohortID);
+        }
         function roomReader() {
-          return fileReader(chatProject()) && request.auth.uid in roomMembers();
+          return eligibleRoomUser() && request.auth.uid in roomMembers();
+        }
+        function mentionableMembers() {
+          let room = get(/databases/$(database)/documents/projects/$(id)/rooms/$(roomID)).data;
+          let eligible = teamIDs(chatProject()).concat([room.get('coordinatorID', '')]);
+          return room.memberIDs.toSet().intersection(eligible.toSet());
+        }
+        function validRoomCreator(p, d) {
+          return ('coordinatorID' in d)
+            ? (cohort(p.cohortID) && d.coordinatorID == request.auth.uid &&
+               d.coordinatorName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.displayName &&
+               d.memberIDs.hasOnly(teamIDs(p).concat([request.auth.uid])))
+            : (fileReader(p) && !('coordinatorName' in d) && d.memberIDs.hasOnly(teamIDs(p)));
         }
         function validRoom(d) {
           let p = chatProject();
           let members = d.memberIDs;
-          return fileReader(p) && p.status == 'active' &&
-            d.keys().hasOnly(['memberIDs','title','createdAt']) && d.createdAt == request.time &&
+          return validRoomCreator(p, d) && p.status == 'active' &&
+            d.keys().hasOnly(['memberIDs','title','createdAt','coordinatorID','coordinatorName']) && d.createdAt == request.time &&
             members is list && members.size() >= 2 && members.size() <= 20 &&
             members.size() == members.toSet().size() && request.auth.uid in members &&
-            members.hasOnly(teamIDs(p)) && d.title is string && d.title == d.title.trim() &&
+            d.title is string && d.title == d.title.trim() &&
             ((members.size() == 2 && d.title == '' &&
               roomID == 'dm_' + string(members[0].size()) + '_' + members[0] + members[1] &&
               members[0] < members[1]) ||
@@ -2101,18 +2117,18 @@ service cloud.firestore {
         }
         allow create: if validRoom(request.resource.data);
         // Leaving only removes the caller from a named room, even after it shrinks to two.
-        allow update: if roomID.matches('group_.*') && fileReader(chatProject()) &&
+        allow update: if roomID.matches('group_.*') && eligibleRoomUser() &&
           request.auth.uid in resource.data.memberIDs &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIDs']) &&
           request.resource.data.memberIDs == resource.data.memberIDs.removeAll([request.auth.uid]);
-        allow get, list: if fileReader(chatProject()) && request.auth.uid in resource.data.memberIDs;
+        allow get, list: if eligibleRoomUser() && request.auth.uid in resource.data.memberIDs;
         match /messages/{messageID} {
           allow read: if roomReader();
-          allow create: if roomReader() && chatCreate(messageID, roomMembers());
-          allow update: if roomReader() && chatEdit(roomMembers());
+          allow create: if roomReader() && chatCreate(messageID, mentionableMembers());
+          allow update: if roomReader() && chatEdit(mentionableMembers());
         }
         match /messageReadStates/{userID} {
-          allow get: if roomReader() && userID in roomMembers() && userID in teamIDs(chatProject());
+          allow get: if roomReader() && userID in mentionableMembers();
           allow create, update: if roomReader() &&
             chatPosition(userID, get(/databases/$(database)/documents/projects/$(id)/rooms/$(roomID)/messages/$(request.resource.data.messageID)).data);
         }

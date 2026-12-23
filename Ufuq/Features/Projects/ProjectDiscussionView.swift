@@ -385,7 +385,7 @@ struct ProjectDiscussionView: View {
         let own = message.senderID == authentication.account?.id
         let supervisor = viewModel.project?.supervisorIDs.contains(message.senderID) == true
         let partner = viewModel.project?.industryPartnerIDs.contains(message.senderID) == true
-        let role = supervisor ? "Supervisor" : viewModel.project?.studentIDs.contains(message.senderID) == true ? "Student" : partner ? "Industry partner" : "Former member"
+        let role = message.senderID == room?.coordinatorID ? "Coordinator" : supervisor ? "Supervisor" : viewModel.project?.studentIDs.contains(message.senderID) == true ? "Student" : partner ? "Industry partner" : "Former member"
         let name = viewModel.members.first(where: { $0.id == message.senderID })?.name ?? (supervisor ? viewModel.project?.supervisorDisplayName(for: message.senderID) : viewModel.studentNames[message.senderID])
         return VStack(alignment: own ? .trailing : .leading, spacing: 4) {
             if first && !own {

@@ -178,6 +178,8 @@ struct ProjectRoom: Identifiable, Hashable, Sendable {
     let id: String
     let memberIDs: [String]
     let title: String
+    var coordinatorID: String? = nil
+    var coordinatorName: String? = nil
     var isDirect: Bool { id.hasPrefix("dm_") }
 
     static func collection(_ project: String) -> CollectionReference {
@@ -190,20 +192,28 @@ struct ProjectRoom: Identifiable, Hashable, Sendable {
         return docs.documents.compactMap { doc in
             guard let members = doc.get("memberIDs") as? [String], members.contains(uid),
                   let title = doc.get("title") as? String else { return nil }
-            return Self(id: doc.documentID, memberIDs: members, title: title)
+            return Self(id: doc.documentID, memberIDs: members, title: title,
+                        coordinatorID: doc.get("coordinatorID") as? String,
+                        coordinatorName: doc.get("coordinatorName") as? String)
         }
     }
 
-    static func open(project: String, members: Set<String>, title: String) async throws -> Self {
+    static func open(project: String, members: Set<String>, title: String, coordinator: UserAccount? = nil) async throws -> Self {
         let ids = members.sorted()
         guard (2...20).contains(ids.count) else { throw FirebaseProjectMessagingService.ServiceError.invalidRecord }
         let direct = ids.count == 2
         let key = direct ? "dm_\(ids[0].count)_\(ids.joined())" : "group_\(UUID().uuidString)"
         let ref = collection(project).document(key)
         let name = direct ? "" : title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let room = Self(id: key, memberIDs: ids, title: name)
+        let room = Self(id: key, memberIDs: ids, title: name, coordinatorID: coordinator?.id,
+                        coordinatorName: coordinator?.displayName)
+        var fields: [String: Any] = ["memberIDs": ids, "title": name, "createdAt": FieldValue.serverTimestamp()]
+        if let coordinator {
+            fields["coordinatorID"] = coordinator.id
+            fields["coordinatorName"] = coordinator.displayName
+        }
         do {
-            try await ref.setData(["memberIDs": ids, "title": name, "createdAt": FieldValue.serverTimestamp()])
+            try await ref.setData(fields)
         } catch {
             // Direct threads have a stable ID and immutable membership.
             guard direct, let existing = try? await ref.getDocument(source: .server),
@@ -260,6 +270,15 @@ extension FirebaseProjectMessagingService {
 @MainActor
 func observeChatGrant(uid: String, role: UserRole, cohort: String,
                       revoked: @escaping @MainActor @Sendable () -> Void) -> ListenerRegistration? {
+    if role == .coordinator {
+        return Firestore.firestore().collection("coordinatorAccess").document(uid)
+            .addSnapshotListener(includeMetadataChanges: true) { snapshot, error in
+                if snapshot?.metadata.isFromCache == true { return }
+                if error != nil || (snapshot?.get("cohortIDs") as? [String])?.contains(cohort) != true {
+                    Task { @MainActor in revoked() }
+                }
+            }
+    }
     guard role == .student || role == .supervisor else { return nil }
     let student = role == .student
     return Firestore.firestore().collection(student ? "studentEnrollments" : "supervisorParticipations")

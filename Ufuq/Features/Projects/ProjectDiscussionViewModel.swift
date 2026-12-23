@@ -69,7 +69,10 @@ final class ProjectDiscussionViewModel {
 
     private func watchMembers(_ project: Project, key: String) async {
         let ids = service.room?.memberIDs
-        let roster = await DiscussionMember.roster(project, ids: ids)
+        var roster = await DiscussionMember.roster(project, ids: ids)
+        if let coordinator = service.room?.coordinatorID, ids?.contains(coordinator) == true {
+            roster.append(DiscussionMember(id: coordinator, name: service.room?.coordinatorName ?? "Coordinator", role: "Coordinator"))
+        }
         guard activeSessionKey == key, ids == service.room?.memberIDs, !Task.isCancelled else { return }
         members = roster
         receipts = [:]
@@ -165,7 +168,7 @@ final class ProjectDiscussionViewModel {
                                     return
                                 }
                                 guard ids != self.service.room?.memberIDs, let project = self.project else { return }
-                                self.service.room = ProjectRoom(id: room.id, memberIDs: ids, title: room.title)
+                                self.service.room = ProjectRoom(id: room.id, memberIDs: ids, title: room.title, coordinatorID: room.coordinatorID, coordinatorName: room.coordinatorName)
                                 self.members.removeAll { !ids.contains($0.id) }
                                 await self.watchMembers(project, key: sessionKey)
                             }
@@ -379,7 +382,7 @@ final class ProjectDiscussionViewModel {
         case .student: project.studentIDs.contains(accountID)
         case .supervisor: project.supervisorIDs.contains(accountID)
         case .industryPartner: project.industryPartnerIDs.contains(accountID)
-        case .coordinator: false
+        case .coordinator: service.room?.coordinatorID == accountID && service.room?.memberIDs.contains(accountID) == true
         }
     }
 }
