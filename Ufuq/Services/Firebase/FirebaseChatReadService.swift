@@ -4,13 +4,26 @@ import UfuqModels
 
 enum ChatConversationID: Hashable {
     case project(String)
+    case room(String, ProjectRoom)
     case blocker(projectID: String, blockerID: String, coordinatorID: String)
+
+    // Stable across changes to the room roster. Length prefixes separate compound IDs.
+    var preferenceKey: String {
+        switch self {
+        case .project(let project): return "project_\(project)"
+        case .room(let project, let room): return "room_\(project.utf8.count)_\(project)\(room.id)"
+        case .blocker(let project, let blocker, let coordinator):
+            return "blocker_\(project.utf8.count)_\(blocker.utf8.count)_\(project)\(blocker)\(coordinator)"
+        }
+    }
 
     var messages: CollectionReference {
         let db = Firestore.firestore()
         switch self {
         case .project(let projectID):
             return db.collection("projects").document(projectID).collection("messages")
+        case .room(let projectID, let room):
+            return ProjectRoom.collection(projectID).document(room.id).collection("messages")
         case .blocker(let projectID, let blockerID, let coordinatorID):
             return db.collection("projects").document(projectID).collection("blockers").document(blockerID)
                 .collection("conversations").document(coordinatorID).collection("messages")
@@ -22,6 +35,8 @@ enum ChatConversationID: Hashable {
         switch self {
         case .project(let projectID):
             return db.collection("projects").document(projectID).collection("messageReadStates").document(uid)
+        case .room(let projectID, let room):
+            return ProjectRoom.collection(projectID).document(room.id).collection("messageReadStates").document(uid)
         case .blocker(let projectID, let blockerID, let coordinatorID):
             return db.collection("projects").document(projectID).collection("blockers").document(blockerID)
                 .collection("conversations").document(coordinatorID).collection("readStates").document(uid)

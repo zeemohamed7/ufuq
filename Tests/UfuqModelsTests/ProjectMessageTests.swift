@@ -51,3 +51,26 @@ import UfuqModels
     #expect(!own.isUnread(by: "me", after: marker))
     #expect(!pending.isUnread(by: "me", after: nil))
 }
+
+@Test func readReceiptsRespectTieBreaksAndDeletionClearsUnread() {
+    let time = Date(timeIntervalSince1970: 123456)
+    var message = ProjectMessage(id: "b", senderID: "peer", text: "Hey", createdAt: time)
+    #expect(!message.wasRead(through: .init(createdAt: time, messageID: "a")))
+    #expect(message.wasRead(through: .init(createdAt: time, messageID: "b")))
+    message.deletedAt = time
+    #expect(!message.isUnread(by: "me", after: nil))
+    #expect(!message.isUnread(by: "me", since: nil))
+}
+
+@Test func deletingAChatHidesEarlierMessagesUntilANewMessageArrives() {
+    let cutoff = Date(timeIntervalSince1970: 123456)
+    var message = ProjectMessage(id: "a", senderID: "peer", text: "Hello", createdAt: cutoff)
+    #expect(message.isNewer(thanDeletion: nil))
+    #expect(!message.isNewer(thanDeletion: cutoff))
+    message.editedAt = cutoff.addingTimeInterval(60)
+    #expect(!message.isNewer(thanDeletion: cutoff))
+    message.createdAt = nil
+    #expect(!message.isNewer(thanDeletion: cutoff))
+    message.createdAt = cutoff.addingTimeInterval(1)
+    #expect(message.isNewer(thanDeletion: cutoff))
+}

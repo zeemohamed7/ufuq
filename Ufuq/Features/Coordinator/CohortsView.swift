@@ -104,7 +104,7 @@ struct CohortsView: View {
             case .needsAction:
                 matchesFilter = record.needsAction
             case .unassigned:
-                matchesFilter = record.hasUnassignedProject
+                matchesFilter = record.student.needsAcademicSupervisor
             case .overdue:
                 matchesFilter = record.hasOverdueCheckpoint
             }
@@ -212,38 +212,30 @@ struct CohortsView: View {
     // MARK: - Search
 
     private var searchSection: some View {
-        HStack(spacing: UfuqTheme.compactSpacing) {
-            UfuqSearchField(title: "Search name, ID or project", text: $searchText)
-            Menu {
-                Picker("Programme", selection: $selectedProgrammeID) {
-                    Text("All programmes").tag(String?.none)
-                    ForEach(availableProgrammes) { programme in
-                        Text(programme.name).tag(Optional(programme.id))
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            HStack(spacing: UfuqTheme.compactSpacing) {
+                UfuqSearchField(title: "Search name, ID or project", text: $searchText)
+                Menu {
+                    Picker("Sort by", selection: $selectedSort) {
+                        ForEach(CoordinatorCohortSort.allCases) { Text($0.title).tag($0) }
+                    }.pickerStyle(.menu)
+                    Button("Reset filters", systemImage: "arrow.counterclockwise") {
+                        selectedProgrammeID = nil
+                        selectedCohortID = nil
+                        selectedSort = .actionPriority
+                        selectedFilter = .all
                     }
-                }.pickerStyle(.menu)
-                Picker("Cohort", selection: $selectedCohortID) {
-                    Text("All cohorts").tag(String?.none)
-                    ForEach(filteredAvailableCohorts) { cohort in
-                        Text("\(cohort.name) · \(cohort.academicYear)").tag(Optional(cohort.id))
-                    }
-                }.pickerStyle(.menu)
-                Picker("Sort by", selection: $selectedSort) {
-                    ForEach(CoordinatorCohortSort.allCases) { Text($0.title).tag($0) }
-                }.pickerStyle(.menu)
-                Button("Reset filters", systemImage: "arrow.counterclockwise") {
-                    selectedProgrammeID = nil
-                    selectedCohortID = nil
-                    selectedSort = .actionPriority
-                    selectedFilter = .all
+                } label: {
+                    let scoped = selectedProgrammeID != nil || selectedCohortID != nil || selectedSort != .actionPriority
+                    Image(systemName: "slider.horizontal.3")
+                        .foregroundStyle(scoped ? UfuqTheme.action : UfuqTheme.ink)
+                        .frame(width: 52, height: 52)
+                        .ufuqGlass(radius: 16, tint: scoped ? UfuqTheme.accent.opacity(0.18) : nil)
                 }
-            } label: {
-                let scoped = selectedProgrammeID != nil || selectedCohortID != nil || selectedSort != .actionPriority
-                Image(systemName: "slider.horizontal.3")
-                    .foregroundStyle(scoped ? UfuqTheme.action : UfuqTheme.ink)
-                    .frame(width: 52, height: 52)
-                    .ufuqGlass(radius: 16, tint: scoped ? UfuqTheme.accent.opacity(0.18) : nil)
+                .accessibilityLabel("Sort and reset filters")
             }
-            .accessibilityLabel("Programme, cohort and sort options")
+            AcademicFilterRow(programmes: availableProgrammes, programmeID: $selectedProgrammeID,
+                              cohorts: filteredAvailableCohorts, cohortID: $selectedCohortID)
         }
         .onChange(of: selectedProgrammeID) { _, _ in
             selectedCohortID = nil
@@ -270,7 +262,7 @@ struct CohortsView: View {
         case .needsAction:
             count = snapshot.needsActionStudentsCount
         case .unassigned:
-            count = snapshot.unassignedStudentsCount
+            count = snapshot.cohortStudents.filter { $0.student.needsAcademicSupervisor }.count
         case .overdue:
             count = snapshot.overdueStudentsCount
         }
@@ -386,7 +378,7 @@ struct CohortsView: View {
             case .unassigned:
                 title = "No unassigned students"
                 symbol = "person.badge.shield.checkmark"
-                description = "Every active project in your authorized cohort currently has an assigned academic supervisor."
+                description = "No students are waiting for a supervisor."
             case .overdue:
                 title = "No overdue checkpoints"
                 symbol = "calendar.badge.checkmark"
@@ -599,13 +591,20 @@ struct CoordinatorCohortStudentCard: View {
             compact: true,
             overdue: record.statusKind == .checkpointOverdue
         ) {
-            actionArea
+            VStack(alignment: .leading, spacing: 6) {
+                if record.student.needsAcademicSupervisor {
+                    Text("Supervisor pending").font(.caption).foregroundStyle(UfuqTheme.gold)
+                } else if let name = record.student.academicSupervisor {
+                    Text("Supervisor: \(name)").font(.caption).foregroundStyle(.secondary)
+                }
+                actionArea
+            }
         }
     }
 
     private var shortStatus: String {
         switch record.statusKind {
-        case .noSupervisor: "No supervisor"
+        case .noSupervisor: "Access pending"
         case .checkpointOverdue: "Overdue"
         case .onTrack: "On track"
         case .noProject: "No project"
@@ -630,18 +629,13 @@ struct CoordinatorCohortStudentCard: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 10))
         return layout {
-            if record.projectID != nil {
-                let supervisor = record.hasUnassignedProject ? "Unassigned" : record.supervisorDisplay
-                Text("Supervisor: \(supervisor)")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            Spacer(minLength: 0)
             HStack(spacing: 10) {
                 if let project = record.unassignedProjectItem {
-                    Button("Assign") { onAssignSupervisor(project) }
+                    Button("Grant access") { onAssignSupervisor(project) }
                         .buttonStyle(.borderedProminent).tint(UfuqTheme.action)
                         .foregroundStyle(UfuqTheme.onAction)
-                        .accessibilityLabel("Assign supervisor for \(record.student.label)")
+                        .accessibilityLabel("Grant supervisor access for \(record.student.label)")
                 } else if let detail = record.progressDetailItem {
                     NavigationLink("Progress") {
                         CoordinatorCheckpointProgressView(item: detail, isDemo: isPreview)

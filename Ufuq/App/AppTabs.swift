@@ -48,6 +48,7 @@ struct AppTabs: View {
             }
             chatStore.start(uid: uid, role: role)
         }
+        .environment(chatStore)
         .onDisappear { chatStore.stop() }
     }
 
@@ -177,11 +178,7 @@ struct AppTabs: View {
 
     @ViewBuilder
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        WorkspaceNavigation(onHome: { postingExit.request { selectedTab = .home } },
-                            showNotifications: !(authentication.role == .student && title == "Home"),
-                            showBranding: title != "Chat" &&
-                                !(authentication.role == .supervisor && title == "Home") &&
-                                !(authentication.role == .coordinator && ["Home", "Cohort", "Structure"].contains(title))) {
+        WorkspaceNavigation(onHome: { postingExit.request { selectedTab = .home } }) {
             if (authentication.role == .supervisor && (title == "Home" || title == "Students" || title == "Reviews")) ||
                 (authentication.role == .coordinator && (title == "Home" || title == "Cohort" || title == "Structure")) {
                 content()

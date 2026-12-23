@@ -137,7 +137,7 @@ struct SupervisorOverviewView: View {
                     UfuqDashboardKPICard(
                         title: "Assigned",
                         symbol: "person.2",
-                        value: statValue { "\($0.assignedStudentCount)" },
+                        value: statValue { !isDemo && $0.roster == nil ? "—" : "\($0.assignedStudentCount)" },
                         color: UfuqTheme.ink
                     )
                     .accessibilityHint("Opens the Students tab")

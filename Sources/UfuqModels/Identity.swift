@@ -266,6 +266,9 @@ public struct StudentEnrollment: Codable, Identifiable, Sendable {
     public var programmeID: String
     public var cohortID: String
     public var status: StudentEnrollmentStatus
+    public var academicSupervisorID: String?
+    public var academicSupervisorName: String?
+    public var academicStudentName: String?
     public var createdBy: String
     public var updatedBy: String
     public var createdAt: Date
@@ -364,5 +367,27 @@ public struct DocumentReference: Codable, Sendable {
         self.byteCount = byteCount
         self.uploadedBy = uploadedBy
         self.uploadedAt = uploadedAt
+    }
+}
+
+/// Academic loads are independent of project membership and project workload.
+public struct AcademicSupervisorPool: Sendable {
+    private var loads: [String: Int]
+    private var assignments: [String: String]
+
+    public init(eligible: Set<String>, existing: [String: String]) {
+        loads = Dictionary(uniqueKeysWithValues: eligible.map { ($0, 0) })
+        assignments = existing.filter { $0.key != $0.value && eligible.contains($0.value) }
+        for id in assignments.values { loads[id, default: 0] += 1 }
+    }
+
+    public mutating func assign(studentID: String) -> String? {
+        if let current = assignments[studentID] { return current }
+        guard let next = loads.filter({ $0.key != studentID }).min(by: {
+            ($0.value, $0.key) < ($1.value, $1.key)
+        })?.key else { return nil }
+        assignments[studentID] = next
+        loads[next, default: 0] += 1
+        return next
     }
 }

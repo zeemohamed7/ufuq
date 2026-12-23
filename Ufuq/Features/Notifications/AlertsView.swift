@@ -112,6 +112,10 @@ private struct RoleNotificationsView: View {
         )
     }
 
+    @Environment(ChatInboxStore.self) private var chat: ChatInboxStore?
+    @State private var selectedChat: ChatConversationID?
+    private var conversations: [ChatInboxRow] { chat?.chatAlerts ?? [] }
+
     private var allEntries: [NotificationEntry] {
         var entries = store.items.map(NotificationEntry.notification)
         if role == .coordinator {
@@ -199,7 +203,26 @@ private struct RoleNotificationsView: View {
         WorkspacePage(title: "Notifications") {
             // Figma order: All / Unread tabs, the unread count with Mark all as read, then the groups.
             filterPicker
-            summaryRow
+            if !conversations.isEmpty {
+                Text("Unread chats").font(.subheadline.bold())
+                ForEach(conversations) { row in
+                    Button { selectedChat = row.id } label: {
+                        HStack {
+                            Image(systemName: row.mentioned ? "at" : "bubble.left.fill")
+                                .foregroundStyle(UfuqTheme.action)
+                            VStack(alignment: .leading) {
+                                Text(row.title).font(.headline)
+                                Text(row.mentioned ? "You were mentioned" : "New messages")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text("\(row.unreadCount)").monospacedDigit()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+            if conversations.isEmpty || !preferredEntries.isEmpty { summaryRow }
 
             if store.loading { ProgressView("Loading notifications…") }
             if let error = store.errorMessage {
@@ -208,7 +231,7 @@ private struct RoleNotificationsView: View {
                     Text(error).font(.subheadline).foregroundStyle(.secondary)
                     Button("Retry") { Task { await store.load() } }.frame(minHeight: 44)
                 }
-            } else if !store.loading && allEntries.isEmpty {
+            } else if conversations.isEmpty && !store.loading && allEntries.isEmpty {
                 ContentUnavailableView {
                     Label("No Notifications Yet", systemImage: "bell")
                 } description: {
@@ -222,7 +245,7 @@ private struct RoleNotificationsView: View {
                         .frame(minHeight: 44)
                     }
                 }
-            } else if !store.loading && preferredEntries.isEmpty {
+            } else if conversations.isEmpty && !store.loading && preferredEntries.isEmpty {
                 ContentUnavailableView {
                     Label("Notifications hidden by preferences", systemImage: "line.3.horizontal.decrease.circle")
                 } description: {
@@ -241,7 +264,7 @@ private struct RoleNotificationsView: View {
                     .buttonStyle(.bordered)
                     .frame(minHeight: 44)
                 }
-            } else if !preferredEntries.isEmpty && visibleEntries.isEmpty {
+            } else if conversations.isEmpty && !preferredEntries.isEmpty && visibleEntries.isEmpty {
                 ContentUnavailableView {
                     Label("No unread notifications", systemImage: "bell.slash")
                 } description: {
@@ -274,6 +297,13 @@ private struct RoleNotificationsView: View {
             if store.canLoadMore {
                 Button("Load earlier notifications") { Task { await store.load(reset: false) } }
                     .buttonStyle(WorkspaceActionStyle()).disabled(store.loading)
+            }
+        }
+        .navigationDestination(item: $selectedChat) { id in
+            switch id {
+            case .project(let projectID): ProjectDiscussionView(projectID: projectID)
+            case .room(let projectID, let room): ProjectDiscussionView(projectID: projectID, room: room)
+            case .blocker: EmptyView()
             }
         }
         .task {
@@ -367,14 +397,14 @@ private struct RoleNotificationsView: View {
 
     private var summaryRow: some View {
         HStack {
-            Text(unreadCount == 0 ? "All caught up" : "\(unreadCount) unread")
+            Text(!conversations.isEmpty ? "Other alerts (\(unreadCount) unread)" : unreadCount == 0 ? "All caught up" : "\(unreadCount) unread")
                 .font(.subheadline)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
 
             Spacer()
 
-            Button("Mark all as read") {
+            Button(conversations.isEmpty ? "Mark all as read" : "Mark alerts read") {
                 Task { await markAllAsRead() }
             }
             .font(.subheadline.weight(.semibold))

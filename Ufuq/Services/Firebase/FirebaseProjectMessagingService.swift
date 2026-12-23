@@ -5,6 +5,7 @@ import UfuqModels
 
 @MainActor
 final class FirebaseProjectMessagingService {
+    var room: ProjectRoom?
     nonisolated static let pageSize = 50
 
     struct MessagePage {
@@ -101,7 +102,8 @@ final class FirebaseProjectMessagingService {
         projectID: String,
         messageID: String,
         senderID: String,
-        text: String
+        text: String,
+        mentions: [String]
     ) async throws {
         guard FirebaseBootstrap.status == .ready else {
             throw FirebaseAccountService.ServiceError.notConfigured
@@ -124,12 +126,14 @@ final class FirebaseProjectMessagingService {
                     }
                     return nil
                 }
-                transaction.setData([
+                var fields: [String: Any] = [
                     "id": messageID,
                     "senderID": senderID,
                     "text": validText,
                     "createdAt": FieldValue.serverTimestamp()
-                ], forDocument: reference)
+                ]
+                if !mentions.isEmpty { fields["mentionIDs"] = mentions }
+                transaction.setData(fields, forDocument: reference)
                 return nil
             } catch {
                 errorPointer?.pointee = error as NSError
@@ -139,7 +143,8 @@ final class FirebaseProjectMessagingService {
     }
 
     private func messages(projectID: String) -> CollectionReference {
-        Firestore.firestore().collection("projects").document(projectID).collection("messages")
+        if let room { return ChatConversationID.room(projectID, room).messages }
+        return ChatConversationID.project(projectID).messages
     }
 
     private nonisolated static func page(from snapshot: QuerySnapshot) throws -> MessagePage {
@@ -167,4 +172,105 @@ final class FirebaseProjectMessagingService {
         NSError(domain: "ProjectMessaging", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: error.localizedDescription])
     }
+}
+
+struct ProjectRoom: Identifiable, Hashable, Sendable {
+    let id: String
+    let memberIDs: [String]
+    let title: String
+    var isDirect: Bool { id.hasPrefix("dm_") }
+
+    static func collection(_ project: String) -> CollectionReference {
+        Firestore.firestore().collection("projects").document(project).collection("rooms")
+    }
+
+    static func load(project: String, uid: String) async throws -> [Self] {
+        let docs = try await collection(project).whereField("memberIDs", arrayContains: uid)
+            .getDocuments(source: .server)
+        return docs.documents.compactMap { doc in
+            guard let members = doc.get("memberIDs") as? [String], members.contains(uid),
+                  let title = doc.get("title") as? String else { return nil }
+            return Self(id: doc.documentID, memberIDs: members, title: title)
+        }
+    }
+
+    static func open(project: String, members: Set<String>, title: String) async throws -> Self {
+        let ids = members.sorted()
+        guard (2...20).contains(ids.count) else { throw FirebaseProjectMessagingService.ServiceError.invalidRecord }
+        let direct = ids.count == 2
+        let key = direct ? "dm_\(ids[0].count)_\(ids.joined())" : "group_\(UUID().uuidString)"
+        let ref = collection(project).document(key)
+        let name = direct ? "" : title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let room = Self(id: key, memberIDs: ids, title: name)
+        do {
+            try await ref.setData(["memberIDs": ids, "title": name, "createdAt": FieldValue.serverTimestamp()])
+        } catch {
+            // Direct threads have a stable ID and immutable membership.
+            guard direct, let existing = try? await ref.getDocument(source: .server),
+                  existing.get("memberIDs") as? [String] == ids else { throw error }
+        }
+        return room
+    }
+}
+
+struct DiscussionMember: Identifiable {
+    let id: String
+    let name: String
+    let role: String
+
+    @MainActor static func roster(_ project: Project, ids: [String]? = nil) async -> [Self] {
+        let service = FirebaseProjectMessagingService()
+        let all = project.studentIDs + project.supervisorIDs + project.industryPartnerIDs
+        let selected = Set(ids ?? all)
+        var result: [Self] = []
+        for id in all where selected.contains(id) && !Task.isCancelled {
+            let role: String
+            var name: String?
+            if project.studentIDs.contains(id) {
+                role = "Student"
+                name = try? await service.studentDisplayName(projectID: project.id, studentID: id)
+            } else if project.supervisorIDs.contains(id) {
+                role = "Supervisor"
+                name = project.supervisorDisplayName(for: id)
+            } else {
+                role = "Industry partner"
+                if let opportunity = try? await FirebasePlacementOnboardingService().opportunity(for: project, includeClosed: true),
+                   opportunity.publisherID == id { name = opportunity.organizationName }
+            }
+            let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            result.append(Self(id: id, name: label.isEmpty || label.contains("@") ? role : label, role: role))
+        }
+        return result
+    }
+}
+
+extension FirebaseProjectMessagingService {
+    func change(project: String, message: ProjectMessage, text: String?, mentions: [String]) async throws -> ProjectMessage {
+        let ref = messages(projectID: project).document(message.id)
+        var update: [String: Any] = ["text": text ?? "Message deleted", "editedAt": FieldValue.serverTimestamp(),
+                                     "mentionIDs": FieldValue.delete()]
+        if text == nil { update["deletedAt"] = FieldValue.serverTimestamp() }
+        else if !mentions.isEmpty { update["mentionIDs"] = mentions }
+        try await ref.updateData(update)
+        return try await ref.getDocument(source: .server).data(as: ProjectMessage.self)
+    }
+}
+
+// A message listener alone may not signal a change to a separate cohort grant.
+@MainActor
+func observeChatGrant(uid: String, role: UserRole, cohort: String,
+                      revoked: @escaping @MainActor @Sendable () -> Void) -> ListenerRegistration? {
+    guard role == .student || role == .supervisor else { return nil }
+    let student = role == .student
+    return Firestore.firestore().collection(student ? "studentEnrollments" : "supervisorParticipations")
+        .document("\(uid)_\(cohort)").addSnapshotListener(includeMetadataChanges: true) { snapshot, error in
+            if snapshot?.metadata.isFromCache == true { return }
+            guard error == nil, let snapshot,
+                  snapshot.get(student ? "studentID" : "supervisorID") as? String == uid,
+                  snapshot.get("cohortID") as? String == cohort,
+                  snapshot.get("status") as? String == "active" else {
+                Task { @MainActor in revoked() }
+                return
+            }
+        }
 }
