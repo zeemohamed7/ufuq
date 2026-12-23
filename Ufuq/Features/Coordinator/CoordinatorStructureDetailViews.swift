@@ -755,7 +755,7 @@ struct StructurePublishedConfirmationOverlay: View {
                     .foregroundStyle(UfuqTheme.ink)
                     .accessibilityAddTraits(.isHeader)
 
-                Text("The updated milestone structure is available to the cohort.")
+                Text("The updated milestone structure is published and affected cohort members have been notified.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
