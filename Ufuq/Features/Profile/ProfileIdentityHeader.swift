@@ -4,6 +4,7 @@ import UfuqModels
 struct ProfileIdentityHeader: View {
     let account: UserAccount
     let details: [String]
+    var onEditProfile: (() -> Void)?
     var onEditName: (() -> Void)?
 
     private var initials: String {
@@ -28,19 +29,38 @@ struct ProfileIdentityHeader: View {
             .clipShape(Circle())
             .overlay(Circle().strokeBorder(UfuqTheme.action.opacity(0.3)))
             .accessibilityHidden(true)
+            .overlay(alignment: .bottomTrailing) {
+                if let onEditProfile {
+                    Button(action: onEditProfile) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 26, height: 26)
+                            .background(UfuqTheme.surface, in: Circle())
+                            .overlay(Circle().strokeBorder(UfuqTheme.action.opacity(0.35)))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(UfuqTheme.action)
+                    .accessibilityLabel("Edit profile")
+                    .offset(x: 4, y: 4)
+                }
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 4) {
-                    Text(account.displayName).font(.title2.bold())
-                        .accessibilityAddTraits(.isHeader)
                     if let onEditName {
                         Button(action: onEditName) {
-                            Image(systemName: "pencil")
-                                .frame(width: 44, height: 44)
+                            Text(account.displayName).font(.title2.bold())
+                                .frame(minHeight: 44, alignment: .leading)
                         }
-                        .foregroundStyle(UfuqTheme.action)
-                        .accessibilityLabel("Edit name")
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(account.displayName), edit name")
+                    } else {
+                        Text(account.displayName).font(.title2.bold())
+                            .accessibilityAddTraits(.isHeader)
                     }
+
                 }
                 ForEach(details.filter { !$0.isEmpty }, id: \.self) { detail in
                     Text(detail).font(.subheadline).foregroundStyle(.secondary)

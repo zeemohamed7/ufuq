@@ -11,6 +11,7 @@ struct StudentProfileView: View {
     @State private var proposedName = ""
     @State private var savingName = false
     @State private var nameError: String?
+    @State private var showingEditProfile = false
     @State private var showingAppearance = false
 
     init(account: UserAccount) {
@@ -21,7 +22,6 @@ struct StudentProfileView: View {
         WorkspacePage(title: "Profile") {
             header
             statusCard
-            actionTiles
             readyMenu
             opportunitiesMenu
             VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
@@ -54,6 +54,9 @@ struct StudentProfileView: View {
         .alert("Couldn’t save name", isPresented: Binding(
             get: { nameError != nil }, set: { if !$0 { nameError = nil } }
         )) { Button("OK") {} } message: { Text(nameError ?? "") }
+        .navigationDestination(isPresented: $showingEditProfile) {
+            EditProfileView(viewModel: viewModel)
+        }
         .sheet(isPresented: $showingAppearance) { AppearancePickerSheet() }
     }
 
@@ -62,6 +65,7 @@ struct StudentProfileView: View {
             ProfileIdentityHeader(
                 account: viewModel.account,
                 details: [viewModel.profile?.programme ?? ""],
+                onEditProfile: { showingEditProfile = true },
                 onEditName: {
                     guard !savingName else { return }
                     proposedName = viewModel.account.displayName
@@ -78,33 +82,6 @@ struct StudentProfileView: View {
             }
             profileLinks
         }
-    }
-
-    private var actionTiles: some View {
-        HStack(spacing: UfuqTheme.contentSpacing) {
-            NavigationLink {
-                EditProfileView(viewModel: viewModel)
-            } label: {
-                profileActionLabel("Edit profile")
-            }
-            .buttonStyle(.plain)
-
-            NavigationLink {
-                CVDocumentView(viewModel: viewModel)
-            } label: {
-                profileActionLabel("My CV")
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private func profileActionLabel(_ title: String) -> some View {
-        Text(title)
-            .font(.subheadline.weight(.semibold))
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .foregroundStyle(UfuqTheme.ink)
-            .ufuqGlass(radius: UfuqTheme.controlRadius, interactive: true)
-            .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
     }
 
     private struct LinkItem: Identifiable {
@@ -177,7 +154,7 @@ struct StudentProfileView: View {
     // MARK: - Menu cards
     private var readyMenu: some View {
         menuGroup("Get ready") {
-            menuRow("CV preparation checklist", symbol: "checklist") {
+            menuRow("CV & preparation checklist", symbol: "checklist") {
                 CVChecklistView(viewModel: viewModel)
             }
             Divider()
