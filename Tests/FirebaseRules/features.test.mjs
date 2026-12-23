@@ -632,3 +632,78 @@ test('coordinator supervisor assignment creates atomic supervisor and student no
  assert.equal(stuAssign.destination,'project');
  assert.equal(otherAssign.destination,'project');
 });
+
+test('closing a published opportunity creates atomic notifications only for active applicants',async()=>{
+ await seed({
+  'users/ip2':{id:'ip2',status:'active',roles:['industryPartner']},
+  'users/sDraft':{id:'sDraft',status:'active',roles:['student']},
+  'users/sWithdrawn':{id:'sWithdrawn',status:'active',roles:['student']},
+  'users/sRejected':{id:'sRejected',status:'active',roles:['student']},
+  'users/sAccepted':{id:'sAccepted',status:'active',roles:['student']},
+  'users/sDeclined':{id:'sDeclined',status:'active',roles:['student']},
+  'users/sReviewing':{id:'sReviewing',status:'active',roles:['student']},
+  'users/sShortlisted':{id:'sShortlisted',status:'active',roles:['student']},
+  'users/sOffered':{id:'sOffered',status:'active',roles:['student']},
+  'opportunities/close-opp':{id:'close-opp',publisherID:'ip',title:'AI Placement',status:'published',createdAt:stamp,updatedAt:stamp},
+  'opportunities/already-closed-opp':{id:'already-closed-opp',publisherID:'ip',title:'Old Placement',status:'closed',createdAt:stamp,updatedAt:stamp},
+  'applications/s_close-opp':{id:'s_close-opp',studentID:'s',opportunityID:'close-opp',status:'submitted'},
+  'applications/sReviewing_close-opp':{id:'sReviewing_close-opp',studentID:'sReviewing',opportunityID:'close-opp',status:'reviewing'},
+  'applications/sShortlisted_close-opp':{id:'sShortlisted_close-opp',studentID:'sShortlisted',opportunityID:'close-opp',status:'shortlisted'},
+  'applications/sOffered_close-opp':{id:'sOffered_close-opp',studentID:'sOffered',opportunityID:'close-opp',status:'offered'},
+  'applications/sDraft_close-opp':{id:'sDraft_close-opp',studentID:'sDraft',opportunityID:'close-opp',status:'draft'},
+  'applications/sWithdrawn_close-opp':{id:'sWithdrawn_close-opp',studentID:'sWithdrawn',opportunityID:'close-opp',status:'withdrawn'},
+  'applications/sRejected_close-opp':{id:'sRejected_close-opp',studentID:'sRejected',opportunityID:'close-opp',status:'rejected'},
+  'applications/sAccepted_close-opp':{id:'sAccepted_close-opp',studentID:'sAccepted',opportunityID:'close-opp',status:'accepted'},
+  'applications/sDeclined_close-opp':{id:'sDeclined_close-opp',studentID:'sDeclined',opportunityID:'close-opp',status:'declined'},
+  'applications/s_already-closed-opp':{id:'s_already-closed-opp',studentID:'s',opportunityID:'already-closed-opp',status:'submitted'}
+ });
+ const closedNote=(appID,recipient,oppTitle='AI Placement',patch={})=>({
+  id:appID+'_closed',recipientID:recipient,title:'Opportunity closed',
+  message:'Applications for '+oppTitle+' have closed. Your existing application remains under consideration.',
+  destination:'application',recordID:appID,createdAt:serverTimestamp(),readAt:null,...patch
+ });
+ const closeWithNotifs=async(actor,oppID,targets,oppTitle='AI Placement',patch={})=>{
+  const client=db(actor), batch=writeBatch(client);
+  batch.update(doc(client,'opportunities/'+oppID),{status:'closed',updatedAt:serverTimestamp()});
+  for(const [appID,recipient] of targets) {
+   batch.set(doc(client,'users/'+recipient+'/notifications/'+appID+'_closed'),closedNote(appID,recipient,oppTitle,patch));
+  }
+  return batch.commit();
+ };
+ // Standalone notification without closing must fail.
+ await no(setDoc(doc(db('ip'),'users/s/notifications/s_close-opp_closed'),closedNote('s_close-opp','s')));
+ await no(setDoc(doc(db('s'),'users/s/notifications/s_close-opp_closed'),closedNote('s_close-opp','s')));
+ // Already-closed listing cannot emit standalone or replay notifications.
+ await no(setDoc(doc(db('ip'),'users/s/notifications/s_already-closed-opp_closed'),
+  closedNote('s_already-closed-opp','s','Old Placement')));
+ // Wrong publisher, forged content, wrong recipient or wrong destination must fail.
+ await no(closeWithNotifs('ip2','close-opp',[['s_close-opp','s']]));
+ await no(closeWithNotifs('s','close-opp',[['s_close-opp','s']]));
+ await no(closeWithNotifs('ip','close-opp',[['s_close-opp','other']]));
+ await no(closeWithNotifs('ip','close-opp',[['s_close-opp','s']],'AI Placement',{title:'Forged'}));
+ await no(closeWithNotifs('ip','close-opp',[['s_close-opp','s']],'AI Placement',{message:'Forged message'}));
+ await no(closeWithNotifs('ip','close-opp',[['s_close-opp','s']],'AI Placement',{destination:'opportunity',recordID:'close-opp'}));
+ await no(closeWithNotifs('ip','close-opp',[['s_close-opp','s']],'AI Placement',{readAt:stamp}));
+ // Ineligible application statuses (draft, withdrawn, rejected, accepted, declined) and cross-listing apps must fail.
+ for(const [appID,recipient] of [
+  ['sDraft_close-opp','sDraft'],['sWithdrawn_close-opp','sWithdrawn'],['sRejected_close-opp','sRejected'],
+  ['sAccepted_close-opp','sAccepted'],['sDeclined_close-opp','sDeclined'],['s_already-closed-opp','s']
+ ]) {
+  await no(closeWithNotifs('ip','close-opp',[['s_close-opp','s'],[appID,recipient]]));
+ }
+ // Valid atomic close notifies all active applicant statuses.
+ const activeTargets=[
+  ['s_close-opp','s'],['sReviewing_close-opp','sReviewing'],
+  ['sShortlisted_close-opp','sShortlisted'],['sOffered_close-opp','sOffered']
+ ];
+ await ok(closeWithNotifs('ip','close-opp',activeTargets));
+ for(const [appID,recipient] of activeTargets) {
+  const note=(await ok(read(recipient,'users/'+recipient+'/notifications/'+appID+'_closed'))).data();
+  assert.equal(note.destination,'application');
+  assert.equal(note.recordID,appID);
+  assert.equal(note.title,'Opportunity closed');
+  await no(read('ip','users/'+recipient+'/notifications/'+appID+'_closed'));
+ }
+ // Replaying notification creation after close fails.
+ await no(setDoc(doc(db('ip'),'users/s/notifications/s_close-opp_closed'),closedNote('s_close-opp','s')));
+});

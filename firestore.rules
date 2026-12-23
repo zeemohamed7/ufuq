@@ -608,6 +608,31 @@ service cloud.firestore {
         note.title == publisherNotificationTitle(after.status) &&
         note.message == publisherNotificationMessage(after.status, listing.title);
     }
+    function validOpportunityClosedNotification(recipientID, id) {
+      let note = request.resource.data;
+      let appID = note.recordID;
+      let app = get(/databases/$(database)/documents/applications/$(appID)).data;
+      let oppID = app.opportunityID;
+      let oppBefore = get(/databases/$(database)/documents/opportunities/$(oppID)).data;
+      let oppAfter = getAfter(/databases/$(database)/documents/opportunities/$(oppID)).data;
+      let titleValue = oppBefore.get('title', '');
+      let oppTitle = titleValue is string && titleValue.size() > 0 ? titleValue : 'this opportunity';
+      return request.auth != null &&
+        note.keys().hasOnly(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+        appID is string && appID.size() > 0 && !appID.matches('.*/.*') &&
+        oppID is string && oppID.size() > 0 && !oppID.matches('.*/.*') &&
+        note.id == id && id == appID + '_closed' &&
+        note.destination == 'application' &&
+        note.recipientID == recipientID && app.id == appID &&
+        app.studentID == recipientID &&
+        app.status in ['submitted','reviewing','shortlisted','offered'] &&
+        oppBefore.id == oppID && oppBefore.publisherID == request.auth.uid &&
+        oppBefore.status == 'published' &&
+        oppAfter.status == 'closed' && oppAfter.updatedAt == request.time &&
+        note.createdAt == request.time && note.readAt == null &&
+        note.title == 'Opportunity closed' &&
+        note.message == 'Applications for ' + oppTitle + ' have closed. Your existing application remains under consideration.';
+    }
     function milestoneStageLabel(stage) {
       return stage == 'launch' ? 'Project Proposal' :
         stage == 'orbit' ? 'Biweekly Reflection 1' :
@@ -890,7 +915,9 @@ service cloud.firestore {
              : validMilestoneReviewNotification(uid, id))
           : request.resource.data.get('destination', '') == 'project'
             ? validSupervisorAssignmentNotification(uid, id)
-            : (validPublisherNotification(uid, id) || validOfferResponseNotification(uid, id));
+            : (id.matches('.*_closed')
+              ? validOpportunityClosedNotification(uid, id)
+              : (validPublisherNotification(uid, id) || validOfferResponseNotification(uid, id)));
         allow read: if owner(uid);
         allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) && request.resource.data.readAt == request.time;
       }
