@@ -106,8 +106,9 @@ struct StructureStageEditorSheet: View {
 
     @State private var stageTitle: String
     @State private var instructions: String
-    @State private var evidenceItems: [String]
+    @State private var evidenceItems: [StageSubmissionRequirement]
     @State private var newEvidenceText = ""
+    @State private var newEvidenceType: StageSubmissionType = .pdf
     @State private var daysAfterStart: Int
     @State private var dueDate: Date?
     @State private var validationMessage: String?
@@ -124,7 +125,7 @@ struct StructureStageEditorSheet: View {
         self.onMoveDown = onMoveDown
         self._stageTitle = State(initialValue: payload.stageDefinition.structureTitle)
         self._instructions = State(initialValue: payload.stageDefinition.instructions)
-        self._evidenceItems = State(initialValue: payload.stageDefinition.requiredEvidence)
+        self._evidenceItems = State(initialValue: payload.stageDefinition.resolvedSubmissionRequirements)
         self._daysAfterStart = State(initialValue: max(0, payload.stageDefinition.daysAfterStart))
         self._dueDate = State(initialValue: payload.stageDefinition.dueDate)
     }
@@ -133,11 +134,12 @@ struct StructureStageEditorSheet: View {
         JourneyStageDefinition(
             stage: payload.stageDefinition.stage,
             instructions: instructions,
-            requiredEvidence: evidenceItems,
+            requiredEvidence: evidenceItems.map(\.title),
             daysAfterStart: daysAfterStart,
             reviewerRole: payload.stageDefinition.reviewerRole,
             dueDate: dueDate,
-            title: stageTitle == payload.stageDefinition.stage.structureTitle ? nil : stageTitle
+            title: stageTitle == payload.stageDefinition.stage.structureTitle ? nil : stageTitle,
+            submissionRequirements: evidenceItems
         ).normalizedCopy()
     }
 
@@ -163,7 +165,7 @@ struct StructureStageEditorSheet: View {
                     }
 
                     if let validationMessage {
-                        UfuqCard {
+                        UfuqGlassCard {
                             Label("Guidance required", systemImage: "exclamationmark.triangle")
                                 .font(.subheadline.weight(.semibold))
                             Text(validationMessage)
@@ -206,78 +208,37 @@ struct StructureStageEditorSheet: View {
             editableEvidenceCard
             editableScheduleCard
         }
-        .padding(UfuqTheme.spacing)
-        .background {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(UfuqTheme.surface)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 20)
-                        .fill(UfuqTheme.accent.opacity(colorScheme == .dark ? 0.14 : 0.18))
-                }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(UfuqTheme.accent.opacity(0.42), lineWidth: 1)
-        }
+    }
+
+    private var planetAsset: String {
+        let palette = JourneyStage.defaults
+        let stage = payload.stageDefinition.stage
+        let planet = palette.contains(stage) ? stage : palette[payload.index % palette.count]
+        return "Journey" + planet.rawValue.prefix(1).uppercased() + planet.rawValue.dropFirst()
     }
 
     private var stageSummaryCard: some View {
-        UfuqCard {
-            ScrollViewReader { reader in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
-                        ForEach(0..<payload.totalCount, id: \.self) { index in
-                            let selected = index == payload.index
-                            Text("\(index + 1)")
-                                .font(.caption2.bold())
-                                .foregroundStyle(selected ? UfuqTheme.ink : stageRailColor(index))
-                                .frame(width: selected ? 38 : 32, height: selected ? 38 : 32)
-                                .background(stageRailColor(index).opacity(selected ? 0.9 : 0.16), in: Circle())
-                                .overlay { Circle().stroke(stageRailColor(index).opacity(0.7)) }
-                                .id(index)
-                            if index < payload.totalCount - 1 {
-                                Rectangle().fill(UfuqTheme.border).frame(width: 5, height: 1)
-                            }
-                        }
+        UfuqGlassCard {
+            HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Stage \(payload.index + 1) of \(payload.totalCount) · \(payload.stageDefinition.stage.structureStageName)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(UfuqTheme.action)
+                    if payload.isEditable {
+                        TextField("Stage title", text: $stageTitle, axis: .vertical)
+                            .font(.title3.bold())
+                            .accessibilityLabel("Stage title")
+                    } else {
+                        Text(payload.stageDefinition.structureTitle).font(.title3.bold())
                     }
+                    Text(scheduleSummaryLine)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
-                .onAppear { reader.scrollTo(payload.index, anchor: .center) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                JourneyPlanetArtwork(asset: planetAsset, phase: Double(payload.index), showsOrbit: true)
+                    .frame(width: 68, height: 68)
             }
-
-            Text("\(payload.stageDefinition.stage.structureStageName) · Stage \(payload.index + 1) of \(payload.totalCount)")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(stageRailColor(payload.index))
-
-            if payload.isEditable {
-                TextField("Stage title", text: $stageTitle, axis: .vertical)
-                    .font(.title3.bold())
-                    .accessibilityLabel("Stage title")
-            } else {
-                Text(payload.stageDefinition.structureTitle).font(.title3.bold())
-            }
-
-            Text(scheduleSummaryLine)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            if !payload.isEditable {
-                Text("Published stages are read-only. Switch to the Draft version to edit guidance or stage order.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 2)
-            }
-        }
-    }
-
-    private func stageRailColor(_ index: Int) -> Color {
-        switch index % 7 {
-        case 0: return UfuqTheme.action
-        case 1: return Color(red: 0.48, green: 0.62, blue: 1)
-        case 2: return Color(red: 0.35, green: 0.67, blue: 1)
-        case 3: return Color(red: 0.28, green: 0.82, blue: 0.86)
-        case 4: return Color(red: 0.35, green: 0.86, blue: 0.55)
-        case 5: return UfuqTheme.gold
-        default: return Color(red: 0.95, green: 0.42, blue: 0.58)
         }
     }
 
@@ -287,7 +248,7 @@ struct StructureStageEditorSheet: View {
     }
 
     private var editableGuidanceCard: some View {
-        UfuqCard {
+        UfuqGlassCard {
             Text("What to do")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
@@ -315,7 +276,7 @@ struct StructureStageEditorSheet: View {
     }
 
     private var editableEvidenceCard: some View {
-        UfuqCard {
+        UfuqGlassCard {
             Text("What to submit")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
@@ -330,9 +291,16 @@ struct StructureStageEditorSheet: View {
                         Divider()
                     }
                     HStack(spacing: UfuqTheme.contentSpacing) {
-                        Text(item)
-                            .font(.subheadline)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 8) {
+                            TextField("Requirement", text: $evidenceItems[index].title)
+                                .font(.subheadline)
+                            Picker("Submission type for \(item.title)", selection: $evidenceItems[index].type) {
+                                Text("Text").tag(StageSubmissionType.text)
+                                Text("PDF").tag(StageSubmissionType.pdf)
+                            }
+                            .pickerStyle(.segmented)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
                         Button(role: .destructive) {
                             evidenceItems.remove(at: index)
@@ -342,10 +310,16 @@ struct StructureStageEditorSheet: View {
                                 .frame(minWidth: 36, minHeight: 36)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Remove \(item)")
+                        .accessibilityLabel("Remove \(item.title)")
                     }
                 }
             }
+
+            Picker("New requirement submission type", selection: $newEvidenceType) {
+                Text("Text").tag(StageSubmissionType.text)
+                Text("PDF").tag(StageSubmissionType.pdf)
+            }
+            .pickerStyle(.segmented)
 
             HStack(spacing: UfuqTheme.compactSpacing) {
                 TextField("Add evidence requirement", text: $newEvidenceText)
@@ -379,7 +353,7 @@ struct StructureStageEditorSheet: View {
     }
 
     private var editableScheduleCard: some View {
-        UfuqCard {
+        UfuqGlassCard {
             Text("When it’s due")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
@@ -391,7 +365,7 @@ struct StructureStageEditorSheet: View {
     }
 
     private var stageActionsCard: some View {
-        UfuqCard {
+        UfuqGlassCard {
             Text("Stage order & reset")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
@@ -432,7 +406,7 @@ struct StructureStageEditorSheet: View {
                 Button {
                     stageTitle = baseline.structureTitle
                     instructions = baseline.instructions
-                    evidenceItems = baseline.requiredEvidence
+                    evidenceItems = baseline.resolvedSubmissionRequirements
                     daysAfterStart = baseline.daysAfterStart
                     dueDate = baseline.dueDate
                 } label: {
@@ -447,7 +421,7 @@ struct StructureStageEditorSheet: View {
     }
 
     private var readOnlyGuidanceCard: some View {
-        UfuqCard {
+        UfuqGlassCard {
             Text("Milestone guidance")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
@@ -462,8 +436,8 @@ struct StructureStageEditorSheet: View {
                 Text("Required evidence")
                     .font(.subheadline.weight(.semibold))
 
-                ForEach(Array(payload.stageDefinition.requiredEvidence.enumerated()), id: \.offset) { _, requirement in
-                    Label(requirement, systemImage: "checkmark.circle")
+                ForEach(Array(payload.stageDefinition.resolvedSubmissionRequirements.enumerated()), id: \.offset) { _, requirement in
+                    Label("\(requirement.title) · \(requirement.type == .pdf ? "PDF" : "Text")", systemImage: requirement.type == .pdf ? "doc" : "text.alignleft")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -474,7 +448,7 @@ struct StructureStageEditorSheet: View {
     private func appendEvidenceItem() {
         let trimmed = newEvidenceText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        evidenceItems.append(trimmed)
+        evidenceItems.append(StageSubmissionRequirement(title: trimmed, type: newEvidenceType))
         newEvidenceText = ""
     }
 

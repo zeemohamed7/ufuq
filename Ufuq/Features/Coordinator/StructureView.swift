@@ -50,6 +50,8 @@ struct StructureView: View {
     @State private var showingPublishedOverlay = false
     @State private var customTitle = ""
     @State private var customInstructions = ""
+    @State private var customRequirementTitle = ""
+    @State private var customSubmissionType: StageSubmissionType = .pdf
     @State private var showingAddStageSheet = false
     @State private var showingScopeSheet = false
     @State private var selectedCohortID: String?
@@ -273,7 +275,7 @@ struct StructureView: View {
                 .background {
                     if isSelected {
                         RoundedRectangle(cornerRadius: 12)
-                            .fill(tab == .draft ? Color(red: 0.70, green: 0.61, blue: 1) : Color.mint)
+                            .fill(UfuqTheme.action)
                     }
                 }
                 .contentShape(Rectangle())
@@ -291,7 +293,7 @@ struct StructureView: View {
             if let date = template.publishedAt {
                 Label("Published \(date.formatted(date: .abbreviated, time: .omitted)) · Read only", systemImage: "checkmark.seal.fill")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(colorScheme == .dark ? Color.mint : UfuqTheme.ink)
+                    .foregroundStyle(UfuqTheme.action)
             }
 
             orderedStagesSection(
@@ -327,10 +329,10 @@ struct StructureView: View {
                 recomputeHasLocalEdits()
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(colorScheme == .dark ? Color.mint : UfuqTheme.ink)
+            .foregroundStyle(UfuqTheme.action)
             .padding(.horizontal, 14)
             .padding(.vertical, 4)
-            .background(Color.mint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+            .background(UfuqTheme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
 
         orderedStagesSection(
             stages: draftStages,
@@ -385,9 +387,9 @@ struct StructureView: View {
         Button { showingScopeSheet = true } label: {
             HStack(spacing: 12) {
                 Image(systemName: "graduationcap.fill")
-                    .foregroundStyle(colorScheme == .dark ? Color.cyan : Color.blue)
+                    .foregroundStyle(UfuqTheme.action)
                     .frame(width: 38, height: 38)
-                    .background(Color.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 11))
+                    .background(UfuqTheme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 11))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(snapshot.selectableScopes.first { $0.cohortID == snapshot.primaryCohortID }?.cohortName
                          ?? "Cohort \(snapshot.primaryCohortID ?? "—")")
@@ -476,8 +478,8 @@ struct StructureView: View {
         let dates = stages.compactMap { $0.dueDate ?? snapshot?.stageDueDates[$0.stage] }.sorted()
         return HStack(spacing: 8) {
             structureStat("\(stages.count)", "Stages", tint: UfuqTheme.action)
-            structureStat(dates.first?.formatted(.dateTime.day().month(.abbreviated)) ?? "—", "First due", tint: .cyan)
-            structureStat(dates.last?.formatted(.dateTime.day().month(.abbreviated)) ?? "—", "Last due", tint: UfuqTheme.gold)
+            structureStat(dates.first?.formatted(.dateTime.day().month(.abbreviated)) ?? "—", "First due", tint: UfuqTheme.action)
+            structureStat(dates.last?.formatted(.dateTime.day().month(.abbreviated)) ?? "—", "Last due", tint: UfuqTheme.action)
         }
     }
 
@@ -585,19 +587,14 @@ struct StructureView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if isEditable {
-                    Button("Add stage") { customTitle = ""; customInstructions = ""; showingAddStageSheet = true }
+                    Button("Add stage") { customTitle = ""; customInstructions = ""; customRequirementTitle = ""; customSubmissionType = .pdf; showingAddStageSheet = true }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(UfuqTheme.action)
                 }
             }
 
             VStack(spacing: 0) {
-                ForEach(Array(stages.enumerated()), id: \.offset) { index, stageDef in
-                    if index > 0 {
-                        Divider()
-                            .overlay(UfuqTheme.border)
-                    }
-
+                ForEach(Array(stages.enumerated()), id: \.element.stage) { index, stageDef in
                     stageRow(
                         index: index,
                         totalCount: stages.count,
@@ -624,7 +621,15 @@ struct StructureView: View {
                 openStageSheet(index: index, totalCount: totalCount, stageDef: stageDef, isEditable: isEditable)
             } label: {
                 HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
-                    stageNumberBadge(number: index + 1, isHighlighted: isHighlighted)
+                    VStack(spacing: 0) {
+                        JourneyPlanetArtwork(asset: structurePlanetAsset(stageDef.stage, index: index),
+                                             phase: Double(index), showsOrbit: true)
+                            .frame(width: 58, height: 58)
+                        Rectangle()
+                            .fill(stageColor(number: index + 1).opacity(index < totalCount - 1 ? 0.35 : 0))
+                            .frame(width: 1, height: 32)
+                    }
+                    .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(stageDef.structureTitle)
@@ -632,6 +637,9 @@ struct StructureView: View {
                             .foregroundStyle(UfuqTheme.ink)
                             .multilineTextAlignment(.leading)
 
+                        Text(stageDef.stage.structureStageName)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(stageColor(number: index + 1))
                         Text(stageSubtitle(for: stageDef))
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -648,37 +656,26 @@ struct StructureView: View {
 
             if isEditable {
                 stageReorderMenu(index: index, totalCount: totalCount, stageDef: stageDef)
+                    .draggable(stageDef.stage.rawValue)
             }
+        }
+        .dropDestination(for: String.self) { values, _ in
+            guard isEditable, let value = values.first,
+                  let source = draftStages.firstIndex(where: { $0.stage.rawValue == value }),
+                  let destination = draftStages.firstIndex(where: { $0.stage == stageDef.stage }) else { return false }
+            withAnimation { moveDraftStage(from: source, to: destination) }
+            return true
         }
     }
 
-    private func stageNumberBadge(number: Int, isHighlighted: Bool) -> some View {
-        let color = stageColor(number: number)
-        return Text("\(number)")
-            .font(.caption.weight(isHighlighted ? .bold : .semibold))
-            .foregroundStyle(color)
-            .frame(width: 30, height: 30)
-            .background {
-                Circle()
-                    .fill(color.opacity(colorScheme == .dark ? 0.22 : 0.14))
-            }
-            .overlay {
-                Circle()
-                    .strokeBorder(color.opacity(0.55), lineWidth: 1)
-            }
-            .accessibilityHidden(true)
+    private func structurePlanetAsset(_ stage: JourneyStage, index: Int) -> String {
+        let palette = JourneyStage.defaults
+        let planet = palette.contains(stage) ? stage : palette[index % palette.count]
+        return "Journey" + planet.rawValue.prefix(1).uppercased() + planet.rawValue.dropFirst()
     }
 
     private func stageColor(number: Int) -> Color {
-        switch (number - 1) % 7 + 1 {
-        case 1: return UfuqTheme.action
-        case 2: return Color(red: 0.48, green: 0.62, blue: 1.0)
-        case 3: return Color(red: 0.35, green: 0.67, blue: 1.0)
-        case 4: return Color(red: 0.28, green: 0.82, blue: 0.86)
-        case 5: return Color(red: 0.35, green: 0.86, blue: 0.55)
-        case 6: return UfuqTheme.gold
-        default: return Color(red: 0.95, green: 0.42, blue: 0.58)
-        }
+        UfuqTheme.action
     }
 
     private func stageReorderMenu(
@@ -731,9 +728,8 @@ struct StructureView: View {
                 }
             }
         } label: {
-            Image(systemName: "circle.grid.2x3.fill")
-                .font(.caption)
-                .rotationEffect(.degrees(90))
+            Image(systemName: "line.3.horizontal")
+                .font(.body.weight(.medium))
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -747,11 +743,21 @@ struct StructureView: View {
                 Section("Custom stage") {
                     TextField("Stage title", text: $customTitle)
                     TextField("What to do", text: $customInstructions, axis: .vertical)
+                    TextField("Submission requirement", text: $customRequirementTitle)
+                    Picker("Submission type", selection: $customSubmissionType) {
+                        Text("Text").tag(StageSubmissionType.text)
+                        Text("PDF").tag(StageSubmissionType.pdf)
+                    }
+                    .pickerStyle(.segmented)
                     Button {
+                        let requirement = StageSubmissionRequirement(
+                            title: customRequirementTitle.trimmingCharacters(in: .whitespacesAndNewlines),
+                            type: customSubmissionType)
                         draftStages.append(JourneyStageDefinition(
                             stage: JourneyStage(rawValue: "custom-" + UUID().uuidString),
-                            instructions: customInstructions, requiredEvidence: [],
-                            daysAfterStart: 0, reviewerRole: .supervisor, title: customTitle
+                            instructions: customInstructions, requiredEvidence: [requirement.title],
+                            daysAfterStart: 0, reviewerRole: .supervisor, title: customTitle,
+                            submissionRequirements: [requirement]
                         ).normalizedCopy())
                         recomputeHasLocalEdits()
                         showingAddStageSheet = false
@@ -759,7 +765,8 @@ struct StructureView: View {
                         Label("Add custom stage", systemImage: "plus.circle.fill")
                     }
                     .disabled(customTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                              customInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                              customInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                              customRequirementTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 ForEach(JourneyStage.defaults.filter { stage in
                     !draftStages.contains(where: { $0.stage == stage })
@@ -770,7 +777,10 @@ struct StructureView: View {
                             instructions: stage.baselineInstructions,
                             requiredEvidence: stage.baselineRequiredEvidence,
                             daysAfterStart: stage.defaultDaysAfterStart,
-                            reviewerRole: .supervisor
+                            reviewerRole: .supervisor,
+                            submissionRequirements: stage.baselineRequiredEvidence.map {
+                                StageSubmissionRequirement(title: $0, type: customSubmissionType)
+                            }
                         )
                         draftStages.append(definition)
                         recomputeHasLocalEdits()
@@ -793,14 +803,13 @@ struct StructureView: View {
     }
 
     private func stageSubtitle(for stageDef: JourneyStageDefinition) -> String {
-        let base = stageDef.stage.structureStageName
         if let dueDate = stageDef.dueDate {
-            return "\(base) · Due \(dueDate.formatted(.dateTime.day().month(.abbreviated).year()))"
+            return "Due \(dueDate.formatted(.dateTime.day().month(.abbreviated).year()))"
         }
         if let dueAt = snapshot?.stageDueDates[stageDef.stage] {
-            return "\(base) · Due \(dueAt.formatted(.dateTime.day().month(.abbreviated).year()))"
+            return "Due \(dueAt.formatted(.dateTime.day().month(.abbreviated).year()))"
         }
-        return "\(base) · Date not set"
+        return "Date not set"
     }
 
     // MARK: - Supporting State Cards
