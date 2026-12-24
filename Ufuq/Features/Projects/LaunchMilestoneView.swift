@@ -52,14 +52,7 @@ struct LaunchMilestoneView: View {
     var body: some View {
         NavigationStack {
             WorkspacePage(title: "Stage details") {
-                if isReflection {
-                    reflectionHeader
-                } else {
-                    MilestoneDetails(milestone: displayedMilestone,
-                                     node: timeline.nodes.first { $0.milestone?.id == milestone.id },
-                                     count: timeline.nodes.count, submitsInApp: true,
-                                     showUpcoming: milestone.id == timeline.nodes.first { $0.id == timeline.nextUpcomingStageID }?.milestone?.id)
-                }
+                stageHeader
                 if openForSubmission {
                     if let prerequisite = milestone.stage.submissionPrerequisite, reviewedPrerequisite == nil {
                         Label("Available after supervisor feedback on \(prerequisite.workspaceName).", systemImage: "lock")
@@ -72,26 +65,7 @@ struct LaunchMilestoneView: View {
                     }
                 }
 
-                if isReflection {
-                    reflectionHistory
-                } else {
-                    CheckpointProgressSection(title: "Submission history") {
-                        if historyFailed {
-                            Text("Couldn’t load submission history.").foregroundStyle(.secondary)
-                            Button("Try again") { Task { await loadHistory() } }
-                        } else if let history {
-                            if history.isEmpty {
-                                Text("No submissions yet.").foregroundStyle(.secondary)
-                            }
-                            ForEach(history) { revision in
-                                Divider()
-                                revisionDetails(revision)
-                            }
-                        } else {
-                            Text("Loading submission history…").foregroundStyle(.secondary)
-                        }
-                    }
-                }
+                submissionHistory
             }
             .background { WorkspaceBackground().ignoresSafeArea() }
             .toolbar {
@@ -128,48 +102,73 @@ struct LaunchMilestoneView: View {
     }
 
     private var submissionForm: some View {
-        UfuqGlassCard {
-            if isReflection {
-                Text("Your reflection").font(.headline).accessibilityAddTraits(.isHeader)
-                reflectionField("Work completed", text: $completedWork)
-                reflectionField("Your contribution", text: $individualContribution)
-                reflectionField("Next steps", text: $nextAction)
-            }
-            Text(evidenceTitle).font(.headline)
-            if milestone.stage == .finalOrbit {
-                Text("Include the thesis and employability skills reflection in one PDF.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            } else if milestone.stage == .landing {
-                Text("Combine the exported presentation slides, poster, and viva readiness checklist in one PDF.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-            if let selectedFile {
-                Label(selectedFile.name, systemImage: "doc").font(.subheadline)
-                if !evidenceRequired {
-                    Button("Remove PDF") { self.selectedFile = nil }
-                        .disabled(submitting)
+        VStack(alignment: .leading, spacing: 32) {
+            if !milestone.requiredEvidence.isEmpty {
+                VStack(alignment: .leading, spacing: 22) {
+                    formHeading("What to submit")
+                    ForEach(milestone.requiredEvidence, id: \.self) { evidence in
+                        Label(evidence, systemImage: "doc.text")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
             }
-            Button {
-                showingPicker = true
-            } label: {
-                Label(selectedFile == nil ? "Choose PDF" : "Replace PDF", systemImage: "arrow.up.doc")
+            VStack(alignment: .leading, spacing: 22) {
+                formHeading("Your submission")
+                Text(evidenceTitle).font(.subheadline.weight(.semibold))
+                if milestone.stage == .finalOrbit {
+                    Text("Include the thesis and employability skills reflection in one PDF.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else if milestone.stage == .landing {
+                    Text("Combine the exported presentation slides, poster, and viva readiness checklist in one PDF.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                evidenceUpload
             }
-            .buttonStyle(WorkspaceActionStyle(primary: !isReflection && selectedFile == nil))
-            .disabled(submitting)
-            Text("PDF up to 7 MiB").font(.caption).foregroundStyle(.secondary)
-            Button(submitting ? "Submitting…" : milestone.stage.submissionAction) {
-                Task { await submit() }
-            }
-            .buttonStyle(UfuqPrimaryButtonStyle())
-            .disabled(submitting || (evidenceRequired && selectedFile == nil) || (isReflection && !validReflection))
+            submitButton
             if let submissionError {
                 Text(submissionError).font(.subheadline).foregroundStyle(UfuqTheme.destructive)
             }
         }
+        .padding(.bottom, UfuqTheme.contentSpacing)
     }
 
-    private var reflectionHeader: some View {
+    private var evidenceUpload: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let selectedFile {
+                Label(selectedFile.name, systemImage: "doc.text")
+                    .font(.subheadline.weight(.medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(UfuqTheme.contentSpacing)
+                    .ufuqGlass(radius: 16)
+                if !evidenceRequired {
+                    Button("Remove PDF", role: .destructive) { self.selectedFile = nil }
+                        .frame(minHeight: 44).disabled(submitting)
+                }
+            }
+            Button {
+                focusedReflectionField = nil
+                showingPicker = true
+            } label: {
+                Label(selectedFile == nil ? "Choose PDF" : "Replace PDF", systemImage: "arrow.up.doc")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .ufuqGlass(radius: UfuqTheme.controlRadius, interactive: true)
+            }
+            .buttonStyle(.plain).disabled(submitting)
+            Text("PDF up to 7 MiB").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var submitButton: some View {
+        Button(submitting ? "Submitting…" : milestone.stage.submissionAction) {
+            focusedReflectionField = nil
+            Task { await submit() }
+        }
+        .buttonStyle(UfuqPrimaryButtonStyle())
+        .disabled(submitting || (evidenceRequired && selectedFile == nil) || (isReflection && !validReflection))
+    }
+
+    private var stageHeader: some View {
         let node = timeline.nodes.first { $0.milestone?.id == milestone.id }
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: UfuqTheme.contentSpacing) {
@@ -179,7 +178,9 @@ struct LaunchMilestoneView: View {
                     Text(milestone.stage.workspaceName).font(.subheadline).foregroundStyle(UfuqTheme.action)
                     CheckpointStatusLabel(
                         title: displayedMilestone.status == .pendingReview ? "Awaiting review" : displayedMilestone.stageStatusTitle(dueDate: node?.dueDate),
-                        tint: displayedMilestone.status == .changesRequested ? UfuqTheme.destructive : UfuqTheme.action
+                        tint: displayedMilestone.isLaunchOverdue(dueDate: node?.dueDate) || displayedMilestone.status == .changesRequested
+                            ? UfuqTheme.destructive
+                            : (displayedMilestone.status == .approved ? .green : UfuqTheme.action)
                     )
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -212,13 +213,13 @@ struct LaunchMilestoneView: View {
     private var reflectionForm: some View {
         VStack(alignment: .leading, spacing: 32) {
             VStack(alignment: .leading, spacing: 22) {
-                reflectionHeading("Your reflection")
+                formHeading("Your reflection")
                 reflectionField("Work completed", text: $completedWork)
                 reflectionField("Your contribution", text: $individualContribution)
                 reflectionField("Next steps", text: $nextAction)
             }
             VStack(alignment: .leading, spacing: 22) {
-                reflectionHeading("Supporting evidence")
+                formHeading("Supporting evidence")
                 Text(evidenceTitle).font(.subheadline.weight(.semibold))
                 if !milestone.requiredEvidence.isEmpty {
                     ForEach(milestone.requiredEvidence, id: \.self) { evidence in
@@ -226,35 +227,9 @@ struct LaunchMilestoneView: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-                if let selectedFile {
-                    Label(selectedFile.name, systemImage: "doc.text")
-                        .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(UfuqTheme.contentSpacing)
-                        .ufuqGlass(radius: 16)
-                    if !evidenceRequired {
-                        Button("Remove PDF", role: .destructive) { self.selectedFile = nil }
-                            .frame(minHeight: 44).disabled(submitting)
-                    }
-                }
-                Button {
-                    focusedReflectionField = nil
-                    showingPicker = true
-                } label: {
-                    Label(selectedFile == nil ? "Choose PDF" : "Replace PDF", systemImage: "arrow.up.doc")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .ufuqGlass(radius: UfuqTheme.controlRadius, interactive: true)
-                }
-                .buttonStyle(.plain).disabled(submitting)
-                Text("PDF up to 7 MiB").font(.caption).foregroundStyle(.secondary)
+                evidenceUpload
             }
-            Button(submitting ? "Submitting…" : milestone.stage.submissionAction) {
-                focusedReflectionField = nil
-                Task { await submit() }
-            }
-            .buttonStyle(UfuqPrimaryButtonStyle())
-            .disabled(submitting || !validReflection || (evidenceRequired && selectedFile == nil))
+            submitButton
             if let submissionError {
                 Text(submissionError).font(.subheadline).foregroundStyle(UfuqTheme.destructive)
             }
@@ -262,7 +237,7 @@ struct LaunchMilestoneView: View {
         .padding(.bottom, UfuqTheme.contentSpacing)
     }
 
-    private func reflectionHeading(_ title: String) -> some View {
+    private func formHeading(_ title: String) -> some View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 2).fill(UfuqTheme.action)
                 .frame(width: 4, height: 26).accessibilityHidden(true)
@@ -301,7 +276,7 @@ struct LaunchMilestoneView: View {
     }
 
     @ViewBuilder
-    private var reflectionHistory: some View {
+    private var submissionHistory: some View {
         if historyFailed {
             Text("Couldn’t load submissions.").foregroundStyle(.secondary)
             Button("Try again") { Task { await loadHistory() } }.frame(minHeight: 44)
@@ -360,12 +335,17 @@ struct LaunchMilestoneView: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Submitted reflection").font(.headline)
-                ForEach(0..<3, id: \.self) { _ in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Response heading").font(.subheadline.bold())
-                        Text("Your submitted reflection response").font(.body)
+                Text(isReflection ? "Submitted reflection" : "Your submission").font(.headline)
+                if isReflection {
+                    ForEach(0..<3, id: \.self) { _ in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Response heading").font(.subheadline.bold())
+                            Text("Your submitted reflection response").font(.body)
+                        }
                     }
+                } else {
+                    Label("Submitted document.pdf", systemImage: "doc.text")
+                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 }
             }
             .redacted(reason: .placeholder)
