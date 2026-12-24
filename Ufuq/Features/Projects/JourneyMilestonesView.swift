@@ -451,7 +451,7 @@ struct JourneyPlanetarySummary: View {
                     let size = current ? diameter * 1.4 : diameter
                     ZStack {
                         if current { Image("JourneySummaryHalo").resizable() }
-                        Image(node.planetAsset).resizable().scaledToFit()
+                        JourneyPlanetArtwork(asset: node.planetAsset, phase: Double(node.index))
                             .opacity(node.opacity(current: current))
                     }
                     .frame(width: size, height: size)
@@ -537,7 +537,7 @@ private struct JourneyStageTimeline: View {
         let status = node.milestone?.status
         return ZStack {
             if current { Image("JourneyHalo").resizable().frame(width: 96, height: 96) }
-            Image(node.planetAsset).resizable().scaledToFit()
+            JourneyPlanetArtwork(asset: node.planetAsset, phase: Double(node.index))
                 .frame(width: current ? 116 : 100, height: current ? 116 : 100)
                 .opacity(node.opacity(current: current))
             if status == .approved || status == .notApplicable {

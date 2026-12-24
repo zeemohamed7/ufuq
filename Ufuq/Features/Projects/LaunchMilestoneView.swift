@@ -185,17 +185,8 @@ struct LaunchMilestoneView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let node, !typeSize.isAccessibilitySize {
-                    ZStack {
-                        Ellipse()
-                            .stroke(UfuqTheme.action.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
-                            .frame(width: 82, height: 40)
-                            .rotationEffect(.degrees(-30))
-                        Image(node.planetAsset)
-                            .resizable().scaledToFit()
-                            .frame(width: 76, height: 76)
-                    }
-                    .frame(width: 88, height: 88)
-                    .accessibilityHidden(true)
+                    JourneyPlanetArtwork(asset: node.planetAsset, phase: Double(node.index), showsOrbit: true)
+                        .frame(width: 88, height: 88)
                 }
             }
             if let due = milestone.dueAt ?? node?.dueDate {
