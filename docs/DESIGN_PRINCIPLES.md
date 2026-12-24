@@ -59,6 +59,7 @@ Derived from videos V1, V3 and V6; the examples below are Ufuq implementation gu
 - Write concrete headings and actions: “Review 3 applications” conveys more than “Unlock your potential”. Do not invent counts or show demo content as live records.
 - Use lazy stacks or grids for scrollable lists that can grow. Load only the data needed for the current screen, page large queries, and defer destination-specific fetches until the user opens that destination. Show loading or retry states where the data appears.
 - While live content loads, keep the screen structure visible and show static skeletons sized like the cards and rows they replace. Keep available actions usable, hide placeholder content from VoiceOver, and show conditional sections only when there is content for them.
+- Center standalone loading indicators and their labels within the available section width using `UfuqLoadingView`. Keep inline action spinners inside their buttons, and preserve determinate progress bars. Prefer existing skeleton layouts for initial content loading.
 - Keep routine screens concise. Do not add explanatory paragraphs about snapshots, storage or implementation details unless they help the user make a decision.
 - Emphasize the primary action without making every action equally prominent. Secondary and destructive actions need distinct, consistent treatment.
 - Avoid arbitrary italic words and monospace decoration. Keep native semantic typography; use monospaced digits for changing counts or numeric columns when alignment helps.
