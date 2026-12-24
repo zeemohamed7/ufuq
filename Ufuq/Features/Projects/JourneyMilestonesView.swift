@@ -5,6 +5,7 @@ struct JourneyMilestonesView: View {
     let project: Project
     let presentation: WorkspacePresentation
     var cohortProjects: [Project] = []
+    var initialStudentID: String? = nil
     @State private var selectedStudentID: String?
     @State private var cohort: Cohort?
     @State private var showingAssignment = false
@@ -13,7 +14,7 @@ struct JourneyMilestonesView: View {
     private var isCoordinator: Bool { authentication.role == .coordinator }
     private var progressStudentID: String? {
         guard isCoordinator else { return nil }
-        if let selectedStudentID, project.studentIDs.contains(selectedStudentID) { return selectedStudentID }
+        if let id = selectedStudentID ?? initialStudentID, project.studentIDs.contains(id) { return id }
         return project.studentIDs.first
     }
     @Environment(AuthenticatedSession.self) private var authentication
@@ -45,10 +46,10 @@ struct JourneyMilestonesView: View {
                         }.font(.subheadline)
                     }
 if isCoordinator {
-    coordinatorActions
     if project.studentIDs.count > 1 { progressPicker }
-    currentStage
     group("Progress") { journey }
+    currentStage
+    coordinatorActions
 } else {
     if authentication.role == .student && error == nil && timeline.isComplete {
         NavigationLink {
@@ -159,15 +160,21 @@ if isCoordinator {
             let isStudent = authentication.role == .student
             let submitsInApp = isStudent && current.stage.supportsInAppSubmission
             TimelineView(.periodic(from: .now, by: 60)) { _ in
-                MilestoneDetails(
-                    milestone: current,
-                    node: node,
-                    count: timeline.nodes.count,
-                    submitsInApp: submitsInApp,
-                    showUpcoming: !isStudent || node.id == timeline.nextUpcomingStageID,
-                    awaitingPriorReview: isStudent && !submitsInApp && timeline.awaitsPriorReview(for: node),
-                    onOpenDetails: { selectedMilestone = current }
-                )
+                Button {
+                    selectedMilestone = current
+                } label: {
+                    MilestoneDetails(
+                        milestone: current,
+                        node: node,
+                        count: timeline.nodes.count,
+                        submitsInApp: submitsInApp,
+                        showUpcoming: !isStudent || node.id == timeline.nextUpcomingStageID,
+                        awaitingPriorReview: isStudent && !submitsInApp && timeline.awaitsPriorReview(for: node),
+                        showsMoodleLink: false
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens stage details")
             }
         }
     }

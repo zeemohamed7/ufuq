@@ -17,10 +17,7 @@ struct WorkspaceMilestonesPreview: View {
                         Text(project.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                     }
                     if showsProgress {
-                        Text("\(timeline.approvedCount) of \(timeline.applicableCount) approved").font(.headline)
-                        if let progress = timeline.progress {
-                            ProgressView(value: progress).tint(UfuqTheme.action)
-                        }
+                        CheckpointApprovalProgress(approved: timeline.approvedCount, applicable: timeline.applicableCount)
                         if let stage = timeline.current?.stage {
                             Text("Current stage · \(timeline.title(for: stage) ?? stage.workspaceTitle)")
                                 .foregroundStyle(UfuqTheme.action)
@@ -58,7 +55,7 @@ struct MilestoneDetails: View {
     var submitsInApp = false
     var showUpcoming = true
     var awaitingPriorReview = false
-    var onOpenDetails: (() -> Void)? = nil
+    var showsMoodleLink = true
     @Environment(\.dynamicTypeSize) private var typeSize
     private var statusColor: Color {
         if milestone.isLaunchOverdue(dueDate: node?.dueDate) { return UfuqTheme.destructive }
@@ -100,12 +97,8 @@ struct MilestoneDetails: View {
                 Label("Available after supervisor feedback on the previous stages.", systemImage: "lock")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-            } else if !submitsInApp, !awaitingPriorReview, let url = milestone.moodleURL, url.scheme == "https" {
+            } else if showsMoodleLink, !submitsInApp, !awaitingPriorReview, let url = milestone.moodleURL, url.scheme == "https" {
                 Link(destination: url) { Label("Open Moodle", systemImage: "arrow.up.right.square") }
-                    .buttonStyle(UfuqPrimaryButtonStyle())
-            }
-            if let onOpenDetails {
-                Button("Open stage details", action: onOpenDetails)
                     .buttonStyle(UfuqPrimaryButtonStyle())
             }
         }
@@ -129,10 +122,7 @@ struct MilestoneDetails: View {
                 Text(node?.title ?? milestone.stage.workspaceTitle)
                     .font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 if milestone.status != .upcoming || showUpcoming {
-                    HStack(spacing: 6) {
-                        Circle().fill(statusColor).frame(width: 8, height: 8)
-                        Text(milestone.stageStatusTitle(dueDate: node?.dueDate)).font(.subheadline.weight(.semibold))
-                    }
+                    CheckpointStatusLabel(title: milestone.stageStatusTitle(dueDate: node?.dueDate), tint: statusColor)
                 }
                 if let due = milestone.dueAt ?? node?.dueDate {
                     Label("Due \(due.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")

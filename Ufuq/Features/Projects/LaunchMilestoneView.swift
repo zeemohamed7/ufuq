@@ -64,10 +64,7 @@ struct LaunchMilestoneView: View {
                     }
                 }
 
-                UfuqCard {
-                    Label("Submission history", systemImage: "clock.arrow.circlepath")
-                        .font(.headline)
-                        .accessibilityAddTraits(.isHeader)
+                CheckpointProgressSection(title: "Submission history") {
                     if historyFailed {
                         Text("Couldn’t load submission history.").foregroundStyle(.secondary)
                         Button("Try again") { Task { await loadHistory() } }
@@ -118,7 +115,7 @@ struct LaunchMilestoneView: View {
     }
 
     private var submissionForm: some View {
-        UfuqCard {
+        UfuqGlassCard {
             if isReflection {
                 Text("Your reflection").font(.headline).accessibilityAddTraits(.isHeader)
                 reflectionField("Work completed", text: $completedWork)
@@ -271,7 +268,7 @@ struct LaunchMilestoneView: View {
     }
 }
 
-private struct ProposalPDFPreview: View {
+struct ProposalPDFPreview: View {
     let submission: ProgressSubmission
     @Environment(\.dismiss) private var dismiss
     @State private var document: PDFDocument?
