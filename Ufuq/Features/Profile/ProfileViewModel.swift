@@ -167,6 +167,24 @@ final class ProfileViewModel {
             return false
         }
     }
+    func setRecommendationConsent(_ enabled: Bool) async -> Bool {
+        guard !saving, profile != nil else { return false }
+        saving = true
+        saveError = nil
+        defer { saving = false }
+        do {
+            try await Firestore.firestore().collection("studentProfiles").document(account.id)
+                .updateData(["recommendationConsent": enabled, "updatedAt": FieldValue.serverTimestamp()])
+            profile?.recommendationConsent = enabled
+            profile?.updatedAt = Date()
+            draftConsent = enabled
+            return true
+        } catch {
+            saveError = error.localizedDescription
+            return false
+        }
+    }
+
     // MARK: - CV upload 
 
     private(set) var pendingCV: UfuqModels.DocumentReference?
