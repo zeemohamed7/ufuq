@@ -23,14 +23,13 @@ struct StudentProfileView: View {
             header
             statusCard
             readyMenu
+                .padding(.top, UfuqTheme.contentSpacing)
             opportunitiesMenu
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                sectionLabel("Settings")
-                appearanceMenu
-            }
+                .padding(.top, UfuqTheme.contentSpacing)
+            settingsMenu
+                .padding(.top, UfuqTheme.contentSpacing)
             if assignedRoles.count > 1 { rolesCard }
             if let error = authentication.errorMessage { errorCard(error) }
-            signOutCard
         }
         .task { await viewModel.load() }
         .alert("Edit name", isPresented: $editingName) {
@@ -72,15 +71,29 @@ struct StudentProfileView: View {
                     editingName = true
                 }
             )
-            if let introduction = viewModel.profile?.introduction,
-               !introduction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("About me").font(.subheadline.weight(.semibold))
-                    Text(introduction).font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
+                    aboutMe
+                    profileLinks.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                    aboutMe
+                    profileLinks
                 }
             }
-            profileLinks
+        }
+    }
+
+    @ViewBuilder
+    private var aboutMe: some View {
+        if let introduction = viewModel.profile?.introduction,
+           !introduction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("About me").font(.subheadline.weight(.semibold))
+                Text(introduction).font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -104,7 +117,7 @@ struct StudentProfileView: View {
     @ViewBuilder
     private var profileLinks: some View {
         if !linkItems.isEmpty {
-            HStack(spacing: UfuqTheme.contentSpacing) {
+            HStack(spacing: 0) {
                 ForEach(linkItems) { item in
                     Link(destination: item.url) {
                         Image(item.asset)
@@ -112,16 +125,14 @@ struct StudentProfileView: View {
                             .resizable()
                             .scaledToFit()
                             .frame(width: 22, height: 22)
-                            .foregroundStyle(UfuqTheme.action)
+                            .foregroundStyle(UfuqTheme.ink)
                             .frame(width: 44, height: 44)
-                            .ufuqGlass(radius: UfuqTheme.controlRadius, interactive: true)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Open \(item.id) profile")
                 }
             }
-            .padding(.top, UfuqTheme.compactSpacing)
         }
     }
 
@@ -153,8 +164,8 @@ struct StudentProfileView: View {
     }
     // MARK: - Menu cards
     private var readyMenu: some View {
-        menuGroup("Get ready") {
-            menuRow("CV & preparation checklist", symbol: "checklist") {
+        menuGroup {
+            menuRow("CV & preparation checklist", symbol: "doc.text") {
                 CVChecklistView(viewModel: viewModel)
             }
             Divider()
@@ -169,7 +180,7 @@ struct StudentProfileView: View {
     }
 
     private var opportunitiesMenu: some View {
-        menuGroup("Opportunities") {
+        menuGroup {
             menuRow("My applications", symbol: "doc.text.magnifyingglass") {
                 ApplicationsView()
             }
@@ -184,6 +195,14 @@ struct StudentProfileView: View {
         AppearancePreference(rawValue: appearanceRawValue) ?? .defaultValue
     }
 
+    private var settingsMenu: some View {
+        menuGroup {
+            appearanceMenu
+            Divider()
+            signOutCard
+        }
+    }
+
     private var appearanceMenu: some View {
         VStack(spacing: 0) {
             Button {
@@ -195,23 +214,22 @@ struct StudentProfileView: View {
                         .font(.title3)
                         .frame(width: 32, height: 32)
                         .accessibilityHidden(true)
-                    Text("Appearance · \(appearance.summaryLabel(systemScheme: colorScheme))")
+                    Text("Appearance")
                         .font(.subheadline.weight(.medium))
                     Spacer(minLength: UfuqTheme.compactSpacing)
+                    Text(appearance.title).font(.footnote).foregroundStyle(.secondary)
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(.vertical, 8)
+                .padding(.vertical, 4)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, UfuqTheme.contentSpacing)
-        .padding(.vertical, 4)
-        .ufuqGlass(interactive: true)
+
     }
 
     private func menuRow<Destination: View>(
@@ -236,30 +254,18 @@ struct StudentProfileView: View {
                     .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(.vertical, 8)
+            .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
-    private func sectionLabel(_ text: String) -> some View {
-        Text(text)
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(UfuqTheme.ink.opacity(0.65))
-            .padding(.leading, 4)
-            .accessibilityAddTraits(.isHeader)
-    }
-    
     private func menuGroup<Content: View>(
-        _ title: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            sectionLabel(title)
-            VStack(spacing: 0) { content() }
-                .padding(.horizontal, UfuqTheme.contentSpacing)
-                .padding(.vertical, 4)
-                .ufuqGlass()
-        }
+        VStack(spacing: 0) { content() }
+            .padding(.horizontal, UfuqTheme.contentSpacing)
+            .padding(.vertical, 4)
+            .ufuqGlass(radius: 16)
     }
 
     // MARK: - Preserved account features (roles, errors, sign out)
@@ -319,15 +325,13 @@ struct StudentProfileView: View {
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(.vertical, 8)
+                .padding(.vertical, 4)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(UfuqTheme.destructive)
         }
-        .padding(.horizontal, UfuqTheme.contentSpacing)
-        .padding(.vertical, 4)
-        .ufuqGlass(interactive: true)
+
     }
 
 
