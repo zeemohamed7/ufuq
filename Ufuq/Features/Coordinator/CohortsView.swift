@@ -607,6 +607,7 @@ struct CoordinatorCohortStudentCard: View {
         switch record.statusKind {
         case .noSupervisor: "No supervisor"
         case .checkpointOverdue: "Overdue"
+        case .awaitingReview: "Awaiting review"
         case .onTrack: "On track"
         case .noProject: "No project"
         case .statusUnavailable: "Status unavailable"

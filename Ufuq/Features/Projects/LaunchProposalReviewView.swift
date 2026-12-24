@@ -20,16 +20,25 @@ struct LaunchProposalReviewView: View {
                 Label(decision == .approved ? "Submission approved" : "Revision requested", systemImage: "checkmark.circle")
                     .font(.headline)
             } else if let submission {
-                if isReflection { ReflectionResponses(submission: submission) }
-                if let pdf {
-                    Text(submission.evidence.first?.fileName ?? "Supporting evidence")
-                        .font(.headline)
-                    CVPDFView(document: pdf)
-                        .frame(minHeight: 380)
+                CheckpointProgressSection(title: "Revision \(submission.version)") {
+                    if let submittedAt = submission.submittedAt {
+                        Text("Submitted \(submittedAt.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if isReflection { ReflectionResponses(submission: submission) }
+                    if let pdf {
+                        Label(submission.evidence.first?.fileName ?? "Supporting evidence", systemImage: "doc.text")
+                            .font(.subheadline.weight(.semibold))
+                        CVPDFView(document: pdf)
+                            .frame(minHeight: 380)
+                            .clipShape(RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                    }
                 }
-                TextField("Feedback", text: $feedback, axis: .vertical)
-                    .lineLimit(3...6)
-                    .textFieldStyle(.roundedBorder)
+                CheckpointProgressSection(title: "Supervisor feedback") {
+                    TextField("Feedback", text: $feedback, axis: .vertical)
+                        .lineLimit(3...6)
+                        .textFieldStyle(.plain)
+                }
                 Button("Approve submission") { Task { await save(.approved, submission: submission) } }
                     .buttonStyle(UfuqPrimaryButtonStyle())
                     .disabled(saving || feedback.count > 5000)
