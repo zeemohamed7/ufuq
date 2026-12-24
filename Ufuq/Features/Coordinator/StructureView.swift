@@ -137,8 +137,8 @@ struct StructureView: View {
                     if snapshot.primaryCohortID == nil && snapshot.grantedCohortIDs.isEmpty && snapshot.publishedTemplate == nil {
                         noCohortAccessCard
                     } else {
-                        scopeSelector(snapshot)
-                        versionSelector
+                        scopeSelector(snapshot).padding(.vertical, 8)
+                        versionSelector.padding(.vertical, 8)
                         if selectedTab == .published {
                             Button {
                                 selectedTab = .draft
@@ -166,11 +166,12 @@ struct StructureView: View {
             }
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 8, leading: UfuqTheme.spacing, bottom: 8, trailing: UfuqTheme.spacing))
+            .listRowInsets(EdgeInsets(top: 0, leading: UfuqTheme.spacing, bottom: 0, trailing: UfuqTheme.spacing))
             .foregroundStyle(UfuqTheme.ink)
             .disabled(isSavingDraft || isLoading)
         }
         .listStyle(.plain)
+        .listRowSpacing(0)
         .scrollContentBackground(.hidden)
         .environment(\.editMode, .constant(selectedTab == .draft ? .active : .inactive))
         .background {
@@ -309,7 +310,7 @@ struct StructureView: View {
     @ViewBuilder
     private var publishedModeContent: some View {
         if let template = publishedTemplate {
-            structureSummaryCard(stages: template.stages)
+            structureSummaryCard(stages: template.stages).padding(.vertical, 8)
             if let date = template.publishedAt {
                 Label("Published \(date.formatted(date: .abbreviated, time: .omitted)) · Read only", systemImage: "checkmark.seal.fill")
                     .font(.subheadline.weight(.medium))
@@ -353,7 +354,7 @@ struct StructureView: View {
                 draftSaveStatus
             }
         }
-        structureSummaryCard(stages: draftStages)
+        structureSummaryCard(stages: draftStages).padding(.vertical, 8)
 
         StructureDateField(title: "Semester start", date: $semesterStartDate)
             .onChange(of: semesterStartDate) { _, _ in
@@ -675,15 +676,10 @@ struct StructureView: View {
                 openStageSheet(index: index, totalCount: totalCount, stageDef: stageDef, isEditable: isEditable)
             } label: {
                 HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
-                    VStack(spacing: 0) {
-                        JourneyPlanetArtwork(asset: structurePlanetAsset(stageDef.stage, index: index),
-                                             phase: Double(index), showsOrbit: true)
-                            .frame(width: 58, height: 58)
-                        Rectangle()
-                            .fill(stageColor(number: index + 1).opacity(index < totalCount - 1 ? 0.35 : 0))
-                            .frame(width: 1, height: 32)
-                    }
-                    .accessibilityHidden(true)
+                    JourneyPlanetArtwork(asset: structurePlanetAsset(stageDef.stage, index: index),
+                                         phase: Double(index), showsOrbit: true)
+                        .frame(width: 58, height: 58)
+                        .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(stageDef.structureTitle)
@@ -701,7 +697,25 @@ struct StructureView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.vertical, 14)
+                .padding(.vertical, 10)
+                .background {
+                    GeometryReader { geometry in
+                        Path { path in
+                            let centerY = geometry.size.height / 2
+                            if index > 0 {
+                                path.move(to: CGPoint(x: 29, y: 0))
+                                path.addLine(to: CGPoint(x: 29, y: centerY - 21))
+                            }
+                            if index < totalCount - 1 {
+                                path.move(to: CGPoint(x: 29, y: centerY + 21))
+                                path.addLine(to: CGPoint(x: 29, y: geometry.size.height))
+                            }
+                        }
+                        .stroke(UfuqTheme.action.opacity(0.35), lineWidth: 1)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1058,7 +1072,7 @@ private struct StructureStageSwipeRow<Content: View>: View {
                         .font(.title3)
                         .foregroundStyle(.white)
                         .frame(width: 72)
-                        .frame(maxHeight: .infinity)
+                        .frame(height: 56)
                         .background(UfuqTheme.destructive, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
                 }
                 .buttonStyle(.plain)
