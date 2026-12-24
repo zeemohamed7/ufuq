@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 import UfuqModels
 
 struct StructureView: View {
@@ -46,7 +47,6 @@ struct StructureView: View {
 
     @State private var editingStagePayload: StructureStageEditorPayload?
     @State private var isShowingPublishReview = false
-    @State private var showingDraftSavedOverlay = false
     @State private var showingPublishedOverlay = false
     @State private var customTitle = ""
     @State private var customInstructions = ""
@@ -58,6 +58,7 @@ struct StructureView: View {
     @State private var semesterStartDate: Date?
     @State private var loadID = UUID()
     @State private var pendingScope: String?
+    @State private var draggedStageID: String?
 
     init(
         previewMode: PreviewMode = .none,
@@ -129,7 +130,7 @@ struct StructureView: View {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 headerSection
 
-                if isLoading && snapshot == nil {
+                if snapshot == nil && errorMessage == nil {
                     loadingCard
                 } else if let errorMessage, snapshot == nil {
                     errorCard(errorMessage)
@@ -139,6 +140,17 @@ struct StructureView: View {
                     } else {
                         scopeSelector(snapshot)
                         versionSelector
+                        if selectedTab == .published {
+                            Button {
+                                selectedTab = .draft
+                                if lastSavedAt == nil && !hasLocalEdits {
+                                    Task { await saveDraft() }
+                                }
+                            } label: {
+                                Label(lastSavedAt != nil || hasLocalEdits ? "Continue draft" : "New draft", systemImage: "square.and.pencil")
+                            }
+                            .buttonStyle(CoordinatorStructureSecondaryButtonStyle())
+                        }
 
                         if !snapshot.warnings.isEmpty {
                             warningsBanner(snapshot.warnings)
@@ -207,11 +219,7 @@ struct StructureView: View {
             scopeSheet
         }
         .overlay {
-            if showingDraftSavedOverlay {
-                DraftSavedConfirmationOverlay {
-                    showingDraftSavedOverlay = false
-                }
-            } else if showingPublishedOverlay {
+            if showingPublishedOverlay {
                 StructurePublishedConfirmationOverlay {
                     showingPublishedOverlay = false
                     selectedTab = .published
@@ -322,6 +330,17 @@ struct StructureView: View {
 
     @ViewBuilder
     private var draftModeContent: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Draft · v\(draftVersion)").font(.headline)
+                Spacer()
+                draftSaveStatus
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Draft · v\(draftVersion)").font(.headline)
+                draftSaveStatus
+            }
+        }
         structureSummaryCard(stages: draftStages)
 
         StructureDateField(title: "Semester start", date: $semesterStartDate)
@@ -376,10 +395,18 @@ struct StructureView: View {
             .disabled(draftStages.isEmpty || isSavingDraft)
         }
 
+    }
+
+    @ViewBuilder
+    private var draftSaveStatus: some View {
         if hasLocalEdits {
-            Text("Unsaved changes").foregroundStyle(UfuqTheme.gold)
+            Text("Unsaved changes")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         } else if let lastSavedAt {
             Text("Saved \(lastSavedAt.formatted(date: .abbreviated, time: .shortened))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -653,19 +680,49 @@ struct StructureView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("\(index + 1). \(stageDef.structureTitle), \(stageSubtitle(for: stageDef))\(isHighlighted ? ", modified in draft" : "")")
             .accessibilityHint(isEditable ? "Opens stage guidance editor" : "Opens read-only stage details")
+            .contextMenu {
+                if isEditable {
+                    Button("Move earlier", systemImage: "arrow.up") {
+                        moveDraftStage(from: index, to: index - 1)
+                    }
+                    .disabled(index == 0)
+                    Button("Move later", systemImage: "arrow.down") {
+                        moveDraftStage(from: index, to: index + 1)
+                    }
+                    .disabled(index == totalCount - 1)
+                    if let baseline = publishedBaselineByStage[stageDef.stage],
+                       !stageDef.hasSameContent(as: baseline) {
+                        Button("Restore published stage", systemImage: "arrow.counterclockwise") {
+                            draftStages[index] = baseline
+                            recomputeHasLocalEdits()
+                            saveStatusMessage = nil
+                        }
+                    }
+                    if totalCount > 1 {
+                        Button("Remove stage", systemImage: "minus.circle", role: .destructive) {
+                            draftStages.remove(at: index)
+                            recomputeHasLocalEdits()
+                        }
+                    }
+                }
+            }
 
             if isEditable {
                 stageReorderMenu(index: index, totalCount: totalCount, stageDef: stageDef)
-                    .draggable(stageDef.stage.rawValue)
+
             }
         }
-        .dropDestination(for: String.self) { values, _ in
-            guard isEditable, let value = values.first,
-                  let source = draftStages.firstIndex(where: { $0.stage.rawValue == value }),
-                  let destination = draftStages.firstIndex(where: { $0.stage == stageDef.stage }) else { return false }
-            withAnimation { moveDraftStage(from: source, to: destination) }
-            return true
-        }
+        .contentShape(Rectangle())
+        .onDrop(of: [UTType.text], delegate: StructureStageDropDelegate(
+            stageID: stageDef.stage.rawValue,
+            draggedStageID: $draggedStageID,
+            isEditable: isEditable,
+            onMove: { sourceID, destinationID in
+                guard let source = draftStages.firstIndex(where: { $0.stage.rawValue == sourceID }),
+                      let destination = draftStages.firstIndex(where: { $0.stage.rawValue == destinationID }) else { return }
+                withAnimation(.snappy) { moveDraftStage(from: source, to: destination) }
+            }
+        ))
     }
 
     private func structurePlanetAsset(_ stage: JourneyStage, index: Int) -> String {
@@ -683,58 +740,23 @@ struct StructureView: View {
         totalCount: Int,
         stageDef: JourneyStageDefinition
     ) -> some View {
-        Menu {
-            Button {
-                openStageSheet(index: index, totalCount: totalCount, stageDef: stageDef, isEditable: true)
-            } label: {
-                Label("Edit stage guidance", systemImage: "pencil")
+        Image(systemName: "line.3.horizontal")
+            .font(.body.weight(.medium))
+            .foregroundStyle(UfuqTheme.action)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .onDrag {
+                draggedStageID = stageDef.stage.rawValue
+                return NSItemProvider(object: stageDef.stage.rawValue as NSString)
             }
-
-            if index > 0 {
-                Button {
-                    moveDraftStage(from: index, to: index - 1)
-                } label: {
-                    Label("Move earlier", systemImage: "arrow.up")
-                }
+            .accessibilityLabel("Reorder \(stageDef.structureTitle)")
+            .accessibilityHint("Drag to another stage, or use the move actions")
+            .accessibilityAction(named: "Move earlier") {
+                if index > 0 { moveDraftStage(from: index, to: index - 1) }
             }
-
-            if index < totalCount - 1 {
-                Button {
-                    moveDraftStage(from: index, to: index + 1)
-                } label: {
-                    Label("Move later", systemImage: "arrow.down")
-                }
+            .accessibilityAction(named: "Move later") {
+                if index < totalCount - 1 { moveDraftStage(from: index, to: index + 1) }
             }
-
-            if totalCount > 1 {
-                Divider()
-                Button(role: .destructive) {
-                    draftStages.remove(at: index)
-                    recomputeHasLocalEdits()
-                } label: {
-                    Label("Remove stage", systemImage: "minus.circle")
-                }
-            }
-
-            if let baseline = publishedBaselineByStage[stageDef.stage],
-               !stageDef.hasSameContent(as: baseline) {
-                Divider()
-                Button {
-                    draftStages[index] = baseline
-                    recomputeHasLocalEdits()
-                    saveStatusMessage = nil
-                } label: {
-                    Label("Restore published stage", systemImage: "arrow.counterclockwise")
-                }
-            }
-        } label: {
-            Image(systemName: "line.3.horizontal")
-                .font(.body.weight(.medium))
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Stage options and ordering for \(stageDef.structureTitle)")
     }
 
     private var addStageSheet: some View {
@@ -815,14 +837,35 @@ struct StructureView: View {
     // MARK: - Supporting State Cards
 
     private var loadingCard: some View {
-        UfuqCard {
-            HStack(spacing: UfuqTheme.contentSpacing) {
-                ProgressView()
-                Text("Loading CLP structure…")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+        VStack(spacing: UfuqTheme.spacing) {
+            skeletonBlock(height: 78)
+            skeletonBlock(height: 52)
+            HStack(spacing: 8) {
+                ForEach(0..<3, id: \.self) { _ in skeletonBlock(height: 66) }
+            }
+            ForEach(0..<5, id: \.self) { _ in
+                HStack(spacing: 16) {
+                    Circle().fill(UfuqTheme.ink.opacity(0.09)).frame(width: 58, height: 58)
+                    VStack(alignment: .leading, spacing: 10) {
+                        skeletonBlock(height: 18)
+                        skeletonBlock(height: 12).frame(maxWidth: 130)
+                        skeletonBlock(height: 12).frame(maxWidth: 180)
+                    }
+                    Spacer(minLength: 16)
+                }
+                .frame(minHeight: 94)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading CLP structure")
+        .allowsHitTesting(false)
+    }
+
+    private func skeletonBlock(height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: min(16, height / 3))
+            .fill(UfuqTheme.ink.opacity(0.09))
+            .frame(height: height)
+            .frame(maxWidth: .infinity)
     }
 
     private func errorCard(_ message: String) -> some View {
@@ -933,7 +976,7 @@ struct StructureView: View {
             savedStart = semesterStartDate
             savedStages = draftStages
             lastSavedAt = savedDate
-            showingDraftSavedOverlay = true
+            // Save status stays beside the draft heading.
         } catch {
             saveStatusMessage = error.localizedDescription
         }
@@ -1004,6 +1047,30 @@ struct StructureView: View {
             guard token == loadID else { return }
             errorMessage = error.localizedDescription
         }
+    }
+}
+
+private struct StructureStageDropDelegate: DropDelegate {
+    let stageID: String
+    @Binding var draggedStageID: String?
+    let isEditable: Bool
+    let onMove: (String, String) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool {
+        isEditable && draggedStageID != nil && info.hasItemsConforming(to: [UTType.text])
+    }
+
+    func dropEntered(info: DropInfo) {
+        guard isEditable, let draggedStageID, draggedStageID != stageID else { return }
+        onMove(draggedStageID, stageID)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard isEditable, draggedStageID != nil else { return false }
+        draggedStageID = nil
+        return true
     }
 }
 
