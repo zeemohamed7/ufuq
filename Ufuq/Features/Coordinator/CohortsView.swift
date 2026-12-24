@@ -297,14 +297,29 @@ struct CohortsView: View {
     @ViewBuilder
     private var studentsListSection: some View {
         if isLoading && snapshot == nil {
-            UfuqCard {
-                HStack(spacing: UfuqTheme.contentSpacing) {
-                    ProgressView()
-                    Text("Loading cohort students and projects…")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            LazyVStack(spacing: UfuqTheme.spacing) {
+                ForEach(0..<3, id: \.self) { _ in
+                    StudentProgressCard(
+                        name: "Student name", identifier: "Student number",
+                        status: "Checkpoint status", statusColor: .secondary,
+                        project: "Placement project", milestone: "Current stage",
+                        approved: 0, total: 7, dueAt: nil,
+                        supervisor: "Assigned supervisor", compact: true
+                    ) {
+                        HStack(spacing: UfuqTheme.contentSpacing) {
+                            Text("Progress")
+                            Text("Details")
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                    }
+                    .redacted(reason: .placeholder)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Loading cohort students")
         } else if let errorMessage, snapshot == nil {
             UfuqCard {
                 Label("Unable to load cohort", systemImage: "exclamationmark.triangle")
@@ -330,7 +345,7 @@ struct CohortsView: View {
         } else if filteredAndSortedStudents.isEmpty {
             emptyFilteredStateCard
         } else {
-            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+            LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 ForEach(visibleStudents) { record in
                     CoordinatorCohortStudentCard(
                         record: record,
@@ -607,6 +622,7 @@ struct CoordinatorCohortStudentCard: View {
         switch record.statusKind {
         case .noSupervisor: "No supervisor"
         case .checkpointOverdue: "Overdue"
+        case .awaitingReview: "Awaiting review"
         case .onTrack: "On track"
         case .noProject: "No project"
         case .statusUnavailable: "Status unavailable"

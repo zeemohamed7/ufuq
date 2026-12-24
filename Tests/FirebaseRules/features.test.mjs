@@ -707,3 +707,28 @@ test('CLP structure publish notifies coordinator, active supervisors and unplace
  // Unplaced student can read v2 published template directly.
  await ok(read('sUnplaced','journeyTemplates/cohort1_v2'));
 });
+
+test('proposal PDF reads allow only coordinators scoped to the project cohort', async()=>{
+ await seed({
+  'users/pdf-coordinator':{status:'active',roles:['coordinator']},
+  'users/pdf-outsider':{status:'active',roles:['coordinator']},
+  'users/pdf-suspended':{status:'suspended',roles:['coordinator']},
+  'coordinatorAccess/pdf-coordinator':{cohortIDs:['cohort1']},
+  'coordinatorAccess/pdf-outsider':{cohortIDs:['cohort2']},
+  'coordinatorAccess/pdf-suspended':{cohortIDs:['cohort1']},
+  'milestones/pdf-scope':{projectID:'p',studentID:'s',stage:'launch',reviewerID:'t',status:'pendingReview'},
+  'progressSubmissions/pdf-scope':{id:'pdf-scope',projectID:'p',studentID:'s',milestoneID:'pdf-scope'},
+  'launchProposalPDFs/pdf-scope':{data:Bytes.fromUint8Array(new Uint8Array([1,2,3]))}
+ });
+ await ok(read('pdf-coordinator','progressSubmissions/pdf-scope'));
+ await ok(read('pdf-coordinator','launchProposalPDFs/pdf-scope'));
+ await no(read('pdf-outsider','launchProposalPDFs/pdf-scope'));
+ await no(read('pdf-suspended','launchProposalPDFs/pdf-scope'));
+ await no(read('ip','launchProposalPDFs/pdf-scope'));
+ await no(read('other','launchProposalPDFs/pdf-scope'));
+ await ok(read('s','launchProposalPDFs/pdf-scope'));
+ await ok(read('t','launchProposalPDFs/pdf-scope'));
+ await no(getDoc(doc(env.unauthenticatedContext().firestore(),'launchProposalPDFs/pdf-scope')));
+ await seed({'coordinatorAccess/pdf-coordinator':{cohortIDs:[]}});
+ await no(read('pdf-coordinator','launchProposalPDFs/pdf-scope'));
+});

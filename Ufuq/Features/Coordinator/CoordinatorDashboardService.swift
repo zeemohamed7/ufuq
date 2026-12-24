@@ -117,6 +117,7 @@ struct CoordinatorCohortStudentRecord: Identifiable, Hashable {
     enum StatusKind: Hashable {
         case noSupervisor
         case checkpointOverdue
+        case awaitingReview
         case onTrack
         case noProject
         case statusUnavailable
@@ -152,7 +153,7 @@ struct CoordinatorCohortStudentRecord: Identifiable, Hashable {
             return 1
         case .noProject, .statusUnavailable:
             return 2
-        case .onTrack:
+        case .awaitingReview, .onTrack:
             return 3
         }
     }
@@ -607,16 +608,11 @@ final class CoordinatorDashboardService {
         )
         let unplacedCohortStudents = allStudentIDs.subtracting(projectStudentIDs)
 
-        // Unapproved, applicable milestones whose deadline has passed.
-        let overdueMilestones = monitoredMilestones
-            .filter { milestone in
-                guard milestone.status != .approved,
-                      milestone.status != .notApplicable,
-                      let dueAt = milestone.dueAt else {
-                    return false
-                }
-                return dueAt < now
-            }
+        // Only the current stage can require action; submitted stages await review.
+        let overdueMilestones = Dictionary(grouping: monitoredMilestones) {
+            "\($0.projectID)#\($0.studentID)"
+        }.values.compactMap { JourneyTimeline(milestones: $0).current }
+            .filter { $0.isSubmissionOverdue(at: now) }
             .sorted { lhs, rhs in
                 let lhsDue = lhs.dueAt ?? .distantFuture
                 let rhsDue = rhs.dueAt ?? .distantFuture
@@ -800,10 +796,9 @@ final class CoordinatorDashboardService {
             for project in studentProjects {
                 let key = "\(project.id)#\(studentID)"
                 let ms = milestonesByProjectAndStudent[key] ?? []
-                for milestone in ms where milestone.status != .approved && milestone.status != .notApplicable {
-                    if let dueAt = milestone.dueAt, dueAt < now {
-                        allOverdueForStudent.append((project, milestone))
-                    }
+                if let milestone = JourneyTimeline(milestones: ms).current,
+                   milestone.isSubmissionOverdue(at: now) {
+                    allOverdueForStudent.append((project, milestone))
                 }
             }
             allOverdueForStudent.sort {
@@ -835,6 +830,10 @@ final class CoordinatorDashboardService {
                 statusKind = .noSupervisor
                 statusHeaderText = "NO SUPERVISOR"
                 statusTone = .attention
+            } else if focusMilestone?.status == .pendingReview {
+                statusKind = .awaitingReview
+                statusHeaderText = "AWAITING REVIEW"
+                statusTone = .review
             } else if hasOverdueCheckpoint {
                 statusKind = .checkpointOverdue
                 statusHeaderText = "CHECKPOINT OVERDUE"
@@ -909,18 +908,9 @@ final class CoordinatorDashboardService {
     }
 
     private func selectCurrentMilestone(from milestones: [Milestone], now: Date) -> Milestone? {
-        if let overdue = milestones.first(where: {
-            $0.status != .approved && $0.status != .notApplicable && ($0.dueAt ?? .distantFuture) < now
-        }) {
-            return overdue
-        }
-        if let pending = milestones.first(where: { $0.status == .pendingReview || $0.status == .changesRequested }) {
-            return pending
-        }
-        if let active = milestones.first(where: { $0.status == .inProgress || $0.status == .upcoming }) {
-            return active
-        }
-        return milestones.last(where: { $0.status == .approved }) ?? milestones.first
+        JourneyTimeline(milestones: milestones).current
+            ?? milestones.last(where: { $0.status == .approved })
+            ?? milestones.first
     }
 
     private func makeProgressDetailItem(

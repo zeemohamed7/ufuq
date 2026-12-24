@@ -6,7 +6,16 @@ struct CVChecklistView: View {
     private var maximumMiB: Int { CVFile.maximumByteCount / (1024 * 1024) }
 
     var body: some View {
-        WorkspacePage(title: "CV preparation") {
+        WorkspacePage(title: "CV & preparation") {
+            NavigationLink {
+                CVDocumentView(viewModel: viewModel)
+            } label: {
+                Label("My CV", systemImage: "doc.text")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .ufuqGlass(radius: UfuqTheme.controlRadius, interactive: true)
+            }
+            .buttonStyle(.plain)
             WorkspaceSection(title: "What the app accepts") {
                 UfuqCard {
                     point("PDF format only", symbol: "checkmark.circle")
@@ -24,12 +33,7 @@ struct CVChecklistView: View {
                     point("Leave out private details such as your home address or ID numbers")
                 }
             }
-            NavigationLink {
-                CVDocumentView(viewModel: viewModel)
-            } label: {
-                Text(viewModel.profile?.cv == nil ? "Upload your CV" : "Manage your CV")
-            }
-            .buttonStyle(WorkspaceActionStyle(primary: true))
+
         }
     }
 
