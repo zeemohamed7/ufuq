@@ -70,7 +70,7 @@ struct SupervisorOverviewView: View {
     }
 
     private var sessionTaskKey: String {
-        "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isDemo)"
+        "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isDemo)-\(SupervisorRefreshCenter.shared.revision)"
     }
 
     // MARK: - Main View

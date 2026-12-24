@@ -61,7 +61,7 @@ struct ReviewsView: View {
     }
 
     private var sessionTaskKey: String {
-        "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isDemo)"
+        "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isDemo)-\(SupervisorRefreshCenter.shared.revision)"
     }
 
     // MARK: - Body
@@ -271,33 +271,22 @@ struct ReviewsView: View {
     @ViewBuilder
     private func needsReviewActionButtons(for item: SupervisorQueueItem) -> some View {
         let stage = JourneyStage.defaults.first { $0.workspaceName == item.stageName }
-        if !isDemo, let stage, stage.supportsInAppSubmission {
-            let title = stage == .launch ? "Review proposal" : "Review submission"
-            NavigationLink {
-                LaunchProposalReviewView(
-                    milestoneID: item.id,
-                    title: item.milestoneTitle,
-                    isReflection: stage.isBiweeklyReflection,
-                    onReviewed: { await load() }
-                )
-            } label: {
-                compactMoodleButtonLabel(title: title)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(title) for \(item.studentLabel)")
+        let actionTitle: String = if !isDemo, let stage, stage.supportsInAppSubmission {
+            stage == .launch ? "Review proposal" : "Review submission"
         } else {
-            let submissionActionTitle = (isDemo || item.moodleURL != nil) ? "Go to Moodle" : "Review submission"
-            NavigationLink {
-                SupervisorMoodleSubmissionView(
-                    item: SupervisorMoodleItem(queueItem: item),
-                    isDemo: isDemo
-                )
-            } label: {
-                compactMoodleButtonLabel(title: submissionActionTitle)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(submissionActionTitle) for \(item.studentLabel)")
+            (isDemo || item.moodleURL != nil) ? "Go to Moodle" : "Review submission"
         }
+
+        NavigationLink {
+            SupervisorMoodleSubmissionView(
+                item: SupervisorMoodleItem(queueItem: item),
+                isDemo: isDemo
+            )
+        } label: {
+            compactMoodleButtonLabel(title: actionTitle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(actionTitle) for \(item.studentLabel)")
 
         if !isDemo {
             NavigationLink {

@@ -5,6 +5,7 @@
 //  Created by Widad Mohamed on 05/12/2026.
 //
 
+import PDFKit
 import SwiftUI
 import UfuqModels
 
@@ -27,6 +28,13 @@ struct SupervisorMoodleSubmissionView: View {
     @State private var feedbackRequestID = UUID()
     @State private var feedbackReloadToken = 0
     @State private var showingUnavailableNotice = false
+    @State private var completedDecision: ReviewDecision?
+    @State private var confirmationDecision: ReviewDecision?
+    @State private var showingPDFSheet = false
+    @State private var pdfSheetTitle = "Submitted PDF"
+    @State private var loadedPDFDocument: PDFDocument?
+    @State private var isLoadingPDF = false
+    @State private var pdfErrorMessage: String?
 
     init(
         item: SupervisorMoodleItem,
@@ -74,7 +82,32 @@ struct SupervisorMoodleSubmissionView: View {
 
     /// Only the latest submitted revision of a `pendingReview` milestone is eligible for review decisions.
     private var isEligibleForReviewDecision: Bool {
-        item.milestoneStatus == .pendingReview && activeSubmission != nil && isViewingLatestRevision
+        completedDecision == nil
+            && item.milestoneStatus == .pendingReview
+            && activeSubmission != nil
+            && isViewingLatestRevision
+    }
+
+    private var effectiveStatusLabel: String {
+        switch completedDecision {
+        case .approved:
+            return "Approved"
+        case .changesRequested:
+            return "Changes requested"
+        case nil:
+            return item.statusLabel
+        }
+    }
+
+    private var effectiveStatusColor: Color {
+        switch completedDecision {
+        case .approved:
+            return SupervisionToneStyle.color(for: .approved, colorScheme: colorScheme)
+        case .changesRequested:
+            return SupervisionToneStyle.color(for: .revision, colorScheme: colorScheme)
+        case nil:
+            return statusColor
+        }
     }
 
     private var isViewingHistoricalRevision: Bool {
@@ -108,7 +141,7 @@ struct SupervisorMoodleSubmissionView: View {
                 reviewDecisionSection
             }
             .padding(UfuqTheme.spacing)
-            .padding(.bottom, UfuqTheme.spacing * 2)
+            .padding(.bottom, UfuqTheme.spacing * 3)
             .foregroundStyle(UfuqTheme.ink)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -120,6 +153,16 @@ struct SupervisorMoodleSubmissionView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: feedbackTaskKey) {
             await loadFeedbackForActiveSubmission()
+        }
+        .sheet(isPresented: $showingPDFSheet) {
+            submittedPDFPreviewSheet
+        }
+        .overlay {
+            if let confirmationDecision {
+                SupervisorReviewConfirmationOverlay(decision: confirmationDecision) {
+                    self.confirmationDecision = nil
+                }
+            }
         }
     }
 
@@ -134,7 +177,7 @@ struct SupervisorMoodleSubmissionView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-            SupervisionStatusBadge(text: item.statusLabel, color: statusColor)
+            SupervisionStatusBadge(text: effectiveStatusLabel, color: effectiveStatusColor)
 
             if let dueAt = item.dueAt {
                 Text("\(item.milestoneTitle) · Due \(dueAt.formatted(.dateTime.day().month(.abbreviated)))")
@@ -312,6 +355,22 @@ struct SupervisorMoodleSubmissionView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     }
+
+                    if !isDemo,
+                       item.milestoneID != nil,
+                       submission.evidenceFiles.contains(where: { $0.shortFileTypeLabel == "PDF" }) {
+                        Divider()
+                        Button {
+                            showingPDFSheet = true
+                            Task { await loadSubmittedPDF(for: submission) }
+                        } label: {
+                            Label("Preview submitted PDF", systemImage: "doc.richtext")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(UfuqTheme.action)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
         }
@@ -398,9 +457,25 @@ struct SupervisorMoodleSubmissionView: View {
                     initialFeedback: previewInitialFeedback,
                     initialRequestedChanges: previewInitialRequestedChanges,
                     initialSelectedSkills: previewInitialSelectedSkills,
-                    initialValidationError: previewInitialValidationError
+                    initialValidationError: previewInitialValidationError,
+                    onSubmit: isDemo ? nil : { draft in
+                        try await submitLiveReviewDecision(draft, for: submission)
+                    }
                 )
                 .id(submission.id)
+            } else if let completedDecision {
+                UfuqCard {
+                    Label(
+                        completedDecision == .approved ? "Milestone approved" : "Changes requested",
+                        systemImage: "checkmark.circle.fill"
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(effectiveStatusColor)
+
+                    Text("Your review decision has been recorded and the student has been notified.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             } else if isViewingHistoricalRevision, let submission = activeSubmission {
                 UfuqCard {
                     Text("Historical revision v\(submission.version) (read-only)")
@@ -422,6 +497,88 @@ struct SupervisorMoodleSubmissionView: View {
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    // MARK: - Live Review Submission & PDF Preview
+
+    @MainActor
+    private func submitLiveReviewDecision(
+        _ draft: SupervisorReviewDecisionDraft,
+        for submission: ProgressSubmissionSummary
+    ) async throws {
+        guard let milestoneID = item.milestoneID, !milestoneID.isEmpty else {
+            throw LaunchProposalService.Failure("This submission is missing its milestone identifier.")
+        }
+        try await LaunchProposalService.review(
+            submissionID: submission.id,
+            milestoneID: milestoneID,
+            projectID: item.projectID,
+            studentID: item.studentID,
+            decision: draft.decision,
+            feedback: draft.feedback,
+            requestedChanges: draft.requestedChanges,
+            verifiedSkills: draft.verifiedSkills
+        )
+        completedDecision = draft.decision
+        confirmationDecision = draft.decision
+        feedbackReloadToken += 1
+        SupervisorRefreshCenter.shared.notifyDataDidChange()
+    }
+
+    @MainActor
+    private func loadSubmittedPDF(for submission: ProgressSubmissionSummary) async {
+        pdfSheetTitle = "Revision v\(submission.version) PDF"
+        isLoadingPDF = true
+        pdfErrorMessage = nil
+        loadedPDFDocument = nil
+        defer { isLoadingPDF = false }
+
+        do {
+            let selectedRecord = try await LaunchProposalService.submission(id: submission.id)
+            guard selectedRecord.id == submission.id else {
+                throw LaunchProposalService.Failure("The selected submission could not be verified.")
+            }
+            let data = try await LaunchProposalService.pdf(selectedRecord)
+            guard let document = PDFDocument(data: data), document.pageCount > 0 else {
+                throw LaunchProposalService.Failure("The submitted PDF could not be opened.")
+            }
+            loadedPDFDocument = document
+        } catch {
+            pdfErrorMessage = error.localizedDescription
+        }
+    }
+
+    private var submittedPDFPreviewSheet: some View {
+        NavigationStack {
+            Group {
+                if isLoadingPDF {
+                    VStack(spacing: UfuqTheme.contentSpacing) {
+                        ProgressView()
+                        Text("Loading submitted PDF…")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let loadedPDFDocument {
+                    CVPDFView(document: loadedPDFDocument)
+                        .ignoresSafeArea(edges: .bottom)
+                } else {
+                    ContentUnavailableView(
+                        "PDF Unavailable",
+                        systemImage: "doc.text",
+                        description: Text(pdfErrorMessage ?? "The submitted PDF could not be loaded.")
+                    )
+                }
+            }
+            .background { WorkspaceBackground().ignoresSafeArea() }
+            .navigationTitle(pdfSheetTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showingPDFSheet = false }
                 }
             }
         }

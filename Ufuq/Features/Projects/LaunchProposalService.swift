@@ -119,8 +119,23 @@ enum LaunchProposalService {
               let sid = snapshot.data()?["currentSubmissionID"] as? String else {
             throw Failure("There’s no current submission awaiting review.")
         }
-        return try await db.collection("progressSubmissions").document(sid)
-            .getDocument(source: .server).data(as: ProgressSubmission.self)
+        return try await submission(id: sid)
+    }
+
+    static func submission(id: String) async throws -> ProgressSubmission {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw Failure("This submission identifier is missing.")
+        }
+        let document = try await Firestore.firestore()
+            .collection("progressSubmissions")
+            .document(trimmed)
+            .getDocument(source: .server)
+        let record = try document.data(as: ProgressSubmission.self)
+        guard record.id == document.documentID else {
+            throw Failure("This submission record has an invalid identifier.")
+        }
+        return record
     }
 
     static func pdf(_ submission: ProgressSubmission) async throws -> Data {
@@ -137,18 +152,77 @@ enum LaunchProposalService {
                                                     key: key, byteCount: file.byteCount)
     }
 
-    static func review(_ submission: ProgressSubmission, decision: ReviewDecision, feedback: String) async throws {
-        guard let uid = Auth.auth().currentUser?.uid else { throw Failure("Sign in to review this proposal.") }
+    static func review(
+        _ submission: ProgressSubmission,
+        decision: ReviewDecision,
+        feedback: String,
+        requestedChanges: [String] = [],
+        verifiedSkills: [SkillCluster] = []
+    ) async throws {
+        try await review(
+            submissionID: submission.id,
+            milestoneID: submission.milestoneID,
+            projectID: submission.projectID,
+            studentID: submission.studentID,
+            decision: decision,
+            feedback: feedback,
+            requestedChanges: requestedChanges,
+            verifiedSkills: verifiedSkills
+        )
+    }
+
+    static func review(
+        submissionID: String,
+        milestoneID: String,
+        projectID: String,
+        studentID: String,
+        decision: ReviewDecision,
+        feedback: String,
+        requestedChanges: [String] = [],
+        verifiedSkills: [SkillCluster] = []
+    ) async throws {
+        guard let uid = Auth.auth().currentUser?.uid else { throw Failure("Sign in to review this submission.") }
+        guard !submissionID.isEmpty, !milestoneID.isEmpty, !projectID.isEmpty, !studentID.isEmpty else {
+            throw Failure("This submission is missing required identifiers.")
+        }
         let note = feedback.trimmingCharacters(in: .whitespacesAndNewlines)
         guard note.count <= 5000, decision == .approved || !note.isEmpty else {
             throw Failure("Provide feedback of up to 5,000 characters when requesting a revision.")
         }
+
+        let cleanedChanges: [String]
+        let cleanedSkills: [String]
+        switch decision {
+        case .approved:
+            cleanedChanges = []
+            let skillSet = Set(verifiedSkills)
+            cleanedSkills = SkillCluster.allCases.filter { skillSet.contains($0) }.map(\.rawValue)
+        case .changesRequested:
+            var seen: Set<String> = []
+            var uniqueChanges: [String] = []
+            for raw in requestedChanges {
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                guard trimmed.count <= 300 else {
+                    throw Failure("Each required change must be 300 characters or fewer.")
+                }
+                if seen.insert(trimmed.lowercased()).inserted {
+                    uniqueChanges.append(trimmed)
+                }
+            }
+            guard uniqueChanges.count <= 10 else {
+                throw Failure("You can list up to 10 required changes per review.")
+            }
+            cleanedChanges = uniqueChanges
+            cleanedSkills = []
+        }
+
         let db = Firestore.firestore()
-        let milestone = db.collection("milestones").document(submission.milestoneID)
-        let project = db.collection("projects").document(submission.projectID)
-        let review = db.collection("submissionReviews").document(submission.id)
-        let notificationID = submission.id + "_reviewed"
-        let notificationRef = db.collection("users").document(submission.studentID)
+        let milestone = db.collection("milestones").document(milestoneID)
+        let project = db.collection("projects").document(projectID)
+        let review = db.collection("submissionReviews").document(submissionID)
+        let notificationID = submissionID + "_reviewed"
+        let notificationRef = db.collection("users").document(studentID)
             .collection("notifications").document(notificationID)
         let timestamp = FieldValue.serverTimestamp()
         _ = try await db.runTransaction { @Sendable transaction, error in
@@ -157,19 +231,19 @@ enum LaunchProposalService {
                 let projectSnapshot = try transaction.getDocument(project)
                 let state = snapshot.data() ?? [:]
                 guard state["status"] as? String == "pendingReview",
-                      state["currentSubmissionID"] as? String == submission.id else {
+                      state["currentSubmissionID"] as? String == submissionID else {
                     throw Failure("This revision has already been reviewed or replaced.")
                 }
                 var update: [String: Any] = ["status": decision.rawValue]
                 if decision == .approved { update["approvedAt"] = timestamp }
                 transaction.updateData(update, forDocument: milestone)
                 transaction.setData([
-                    "id": submission.id, "submissionID": submission.id, "reviewerID": uid,
-                    "decision": decision.rawValue, "feedback": note, "requestedChanges": [],
-                    "verifiedSkills": [], "createdAt": timestamp
+                    "id": submissionID, "submissionID": submissionID, "reviewerID": uid,
+                    "decision": decision.rawValue, "feedback": note, "requestedChanges": cleanedChanges,
+                    "verifiedSkills": cleanedSkills, "createdAt": timestamp
                 ], forDocument: review)
 
-                if let stateStudentID = state["studentID"] as? String, stateStudentID != submission.studentID {
+                if let stateStudentID = state["studentID"] as? String, stateStudentID != studentID {
                     throw Failure("This submission no longer matches its milestone student.")
                 }
                 let rawTitle = projectSnapshot.data()?["title"] as? String ?? ""
@@ -181,11 +255,11 @@ enum LaunchProposalService {
                     : "Your supervisor requested changes on \(stageLabel) for \(projectTitle)."
                 transaction.setData([
                     "id": notificationID,
-                    "recipientID": submission.studentID,
+                    "recipientID": studentID,
                     "title": title,
                     "message": message,
                     "destination": "submission",
-                    "recordID": submission.milestoneID,
+                    "recordID": milestoneID,
                     "createdAt": timestamp,
                     "readAt": NSNull()
                 ], forDocument: notificationRef)

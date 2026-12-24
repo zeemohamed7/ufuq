@@ -7,8 +7,22 @@
 
 import FirebaseFirestore
 import Foundation
+import Observation
 import SwiftUI
 import UfuqModels
+
+// MARK: - Cross-Tab Refresh Synchronization
+
+@MainActor
+@Observable
+final class SupervisorRefreshCenter {
+    static let shared = SupervisorRefreshCenter()
+    private(set) var revision = 0
+
+    func notifyDataDidChange() {
+        revision += 1
+    }
+}
 
 // MARK: - Live Snapshot & Queue Models
 
@@ -350,6 +364,7 @@ struct SupervisionSnapshot {
 
 struct SupervisorMoodleItem: Hashable {
     let projectID: String
+    let studentID: String
     let milestoneID: String?
     let milestoneStatus: MilestoneStatus?
     let studentLabel: String
@@ -368,6 +383,7 @@ struct SupervisorMoodleItem: Hashable {
 
     init(
         projectID: String = "",
+        studentID: String = "",
         milestoneID: String? = nil,
         milestoneStatus: MilestoneStatus? = nil,
         studentLabel: String,
@@ -385,6 +401,7 @@ struct SupervisorMoodleItem: Hashable {
         previewFeedbackBySubmissionID: [String: [SubmissionReviewSummary]] = [:]
     ) {
         self.projectID = projectID
+        self.studentID = studentID
         self.milestoneID = milestoneID
         self.milestoneStatus = milestoneStatus
         self.studentLabel = studentLabel
@@ -417,6 +434,7 @@ struct SupervisorMoodleItem: Hashable {
         }
         self.init(
             projectID: queueItem.projectID,
+            studentID: queueItem.studentID,
             milestoneID: queueItem.id,
             milestoneStatus: resolvedStatus,
             studentLabel: queueItem.studentLabel,
@@ -441,6 +459,7 @@ struct SupervisorMoodleItem: Hashable {
         let groupedPreviewFeedback = Dictionary(grouping: student.previewFeedback, by: \.submissionID)
         self.init(
             projectID: student.projectID,
+            studentID: student.studentID,
             milestoneID: student.currentMilestoneID,
             milestoneStatus: student.currentMilestoneStatus,
             studentLabel: student.studentLabel,
@@ -496,7 +515,7 @@ enum SupervisorReviewValidationError: LocalizedError, Equatable {
 
 enum SupervisorReviewValidator {
     static let maxFeedbackLength = 5_000
-    static let maxRequestedChangesCount = 20
+    static let maxRequestedChangesCount = 10
     static let maxRequestedChangeLength = 300
 
     static func validate(

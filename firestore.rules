@@ -2119,8 +2119,31 @@ service cloud.firestore {
         (sub.evidence == [] || validStagePDF(sid, sub.evidence[0]));
     }
     function launchReviewer(project, milestone) {
+      let assignedReviewer = milestone.get('reviewerID', '');
       return request.auth.uid in project.supervisorIDs && activeSupervisorCohort(project.cohortID) &&
-        (milestone.get('reviewerID', '') == '' || milestone.reviewerID == request.auth.uid);
+        (assignedReviewer == null || assignedReviewer == '' || assignedReviewer == request.auth.uid);
+    }
+    function validRequestedChangeItem(values, index) {
+      let item = values[index];
+      return item is string && item.size() <= 300 && item.trim().size() > 0;
+    }
+    function validRequestedChangeChunk(values, start) {
+      return (values.size() <= start || validRequestedChangeItem(values, start)) &&
+        (values.size() <= start + 1 || validRequestedChangeItem(values, start + 1)) &&
+        (values.size() <= start + 2 || validRequestedChangeItem(values, start + 2)) &&
+        (values.size() <= start + 3 || validRequestedChangeItem(values, start + 3)) &&
+        (values.size() <= start + 4 || validRequestedChangeItem(values, start + 4));
+    }
+    function validRequestedChanges(values) {
+      return values is list && values.size() <= 10 &&
+        values.toSet().size() == values.size() &&
+        (values.size() == 0 || (
+          validRequestedChangeChunk(values, 0) &&
+          (values.size() <= 5 || validRequestedChangeChunk(values, 5))
+        ));
+    }
+    function validVerifiedSkills(values) {
+      return skills(values) && values.toSet().size() == values.size();
     }
     function launchDecision(before, next, project) {
       let sid = before.currentSubmissionID;
@@ -2131,19 +2154,22 @@ service cloud.firestore {
         review.keys().hasOnly(['id','submissionID','reviewerID','decision','feedback',
           'requestedChanges','verifiedSkills','createdAt']) &&
         review.id == sid && review.submissionID == sid && review.reviewerID == request.auth.uid &&
-        review.createdAt == request.time && review.requestedChanges == [] && review.verifiedSkills == [] &&
+        review.createdAt == request.time &&
         review.feedback is string && review.feedback.size() <= 5000 &&
-        ((review.decision == 'approved' && next.status == 'approved' && next.approvedAt == request.time) ||
+        ((review.decision == 'approved' && next.status == 'approved' && next.approvedAt == request.time &&
+          review.requestedChanges == [] && validVerifiedSkills(review.verifiedSkills)) ||
          (review.decision == 'changesRequested' && next.status == 'changesRequested' &&
           review.feedback.matches('(?s).*[^[:space:]].*') &&
+          validRequestedChanges(review.requestedChanges) && review.verifiedSkills == [] &&
           next.get('approvedAt', null) == before.get('approvedAt', null)));
     }
     function launchUpdate(id, before, next) {
       let project = get(/databases/$(database)/documents/projects/$(before.projectID)).data;
       return (before.stage == 'launch' || reflectionStage(before.stage) || finalDeliverableStage(before.stage)) && project.status == 'active' &&
         before.studentID in project.studentIDs &&
-        ((projectReader(project) && stageSubmission(id, before, next)) ||
-         launchDecision(before, next, project));
+        (next.status == 'pendingReview'
+          ? (projectReader(project) && stageSubmission(id, before, next))
+          : launchDecision(before, next, project));
     }
     function launchChild(id, submission, expectedStatus) {
       let path = /databases/$(database)/documents/milestones/$(submission.milestoneID);

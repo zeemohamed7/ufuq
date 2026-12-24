@@ -517,10 +517,11 @@ struct SupervisorOutlineActionButtonStyle: ButtonStyle {
     }
 }
 
-// MARK: - 5. Review Decision Composer Card (Phase 3A — Local Validation Only)
+// MARK: - 5. Review Decision Composer Card (Live Transaction Connected)
 
 struct SupervisorReviewDecisionCard: View {
     let submissionVersion: Int
+    let onSubmit: ((SupervisorReviewDecisionDraft) async throws -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -531,6 +532,8 @@ struct SupervisorReviewDecisionCard: View {
     @State private var pendingChangeText = ""
     @State private var selectedSkills: Set<SkillCluster>
     @State private var validationError: SupervisorReviewValidationError?
+    @State private var isSubmitting = false
+    @State private var submissionErrorMessage: String?
     @State private var showingBackendUnavailable = false
 
     init(
@@ -539,9 +542,11 @@ struct SupervisorReviewDecisionCard: View {
         initialFeedback: String = "",
         initialRequestedChanges: [String] = [],
         initialSelectedSkills: [SkillCluster] = [],
-        initialValidationError: SupervisorReviewValidationError? = nil
+        initialValidationError: SupervisorReviewValidationError? = nil,
+        onSubmit: ((SupervisorReviewDecisionDraft) async throws -> Void)? = nil
     ) {
         self.submissionVersion = submissionVersion
+        self.onSubmit = onSubmit
         self._decision = State(initialValue: initialDecision)
         self._feedbackText = State(initialValue: initialFeedback)
         self._requestedChanges = State(initialValue: initialRequestedChanges)
@@ -566,13 +571,17 @@ struct SupervisorReviewDecisionCard: View {
                 .accessibilityAddTraits(.isHeader)
 
             decisionSelector
+                .disabled(isSubmitting)
 
             feedbackInputSection
+                .disabled(isSubmitting)
 
             if decision == .changesRequested {
                 requiredChangesSection
+                    .disabled(isSubmitting)
             } else {
                 verifiedSkillsSection
+                    .disabled(isSubmitting)
             }
 
             if let validationError {
@@ -590,6 +599,21 @@ struct SupervisorReviewDecisionCard: View {
                 .accessibilityElement(children: .combine)
             }
 
+            if let submissionErrorMessage {
+                HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme))
+                        .accessibilityHidden(true)
+
+                    Text(submissionErrorMessage)
+                        .font(.caption)
+                        .foregroundStyle(SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+
             if showingBackendUnavailable {
                 HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
                     Image(systemName: "lock.shield")
@@ -597,7 +621,7 @@ struct SupervisorReviewDecisionCard: View {
                         .foregroundStyle(UfuqTheme.action)
                         .accessibilityHidden(true)
 
-                    Text("Inputs are valid, but submitting review decisions is not available until backend permissions are connected.")
+                    Text("Inputs are valid. Sign in with an authorized supervisor account to submit live reviews.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -608,15 +632,25 @@ struct SupervisorReviewDecisionCard: View {
             Button {
                 validateAndAttemptSubmit()
             } label: {
-                Text("Submit decision")
+                if isSubmitting {
+                    HStack(spacing: UfuqTheme.compactSpacing) {
+                        ProgressView()
+                            .tint(colorScheme == .dark ? UfuqTheme.background : UfuqTheme.surface)
+                        Text("Submitting decision…")
+                    }
+                } else {
+                    Text("Submit decision")
+                }
             }
             .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-            .accessibilityHint("Validates feedback locally. Live submission requires backend permissions.")
+            .disabled(isSubmitting)
 
-            Text("Submitting review decisions is not available until backend permissions are connected.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if onSubmit == nil {
+                Text("Preview mode: live submission is disabled.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -889,9 +923,11 @@ struct SupervisorReviewDecisionCard: View {
         .accessibilityValue(isSelected ? "Selected" : "Not selected")
     }
 
-    // MARK: - Local Validation Only
+    // MARK: - Validation & Submission
 
     private func validateAndAttemptSubmit() {
+        guard !isSubmitting else { return }
+
         let result = SupervisorReviewValidator.validate(
             decision: decision,
             rawFeedback: feedbackText,
@@ -903,6 +939,7 @@ struct SupervisorReviewDecisionCard: View {
         switch result {
         case .failure(let error):
             validationError = error
+            submissionErrorMessage = nil
             showingBackendUnavailable = false
         case .success(let validatedDraft):
             if decision == .changesRequested {
@@ -913,8 +950,23 @@ struct SupervisorReviewDecisionCard: View {
                 selectedSkills = Set(validatedDraft.verifiedSkills)
             }
             validationError = nil
-            // Phase 3A: never write to Firestore or simulate a successful submission at runtime.
-            showingBackendUnavailable = true
+            submissionErrorMessage = nil
+
+            guard let onSubmit else {
+                showingBackendUnavailable = true
+                return
+            }
+
+            showingBackendUnavailable = false
+            isSubmitting = true
+            Task { @MainActor in
+                defer { isSubmitting = false }
+                do {
+                    try await onSubmit(validatedDraft)
+                } catch {
+                    submissionErrorMessage = error.localizedDescription
+                }
+            }
         }
     }
 }
