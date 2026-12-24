@@ -98,8 +98,6 @@ struct StructureStageEditorPayload: Identifiable {
 struct StructureStageEditorSheet: View {
     let payload: StructureStageEditorPayload
     let onApply: (JourneyStageDefinition) -> Void
-    let onMoveUp: (() -> Void)?
-    let onMoveDown: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -115,14 +113,10 @@ struct StructureStageEditorSheet: View {
 
     init(
         payload: StructureStageEditorPayload,
-        onApply: @escaping (JourneyStageDefinition) -> Void = { _ in },
-        onMoveUp: (() -> Void)? = nil,
-        onMoveDown: (() -> Void)? = nil
+        onApply: @escaping (JourneyStageDefinition) -> Void = { _ in }
     ) {
         self.payload = payload
         self.onApply = onApply
-        self.onMoveUp = onMoveUp
-        self.onMoveDown = onMoveDown
         self._stageTitle = State(initialValue: payload.stageDefinition.structureTitle)
         self._instructions = State(initialValue: payload.stageDefinition.instructions)
         self._evidenceItems = State(initialValue: payload.stageDefinition.resolvedSubmissionRequirements)
@@ -143,11 +137,6 @@ struct StructureStageEditorSheet: View {
         ).normalizedCopy()
     }
 
-    private var differsFromPublished: Bool {
-        guard let baseline = payload.publishedBaseline else { return false }
-        return !workingDefinition.hasSameContent(as: baseline)
-    }
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -157,9 +146,6 @@ struct StructureStageEditorSheet: View {
                     if payload.isEditable {
                         editableStageContainer
 
-                        if onMoveUp != nil || onMoveDown != nil || differsFromPublished {
-                            stageActionsCard
-                        }
                     } else {
                         readOnlyGuidanceCard
                     }
@@ -361,62 +347,6 @@ struct StructureStageEditorSheet: View {
             StructureDateField(title: "Due date", date: $dueDate)
                 .font(.subheadline.weight(.semibold))
 
-        }
-    }
-
-    private var stageActionsCard: some View {
-        UfuqGlassCard {
-            Text("Stage order & reset")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-
-            if let onMoveUp {
-                Button {
-                    onMoveUp()
-                    dismiss()
-                } label: {
-                    Label("Move stage earlier", systemImage: "arrow.up")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(UfuqTheme.action)
-            }
-
-            if let onMoveDown {
-                if onMoveUp != nil {
-                    Divider()
-                }
-                Button {
-                    onMoveDown()
-                    dismiss()
-                } label: {
-                    Label("Move stage later", systemImage: "arrow.down")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(UfuqTheme.action)
-            }
-
-            if let baseline = payload.publishedBaseline, differsFromPublished {
-                if onMoveUp != nil || onMoveDown != nil {
-                    Divider()
-                }
-                Button {
-                    stageTitle = baseline.structureTitle
-                    instructions = baseline.instructions
-                    evidenceItems = baseline.resolvedSubmissionRequirements
-                    daysAfterStart = baseline.daysAfterStart
-                    dueDate = baseline.dueDate
-                } label: {
-                    Label("Restore published stage guidance", systemImage: "arrow.counterclockwise")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-            }
         }
     }
 

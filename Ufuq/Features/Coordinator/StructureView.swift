@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import UniformTypeIdentifiers
 import UfuqModels
 
 struct StructureView: View {
@@ -58,7 +57,7 @@ struct StructureView: View {
     @State private var semesterStartDate: Date?
     @State private var loadID = UUID()
     @State private var pendingScope: String?
-    @State private var draggedStageID: String?
+    @State private var stagePendingDeletion: JourneyStageDefinition?
 
     init(
         previewMode: PreviewMode = .none,
@@ -126,9 +125,9 @@ struct StructureView: View {
     // MARK: - Body
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                headerSection
+        List {
+            Group {
+                if isPreview { headerSection }
 
                 if snapshot == nil && errorMessage == nil {
                     loadingCard
@@ -165,11 +164,15 @@ struct StructureView: View {
                     }
                 }
             }
-            .padding(UfuqTheme.spacing)
-            .padding(.bottom, UfuqTheme.spacing * 2)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 8, leading: UfuqTheme.spacing, bottom: 8, trailing: UfuqTheme.spacing))
             .foregroundStyle(UfuqTheme.ink)
             .disabled(isSavingDraft || isLoading)
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.editMode, .constant(selectedTab == .draft ? .active : .inactive))
         .background {
             WorkspaceBackground()
                 .ignoresSafeArea()
@@ -203,13 +206,7 @@ struct StructureView: View {
                     draftStages[payload.index] = updated
                     recomputeHasLocalEdits()
                     saveStatusMessage = nil
-                },
-                onMoveUp: payload.isEditable && payload.index > 0 ? {
-                    moveDraftStage(from: payload.index, to: payload.index - 1)
-                } : nil,
-                onMoveDown: payload.isEditable && payload.index < draftStages.count - 1 ? {
-                    moveDraftStage(from: payload.index, to: payload.index + 1)
-                } : nil
+                }
             )
         }
         .sheet(isPresented: $showingAddStageSheet) {
@@ -217,6 +214,21 @@ struct StructureView: View {
         }
         .sheet(isPresented: $showingScopeSheet) {
             scopeSheet
+        }
+        .alert("Delete stage?", isPresented: Binding(
+            get: { stagePendingDeletion != nil },
+            set: { if !$0 { stagePendingDeletion = nil } }
+        ), presenting: stagePendingDeletion) { stage in
+            Button("Delete stage", role: .destructive) {
+                guard selectedTab == .draft, draftStages.count > 1 else { return }
+                withAnimation { draftStages.removeAll { $0.stage == stage.stage } }
+                recomputeHasLocalEdits()
+                saveStatusMessage = nil
+                stagePendingDeletion = nil
+            }
+            Button("Cancel", role: .cancel) { stagePendingDeletion = nil }
+        } message: { stage in
+            Text("Remove \(stage.structureTitle) from this draft?")
         }
         .overlay {
             if showingPublishedOverlay {
@@ -607,30 +619,45 @@ struct StructureView: View {
         stages: [JourneyStageDefinition],
         isEditable: Bool
     ) -> some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+        Section {
+            ForEach(Array(stages.enumerated()), id: \.element.stage) { index, stageDef in
+                StructureStageSwipeRow(canDelete: isEditable && stages.count > 1,
+                                       onDelete: { stagePendingDeletion = stageDef }) {
+                    stageRow(index: index, totalCount: stages.count, stageDef: stageDef, isEditable: isEditable)
+                }
+                .moveDisabled(!isEditable)
+            }
+            .onMove { source, destination in
+                guard isEditable else { return }
+                moveDraftStages(from: source, to: destination)
+            }
+        } header: {
             HStack(alignment: .firstTextBaseline) {
                 Text("Ordered stages")
                     .font(.title3.bold())
+                    .foregroundStyle(UfuqTheme.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if isEditable {
-                    Button("Add stage") { customTitle = ""; customInstructions = ""; customRequirementTitle = ""; customSubmissionType = .pdf; showingAddStageSheet = true }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(UfuqTheme.action)
+                    Button("Add stage") {
+                        customTitle = ""
+                        customInstructions = ""
+                        customRequirementTitle = ""
+                        customSubmissionType = .pdf
+                        showingAddStageSheet = true
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.action)
                 }
             }
-
-            VStack(spacing: 0) {
-                ForEach(Array(stages.enumerated()), id: \.element.stage) { index, stageDef in
-                    stageRow(
-                        index: index,
-                        totalCount: stages.count,
-                        stageDef: stageDef,
-                        isEditable: isEditable
-                    )
-                }
-            }
+            .textCase(nil)
         }
+    }
+
+    private func moveDraftStages(from source: IndexSet, to destination: Int) {
+        draftStages.move(fromOffsets: source, toOffset: destination)
+        recomputeHasLocalEdits()
+        saveStatusMessage = nil
     }
 
     private func stageRow(
@@ -700,29 +727,13 @@ struct StructureView: View {
                     }
                     if totalCount > 1 {
                         Button("Remove stage", systemImage: "minus.circle", role: .destructive) {
-                            draftStages.remove(at: index)
-                            recomputeHasLocalEdits()
+                            stagePendingDeletion = stageDef
                         }
                     }
                 }
             }
 
-            if isEditable {
-                stageReorderMenu(index: index, totalCount: totalCount, stageDef: stageDef)
-
-            }
         }
-        .contentShape(Rectangle())
-        .onDrop(of: [UTType.text], delegate: StructureStageDropDelegate(
-            stageID: stageDef.stage.rawValue,
-            draggedStageID: $draggedStageID,
-            isEditable: isEditable,
-            onMove: { sourceID, destinationID in
-                guard let source = draftStages.firstIndex(where: { $0.stage.rawValue == sourceID }),
-                      let destination = draftStages.firstIndex(where: { $0.stage.rawValue == destinationID }) else { return }
-                withAnimation(.snappy) { moveDraftStage(from: source, to: destination) }
-            }
-        ))
     }
 
     private func structurePlanetAsset(_ stage: JourneyStage, index: Int) -> String {
@@ -733,30 +744,6 @@ struct StructureView: View {
 
     private func stageColor(number: Int) -> Color {
         UfuqTheme.action
-    }
-
-    private func stageReorderMenu(
-        index: Int,
-        totalCount: Int,
-        stageDef: JourneyStageDefinition
-    ) -> some View {
-        Image(systemName: "line.3.horizontal")
-            .font(.body.weight(.medium))
-            .foregroundStyle(UfuqTheme.action)
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-            .onDrag {
-                draggedStageID = stageDef.stage.rawValue
-                return NSItemProvider(object: stageDef.stage.rawValue as NSString)
-            }
-            .accessibilityLabel("Reorder \(stageDef.structureTitle)")
-            .accessibilityHint("Drag to another stage, or use the move actions")
-            .accessibilityAction(named: "Move earlier") {
-                if index > 0 { moveDraftStage(from: index, to: index - 1) }
-            }
-            .accessibilityAction(named: "Move later") {
-                if index < totalCount - 1 { moveDraftStage(from: index, to: index + 1) }
-            }
     }
 
     private var addStageSheet: some View {
@@ -1050,27 +1037,65 @@ struct StructureView: View {
     }
 }
 
-private struct StructureStageDropDelegate: DropDelegate {
-    let stageID: String
-    @Binding var draggedStageID: String?
-    let isEditable: Bool
-    let onMove: (String, String) -> Void
+/// ScrollView rows need their own horizontal reveal; native swipeActions only attach to List rows.
+private struct StructureStageSwipeRow<Content: View>: View {
+    let canDelete: Bool
+    let onDelete: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var offset: CGFloat = 0
+    @State private var gestureStart: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    func validateDrop(info: DropInfo) -> Bool {
-        isEditable && draggedStageID != nil && info.hasItemsConforming(to: [UTType.text])
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if canDelete && offset < 0 {
+                Button(role: .destructive) {
+                    close()
+                    onDelete()
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                        .labelStyle(.iconOnly)
+                        .font(.title3)
+                        .foregroundStyle(.white)
+                        .frame(width: 72)
+                        .frame(maxHeight: .infinity)
+                        .background(UfuqTheme.destructive, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Delete stage")
+            }
+            content()
+                .offset(x: offset)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 20)
+                        .onChanged { value in
+                            guard canDelete, abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
+                            offset = min(0, max(-80, gestureStart + value.translation.width))
+                        }
+                        .onEnded { value in
+                            guard canDelete else { return }
+                            let reveal = abs(value.translation.width) > abs(value.translation.height) * 1.5 && offset < -36
+                            withAnimation(reduceMotion ? nil : .snappy) {
+                                offset = reveal ? -80 : 0
+                                gestureStart = offset
+                            }
+                        }
+                )
+        }
+        .clipped()
+        .accessibilityActions {
+            if canDelete {
+                Button("Delete stage", action: onDelete)
+            }
+        }
+        .onChange(of: canDelete) { _, _ in close() }
     }
 
-    func dropEntered(info: DropInfo) {
-        guard isEditable, let draggedStageID, draggedStageID != stageID else { return }
-        onMove(draggedStageID, stageID)
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
-
-    func performDrop(info: DropInfo) -> Bool {
-        guard isEditable, draggedStageID != nil else { return false }
-        draggedStageID = nil
-        return true
+    private func close() {
+        withAnimation(reduceMotion ? nil : .snappy) {
+            offset = 0
+            gestureStart = 0
+        }
     }
 }
 
