@@ -116,10 +116,6 @@ struct SupervisorOverviewView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("\(supervisorName) · Your students and priority reviews")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
             if isDemo {
                 Label("Preview data", systemImage: "eye")
                     .font(.caption)
