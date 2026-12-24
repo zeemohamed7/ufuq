@@ -12,6 +12,7 @@ struct EditProfileView: View {
 
     var body: some View {
         WorkspacePage(title: "Edit profile") {
+            ProfilePhotoPicker()
             studentSummary
             progress
             contactSection

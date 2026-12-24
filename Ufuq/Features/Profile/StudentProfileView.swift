@@ -62,7 +62,7 @@ struct StudentProfileView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
             ProfileIdentityHeader(
-                account: viewModel.account,
+                account: authentication.account ?? viewModel.account,
                 details: [viewModel.profile?.programme ?? ""],
                 onEditProfile: { showingEditProfile = true },
                 onEditName: {
