@@ -91,7 +91,7 @@ struct ChatInboxView: View {
             .listRowBackground(Color.clear)
 
             if store.loading && store.rows.isEmpty {
-                ProgressView("Loading conversations…").frame(maxWidth: .infinity)
+                UfuqLoadingView("Loading conversations…").frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
             } else if visibleRows.isEmpty && store.error == nil {
                 ContentUnavailableView(

@@ -59,7 +59,7 @@ struct PublisherApplicationsView: View {
                 Text("\(records.count) \(records.count == 1 ? "application" : "applications")")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
-            if store.loading { ProgressView("Loading applications…") }
+            if store.loading { UfuqLoadingView("Loading applications…") }
             if let error = store.errorMessage {
                 UfuqCard {
                     Label("Unable to Refresh Applicants", systemImage: "exclamationmark.triangle").font(.headline)

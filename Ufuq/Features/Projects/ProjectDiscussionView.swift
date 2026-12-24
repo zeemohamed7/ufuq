@@ -149,7 +149,7 @@ struct ProjectDiscussionView: View {
     @ViewBuilder
     private func conversation(proxy: ScrollViewProxy) -> some View {
         if viewModel.isLoading && viewModel.messages.isEmpty {
-            ProgressView("Loading discussion…")
+            UfuqLoadingView("Loading discussion…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let error = viewModel.loadError, viewModel.messages.isEmpty {
             VStack(spacing: UfuqTheme.contentSpacing) {
@@ -171,7 +171,7 @@ struct ProjectDiscussionView: View {
                             Task { await viewModel.loadOlder() }
                         } label: {
                             if viewModel.isLoadingOlder {
-                                ProgressView("Loading earlier messages…")
+                                UfuqLoadingView("Loading earlier messages…")
                                     .frame(maxWidth: .infinity, minHeight: 44)
                             } else {
                                 Label("Load earlier messages", systemImage: "arrow.up")

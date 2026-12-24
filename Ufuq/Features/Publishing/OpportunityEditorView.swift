@@ -141,7 +141,7 @@ struct OpportunityEditorView: View {
                     Button("Remove image", role: .destructive) { editor.draft.coverImage = nil; imageError = nil }
                         .frame(minHeight: 44).disabled(uploadingImage || publishing || !authorized)
                 }
-                if uploadingImage { ProgressView("Uploading image…") }
+                if uploadingImage { UfuqLoadingView("Uploading image…") }
                 if let imageError { validation(imageError) }
             } else if editor.draft.coverImage == nil {
                 Text("No image added").font(.subheadline).foregroundStyle(muted)

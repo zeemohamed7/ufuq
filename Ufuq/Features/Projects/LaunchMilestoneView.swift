@@ -467,7 +467,7 @@ struct ProposalPDFPreview: View {
                             .buttonStyle(.bordered)
                     }
                 } else {
-                    ProgressView("Loading proposal…")
+                    UfuqLoadingView("Loading proposal…")
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

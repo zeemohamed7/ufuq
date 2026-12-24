@@ -142,7 +142,7 @@ struct StudentProfileView: View {
     private var statusCard: some View {
         switch viewModel.state {
         case .loading:
-            ProgressView("Loading profile…").frame(maxWidth: .infinity)
+            UfuqLoadingView("Loading profile…").frame(maxWidth: .infinity)
         case .failed(let message):
             UfuqCard {
                 Label("Unable to load your profile", systemImage: "exclamationmark.triangle")

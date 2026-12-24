@@ -362,7 +362,7 @@ struct CoordinatorView: View {
             )
 
             if assignmentsLoading || blockersLoading {
-                ProgressView("Loading actions…").font(.subheadline)
+                UfuqLoadingView("Loading actions…").font(.subheadline)
             }
             if assignmentsFailed {
                 VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {

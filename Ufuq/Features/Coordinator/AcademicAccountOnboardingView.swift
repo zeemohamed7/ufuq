@@ -155,7 +155,7 @@ struct AcademicAccountOnboardingView: View {
     @ViewBuilder
     private var cohortSelection: some View {
         if isLoadingCatalogue {
-            ProgressView("Loading assigned programmes and cohorts…")
+            UfuqLoadingView("Loading assigned programmes and cohorts…")
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 8)
         } else if let catalogueError {

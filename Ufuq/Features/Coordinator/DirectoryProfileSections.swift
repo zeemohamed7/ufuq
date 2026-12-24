@@ -43,7 +43,7 @@ struct CoordinatorStudentProfile: View {
                 }
             } else if failed {
                 Button("Profile unavailable. Retry") { Task { await load() } }
-            } else { ProgressView() }
+            } else { UfuqLoadingView() }
         }
         .task(id: "\(session.account?.id ?? "")_\(studentID)_\(cohortID)") { await load() }
         .sheet(item: $preview) { source in
@@ -95,7 +95,7 @@ struct SupervisorWorkloadSection: View {
                     .font(.footnote).foregroundStyle(.secondary)
             } else if failed {
                 Button("Workload unavailable. Retry") { Task { await load() } }
-            } else { ProgressView() }
+            } else { UfuqLoadingView() }
         }
         .task(id: "\(account.id)-\(CoordinatorRefreshCenter.shared.revision)") { await load() }
     }
