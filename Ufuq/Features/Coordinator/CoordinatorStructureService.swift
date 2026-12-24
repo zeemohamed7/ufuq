@@ -169,7 +169,10 @@ extension JourneyStageDefinition {
             daysAfterStart: max(0, daysAfterStart),
             reviewerRole: reviewerRole,
             dueDate: dueDate,
-            title: title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            title: title?.trimmingCharacters(in: .whitespacesAndNewlines),
+            submissionRequirements: submissionRequirements?.map {
+                StageSubmissionRequirement(title: $0.title.trimmingCharacters(in: .whitespacesAndNewlines), type: $0.type)
+            }.filter { !$0.title.isEmpty }
         )
     }
 
@@ -179,6 +182,7 @@ extension JourneyStageDefinition {
         return lhs.stage == rhs.stage && lhs.title == rhs.title
             && lhs.instructions == rhs.instructions
             && lhs.requiredEvidence == rhs.requiredEvidence
+            && lhs.resolvedSubmissionRequirements == rhs.resolvedSubmissionRequirements
             && lhs.hasSameSchedule(as: rhs)
             && lhs.reviewerRole == rhs.reviewerRole
     }
@@ -333,6 +337,7 @@ struct CoordinatorStructureDiff: Equatable {
             let guidanceDiffers = normalizedDraft.title != normalizedPublished.title
                 || normalizedDraft.instructions != normalizedPublished.instructions
                 || normalizedDraft.requiredEvidence != normalizedPublished.requiredEvidence
+                || normalizedDraft.resolvedSubmissionRequirements != normalizedPublished.resolvedSubmissionRequirements
                 || normalizedDraft.reviewerRole != normalizedPublished.reviewerRole
             let scheduleDiffers = !normalizedDraft.hasSameSchedule(as: normalizedPublished)
             let positionDiffers = index != publishedIndex

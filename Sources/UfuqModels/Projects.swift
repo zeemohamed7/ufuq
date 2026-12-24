@@ -97,11 +97,34 @@ public struct ProjectMembership: Codable, Identifiable, Sendable {
     }
 }
 
+public enum StageSubmissionType: String, Codable, CaseIterable, Sendable {
+    case text
+    case pdf
+}
+
+public struct StageSubmissionRequirement: Codable, Equatable, Sendable {
+    public var title: String
+    public var type: StageSubmissionType
+
+    public init(title: String, type: StageSubmissionType) {
+        self.title = title
+        self.type = type
+    }
+}
+
 public struct JourneyStageDefinition: Codable, Equatable, Sendable {
     public var title: String?
     public var stage: JourneyStage
     public var instructions: String
     public var requiredEvidence: [String]
+    /// Absent on older versions. Labels remain in requiredEvidence for existing clients.
+    public var submissionRequirements: [StageSubmissionRequirement]?
+
+    public var resolvedSubmissionRequirements: [StageSubmissionRequirement] {
+        if let submissionRequirements { return submissionRequirements }
+        let type: StageSubmissionType = [.orbit, .firstContact, .checkpoint, .alignment].contains(stage) ? .text : .pdf
+        return requiredEvidence.map { StageSubmissionRequirement(title: $0, type: type) }
+    }
     public var daysAfterStart: Int
     public var dueDate: Date?
     public var reviewerRole: UserRole
@@ -117,8 +140,10 @@ public struct JourneyStageDefinition: Codable, Equatable, Sendable {
         daysAfterStart: Int,
         reviewerRole: UserRole,
         dueDate: Date? = nil,
-        title: String? = nil
+        title: String? = nil,
+        submissionRequirements: [StageSubmissionRequirement]? = nil
     ) {
+        self.submissionRequirements = submissionRequirements
         self.title = title
         self.stage = stage
         self.instructions = instructions
