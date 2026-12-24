@@ -2267,7 +2267,7 @@ service cloud.firestore {
       let milestone = get(/databases/$(database)/documents/milestones/$(sub.milestoneID)).data;
       return sub.studentID in project.studentIDs &&
         ((request.auth.uid == sub.studentID && activeStudentCohort(project.cohortID)) ||
-         launchReviewer(project, milestone));
+         launchReviewer(project, milestone) || cohort(project.cohortID));
     }
     match /milestones/{id} {
       allow read: if active() && studentRecord(resource.data);

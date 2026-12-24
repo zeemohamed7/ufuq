@@ -5,11 +5,27 @@ enum AppTab: Hashable {
     case home, explore, journey, students, reviews, postings, applicants, cohort, structure, chat, profile
 }
 
+@MainActor
+@Observable
+final class AppTabController {
+    var selectedTab: AppTab = .home
+    let postingExit = OpportunityExitGuard()
+
+    func open(_ tab: AppTab) {
+        guard tab != selectedTab else { return }
+        postingExit.request { self.selectedTab = tab }
+    }
+}
+
 struct AppTabs: View {
     @Environment(AuthenticatedSession.self) private var authentication
 
-    @State private var selectedTab: AppTab = .home
-    @State private var postingExit = OpportunityExitGuard()
+    @State private var tabController = AppTabController()
+    private var selectedTab: AppTab {
+        get { tabController.selectedTab }
+        nonmutating set { tabController.selectedTab = newValue }
+    }
+    private var postingExit: OpportunityExitGuard { tabController.postingExit }
     @State private var studentLaunchState: StudentLaunchState?
     @State private var projectToOpenFromLaunch: String?
     @State private var chatStore = ChatInboxStore()
@@ -138,6 +154,7 @@ struct AppTabs: View {
             }
         }
         .environment(postingExit)
+        .environment(tabController)
         .alert("Unsaved changes", isPresented: Binding(
             get: { postingExit.pending != nil }, set: { if !$0 { postingExit.pending = nil } })) {
             Button("Discard unsaved changes and leave", role: .destructive) { postingExit.leave() }
