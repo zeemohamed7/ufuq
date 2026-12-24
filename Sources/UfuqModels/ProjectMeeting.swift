@@ -36,8 +36,9 @@ public struct ProjectMeeting: Codable, Identifiable, Sendable {
         return .confirmed
     }
 
-    public func canProposeReschedule(uid: String, at now: Date) -> Bool {
-        !cancelled && startsAt > now && organizerID == uid && rescheduleStartsAt == nil &&
+    public func canProposeReschedule(uid: String, at now: Date, studentIDs: [String] = []) -> Bool {
+        !cancelled && startsAt > now && rescheduleStartsAt == nil &&
+            (organizerID == uid || (studentIDs.contains(uid) && participantIDs.contains(uid) && responses[uid] == .accepted)) &&
             participantIDs.count <= 11 && responses.values.allSatisfy { $0 == .accepted }
     }
 

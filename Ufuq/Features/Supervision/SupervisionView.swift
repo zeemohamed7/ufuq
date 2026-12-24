@@ -18,6 +18,11 @@ struct SupervisionView: View {
     @State private var snapshot: SupervisionSnapshot?
     @State private var isLoading = false
     @State private var errorMessage: String?
+    private var academicStudents: [String] {
+        let visible = Set(students.map(\.studentID))
+        return (snapshot?.roster ?? [:]).filter { !visible.contains($0.key) }.values.sorted()
+    }
+    @State private var academicLimit = 10
     @State private var visibleCount = 10
 
     init(isDemo: Bool = false) {
@@ -29,7 +34,9 @@ struct SupervisionView: View {
     }
 
     private var students: [AssignedStudentRecord] {
-        snapshot?.assignedStudents ?? []
+        guard let snapshot else { return [] }
+        guard let roster = snapshot.roster else { return snapshot.assignedStudents }
+        return snapshot.assignedStudents.filter { roster[$0.studentID] != nil }
     }
 
     private var sessionTaskKey: String {
@@ -42,6 +49,17 @@ struct SupervisionView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 headerSection
+                if !academicStudents.isEmpty {
+                    Text("Awaiting placement or project access").font(.subheadline).foregroundStyle(.secondary)
+                    UfuqGlassCard {
+                        ForEach(academicStudents.prefix(academicLimit).indices, id: \.self) { index in
+                            if index > 0 { Divider() }
+                            Label(academicStudents[index], systemImage: "person")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    UfuqPaginationControl(visibleCount: $academicLimit, total: academicStudents.count, pageSize: 10)
+                }
                 if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
                 studentsContentSection
             }
@@ -67,7 +85,7 @@ struct SupervisionView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("Assigned Students")
+            Text("Assigned students")
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
 
@@ -107,10 +125,12 @@ struct SupervisionView: View {
                 }
                 .buttonStyle(UfuqPrimaryButtonStyle())
             }
+        } else if students.isEmpty && !academicStudents.isEmpty {
+            EmptyView()
         } else if students.isEmpty {
             UfuqCard {
                 ContentUnavailableView(
-                    "No Assigned Students",
+                    "No assigned students",
                     systemImage: "person.2",
                     description: Text("Students assigned to your supervision projects will appear here.")
                 )

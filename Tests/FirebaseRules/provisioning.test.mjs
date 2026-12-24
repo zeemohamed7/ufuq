@@ -11,6 +11,7 @@ import {
   arrayUnion,
   collection,
   doc,
+  deleteField,
   getDoc,
   getDocs,
   limit,
@@ -196,7 +197,7 @@ async function registerAcademicAccount(uid, email, permittedRole, isEnabled = tr
 
 async function grantAcademicAccess(
   uid, email, requestedRole, requestedCohortID = cohortID, profileExists = false,
-  userExists = false, actorID = coordinatorID, profilePatch = {}, existingMembership = false
+  userExists = false, actorID = coordinatorID, profilePatch = {}, existingMembership = false, academic = {}
 ) {
   const db = dbFor(actorID);
   const programmePath = `programmes/${programmeID}`;
@@ -304,6 +305,7 @@ async function grantAcademicAccess(
     }
 
     if (!existingMembership) transaction.set(relationshipRef, requestedRole === 'student' ? {
+      ...academic,
       id: relationshipID,
       studentID: uid,
       programmeID,
@@ -370,7 +372,7 @@ test('authorized coordinator grants student and supervisor academic access atomi
   const student = await privilegedRead(`users/${studentUID}`);
   assert.deepEqual(student.data().roles, ['student']);
   assert.equal((await privilegedRead(`studentProfiles/${studentUID}`)).data().programmeID, programmeID);
-  await assertFails(getDoc(ref(coordinatorDB(), `studentProfiles/${studentUID}`)));
+  await assertSucceeds(getDoc(ref(coordinatorDB(), `studentProfiles/${studentUID}`)));
   await assertFails(getDoc(ref(coordinatorDB(), `users/${studentUID}`)));
   await assertSucceeds(getDoc(ref(
     coordinatorDB(),
@@ -519,7 +521,7 @@ test('directory projections stay cohort-scoped, allowlisted and synchronized ato
     roles: ['coordinator'],
     updatedAt: serverTimestamp()
   }));
-  await assertFails(getDoc(ref(coordinator, `studentProfiles/${studentUID}`)));
+  await assertSucceeds(getDoc(ref(coordinator, `studentProfiles/${studentUID}`)));
   await assertFails(getDocs(collection(coordinator, 'studentProfiles')));
 
   const studentDB = dbFor(studentUID);
@@ -896,7 +898,7 @@ async function unenrolledStudent() {
   return {uid, profile, grant};
 }
 
-test('first grant corrects a stale cohort without exposing or replacing private profile fields', async () => {
+test('first grant preserves profile fields and enables scoped reads only after enrolment', async () => {
   const {uid, profile, grant} = await unenrolledStudent();
   const path = `studentProfiles/${uid}`;
   const target = ref(dbFor(scopedMismatchCoordinatorID), path);
@@ -910,7 +912,7 @@ test('first grant corrects a stale cohort without exposing or replacing private 
   assert.deepEqual(saved, {...profile, cohortID, updatedAt: saved.updatedAt});
   assert.equal((await privilegedRead(`studentEnrollments/${uid}_${cohortID}`)).data().status, 'active');
   assert.equal(await grant(), 'already_active');
-  await assertFails(getDoc(target));
+  await assertSucceeds(getDoc(target));
 });
 
 test('first grant cannot transfer enrolled or revoked students, or change programmes', async () => {
@@ -1382,3 +1384,44 @@ for (const role of ['student', 'supervisor']) {
     assert.deepEqual(restored, {...original, updatedAt: restored.updatedAt});
   });
 }
+
+test('academic supervision works without a project and is scoped to active assignments', async () => {
+  const sid = 'advisor-' + fixture, uid = 'advisee-' + fixture;
+  const se = sid + '@ufuq.test', ue = uid + '@ufuq.test';
+  await registerAcademicAccount(sid, se, 'supervisor');
+  await registerAcademicAccount(uid, ue, 'student');
+  await grantAcademicAccess(sid, se, 'supervisor');
+  const fields = {academicStudentName: ue, academicSupervisorID: sid, academicSupervisorName: se};
+  await grantAcademicAccess(uid, ue, 'student', cohortID, false, false, coordinatorID, {}, false, fields);
+  const path = 'studentEnrollments/' + uid + '_' + cohortID;
+  const db = dbFor(sid);
+  const roster = query(collection(db, 'studentEnrollments'), where('cohortID','==',cohortID),
+    where('status','==','active'), where('academicSupervisorID','==',sid));
+  assert.equal((await assertSucceeds(getDocs(roster))).size, 1);
+  await assertFails(getDoc(ref(dbFor(supervisorUID), path)));
+  await assertFails(updateDoc(ref(dbFor(uid), path), {academicSupervisorID: uid}));
+  const patch = {...fields, updatedBy: coordinatorID, updatedAt: serverTimestamp()};
+  await assertFails(updateDoc(ref(coordinatorDB(), path), {...patch, academicSupervisorID: uid}));
+  await assertSucceeds(updateDoc(ref(coordinatorDB(), path), {...patch,
+    academicSupervisorID:deleteField(), academicSupervisorName:deleteField(), academicStudentName:deleteField()}));
+  await assertFails(getDoc(ref(db, path)));
+  await assertSucceeds(updateDoc(ref(coordinatorDB(), path), patch));
+  await updateDoc(ref(coordinatorDB(), 'supervisorParticipations/' + sid + '_' + cohortID),
+    {status:'inactive', updatedBy: coordinatorID, updatedAt: serverTimestamp()});
+  await assertFails(getDocs(roster));
+  await assertFails(updateDoc(ref(coordinatorDB(), path), patch));
+});
+
+test('coordinator profile access requires a live scoped student enrolment and is read only', async () => {
+  const uid = 'profile-' + fixture, email = uid + '@ufuq.test';
+  await registerAcademicAccount(uid, email, 'student');
+  await grantAcademicAccess(uid, email, 'student');
+  const path = 'studentProfiles/' + uid;
+  const own = ref(coordinatorDB(), path);
+  await assertSucceeds(getDoc(own));
+  await assertFails(getDoc(ref(dbFor(outsideCoordinatorID), path)));
+  await assertFails(updateDoc(own, {introduction: 'Edited by coordinator'}));
+  await assertSucceeds(updateDoc(ref(coordinatorDB(), 'studentEnrollments/' + uid + '_' + cohortID),
+    {status:'inactive', updatedBy:coordinatorID, updatedAt:serverTimestamp()}));
+  await assertFails(getDoc(own));
+});

@@ -5,6 +5,21 @@ struct ChatInboxView: View {
     @Bindable var store: ChatInboxStore
     @Environment(AuthenticatedSession.self) private var authentication
     @State private var search = ""
+    @State private var archived = false
+    @State private var pending: PendingAction?
+    @State private var opened: ChatConversationID?
+    @State private var compose: ComposeMode?
+
+    private struct PendingAction {
+        let row: ChatInboxRow
+        let action: ChatInboxStore.InboxAction
+        var label: String { action == .leave ? "Leave group" : "Delete for me" }
+        var explanation: String {
+            action == .leave
+                ? "You’ll lose access to this group and its messages. This won’t affect your project assignment."
+                : "This hides the chat from your inbox until a new message arrives. The conversation history stays available to participants."
+        }
+    }
     @State private var filter: Filter = .all
 
     private enum Filter: String {
@@ -14,7 +29,7 @@ struct ChatInboxView: View {
     private var filters: [Filter] {
         switch authentication.role {
         case .student: [.all, .unread, .projects, .privateChats]
-        case .supervisor, .industryPartner: [.all, .unread, .projects]
+        case .supervisor, .industryPartner: [.all, .unread, .projects, .privateChats]
         case .coordinator: [.all, .unread, .privateChats]
         case nil: [.all, .unread]
         }
@@ -22,6 +37,7 @@ struct ChatInboxView: View {
 
     private var visibleRows: [ChatInboxRow] {
         store.rows.filter { row in
+            guard row.archived == archived else { return false }
             let matchesFilter: Bool
             switch filter {
             case .all: matchesFilter = true
@@ -36,68 +52,122 @@ struct ChatInboxView: View {
     }
 
     var body: some View {
-        ScrollView {
+        List {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 UfuqSearchField(title: "Search conversations", text: $search)
                 UfuqFilterBar(label: "Conversation filter", selection: $filter, options: filters,
-                              title: { $0.rawValue }, symbol: nil)
-                if let error = store.error {
-                    VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                        Text(error).font(.subheadline)
-                        Button("Try again") { Task { await store.refresh() } }
-                            .frame(minHeight: 44)
+                              title: { $0.rawValue }, symbol: { option in
+                    switch option {
+                    case .all: "tray"
+                    case .unread: "envelope.badge"
+                    case .projects: "folder"
+                    case .privateChats: "lock"
                     }
-                    .foregroundStyle(UfuqTheme.ink)
+                })
+                let saved = store.rows.filter(\.archived)
+                if archived || !saved.isEmpty {
+                    Button {
+                        archived.toggle()
+                        search = ""
+                        filter = .all
+                    } label: {
+                        HStack {
+                            Label(archived ? "Back to inbox" : "Archived (\(saved.count))",
+                                  systemImage: archived ? "chevron.left" : "archivebox")
+                            Spacer()
+                            let unread = saved.reduce(0) { $0 + $1.unreadCount }
+                            if !archived && unread > 0 { Text("\(unread) unread").font(.caption) }
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(UfuqTheme.action)
                 }
-                if store.loading {
-                    ProgressView("Loading conversations…").frame(maxWidth: .infinity)
-                } else if visibleRows.isEmpty && store.error == nil {
-                    ContentUnavailableView(
-                        store.rows.isEmpty ? "No conversations yet" : "No matching conversations",
-                        systemImage: "bubble.left.and.bubble.right",
-                        description: Text(store.rows.isEmpty
-                            ? "Project discussions and private messages will appear here."
-                            : "Try another filter or search.")
-                    )
-                } else {
-                    let rows = visibleRows
-                    LazyVStack(spacing: 0) {
-                        ForEach(rows) { row in
-                            NavigationLink {
-                                destination(row.id)
-                            } label: {
-                                conversationRow(row)
-                            }
-                            .buttonStyle(.plain)
-                            if row.id != rows.last?.id {
-                                Divider().padding(.leading, 44 + UfuqTheme.contentSpacing)
-                            }
-                        }
-                    }
+                if let error = store.error {
+                    Text(error).font(.subheadline)
+                    Button("Try again") { Task { await store.refresh() } }.buttonStyle(.plain)
                 }
             }
-            .padding(UfuqTheme.spacing)
-            .foregroundStyle(UfuqTheme.ink)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+
+            if store.loading && store.rows.isEmpty {
+                ProgressView("Loading conversations…").frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            } else if visibleRows.isEmpty && store.error == nil {
+                ContentUnavailableView(
+                    archived ? "No archived chats found" : store.rows.isEmpty ? "No conversations yet" : "No matching conversations",
+                    systemImage: archived ? "archivebox" : "bubble.left.and.bubble.right",
+                    description: Text(archived ? "Swipe a chat in your inbox to archive it." : "Start a chat or try another filter.")
+                )
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            } else {
+                ForEach(visibleRows) { row in
+                    Button { opened = row.id } label: { conversationRow(row) }
+                        .buttonStyle(.plain)
+                        .disabled(store.updating.contains(row.id.preferenceKey))
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: UfuqTheme.spacing, bottom: 0, trailing: UfuqTheme.spacing))
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 44 + UfuqTheme.contentSpacing }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) { actions(row) }
+                        .contextMenu { actions(row) }
+                }
+            }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .foregroundStyle(UfuqTheme.ink)
+        .navigationDestination(item: $opened) { destination($0) }
+        .confirmationDialog(pending?.row.title ?? "Chat", isPresented: Binding(
+            get: { pending != nil }, set: { if !$0 { pending = nil } }
+        ), titleVisibility: .visible, presenting: pending) { choice in
+            Button(choice.label, role: .destructive) {
+                Task { await store.perform(choice.action, on: choice.row.id) }
+            }
+        } message: { choice in Text(choice.explanation) }
+        .alert("Chat update failed", isPresented: Binding(
+            get: { store.actionError != nil }, set: { _ in store.actionError = nil }
+        )) { Button("OK") {} } message: { Text(store.actionError ?? "") }
         .background { WorkspaceBackground() }
         .workspaceScreenTitle("Chat", presentation: .root)
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink {
-                    NewMessageView()
+                Menu {
+                    Button(ComposeMode.message.rawValue, systemImage: "person") { compose = .message }
+                    Button(ComposeMode.group.rawValue, systemImage: "person.3") { compose = .group }
                 } label: {
-                    Label("New message", systemImage: "square.and.pencil")
+                    Label("Compose", systemImage: "square.and.pencil")
                 }
             }
         }
+        .navigationDestination(item: $compose) { NewMessageView(mode: $0) }
         .refreshable { await store.refresh() }
+    }
+
+    @ViewBuilder private func actions(_ row: ChatInboxRow) -> some View {
+        Button {
+            Task { await store.perform(row.archived ? .restore : .archive, on: row.id) }
+        } label: {
+            Label(row.archived ? "Unarchive" : "Archive", systemImage: row.archived ? "tray" : "archivebox")
+        }.tint(.indigo)
+        if case .room(_, let room) = row.id {
+            Button { pending = PendingAction(row: row, action: .hide) } label: {
+                Label("Delete for me", systemImage: "trash")
+            }.tint(UfuqTheme.destructive)
+            if !room.isDirect {
+                Button { pending = PendingAction(row: row, action: .leave) } label: {
+                    Label("Leave group", systemImage: "rectangle.portrait.and.arrow.right")
+                }.tint(.orange)
+            }
+        }
     }
 
     @ViewBuilder private func destination(_ id: ChatConversationID) -> some View {
         switch id {
         case .project(let projectID):
             ProjectDiscussionView(projectID: projectID)
+        case .room(let projectID, let room):
+            ProjectDiscussionView(projectID: projectID, room: room)
         case .blocker(let projectID, let blockerID, let coordinatorID):
             PrivateBlockerConversationView(projectID: projectID, blockerID: blockerID,
                                            coordinatorID: coordinatorID)
@@ -120,22 +190,23 @@ struct ChatInboxView: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(row.title).font(.headline).fixedSize()
                         Spacer(minLength: 6)
-                        timestamp(row.message.createdAt).fixedSize()
+                        timestamp(row.message?.createdAt).fixedSize()
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.title).font(.headline)
-                        timestamp(row.message.createdAt)
+                        timestamp(row.message?.createdAt)
                     }
                 }
                 HStack(spacing: 5) {
                     if row.isPrivate {
                         Image(systemName: "lock.fill").font(.caption2).accessibilityLabel("Private")
                     }
-                    Text(row.isPrivate ? row.projectTitle : "Project discussion").lineLimit(2)
+                    if row.mentioned { Text("@You").foregroundStyle(UfuqTheme.action) }
+                    Text(row.title == row.projectTitle ? "Project discussion" : row.projectTitle).lineLimit(2)
                 }
                 .font(.subheadline).foregroundStyle(.secondary)
                 HStack {
-                    Text(row.message.text)
+                    Text(row.message?.text ?? "Start the conversation")
                         .font(.subheadline)
                         .fontWeight(row.unreadCount > 0 ? .semibold : .regular)
                         .lineLimit(2)
@@ -174,77 +245,201 @@ struct ChatInboxView: View {
     }
 }
 
+private enum ComposeMode: String, Hashable {
+    case message = "New message"
+    case group = "New group"
+}
+
 private struct NewMessageView: View {
+    struct Contact: Identifiable {
+        let projectID: String
+        let projectTitle: String
+        let member: DiscussionMember
+        var id: String { "\(projectID.utf8.count)_\(projectID)\(member.id)" }
+    }
+
+    struct Destination: Hashable {
+        let projectID: String
+        let room: ProjectRoom
+    }
+
+    let mode: ComposeMode
     @Environment(AuthenticatedSession.self) private var session
-    @State private var blockers = CoordinatorBlockerStore()
-    @State private var projects: [Project] = []
+    @Environment(ChatInboxStore.self) private var inbox: ChatInboxStore?
+    @State private var contacts: [Contact] = []
+    @State private var selected: [Contact] = []
+    @State private var search = ""
+    @State private var title = ""
+    @State private var naming = false
+    @State private var destination: Destination?
     @State private var loading = true
     @State private var failed = false
+    @State private var saving = false
+    @State private var creationFailed = false
+
+    private var matches: [Contact] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return contacts.filter { contact in
+            (selected.isEmpty || selected.first?.projectID == contact.projectID) &&
+            (query.isEmpty || [contact.member.name, contact.member.role, contact.projectTitle]
+                .contains { $0.localizedCaseInsensitiveContains(query) })
+        }
+    }
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+            LazyVStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                 if loading {
                     ProgressView().frame(maxWidth: .infinity)
                 } else if failed {
-                    Button("Couldn’t load conversations. Try again") { Task { await load() } }
-                } else if session.role == .coordinator, let uid = session.account?.id {
-                    let items = blockers.openItems.filter { $0.project.status == .active }
-                    if items.isEmpty {
-                        ContentUnavailableView("No open escalated blockers", systemImage: "lock.bubble")
-                    }
-                    ForEach(items) { item in
-                        NavigationLink {
-                            PrivateBlockerConversationView(projectID: item.project.id,
-                                                           blockerID: item.report.id, coordinatorID: uid)
-                        } label: {
-                            Label {
-                                VStack(alignment: .leading) {
-                                    Text(item.studentName).font(.headline)
-                                    Text(item.project.title).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            } icon: { Image(systemName: "lock.fill") }
-                        }
-                    }
+                    Button("Couldn’t load contacts. Retry") { Task { await load() } }
+                } else if contacts.isEmpty {
+                    ContentUnavailableView("No contacts available", systemImage: "person.2",
+                        description: Text("People from active projects will appear here."))
+                } else if naming {
+                    Text("Group name").font(.headline)
+                    TextField("Enter a group name", text: $title)
+                        .padding(14).glassControl()
+                    Text("\(title.count) / 60").font(.caption).foregroundStyle(.secondary)
+                    Text("Participants · \(selected.count)").font(.headline)
+                    ForEach(selected) { contact in contactLabel(contact) }
                 } else {
-                    if projects.isEmpty {
-                        ContentUnavailableView("No active projects", systemImage: "folder")
+                    UfuqSearchField(title: "Search name, role or project", text: $search)
+                    if mode == .group {
+                        Text("Choose 2–19 people from one project · \(selected.count) selected")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        if !selected.isEmpty { selectedPeople }
                     }
-                    ForEach(projects) { project in
-                        NavigationLink {
-                            ProjectDiscussionView(projectID: project.id)
+                    let results = matches
+                    if results.isEmpty {
+                        Text("No matching contacts").foregroundStyle(.secondary)
+                    }
+                    ForEach(results) { contact in
+                        let checked = selected.contains { $0.id == contact.id }
+                        Button {
+                            if mode == .message {
+                                open([contact])
+                            } else if checked {
+                                selected.removeAll { $0.id == contact.id }
+                            } else if selected.count < 19 {
+                                selected.append(contact)
+                                search = ""
+                            }
                         } label: {
-                            Label(project.title, systemImage: "bubble.left.and.bubble.right")
+                            HStack {
+                                contactLabel(contact)
+                                Spacer()
+                                if mode == .group {
+                                    Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(UfuqTheme.action)
+                                }
+                            }.contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .disabled(!checked && selected.count >= 19)
+                        .accessibilityAddTraits(checked ? .isSelected : [])
+                        Divider().padding(.leading, 56)
+                    }
+                }
+            }.padding(UfuqTheme.spacing)
+        }
+        .disabled(saving)
+        .scrollDismissesKeyboard(.interactively)
+        .background { WorkspaceBackground() }
+        .foregroundStyle(UfuqTheme.ink)
+        .navigationTitle(mode.rawValue)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if mode == .group {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(naming ? "Create" : "Next") {
+                        if naming { open(selected) } else { naming = true }
+                    }
+                    .disabled(saving || selected.count < 2 ||
+                        (naming && (title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.count > 60)))
+                }
+                if naming {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Edit") { naming = false }.disabled(saving)
                     }
                 }
             }
-            .padding(UfuqTheme.spacing)
         }
-        .background { WorkspaceBackground() }
-        .navigationTitle("New message")
-        .navigationBarTitleDisplayMode(.inline)
+        .overlay { if saving { ProgressView().padding().ufuqGlass() } }
+        .alert("Couldn’t open chat", isPresented: $creationFailed) {
+            Button("OK") {}
+        } message: { Text("Check your connection and project access, then try again.") }
         .task(id: session.account?.id) { await load() }
+        .navigationDestination(item: $destination) { chat in
+            ProjectDiscussionView(projectID: chat.projectID, room: chat.room)
+        }
+    }
+
+    private var selectedPeople: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack {
+                ForEach(selected) { contact in
+                    Button {
+                        selected.removeAll { $0.id == contact.id }
+                    } label: {
+                        Label(contact.member.name, systemImage: "xmark.circle.fill")
+                            .font(.subheadline).padding(.horizontal, 12).frame(minHeight: 44).ufuqGlass()
+                    }.accessibilityLabel("Remove \(contact.member.name)")
+                }
+            }
+        }
+    }
+
+    private func contactLabel(_ contact: Contact) -> some View {
+        HStack(spacing: 12) {
+            Text(String(contact.member.name.split(separator: " ").prefix(2).compactMap(\.first)).uppercased())
+                .font(.headline).foregroundStyle(UfuqTheme.action)
+                .frame(width: 44, height: 44).background(UfuqTheme.action.opacity(0.15), in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(contact.member.name).font(.headline)
+                Text("\(contact.member.role) · \(contact.projectTitle)").font(.caption).foregroundStyle(.secondary)
+            }
+        }.multilineTextAlignment(.leading)
+    }
+
+    private func open(_ people: [Contact]) {
+        guard !saving, let account = session.account, let first = people.first,
+              people.allSatisfy({ $0.projectID == first.projectID }) else { return }
+        let coordinator = session.role == .coordinator ? account : nil
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                let room = try await ProjectRoom.open(project: first.projectID,
+                    members: Set(people.map(\.member.id)).union([account.id]), title: title, coordinator: coordinator)
+                guard account.id == session.account?.id else { return }
+                destination = Destination(projectID: first.projectID, room: room)
+                await inbox?.refresh()
+            } catch { creationFailed = true }
+        }
     }
 
     private func load() async {
+        guard let uid = session.account?.id, let role = session.role else { return }
         loading = true
         failed = false
-        projects = []
-        blockers.clear()
-        guard let uid = session.account?.id, let role = session.role else { return }
+        contacts = []
+        selected = []
+        naming = false
         defer { if !Task.isCancelled { loading = false } }
-        if role == .coordinator {
-            await blockers.load(uid: uid)
-            failed = blockers.failed
-        } else {
-            do {
-                let assigned = try await FirebaseProjectService().projects(uid: uid, role: role)
+        do {
+            let projects = try await FirebaseProjectService().projects(uid: uid, role: role)
+            var list: [Contact] = []
+            for project in projects where project.status == .active {
                 try Task.checkCancellation()
-                projects = assigned.filter { $0.status == .active }
-            } catch {
-                if !Task.isCancelled { failed = true }
+                var seen: Set<String> = [uid]
+                for member in await DiscussionMember.roster(project) where seen.insert(member.id).inserted {
+                    list.append(Contact(projectID: project.id, projectTitle: project.title, member: member))
+                }
             }
-        }
+            try Task.checkCancellation()
+            contacts = list.sorted { $0.member.name.localizedCaseInsensitiveCompare($1.member.name) == .orderedAscending }
+        } catch { if !Task.isCancelled { failed = true } }
     }
 }

@@ -12,7 +12,7 @@ struct DirectoryAccountMetrics: View {
             UfuqDashboardKPICard(title: "Active", symbol: "checkmark.circle",
                                  value: String(active), color: .green)
             UfuqDashboardKPICard(title: "Inactive", symbol: "pause.circle",
-                                 value: String(total - active), color: .orange)
+                                 value: String(total - active), color: .gray)
         }
     }
 }
