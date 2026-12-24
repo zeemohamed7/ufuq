@@ -31,7 +31,9 @@ struct HomeView: View {
             if project?.status == .active {
                 supportCards
             }
-            applicationShortcuts
+            if !loading && projectError == nil && project?.status != .active {
+                applicationShortcuts
+            }
             horizon
             emptyCard("Course plan", symbol: "calendar", message: "No course plan updates")
         }
