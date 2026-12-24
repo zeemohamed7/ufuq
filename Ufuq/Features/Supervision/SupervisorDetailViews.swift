@@ -635,10 +635,12 @@ struct SupervisorStudentProgressView: View {
 
     @State private var feedbackState: SupervisorReviewFeedbackState = .noSubmission
     @State private var requestState: SupervisorProgressUpdateRequestState
+    @State private var showingNotifiedOverlay = false
     @State private var feedbackReloadToken = 0
     @State private var expanded = false
     @State private var timeline: JourneyTimeline?
     @State private var failed = false
+    private let hasInitialRequestStateOverride: Bool
 
     init(
         student: AssignedStudentRecord,
@@ -648,6 +650,7 @@ struct SupervisorStudentProgressView: View {
         self.student = student
         self.isDemo = isDemo
         self._requestState = State(initialValue: initialRequestState)
+        self.hasInitialRequestStateOverride = initialRequestState != .idle
     }
 
     private var statusColor: Color {
@@ -711,12 +714,127 @@ struct SupervisorStudentProgressView: View {
         .task(id: feedbackTaskKey) {
             await loadFeedback()
         }
+        .task(id: requestHistoryTaskKey) {
+            await loadProgressUpdateRequestState()
+        }
+        .overlay {
+            if showingNotifiedOverlay {
+                SupervisorProgressUpdateNotifiedOverlay(
+                    studentName: student.studentLabel,
+                    projectTitle: student.projectTitle
+                ) {
+                    showingNotifiedOverlay = false
+                }
+            }
+        }
+    }
+
+    private var requestHistoryTaskKey: String {
+        "\(student.projectID)#\(student.currentMilestoneID ?? "none")-\(session.account?.id ?? "none")-\(isDemo)"
     }
 
     private var requestProgressUpdateSection: some View {
         SupervisorProgressUpdateRequestSection(state: requestState) {
-            // Phase 4A: runtime interactions honestly indicate backend integration is pending.
+            Task { await sendProgressUpdateRequest() }
+        }
+    }
+
+    @MainActor
+    private func loadProgressUpdateRequestState() async {
+        guard !isDemo, !hasInitialRequestStateOverride else { return }
+
+        guard let milestoneID = student.currentMilestoneID, !milestoneID.isEmpty else {
+            requestState = .ineligible("No open milestone is assigned to request a progress update.")
+            return
+        }
+
+        if let status = student.currentMilestoneStatus {
+            switch status {
+            case .pendingReview:
+                requestState = .ineligible("This student already submitted an update awaiting your review.")
+                return
+            case .approved, .notApplicable:
+                requestState = .ineligible("Progress update requests are only available for open milestones.")
+                return
+            case .inProgress, .upcoming, .changesRequested:
+                break
+            }
+        }
+
+        guard session.role == .supervisor, session.account != nil else {
+            requestState = .ineligible("Sign in with an authorized academic supervisor account to send reminders.")
+            return
+        }
+
+        requestState = .loadingHistory
+        do {
+            let existing = try await SupervisorProgressUpdateRequestService().fetchRequest(
+                projectID: student.projectID,
+                milestoneID: milestoneID
+            )
+            guard !Task.isCancelled else { return }
+            applyRequestRecord(existing)
+        } catch {
+            guard !Task.isCancelled else { return }
+            // Do not block sending on a transient history read failure; the server transaction still enforces cooldown and cap.
+            requestState = .idle
+        }
+    }
+
+    @MainActor
+    private func sendProgressUpdateRequest() async {
+        if isDemo {
             requestState = (requestState == .unavailable) ? .idle : .unavailable
+            return
+        }
+        guard !requestState.isActionDisabled else { return }
+
+        guard let milestoneID = student.currentMilestoneID, !milestoneID.isEmpty else {
+            requestState = .ineligible("No open milestone is assigned to request a progress update.")
+            return
+        }
+        guard let supervisorUID = session.account?.id, session.role == .supervisor else {
+            requestState = .failed("Sign in with an authorized academic supervisor account to send a progress update request.")
+            return
+        }
+
+        requestState = .sending
+        do {
+            let record = try await SupervisorProgressUpdateRequestService().sendRequest(
+                projectID: student.projectID,
+                projectTitle: student.projectTitle,
+                milestoneID: milestoneID,
+                studentID: student.studentID,
+                supervisorUID: supervisorUID
+            )
+            guard !Task.isCancelled else { return }
+            applyRequestRecord(record)
+            showingNotifiedOverlay = true
+            SupervisorRefreshCenter.shared.notifyDataDidChange()
+        } catch {
+            guard !Task.isCancelled else { return }
+            requestState = .failed(error.localizedDescription)
+        }
+    }
+
+    private func applyRequestRecord(_ record: SupervisorProgressUpdateRequestRecord?) {
+        guard let record else {
+            requestState = .idle
+            return
+        }
+        if record.hasReachedLimit {
+            requestState = .limitReached(
+                lastRequestedAt: record.lastRequestedAt,
+                requestCount: record.requestCount
+            )
+        } else if record.isCoolingDown() {
+            requestState = .cooldown(
+                lastRequestedAt: record.lastRequestedAt,
+                nextAvailableAt: record.nextAvailableAt,
+                requestCount: record.requestCount
+            )
+        } else {
+            requestState = .idle
         }
     }
 

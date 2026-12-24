@@ -1076,13 +1076,26 @@ struct SupervisorProgressUpdateNotifiedOverlay: View {
     }
 }
 
-// MARK: - 7. Request Progress Update Section (Phase 4A — UI States Only)
+// MARK: - 7. Request Progress Update Section
 
 enum SupervisorProgressUpdateRequestState: Equatable {
     case idle
+    case loadingHistory
     case sending
+    case cooldown(lastRequestedAt: Date, nextAvailableAt: Date, requestCount: Int)
+    case limitReached(lastRequestedAt: Date, requestCount: Int)
+    case ineligible(String)
     case unavailable
     case failed(String)
+
+    var isActionDisabled: Bool {
+        switch self {
+        case .loadingHistory, .sending, .cooldown, .limitReached, .ineligible:
+            return true
+        case .idle, .unavailable, .failed:
+            return false
+        }
+    }
 }
 
 struct SupervisorProgressUpdateRequestSection: View {
@@ -1091,26 +1104,86 @@ struct SupervisorProgressUpdateRequestSection: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
+    private var buttonLabelText: String {
+        switch state {
+        case .sending:
+            return "Sending request…"
+        case .loadingHistory:
+            return "Checking reminder status…"
+        case .cooldown:
+            return "Reminder recently sent"
+        case .limitReached:
+            return "Reminder limit reached"
+        case .idle, .ineligible, .unavailable, .failed:
+            return "Request progress update"
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
             Button(action: onRequestTap) {
-                if state == .sending {
+                if state == .sending || state == .loadingHistory {
                     HStack(spacing: UfuqTheme.compactSpacing) {
                         ProgressView()
                             .tint(colorScheme == .dark ? UfuqTheme.background : UfuqTheme.surface)
-                        Text("Sending request…")
+                        Text(buttonLabelText)
                     }
                 } else {
-                    Text("Request progress update")
+                    Text(buttonLabelText)
                 }
             }
             .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-            .disabled(state == .sending)
-            .accessibilityHint("Backend integration for sending progress update requests is pending.")
+            .disabled(state.isActionDisabled)
+            .opacity(state.isActionDisabled && state != .sending && state != .loadingHistory ? 0.65 : 1)
 
             switch state {
-            case .idle, .sending:
+            case .idle, .loadingHistory, .sending:
                 EmptyView()
+
+            case .cooldown(let lastRequestedAt, let nextAvailableAt, let count):
+                HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
+                    Image(systemName: "clock.badge.checkmark")
+                        .font(.caption)
+                        .foregroundStyle(UfuqTheme.action)
+                        .accessibilityHidden(true)
+
+                    Text("Last requested \(lastRequestedAt.formatted(date: .abbreviated, time: .shortened)) (\(count) of \(SupervisorProgressUpdateRequestRecord.maxRequestsPerMilestone)). Next reminder available \(nextAvailableAt.formatted(date: .abbreviated, time: .shortened)).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 4)
+                .accessibilityElement(children: .combine)
+
+            case .limitReached(let lastRequestedAt, let count):
+                HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
+                    Image(systemName: "checkmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+
+                    Text("Maximum of \(count) reminders sent for this milestone (last sent \(lastRequestedAt.formatted(date: .abbreviated, time: .shortened))).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 4)
+                .accessibilityElement(children: .combine)
+
+            case .ineligible(let reason):
+                HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
+                    Image(systemName: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+
+                    Text(reason)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 4)
+                .accessibilityElement(children: .combine)
 
             case .unavailable:
                 HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {

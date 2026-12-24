@@ -80,7 +80,7 @@ struct SupervisorQueueItem: Identifiable, Hashable {
             supportingText: detailsText,
             actionKind: kind == .needsReview ? .moodle : .progress,
             currentMilestoneID: id,
-            currentMilestoneStatus: kind == .needsReview ? .pendingReview : (kind == .revision ? .changesRequested : nil),
+            currentMilestoneStatus: milestoneStatus ?? (kind == .needsReview ? .pendingReview : (kind == .revision ? .changesRequested : nil)),
             currentMilestoneTitle: milestoneTitle,
             currentStageName: stageName,
             currentInstructions: instructions,
@@ -92,11 +92,13 @@ struct SupervisorQueueItem: Identifiable, Hashable {
             approvedMilestones: approvedMilestones,
             approvedMilestonesCount: approvedMilestonesCount,
             applicableMilestonesCount: applicableMilestonesCount,
+            missedMilestonesCount: kind == .overdue ? 1 : 0,
             priorityRank: kind == .needsReview ? 0 : (kind == .revision ? 1 : 2),
             previewFeedback: previewFeedback
         )
     }
 
+    var milestoneStatus: MilestoneStatus? = nil
     var revisions: [ProgressSubmissionSummary] = []
     var previousSubmissionsCount: Int = 0
     var previewFeedback: [SubmissionReviewSummary] = []
@@ -189,8 +191,13 @@ struct AssignedStudentRecord: Identifiable, Hashable {
     let approvedMilestones: [ApprovedMilestoneSummary]
     let approvedMilestonesCount: Int
     let applicableMilestonesCount: Int
+    let missedMilestonesCount: Int
     let priorityRank: Int
     let previewFeedback: [SubmissionReviewSummary]
+
+    var hasMissedUpdate: Bool {
+        missedMilestonesCount > 0
+    }
 
     /// Uses "Changes requested" on Student Progress Details while preserving "Revision" in compact Students rows.
     var detailStatusLabel: String {
@@ -223,6 +230,7 @@ struct AssignedStudentRecord: Identifiable, Hashable {
         approvedMilestones: [ApprovedMilestoneSummary],
         approvedMilestonesCount: Int,
         applicableMilestonesCount: Int,
+        missedMilestonesCount: Int = 0,
         priorityRank: Int,
         previewFeedback: [SubmissionReviewSummary] = []
     ) {
@@ -248,6 +256,7 @@ struct AssignedStudentRecord: Identifiable, Hashable {
         self.approvedMilestones = approvedMilestones
         self.approvedMilestonesCount = approvedMilestonesCount
         self.applicableMilestonesCount = applicableMilestonesCount
+        self.missedMilestonesCount = missedMilestonesCount
         self.priorityRank = priorityRank
         self.previewFeedback = previewFeedback
     }
@@ -358,6 +367,16 @@ struct SupervisionSnapshot {
     var assignedStudents: [AssignedStudentRecord]
     var warnings: [String] = []
     var isLoadingDetails = false
+
+    /// Count of overdue unsubmitted milestones (distinguished from submissions awaiting review and revisions).
+    var missedUpdateCount: Int {
+        queueItems.filter { $0.kind == .overdue }.count
+    }
+
+    /// Count of assigned students with at least one overdue unsubmitted milestone.
+    var studentsWithMissedUpdatesCount: Int {
+        assignedStudents.filter(\.hasMissedUpdate).count
+    }
 }
 
 // MARK: - Shared Moodle Detail Payload
@@ -591,6 +610,255 @@ enum SupervisorReviewValidator {
     }
 }
 
+// MARK: - Progress Update Requests (Priority 3)
+
+struct SupervisorProgressUpdateRequestRecord: Equatable, Hashable {
+    static let cooldownInterval: TimeInterval = 24 * 60 * 60
+    static let maxRequestsPerMilestone = 5
+
+    let id: String
+    let projectID: String
+    let milestoneID: String
+    let studentID: String
+    let requestedBy: String
+    let requestCount: Int
+    let lastRequestedAt: Date
+    let lastNotificationID: String
+    let createdAt: Date
+
+    var hasReachedLimit: Bool {
+        requestCount >= Self.maxRequestsPerMilestone
+    }
+
+    var nextAvailableAt: Date {
+        lastRequestedAt.addingTimeInterval(Self.cooldownInterval)
+    }
+
+    func isCoolingDown(at now: Date = Date()) -> Bool {
+        !hasReachedLimit && now < nextAvailableAt
+    }
+}
+
+@MainActor
+final class SupervisorProgressUpdateRequestService {
+    struct Failure: LocalizedError {
+        let errorDescription: String?
+        init(_ message: String) { self.errorDescription = message }
+    }
+
+    func fetchRequest(projectID: String, milestoneID: String) async throws -> SupervisorProgressUpdateRequestRecord? {
+        guard FirebaseBootstrap.status == .ready else {
+            throw Failure("Firebase is not configured on this device.")
+        }
+        guard !projectID.isEmpty, !milestoneID.isEmpty else { return nil }
+        let doc = try await Firestore.firestore()
+            .collection("projects").document(projectID)
+            .collection("progressUpdateRequests").document(milestoneID)
+            .getDocument(source: .server)
+        guard doc.exists else { return nil }
+        return Self.decode(doc)
+    }
+
+    func sendRequest(
+        projectID: String,
+        projectTitle: String,
+        milestoneID: String,
+        studentID: String,
+        supervisorUID: String
+    ) async throws -> SupervisorProgressUpdateRequestRecord {
+        guard FirebaseBootstrap.status == .ready else {
+            throw Failure("Firebase is not configured on this device.")
+        }
+        guard !projectID.isEmpty, !milestoneID.isEmpty, !studentID.isEmpty, !supervisorUID.isEmpty else {
+            throw Failure("Missing student or milestone details for this progress update request.")
+        }
+
+        let db = Firestore.firestore()
+        let milestoneRef = db.collection("milestones").document(milestoneID)
+        let projectRef = db.collection("projects").document(projectID)
+        let trackerRef = projectRef.collection("progressUpdateRequests").document(milestoneID)
+        let now = Date()
+        let timestamp = FieldValue.serverTimestamp()
+        let maxRequests = SupervisorProgressUpdateRequestRecord.maxRequestsPerMilestone
+        let cooldown = SupervisorProgressUpdateRequestRecord.cooldownInterval
+        let notificationRefs = (1...maxRequests).map { count in
+            db.collection("users").document(studentID)
+                .collection("notifications").document("\(milestoneID)_reminder_\(count)")
+        }
+
+        let result = try await db.runTransaction { @Sendable transaction, errorPointer in
+            let milestoneSnap: DocumentSnapshot
+            let projectSnap: DocumentSnapshot
+            let trackerSnap: DocumentSnapshot
+            do {
+                milestoneSnap = try transaction.getDocument(milestoneRef)
+                projectSnap = try transaction.getDocument(projectRef)
+                trackerSnap = try transaction.getDocument(trackerRef)
+            } catch let error as NSError {
+                errorPointer?.pointee = error
+                return nil
+            }
+
+            let milestoneData = milestoneSnap.data() ?? [:]
+            guard milestoneSnap.exists,
+                  milestoneData["id"] as? String == milestoneID,
+                  milestoneData["projectID"] as? String == projectID,
+                  milestoneData["studentID"] as? String == studentID else {
+                errorPointer?.pointee = Self.nsError("This milestone could not be verified.")
+                return nil
+            }
+
+            let statusRaw = milestoneData["status"] as? String ?? ""
+            switch statusRaw {
+            case MilestoneStatus.pendingReview.rawValue:
+                errorPointer?.pointee = Self.nsError("This student has already submitted an update awaiting your review.")
+                return nil
+            case MilestoneStatus.inProgress.rawValue,
+                 MilestoneStatus.upcoming.rawValue,
+                 MilestoneStatus.changesRequested.rawValue:
+                break
+            default:
+                errorPointer?.pointee = Self.nsError("Progress update requests are only available for open milestones.")
+                return nil
+            }
+
+            let resolvedProjectTitle: String = {
+                if let serverTitle = (projectSnap.data()?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !serverTitle.isEmpty {
+                    return serverTitle
+                }
+                let fallback = projectTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                return fallback.isEmpty ? "your project" : fallback
+            }()
+
+            let nextCount: Int
+            let existingCreatedAt: Timestamp?
+            if trackerSnap.exists, let data = trackerSnap.data() {
+                let currentCount = data["requestCount"] as? Int ?? 0
+                guard currentCount >= 1, currentCount < maxRequests else {
+                    errorPointer?.pointee = Self.nsError("You have reached the maximum of \(maxRequests) reminders for this milestone.")
+                    return nil
+                }
+                if let lastTS = data["lastRequestedAt"] as? Timestamp {
+                    let nextAllowed = lastTS.dateValue().addingTimeInterval(cooldown)
+                    if now < nextAllowed {
+                        errorPointer?.pointee = Self.nsError("A reminder was already sent recently. You can send another after \(nextAllowed.formatted(date: .abbreviated, time: .shortened)).")
+                        return nil
+                    }
+                }
+                nextCount = currentCount + 1
+                existingCreatedAt = data["createdAt"] as? Timestamp
+            } else {
+                nextCount = 1
+                existingCreatedAt = nil
+            }
+
+            let notificationID = "\(milestoneID)_reminder_\(nextCount)"
+            let notificationRef = notificationRefs[nextCount - 1]
+            let stageLabel = Self.ruleStageLabel(for: milestoneData["stage"] as? String ?? "")
+            let message = "Your supervisor requested a progress update on \(stageLabel) for \(resolvedProjectTitle)."
+
+            if trackerSnap.exists {
+                transaction.updateData([
+                    "requestedBy": supervisorUID,
+                    "requestCount": nextCount,
+                    "lastRequestedAt": timestamp,
+                    "lastNotificationID": notificationID,
+                    "createdAt": existingCreatedAt ?? timestamp
+                ], forDocument: trackerRef)
+            } else {
+                transaction.setData([
+                    "id": milestoneID,
+                    "projectID": projectID,
+                    "milestoneID": milestoneID,
+                    "studentID": studentID,
+                    "requestedBy": supervisorUID,
+                    "requestCount": nextCount,
+                    "lastRequestedAt": timestamp,
+                    "lastNotificationID": notificationID,
+                    "createdAt": timestamp
+                ], forDocument: trackerRef)
+            }
+
+            transaction.setData([
+                "id": notificationID,
+                "recipientID": studentID,
+                "title": "Progress update requested",
+                "message": message,
+                "destination": NotificationDestination.milestone.rawValue,
+                "recordID": milestoneID,
+                "createdAt": timestamp,
+                "readAt": NSNull()
+            ], forDocument: notificationRef)
+
+            return nextCount
+        }
+
+        let committedCount = (result as? Int) ?? 1
+        if let refreshed = try? await fetchRequest(projectID: projectID, milestoneID: milestoneID) {
+            return refreshed
+        }
+        return SupervisorProgressUpdateRequestRecord(
+            id: milestoneID,
+            projectID: projectID,
+            milestoneID: milestoneID,
+            studentID: studentID,
+            requestedBy: supervisorUID,
+            requestCount: committedCount,
+            lastRequestedAt: now,
+            lastNotificationID: "\(milestoneID)_reminder_\(committedCount)",
+            createdAt: now
+        )
+    }
+
+    private nonisolated static func decode(_ doc: DocumentSnapshot) -> SupervisorProgressUpdateRequestRecord? {
+        guard let data = doc.data(),
+              let id = data["id"] as? String,
+              let projectID = data["projectID"] as? String,
+              let milestoneID = data["milestoneID"] as? String,
+              let studentID = data["studentID"] as? String,
+              let requestedBy = data["requestedBy"] as? String,
+              let requestCount = data["requestCount"] as? Int,
+              let lastRequestedTS = data["lastRequestedAt"] as? Timestamp,
+              let lastNotificationID = data["lastNotificationID"] as? String else {
+            return nil
+        }
+        let createdAt = (data["createdAt"] as? Timestamp)?.dateValue() ?? lastRequestedTS.dateValue()
+        return SupervisorProgressUpdateRequestRecord(
+            id: id,
+            projectID: projectID,
+            milestoneID: milestoneID,
+            studentID: studentID,
+            requestedBy: requestedBy,
+            requestCount: requestCount,
+            lastRequestedAt: lastRequestedTS.dateValue(),
+            lastNotificationID: lastNotificationID,
+            createdAt: createdAt
+        )
+    }
+
+    private nonisolated static func ruleStageLabel(for stageRaw: String) -> String {
+        switch stageRaw {
+        case "launch": "Project Proposal"
+        case "orbit": "Biweekly Reflection 1"
+        case "firstContact": "Biweekly Reflection 2"
+        case "checkpoint": "Biweekly Reflection 3"
+        case "alignment": "Biweekly Reflection 4"
+        case "finalOrbit": "Thesis & ES Reflection"
+        case "landing": "Demo · Viva Voce"
+        default: "milestone"
+        }
+    }
+
+    private nonisolated static func nsError(_ message: String) -> NSError {
+        NSError(
+            domain: "SupervisorProgressUpdateRequestService",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: message]
+        )
+    }
+}
+
 // MARK: - Firestore Service
 
 @MainActor
@@ -771,7 +1039,9 @@ final class SupervisorDashboardService {
             "\($0.projectID)#\($0.studentID)"
         }
 
+        var seenMilestoneIDs: Set<String> = []
         let actionableMilestones = milestones.filter { milestone in
+            guard seenMilestoneIDs.insert(milestone.id).inserted else { return false }
             if milestone.status == .pendingReview || milestone.status == .changesRequested {
                 return true
             }
@@ -821,7 +1091,7 @@ final class SupervisorDashboardService {
             default:
                 kind = .overdue
                 category = .followUp
-                statusLabel = "Overdue"
+                statusLabel = "Missed update"
                 statusTone = .attention
             }
 
@@ -851,6 +1121,7 @@ final class SupervisorDashboardService {
                 approvedMilestones: approvedSummaries,
                 approvedMilestonesCount: approved.count,
                 applicableMilestonesCount: applicable.count,
+                milestoneStatus: milestone.status,
                 revisions: revisionsByMilestone[milestone.id] ?? [],
                 previousSubmissionsCount: max(0, (revisionsByMilestone[milestone.id]?.count ?? 0) - 1)
             )
@@ -910,6 +1181,9 @@ final class SupervisorDashboardService {
                     .sorted { ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) }
                 let applicable = studentMilestones.filter { $0.status != .notApplicable }
                 let approved = applicable.filter { $0.status == .approved }
+                let missedCount = applicable.filter {
+                    ($0.status == .inProgress || $0.status == .upcoming) && ($0.dueAt ?? .distantFuture) < now
+                }.count
                 let approvedSummaries = approved
                     .sorted { ($0.approvedAt ?? $0.dueAt ?? .distantPast) > ($1.approvedAt ?? $1.dueAt ?? .distantPast) }
                     .map {
@@ -954,6 +1228,7 @@ final class SupervisorDashboardService {
                         approvedMilestones: approvedSummaries,
                         approvedMilestonesCount: approved.count,
                         applicableMilestonesCount: applicable.count,
+                        missedMilestonesCount: missedCount,
                         priorityRank: focus.priorityRank
                     )
                 )
@@ -1016,7 +1291,7 @@ final class SupervisorDashboardService {
                 approvedCount: approvedCount,
                 applicableCount: applicableCount
             )
-            return (overdue, submission, "Overdue", .attention, supporting, .progress, 2)
+            return (overdue, submission, "Missed update", .attention, supporting, .progress, 2)
         }
 
         if let inProgress = milestones.first(where: { $0.status == .inProgress }) {

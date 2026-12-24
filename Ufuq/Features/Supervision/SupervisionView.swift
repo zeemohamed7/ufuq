@@ -14,6 +14,14 @@ struct SupervisionView: View {
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
 
+    private enum StudentFilter: String, CaseIterable {
+        case all = "All"
+        case missed = "Missed"
+        case review = "Review"
+        case revision = "Revision"
+    }
+
+    @State private var selectedFilter: StudentFilter = .all
     @State private var requestID = UUID()
     @State private var snapshot: SupervisionSnapshot?
     @State private var isLoading = false
@@ -30,6 +38,23 @@ struct SupervisionView: View {
 
     private var students: [AssignedStudentRecord] {
         snapshot?.assignedStudents ?? []
+    }
+
+    private var filteredStudents: [AssignedStudentRecord] {
+        switch selectedFilter {
+        case .all:
+            return students
+        case .missed:
+            return students.filter(\.hasMissedUpdate)
+        case .review:
+            return students.filter { $0.currentMilestoneStatus == .pendingReview }
+        case .revision:
+            return students.filter { $0.currentMilestoneStatus == .changesRequested }
+        }
+    }
+
+    private var missedStudentsCount: Int {
+        students.filter(\.hasMissedUpdate).count
     }
 
     private var sessionTaskKey: String {
@@ -71,6 +96,16 @@ struct SupervisionView: View {
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
 
+            if missedStudentsCount > 0 {
+                Label(
+                    missedStudentsCount == 1
+                        ? "1 student has a missed progress update"
+                        : "\(missedStudentsCount) students have missed progress updates",
+                    systemImage: "exclamationmark.circle.fill"
+                )
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme))
+            }
 
             if isDemo {
                 Label("Preview data", systemImage: "eye")
@@ -78,6 +113,32 @@ struct SupervisionView: View {
                     .foregroundStyle(UfuqTheme.action)
             }
         }
+    }
+
+    private var filterBar: some View {
+        UfuqFilterBar(
+            label: "Assigned students filter",
+            selection: $selectedFilter,
+            options: StudentFilter.allCases,
+            title: { filter in
+                guard snapshot != nil else { return filter.rawValue }
+                let count: Int = switch filter {
+                case .all: students.count
+                case .missed: missedStudentsCount
+                case .review: students.filter { $0.currentMilestoneStatus == .pendingReview }.count
+                case .revision: students.filter { $0.currentMilestoneStatus == .changesRequested }.count
+                }
+                return "\(filter.rawValue) \(count)"
+            },
+            symbol: { filter in
+                switch filter {
+                case .all: "person.2"
+                case .missed: "exclamationmark.circle"
+                case .review: "doc.text.magnifyingglass"
+                case .revision: "arrow.trianglehead.2.counterclockwise"
+                }
+            }
+        )
     }
 
     // MARK: - Content
@@ -116,24 +177,50 @@ struct SupervisionView: View {
                 )
             }
         } else {
-            LazyVStack(spacing: UfuqTheme.contentSpacing) {
-                ForEach(Array(students.prefix(visibleCount))) { student in
-                    StudentProgressCard(
-                        name: student.studentLabel,
-                        status: student.statusLabel,
-                        statusColor: SupervisionToneStyle.color(for: student.statusTone, colorScheme: colorScheme),
-                        project: student.projectTitle,
-                        milestone: student.applicableMilestonesCount == 0
-                            ? student.supportingText : student.currentMilestoneTitle,
-                        approved: student.approvedMilestonesCount,
-                        total: student.applicableMilestonesCount,
-                        dueAt: student.approvedMilestonesCount < student.applicableMilestonesCount
-                            ? student.currentDueAt : nil
-                    ) {
-                        studentActionLink(student)
+            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                filterBar
+
+                if filteredStudents.isEmpty {
+                    UfuqCard {
+                        ContentUnavailableView(
+                            "No Matching Students",
+                            systemImage: "checkmark.circle",
+                            description: Text("No assigned students currently match this filter.")
+                        )
+                    }
+                } else {
+                    LazyVStack(spacing: UfuqTheme.contentSpacing) {
+                        ForEach(Array(filteredStudents.prefix(visibleCount))) { student in
+                            StudentProgressCard(
+                                name: student.studentLabel,
+                                status: student.statusLabel,
+                                statusColor: SupervisionToneStyle.color(for: student.statusTone, colorScheme: colorScheme),
+                                project: student.projectTitle,
+                                milestone: student.applicableMilestonesCount == 0
+                                    ? student.supportingText : student.currentMilestoneTitle,
+                                approved: student.approvedMilestonesCount,
+                                total: student.applicableMilestonesCount,
+                                dueAt: student.approvedMilestonesCount < student.applicableMilestonesCount
+                                    ? student.currentDueAt : nil
+                            ) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    if student.hasMissedUpdate && student.statusLabel != "Missed update" {
+                                        Label(
+                                            student.missedMilestonesCount == 1
+                                                ? "1 missed progress update"
+                                                : "\(student.missedMilestonesCount) missed progress updates",
+                                            systemImage: "exclamationmark.circle.fill"
+                                        )
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme))
+                                    }
+                                    studentActionLink(student)
+                                }
+                            }
+                        }
+                        UfuqPaginationControl(visibleCount: $visibleCount, total: filteredStudents.count, pageSize: 10)
                     }
                 }
-                UfuqPaginationControl(visibleCount: $visibleCount, total: students.count, pageSize: 10)
             }
         }
     }
