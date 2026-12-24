@@ -175,62 +175,77 @@ struct ApplicationStatusView: View {
     @State private var showingWithdrawalSuccess = false
 
     private var application: Application? { store.applications.first { $0.id == applicationID } }
-    private var presentedOffer: PlacementOffer? { showsOffer ? application?.offer : nil }
+    private var presentsOffer: Bool {
+        guard showsOffer, let application else { return false }
+        return application.offer != nil || [.offered, .accepted, .declined].contains(application.status)
+    }
 
     var body: some View {
-        WorkspacePage(title: presentedOffer == nil ? "Application Status" : "Placement Offer") {
-            if let application, let offer = presentedOffer {
-                StudentPlacementOfferView(store: store, application: application, offer: offer)
+        WorkspacePage(title: presentsOffer ? "Placement Offer" : "Application") {
+            if let application, presentsOffer {
+                if let offer = application.offer {
+                    StudentPlacementOfferView(store: store, application: application, offer: offer)
+                } else {
+                    UfuqGlassCard {
+                        Label("Offer unavailable", systemImage: "doc.text")
+                            .font(.headline)
+                        Text("The offer terms aren’t available. Refresh to try again.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        Button("Retry") { Task { await store.load() } }
+                            .buttonStyle(WorkspaceActionStyle())
+                    }
+                }
             } else if let application {
                 let opportunity = store.opportunities.first { $0.id == application.opportunityID }
-                UfuqCard {
+                UfuqGlassCard {
                     ApplicationStatusBadge(status: application.status)
                     Text(opportunity?.title ?? "Opportunity unavailable")
-                        .font(.title3.bold())
-                        .foregroundStyle(UfuqTheme.ink)
+                        .font(.title2.bold())
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
                     if let opportunity {
-                        let orgDetails = [opportunity.organizationName,
-                                          opportunity.arrangement.rawValue.capitalized,
-                                          opportunity.location]
-                            .filter { !$0.isEmpty }.joined(separator: " · ")
-                        Text(orgDetails)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 8) {
+                            if !opportunity.organizationName.isEmpty {
+                                Label(opportunity.organizationName, systemImage: "building.2")
+                            }
+                            Label([opportunity.arrangement.rawValue.capitalized, opportunity.location]
+                                .filter { !$0.isEmpty }.joined(separator: " · "), systemImage: "location")
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                     } else {
                         Text("This listing may have closed or is no longer available.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
                     if application.status != .accepted {
                         Text(application.status.studentGuidance)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
+                    Divider()
                     ApplicationDates(application: application, compact: false)
                 }
 
-                UfuqCard {
-                    if let cv = application.snapshot?.cv {
-                        CVAttachmentRow(fileName: cv.fileName) {
-                            cvPreview = CVPreviewSource(document: cv)
-                        }
-                        Divider()
+                if let cv = application.snapshot?.cv {
+                    CVAttachmentRow(fileName: cv.fileName) {
+                        cvPreview = CVPreviewSource(document: cv)
                     }
+                }
+
+                UfuqGlassCard {
                     applicationAnswer("Motivation", text: application.motivation.isEmpty
                                       ? "No motivation saved." : application.motivation)
                     if !application.relevantExperience.isEmpty {
                         Divider()
-                        applicationAnswer("Relevant Experience", text: application.relevantExperience)
+                        applicationAnswer("Relevant experience", text: application.relevantExperience)
                     }
-                    if let snapshot = application.snapshot {
+                    if let snapshot = application.snapshot, !snapshot.programme.isEmpty {
                         Divider()
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 6) {
                             Text("Programme")
-                                .font(.caption.weight(.semibold))
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.secondary)
-                            Text(snapshot.programme)
-                                .font(.subheadline)
-                                .foregroundStyle(UfuqTheme.ink)
+                            Text(snapshot.programme).font(.subheadline)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
@@ -258,7 +273,9 @@ struct ApplicationStatusView: View {
     private func applicationAnswer(_ title: String, text: String) -> some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            Text(text).lineSpacing(3)
+            Text(text).font(.subheadline).lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         }
     }
 }
