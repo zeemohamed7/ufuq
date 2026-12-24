@@ -31,6 +31,7 @@ struct UfuqManagementRow: View {
     let symbol: String
     let color: Color
     var count: Int? = nil
+    var subtitle: String? = nil
 
     var body: some View {
         HStack(spacing: UfuqTheme.contentSpacing) {
@@ -40,9 +41,14 @@ struct UfuqManagementRow: View {
                 .frame(width: 32, height: 32)
                 .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .accessibilityHidden(true)
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(UfuqTheme.ink)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.ink)
+                if let subtitle {
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Spacer(minLength: UfuqTheme.compactSpacing)
             if let count, count > 0 {
                 Text("\(count)")
@@ -60,6 +66,7 @@ struct UfuqManagementRow: View {
                 .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .padding(.vertical, subtitle == nil ? 0 : 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
