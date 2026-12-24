@@ -37,16 +37,34 @@ struct CoordinatorCheckpointProgressView: View {
         WorkspacePage(title: "Checkpoint progress") {
             identity
             VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                Text("Current checkpoint").font(.subheadline).foregroundStyle(.secondary)
-                Text(item.milestoneTitle).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                CheckpointStatusLabel(title: status, tint: statusTint)
+                HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
+                    Image(systemName: "doc.text")
+                        .font(.title2)
+                        .foregroundStyle(UfuqTheme.action)
+                        .frame(width: 44, height: 44)
+                        .background(UfuqTheme.action.opacity(0.12),
+                                    in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(item.stageName).font(.caption.weight(.semibold))
+                            .foregroundStyle(UfuqTheme.action)
+                        Text(item.milestoneTitle).font(.title3.bold())
+                            .accessibilityAddTraits(.isHeader)
+                        CheckpointStatusLabel(title: status, tint: statusTint)
+                            .redacted(reason: loading ? .placeholder : [])
+                            .accessibilityHidden(loading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Divider()
                 if let due = item.dueAt {
                     Label("Due \(due.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 CheckpointApprovalProgress(approved: item.approvedMilestonesCount, applicable: item.applicableMilestonesCount)
             }
-            .padding(.vertical, UfuqTheme.compactSpacing)
+            .padding(UfuqTheme.spacing)
+            .ufuqGlass(tint: UfuqTheme.accent.opacity(0.10))
 
             CheckpointProgressSection(title: "Submission") {
                 if loading {
@@ -129,12 +147,13 @@ struct CoordinatorCheckpointProgressView: View {
         HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
             Text(item.student.label.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first).map(String.init).joined().uppercased())
                 .font(.title2.bold()).foregroundStyle(UfuqTheme.action)
-                .frame(width: 64, height: 64)
+                .frame(width: 56, height: 56)
                 .background(UfuqTheme.action.opacity(0.15), in: Circle()).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
-                Text(item.student.label).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text(item.student.label).font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 Text(item.projectTitle).font(.subheadline).foregroundStyle(.secondary)
-                Text(item.supervisorSummary).font(.subheadline.weight(.medium))
+                Label(item.supervisorSummary, systemImage: "person.crop.circle")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
