@@ -183,13 +183,9 @@ struct PlacementOnboardingView: View {
             Spacer(minLength: 0)
             ZStack {
                 Circle().fill(UfuqTheme.action.opacity(0.13)).frame(width: 108, height: 108)
-                Image("JourneyLaunch")
-                    .resizable()
-                    .scaledToFit()
+                JourneyPlanetArtwork(asset: "JourneyLaunch")
                     .frame(width: 86, height: 86)
-                Image("JourneyOrbit")
-                    .resizable()
-                    .scaledToFit()
+                JourneyPlanetArtwork(asset: "JourneyOrbit")
                     .frame(width: 34, height: 34)
                     .offset(x: 38, y: -38)
             }

@@ -198,9 +198,7 @@ struct ProjectDiscussionView: View {
 
     private var emptyState: some View {
         VStack(spacing: UfuqTheme.contentSpacing) {
-            Image("JourneyOrbit")
-                .resizable()
-                .scaledToFit()
+            JourneyPlanetArtwork(asset: "JourneyOrbit")
                 .frame(width: 82, height: 82)
                 .accessibilityHidden(true)
             Text("No messages yet")

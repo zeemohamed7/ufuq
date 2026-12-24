@@ -134,7 +134,7 @@ struct MilestoneDetails: View {
                 ZStack {
                     Ellipse().stroke(UfuqTheme.action.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
                         .frame(width: 74, height: 38).rotationEffect(.degrees(-30))
-                    Image(node.planetAsset).resizable().scaledToFit().frame(width: 72, height: 72)
+                    JourneyPlanetArtwork(asset: node.planetAsset, phase: Double(node.index)).frame(width: 72, height: 72)
                         .shadow(color: UfuqTheme.accent.opacity(0.45), radius: 14)
                 }
                 .accessibilityHidden(true)
