@@ -128,7 +128,7 @@ struct LiveApplicationForm: View {
             experience = original?.relevantExperience ?? ""
         }
         .navigationDestination(isPresented: $showingApplications) {
-            MyApplicationsView(store: store, showsExploreButton: false)
+            MyApplicationsView(store: store)
         }
         .alert(submissionSucceeded ? "Application submitted" : "Application", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             if submissionSucceeded {

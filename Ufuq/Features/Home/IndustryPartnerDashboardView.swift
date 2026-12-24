@@ -210,7 +210,7 @@ struct IndustryPartnerDashboardView: View {
                     let count = snapshot.reviewQueue(filter: filter).reduce(0) { $0 + $1.count }
                     return "\(filter.rawValue) \(count)"
                 },
-                symbol: { $0.symbol }, usesAccentSelection: true
+                symbol: { $0.symbol }
             )
             if queue.isEmpty {
                 Text(queueFilter == .review ? "No new applications to review." : "No applications need follow-up.")

@@ -28,7 +28,9 @@ struct HomeView: View {
             }
             currentProject
             if showLaunchChecklist { launchChecklist }
-            supportCards
+            if project?.status == .active {
+                supportCards
+            }
             applicationShortcuts
             horizon
             emptyCard("Course plan", symbol: "calendar", message: "No course plan updates")

@@ -3,9 +3,6 @@ import UfuqModels
 
 struct MyApplicationsView: View {
     @Bindable var store: LiveApplications
-    var showsExploreButton = true
-    @Environment(AppTabController.self) private var tabController: AppTabController?
-    @Environment(\.dismiss) private var dismiss
     @State private var selectedApplicationID: String?
     @State private var section: ApplicationSection = .active
     @State private var showingWithdrawalSuccess = false
@@ -22,7 +19,13 @@ struct MyApplicationsView: View {
                 title: { section in
                     let count = store.applications.filter { $0.status.section == section }.count
                     return "\(section.title) \(count)"
-                }, symbol: nil
+                }, symbol: { section in
+                    switch section {
+                    case .active: "doc.text"
+                    case .drafts: "square.and.pencil"
+                    case .history: "clock.arrow.circlepath"
+                    }
+                }
             )
 
             if store.busy {
@@ -48,14 +51,7 @@ struct MyApplicationsView: View {
                 applicationCard(application)
             }
 
-            if showsExploreButton, tabController != nil, (!store.busy || !records.isEmpty) {
-                Button {
-                    openExplore()
-                } label: {
-                    Label("Explore opportunities", systemImage: "safari")
-                }
-                .buttonStyle(WorkspaceActionStyle())
-            }
+
         }
         // Keep the destination alive when acceptance moves the row to History.
         .navigationDestination(item: $selectedApplicationID) { id in
@@ -67,11 +63,6 @@ struct MyApplicationsView: View {
         } message: {
             Text("You can find this application in History.")
         }
-    }
-
-    private func openExplore() {
-        if tabController?.selectedTab != .explore { dismiss() }
-        tabController?.open(.explore)
     }
 
     private func applicationCard(_ application: Application) -> some View {
