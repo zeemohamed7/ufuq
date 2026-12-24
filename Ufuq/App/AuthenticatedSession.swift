@@ -124,6 +124,36 @@ final class AuthenticatedSession {
         account?.displayName = name
     }
 
+    func updateCoordinatorName(_ proposedName: String, introduction: String? = nil) async throws {
+        guard role == .coordinator, let uid = account?.id else {
+            throw FirebaseAccountService.ServiceError.accessNotProvisioned
+        }
+        let name = proposedName.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await service.updateDisplayName(name, coordinatorIntroduction: introduction?.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard account?.id == uid else { return }
+        account?.displayName = name
+        if let introduction { account?.introduction = introduction.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    func updateProfilePhoto(_ data: Data) async throws {
+        guard let uid = account?.id, let selectedRole = role,
+              selectedRole == .student || selectedRole == .coordinator else {
+            throw FirebaseAccountService.ServiceError.accessNotProvisioned
+        }
+        let image = try await FirebaseProfilePhotoService().uploadAndSave(data, uid: uid, role: selectedRole)
+        guard account?.id == uid else { return }
+        account?.avatar = image
+    }
+
+    func removeProfilePhoto() async throws {
+        guard let uid = account?.id, role == .student || role == .coordinator else {
+            throw FirebaseAccountService.ServiceError.accessNotProvisioned
+        }
+        try await FirebaseProfilePhotoService().remove(uid: uid)
+        guard account?.id == uid else { return }
+        account?.avatar = nil
+    }
+
     func selectRole(_ selected: UserRole) {
         guard account?.roles.contains(selected) == true else { return }
         role = selected

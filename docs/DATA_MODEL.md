@@ -159,6 +159,10 @@ Supervisor project assignment changes are also rules-validated transactions. A c
 
 ## Cloudinary and documents
 
+Coordinators may save an optional `users/{uid}.introduction` description of up to 1,000 characters together with their display name and server `updatedAt`. The same batch maintains any existing academic name projections. Only that active coordinator owner can edit this field; roles, account status, email and other identity fields remain protected. Older accounts decode a missing description as `nil`. Student descriptions remain in `studentProfiles.introduction`.
+
+Student and coordinator avatars use owner-only updates to `users/{uid}.avatar` and `updatedAt`, with validated JPEG URLs under `avatars/{uid}/...`. Other account fields and roles remain protected. Uploads use the unsigned `ufuq_student_avatar_unsigned` and `ufuq_coordinator_avatar_unsigned` presets in the existing Cloudinary cloud. See [profile-photo setup](PROFILE_PHOTOS.md).
+
 Cloudinary stores pictures; Firestore stores CloudinaryImage metadata (publicID, secureURL, version, dimensions). publicID is needed to replace/delete assets. Perform signed uploads/deletion through a trusted service; never bundle the Cloudinary API secret in the app. A URL is not an access-control mechanism: private evidence pictures require an authenticated delivery strategy before use.
 
 CVs use DocumentReference with a logical cvs/{uid}/{id} path and optional downloadURL. New uploads go directly to Cloudinary raw/upload using an unsigned PDF preset; downloadURL is the returned versioned HTTPS secure_url and is accessible to anyone holding the link. The raw public ID equals storagePath plus .pdf. Older records without downloadURL remain readable through their existing Firebase Storage references. Replacement creates a new immutable ID, preserving exact CV versions used in application snapshots. The app saves profile metadata only after upload acknowledgement; Firestore rules validate link shape/owner and size metadata but cannot verify external asset ownership or contents. Evidence document storage is unchanged.
