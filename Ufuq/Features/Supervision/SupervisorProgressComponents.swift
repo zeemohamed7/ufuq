@@ -1161,7 +1161,7 @@ extension SupervisorCheckInInfo {
         .foregroundStyle(UfuqTheme.ink)
     }
     .background {
-        UfuqSupervisionBackground().ignoresSafeArea()
+        WorkspaceBackground().ignoresSafeArea()
     }
     .preferredColorScheme(.dark)
 }
@@ -1182,7 +1182,7 @@ extension SupervisorCheckInInfo {
         .foregroundStyle(UfuqTheme.ink)
     }
     .background {
-        UfuqSupervisionBackground().ignoresSafeArea()
+        WorkspaceBackground().ignoresSafeArea()
     }
     .preferredColorScheme(.dark)
 }

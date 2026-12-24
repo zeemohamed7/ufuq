@@ -1,11 +1,48 @@
 import SwiftUI
+import UfuqModels
 
-/// Notification settings (Figma: "Choose your updates"). The choices are saved on the device with @AppStorage.
+/// Notification settings (Figma: "Choose your updates"). Choices are saved on the device with @AppStorage
+/// and filter the in-app Notifications list.
 struct NotificationSettingsView: View {
-    @AppStorage("notif.deadlines") private var clpDeadlines = true
-    @AppStorage("notif.feedback") private var supervisorFeedback = true
-    @AppStorage("notif.applications") private var applications = true
-    @AppStorage("notif.recommendations") private var recommendations = true
+    @Environment(AuthenticatedSession.self) private var authentication
+    @AppStorage(NotificationPreferenceCategory.clpDeadlines.storageKey) private var clpDeadlines = true
+    @AppStorage(NotificationPreferenceCategory.supervisorFeedback.storageKey) private var supervisorFeedback = true
+    @AppStorage(NotificationPreferenceCategory.applications.storageKey) private var applications = true
+    @AppStorage(NotificationPreferenceCategory.recommendations.storageKey) private var recommendations = true
+    @AppStorage(NotificationPreferenceCategory.partnerRegistrations.storageKey) private var partnerRegistrations = true
+    @AppStorage(NotificationPreferenceCategory.meetings.storageKey) private var meetings = true
+
+    private var categories: [NotificationPreferenceCategory] {
+        NotificationPreferenceCategory.categories(for: authentication.role)
+    }
+
+    private var preferenceFilter: NotificationPreferenceFilter {
+        NotificationPreferenceFilter(
+            clpDeadlines: clpDeadlines,
+            supervisorFeedback: supervisorFeedback,
+            applications: applications,
+            recommendations: recommendations,
+            partnerRegistrations: partnerRegistrations,
+            meetings: meetings
+        )
+    }
+
+    private func binding(for category: NotificationPreferenceCategory) -> Binding<Bool> {
+        switch category {
+        case .clpDeadlines: $clpDeadlines
+        case .supervisorFeedback: $supervisorFeedback
+        case .applications: $applications
+        case .recommendations: $recommendations
+        case .partnerRegistrations: $partnerRegistrations
+        case .meetings: $meetings
+        }
+    }
+
+    private func enableAll() {
+        for category in categories {
+            binding(for: category).wrappedValue = true
+        }
+    }
 
     var body: some View {
         WorkspacePage(title: "Notification settings") {
@@ -13,6 +50,7 @@ struct NotificationSettingsView: View {
                 Text("Choose your updates")
                     .font(.title2.bold())
                     .foregroundStyle(UfuqTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
 
                 Text("Keep the updates that matter to you.")
                     .font(.subheadline)
@@ -20,13 +58,26 @@ struct NotificationSettingsView: View {
             }
 
             UfuqCard {
-                NotificationSettingRow(title: "CLP deadlines", systemImage: "list.clipboard", isOn: $clpDeadlines)
-                NotificationSettingRow(title: "Supervisor feedback", systemImage: "person", isOn: $supervisorFeedback)
-                NotificationSettingRow(title: "Applications", systemImage: "doc.text", isOn: $applications)
-                NotificationSettingRow(title: "Recommendations", systemImage: "sparkles", isOn: $recommendations)
+                ForEach(Array(categories.enumerated()), id: \.element.id) { index, category in
+                    if index > 0 { Divider() }
+                    NotificationSettingRow(category: category, role: authentication.role, isOn: binding(for: category))
+                }
             }
 
-            Text("Manage push permissions in your phone's settings.")
+            if preferenceFilter.noneEnabled(for: authentication.role) {
+                Label("All notification categories are turned off. New updates will stay hidden until you re-enable a category.",
+                      systemImage: "bell.slash")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+            }
+
+            if !preferenceFilter.allEnabled(for: authentication.role) {
+                Button("Turn all updates on") { enableAll() }
+                    .buttonStyle(WorkspaceActionStyle())
+            }
+
+            Text("Disabled categories are hidden from your in-app Notifications list on this device. Manage system push permissions in your phone's Settings.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
@@ -35,23 +86,29 @@ struct NotificationSettingsView: View {
 }
 
 private struct NotificationSettingRow: View {
-    let title: String
-    let systemImage: String
+    let category: NotificationPreferenceCategory
+    let role: UserRole?
     @Binding var isOn: Bool
 
     var body: some View {
         Toggle(isOn: $isOn) {
-            HStack(spacing: UfuqTheme.contentSpacing) {
-                Image(systemName: systemImage)
+            HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
+                Image(systemName: category.systemImage)
                     .font(.body.weight(.medium))
                     .foregroundStyle(UfuqTheme.action)
-                    .frame(width: 24)
+                    .frame(width: 24, height: 24)
                     .accessibilityHidden(true)
 
-                Text(title)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(UfuqTheme.ink)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(category.title(for: role))
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(UfuqTheme.ink)
+                    Text(category.subtitle(for: role))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .padding(.vertical, 4)
         }
         .tint(UfuqTheme.action)
         .frame(minHeight: 44)

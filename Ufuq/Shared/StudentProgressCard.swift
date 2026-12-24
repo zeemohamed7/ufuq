@@ -13,6 +13,8 @@ struct StudentProgressCard<Actions: View>: View {
     let total: Int
     let dueAt: Date?
     var supervisor: String? = nil
+    var compact = false
+    var overdue = false
     @ViewBuilder let actions: () -> Actions
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -23,7 +25,28 @@ struct StudentProgressCard<Actions: View>: View {
     }
 
     var body: some View {
-        UfuqCard {
+        Group {
+            if compact {
+                content
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .ufuqGlass(radius: 18)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(statusColor).frame(width: 4).allowsHitTesting(false)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            } else {
+                UfuqCard { content }
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(statusColor).frame(width: 4).padding(.vertical, 8)
+                            .allowsHitTesting(false)
+                    }
+            }
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: compact ? 8 : UfuqTheme.contentSpacing) {
             let layout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
@@ -36,9 +59,14 @@ struct StudentProgressCard<Actions: View>: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(project).font(.subheadline.weight(.semibold))
-                Text(milestone).font(.subheadline).foregroundStyle(.secondary)
+            if compact {
+                Text("\(Text(project).fontWeight(.semibold))\(Text(" · \(milestone)").foregroundStyle(.secondary))")
+                    .font(.subheadline)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(project).font(.subheadline.weight(.semibold))
+                    Text(milestone).font(.subheadline).foregroundStyle(.secondary)
+                }
             }
 
             if total > 0 {
@@ -58,6 +86,7 @@ struct StudentProgressCard<Actions: View>: View {
                         if let dueAt {
                             Text("Due \(dueAt.formatted(.dateTime.day().month(.abbreviated)))")
                                 .fontWeight(.semibold)
+                                .foregroundStyle(overdue ? UfuqTheme.destructive : Color.secondary)
                         }
                     }
                     .font(.caption)
@@ -70,10 +99,6 @@ struct StudentProgressCard<Actions: View>: View {
             }
 
             actions()
-        }
-        .overlay(alignment: .leading) {
-            Capsule().fill(statusColor).frame(width: 4).padding(.vertical, 8)
-                .allowsHitTesting(false)
         }
     }
 

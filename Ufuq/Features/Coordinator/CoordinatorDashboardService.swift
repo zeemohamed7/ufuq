@@ -307,6 +307,7 @@ final class CoordinatorDashboardService {
     func fetchSnapshot(
         uid: String,
         cohortID: String? = nil,
+        programmeCohortIDs: Set<String>? = nil,
         publish: (CoordinatorOverviewSnapshot) -> Void = { _ in }
     ) async throws -> CoordinatorOverviewSnapshot {
         guard FirebaseBootstrap.status == .ready else {
@@ -314,9 +315,9 @@ final class CoordinatorDashboardService {
         }
 
         let availableCohorts = try await fetchGrantedCohorts(uid: uid)
-        let grantedCohorts = cohortID.map { selected in
-            availableCohorts.filter { $0 == selected }
-        } ?? availableCohorts
+        let grantedCohorts = availableCohorts.filter { id in
+            (cohortID == nil || cohortID == id) && (programmeCohortIDs?.contains(id) ?? true)
+        }
         var warnings: [String] = []
 
         var projectsByID: [String: Project] = [:]
@@ -373,7 +374,20 @@ final class CoordinatorDashboardService {
 
             do {
                 let memberships = try await fetchProjectMemberships(projectID: project.id)
-                membershipStudentIDsByProject[project.id] = Set(memberships.map(\.studentID))
+                let studentIDs = Set(memberships.map(\.studentID))
+                membershipStudentIDsByProject[project.id] = studentIDs
+                let missingIDs = studentIDs.subtracting(profilesByStudentID.keys)
+                if !missingIDs.isEmpty {
+                    do {
+                        let profiles = try await fetchDirectoryStudents(studentIDs: missingIDs, cohortID: project.cohortID)
+                        for profile in profiles {
+                            profilesByStudentID[profile.id] = profile
+                        }
+                    } catch {
+                        try Task.checkCancellation()
+                        warnings.append("\(project.title): some student names could not be loaded.")
+                    }
+                }
             } catch {
                 try Task.checkCancellation()
                 warnings.append("\(project.title): project memberships could not be verified.")

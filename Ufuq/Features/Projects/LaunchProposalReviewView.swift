@@ -4,6 +4,8 @@ import UfuqModels
 
 struct LaunchProposalReviewView: View {
     let milestoneID: String
+    let title: String
+    let isReflection: Bool
     let onReviewed: () async -> Void
     @State private var submission: ProgressSubmission?
     @State private var pdf: PDFDocument?
@@ -13,30 +15,33 @@ struct LaunchProposalReviewView: View {
     @State private var decision: ReviewDecision?
 
     var body: some View {
-        WorkspacePage(title: "Project Proposal") {
+        WorkspacePage(title: title) {
             if let decision {
-                Label(decision == .approved ? "Proposal approved" : "Revision requested", systemImage: "checkmark.circle")
+                Label(decision == .approved ? "Submission approved" : "Revision requested", systemImage: "checkmark.circle")
                     .font(.headline)
-            } else if let submission, let pdf {
-                Text(submission.evidence.first?.fileName ?? "Project Proposal")
-                    .font(.headline)
-                CVPDFView(document: pdf)
-                    .frame(minHeight: 380)
+            } else if let submission {
+                if isReflection { ReflectionResponses(submission: submission) }
+                if let pdf {
+                    Text(submission.evidence.first?.fileName ?? "Supporting evidence")
+                        .font(.headline)
+                    CVPDFView(document: pdf)
+                        .frame(minHeight: 380)
+                }
                 TextField("Feedback", text: $feedback, axis: .vertical)
                     .lineLimit(3...6)
                     .textFieldStyle(.roundedBorder)
-                Button("Approve proposal") { Task { await save(.approved, submission: submission) } }
+                Button("Approve submission") { Task { await save(.approved, submission: submission) } }
                     .buttonStyle(UfuqPrimaryButtonStyle())
                     .disabled(saving || feedback.count > 5000)
                 Button("Request revision") { Task { await save(.changesRequested, submission: submission) } }
                     .buttonStyle(WorkspaceActionStyle(pill: true))
                     .disabled(saving || feedback.count > 5000 || feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } else if error == nil {
-                Text("Loading proposal…").foregroundStyle(.secondary)
+                Text("Loading submission…").foregroundStyle(.secondary)
             }
             if let error {
                 Text(error).foregroundStyle(UfuqTheme.destructive)
-                if pdf == nil { Button("Try again") { Task { await load() } } }
+                if submission == nil { Button("Try again") { Task { await load() } } }
             }
         }
         .task(id: milestoneID) { await load() }
@@ -46,12 +51,14 @@ struct LaunchProposalReviewView: View {
         error = nil
         do {
             let current = try await LaunchProposalService.current(milestoneID: milestoneID)
-            let data = try await LaunchProposalService.pdf(current)
-            guard let document = PDFDocument(data: data), document.pageCount > 0 else {
-                throw LaunchProposalService.Failure("The submitted PDF could not be opened.")
+            if !current.evidence.isEmpty {
+                let data = try await LaunchProposalService.pdf(current)
+                guard let document = PDFDocument(data: data), document.pageCount > 0 else {
+                    throw LaunchProposalService.Failure("The submitted PDF could not be opened.")
+                }
+                pdf = document
             }
             submission = current
-            pdf = document
         } catch {
             self.error = error.localizedDescription
         }

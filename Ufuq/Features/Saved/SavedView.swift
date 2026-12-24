@@ -175,7 +175,7 @@ private struct SavedContent: View {
             .padding(.horizontal, UfuqTheme.spacing)
             .padding(.bottom, 32)
         }
-        .background(UfuqAtmosphereBackground())
+        .background(WorkspaceBackground())
         .navigationTitle("Saved opportunities")
         .navigationBarTitleDisplayMode(.inline)
         .task { await reload() }
@@ -223,6 +223,8 @@ private struct SavedOpportunityCard: View {
                 .font(.title3.bold())
                 .foregroundStyle(UfuqTheme.ink)
                 .lineLimit(2)
+
+            OpportunityPhotoBanner(opportunity: opportunity, height: 150, cornerRadius: 14)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(opportunity.organizationName)

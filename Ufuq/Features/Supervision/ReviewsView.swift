@@ -11,6 +11,18 @@ import UfuqModels
 struct ReviewsView: View {
     let isDemo: Bool
 
+    enum ReviewFilter: String, CaseIterable {
+        case all = "All"
+        case awaitingReview = "Awaiting review"
+        case followUp = "Follow-up"
+        case overdue = "Overdue"
+    }
+
+    init(isDemo: Bool, initialFilter: ReviewFilter = .all) {
+        self.isDemo = isDemo
+        _selectedFilter = State(initialValue: initialFilter)
+    }
+
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -21,14 +33,9 @@ struct ReviewsView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var selectedStudentSummary: AssignedStudentRecord?
+    @State private var visibleCount = 5
 
     // MARK: - Filters
-
-    private enum ReviewFilter: String, CaseIterable {
-        case all = "All"
-        case awaitingReview = "Awaiting review"
-        case followUp = "Follow-up"
-    }
 
     // MARK: - Derived State
 
@@ -48,6 +55,8 @@ struct ReviewsView: View {
             return reviewItems.filter { $0.category == .review }
         case .followUp:
             return reviewItems.filter { $0.category == .followUp }
+        case .overdue:
+            return reviewItems.filter { $0.kind == .overdue }
         }
     }
 
@@ -69,10 +78,10 @@ struct ReviewsView: View {
             .foregroundStyle(UfuqTheme.ink)
         }
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .navigationTitle("Reviews")
+        .navigationTitle(selectedFilter == .overdue ? "Overdue checkpoints" : "Reviews")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(SupervisorNameUpdates(snapshot: $snapshot, enabled: !isDemo && !isLoading))
         .task(id: sessionTaskKey) {
@@ -81,6 +90,7 @@ struct ReviewsView: View {
         .refreshable {
             await load()
         }
+        .onChange(of: selectedFilter) { _, _ in visibleCount = 5 }
         .sheet(item: $selectedStudentSummary) { student in
             studentSummarySheet(student)
         }
@@ -90,11 +100,17 @@ struct ReviewsView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("Submission Reviews")
-                .font(.title2.bold())
-                .accessibilityAddTraits(.isHeader)
+            if selectedFilter != .overdue {
+                Text(selectedFilter == .followUp ? "Follow-ups" : "Submission Reviews")
+                    .font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
+            }
 
-            Text("\(supervisorName) · Coursework awaiting review")
+            Text(selectedFilter == .overdue
+                 ? "\(supervisorName) · Checkpoints past their due date"
+                 : selectedFilter == .followUp
+                 ? "\(supervisorName) · Checkpoints requiring follow-up"
+                 : "\(supervisorName) · Coursework awaiting review")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
@@ -122,12 +138,17 @@ struct ReviewsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Picker("Review queue filter", selection: $selectedFilter) {
-                ForEach(ReviewFilter.allCases, id: \.self) { filter in
-                    Text(filter.rawValue).tag(filter)
+            UfuqFilterBar(
+                label: "Review queue filter", selection: $selectedFilter, options: ReviewFilter.allCases,
+                title: { $0.rawValue }, symbol: { filter in
+                    switch filter {
+                    case .all: "tray"
+                    case .awaitingReview: "doc.text.magnifyingglass"
+                    case .followUp: "clock.arrow.circlepath"
+                    case .overdue: "calendar.badge.exclamationmark"
+                    }
                 }
-            }
-            .pickerStyle(.segmented)
+            )
 
             if isLoading && snapshot == nil {
                 UfuqCard {
@@ -154,18 +175,24 @@ struct ReviewsView: View {
                 }
             } else if filteredItems.isEmpty {
                 ContentUnavailableView(
-                    "No Submissions in This View",
+                    selectedFilter == .overdue ? "No Overdue Checkpoints"
+                        : selectedFilter == .followUp ? "No Follow-ups" : "No Submissions in This View",
                     systemImage: "checkmark.circle",
                     description: Text(
-                        reviewItems.isEmpty
+                        selectedFilter == .overdue
+                            ? "There are no overdue checkpoints in this view."
+                            : selectedFilter == .followUp
+                            ? "There are no checkpoints requiring follow-up."
+                            : reviewItems.isEmpty
                             ? "No coursework submissions currently require review across your assigned projects."
                             : "There are no coursework items matching this filter."
                     )
                 )
             } else {
-                ForEach(filteredItems) { item in
+                ForEach(Array(filteredItems.prefix(visibleCount))) { item in
                     reviewCard(item)
                 }
+                UfuqPaginationControl(visibleCount: $visibleCount, total: filteredItems.count, pageSize: 5)
             }
         }
     }
@@ -243,14 +270,21 @@ struct ReviewsView: View {
 
     @ViewBuilder
     private func needsReviewActionButtons(for item: SupervisorQueueItem) -> some View {
-        if !isDemo && item.stageName == JourneyStage.launch.workspaceName {
+        let stage = JourneyStage.defaults.first { $0.workspaceName == item.stageName }
+        if !isDemo, let stage, stage.supportsInAppSubmission {
+            let title = stage == .launch ? "Review proposal" : "Review submission"
             NavigationLink {
-                LaunchProposalReviewView(milestoneID: item.id, onReviewed: { await load() })
+                LaunchProposalReviewView(
+                    milestoneID: item.id,
+                    title: item.milestoneTitle,
+                    isReflection: stage.isBiweeklyReflection,
+                    onReviewed: { await load() }
+                )
             } label: {
-                compactMoodleButtonLabel(title: "Review proposal")
+                compactMoodleButtonLabel(title: title)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Review proposal for \(item.studentLabel)")
+            .accessibilityLabel("\(title) for \(item.studentLabel)")
         } else {
             let submissionActionTitle = (isDemo || item.moodleURL != nil) ? "Go to Moodle" : "Review submission"
             NavigationLink {
@@ -374,35 +408,13 @@ struct ReviewsView: View {
         .foregroundStyle(colorScheme == .dark ? UfuqTheme.ink : .secondary)
     }
 
-    // MARK: - Upcoming Check-ins Card
-
     private var upcomingCheckInsCard: some View {
         UfuqCard {
-            Text("Upcoming Check-Ins")
-                .font(.title3.bold())
-                .accessibilityAddTraits(.isHeader)
-
-            #if DEBUG
-            if isDemo {
-                Text("Noor Ahmed · 23 Oct, 10:00")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text("Ali Hassan · 23 Oct, 11:00")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                liveCheckInsUnavailableText
+            NavigationLink { MeetingsView() } label: {
+                WorkspaceRow(title: "Meetings", subtitle: "View requests and upcoming check-ins", symbol: "calendar")
             }
-            #else
-            liveCheckInsUnavailableText
-            #endif
+            .buttonStyle(.plain)
         }
-    }
-
-    private var liveCheckInsUnavailableText: some View {
-        Text("Meeting information is not available yet.")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
     }
 
     // MARK: - Student Summary Sheet
@@ -454,7 +466,7 @@ struct ReviewsView: View {
                 .foregroundStyle(UfuqTheme.ink)
             }
             .background {
-                UfuqSupervisionBackground()
+                WorkspaceBackground()
                     .ignoresSafeArea()
             }
             .navigationTitle("Student Summary")

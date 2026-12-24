@@ -5,31 +5,48 @@ struct WorkspaceMilestonesPreview: View {
     let project: Project
     let milestones: [Milestone]
     let timeline: JourneyTimeline
+    var showsProgress = false
+    var isStudentStage = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                    Text(project.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    if showsProgress || milestones.count != 1 {
+                        Text(project.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                    if showsProgress {
+                        Text("\(timeline.approvedCount) of \(timeline.applicableCount) approved").font(.headline)
+                        if let progress = timeline.progress {
+                            ProgressView(value: progress).tint(UfuqTheme.action)
+                        }
+                        if let stage = timeline.current?.stage {
+                            Text("Current stage · \(timeline.title(for: stage) ?? stage.workspaceTitle)")
+                                .foregroundStyle(UfuqTheme.action)
+                        }
+                    }
                     if milestones.isEmpty {
                         ContentUnavailableView("No milestones assigned", systemImage: "calendar")
                     }
                     ForEach(milestones) { milestone in
-                        MilestoneDetails(milestone: milestone,
-                            node: timeline.nodes.first { $0.milestone?.id == milestone.id },
-                            count: timeline.nodes.count)
+                        let node = timeline.nodes.first { $0.milestone?.id == milestone.id }
+                        MilestoneDetails(milestone: milestone, node: node, count: timeline.nodes.count,
+                            showUpcoming: !isStudentStage || node?.id == timeline.nextUpcomingStageID,
+                            awaitingPriorReview: isStudentStage && (node.map { timeline.awaitsPriorReview(for: $0) } ?? false))
                     }
                 }
                 .padding(UfuqTheme.spacing)
             }
-            .background(UfuqTheme.background)
-            .navigationTitle(milestones.count == 1 ? "Stage details" : "Milestones")
+            .background { WorkspaceBackground() }
+            .navigationTitle(showsProgress ? "Journey progress" : milestones.count == 1 ? "Stage details" : "Milestones")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .presentationBackground(.clear)
         .presentationDragIndicator(.visible)
     }
 }
@@ -39,11 +56,13 @@ struct MilestoneDetails: View {
     let node: JourneyTimeline.Node?
     let count: Int
     var submitsInApp = false
+    var showUpcoming = true
+    var awaitingPriorReview = false
+    var onOpenDetails: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorScheme) private var scheme
-
     private var statusColor: Color {
-        switch milestone.status {
+        if milestone.isLaunchOverdue(dueDate: node?.dueDate) { return UfuqTheme.destructive }
+        return switch milestone.status {
         case .approved: .green
         case .changesRequested: UfuqTheme.destructive
         case .pendingReview: .orange
@@ -53,94 +72,93 @@ struct MilestoneDetails: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+        VStack(alignment: .leading, spacing: 8) {
             header
             if milestone.status == .notApplicable, let reason = milestone.exemptionReason, !reason.isEmpty {
-                UfuqCard {
-                    Label("Exemption", systemImage: "info.circle").font(.headline)
-                    Text(reason)
+                Divider()
+                sectionTitle("Exemption", icon: "info.circle", tint: UfuqTheme.gold)
+                Text(reason).font(.subheadline)
+            }
+            Divider().padding(.vertical, 2)
+            sectionTitle("What to do", icon: "text.alignleft", tint: UfuqTheme.action)
+            Text(milestone.instructions.isEmpty ? "No instructions provided." : instructions)
+                .font(.subheadline).lineSpacing(2).textSelection(.enabled)
+            Divider().padding(.vertical, 2)
+            sectionTitle("What to submit", icon: "doc.on.doc", tint: UfuqTheme.action)
+            if milestone.requiredEvidence.isEmpty {
+                Text("No evidence listed.").foregroundStyle(.secondary)
+            }
+            ForEach(Array(milestone.requiredEvidence.enumerated()), id: \.offset) { index, item in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(index + 1)").font(.caption.bold()).foregroundStyle(UfuqTheme.action)
+                        .frame(width: 20, height: 20)
+                        .background(UfuqTheme.action.opacity(0.12), in: Circle())
+                    Text(item).font(.subheadline).textSelection(.enabled)
                 }
             }
-            UfuqCard {
-                sectionTitle("What to do", icon: "text.alignleft", tint: UfuqTheme.action)
-                Text(milestone.instructions.isEmpty ? "No instructions provided." : instructions)
-                    .lineSpacing(4).textSelection(.enabled)
-                Divider().padding(.vertical, UfuqTheme.compactSpacing)
-                sectionTitle("What to submit", icon: "doc.on.doc", tint: scheme == .dark ? .cyan : .blue)
-                if milestone.requiredEvidence.isEmpty {
-                    Text("No evidence listed.").foregroundStyle(.secondary)
-                }
-                ForEach(Array(milestone.requiredEvidence.enumerated()), id: \.offset) { index, item in
-                    HStack(alignment: .firstTextBaseline, spacing: UfuqTheme.contentSpacing) {
-                        Text("\(index + 1)").font(.caption.bold()).foregroundStyle(UfuqTheme.action)
-                            .frame(width: 24, height: 24)
-                            .background(UfuqTheme.action.opacity(0.12), in: Circle())
-                        Text(item).textSelection(.enabled)
-                    }
-                }
-            }
-            if !submitsInApp, let url = milestone.moodleURL, url.scheme == "https" {
+            if awaitingPriorReview, milestone.status == .upcoming {
+                Label("Available after supervisor feedback on the previous stages.", systemImage: "lock")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else if !submitsInApp, !awaitingPriorReview, let url = milestone.moodleURL, url.scheme == "https" {
                 Link(destination: url) { Label("Open Moodle", systemImage: "arrow.up.right.square") }
                     .buttonStyle(UfuqPrimaryButtonStyle())
             }
+            if let onOpenDetails {
+                Button("Open stage details", action: onOpenDetails)
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+            }
         }
+        .foregroundStyle(UfuqTheme.ink)
+        .padding(16)
+        .ufuqGlass(tint: UfuqTheme.accent.opacity(0.15))
     }
 
     private var instructions: String {
         guard submitsInApp else { return milestone.instructions }
-        return milestone.instructions.replacingOccurrences(of: "for supervisor review in Moodle.", with: "for supervisor review in Ufuq.")
+        return milestone.instructions.replacingOccurrences(of: " in Moodle.", with: " in Ufuq.")
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            HStack(spacing: UfuqTheme.compactSpacing) {
-                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                    if let node {
-                        Text("Stage \(node.index + 1) of \(count) · \(node.stage.workspaceName)")
-                            .font(.subheadline.bold()).foregroundStyle(UfuqTheme.action)
-                    }
-                    Text(node?.title ?? milestone.stage.workspaceTitle)
-                        .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        HStack(spacing: UfuqTheme.compactSpacing) {
+            VStack(alignment: .leading, spacing: 5) {
+                if let node {
+                    Text("Stage \(node.index + 1) of \(count) · \(node.stage.workspaceName)")
+                        .font(.subheadline.bold()).foregroundStyle(UfuqTheme.action)
+                }
+                Text(node?.title ?? milestone.stage.workspaceTitle)
+                    .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                if milestone.status != .upcoming || showUpcoming {
                     HStack(spacing: 6) {
                         Circle().fill(statusColor).frame(width: 8, height: 8)
-                        Text(milestone.status.workspaceTitle).font(.subheadline.weight(.semibold))
+                        Text(milestone.stageStatusTitle(dueDate: node?.dueDate)).font(.subheadline.weight(.semibold))
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if let node, !typeSize.isAccessibilitySize {
-                    ZStack {
-                        Ellipse().stroke(UfuqTheme.action.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
-                            .frame(width: 100, height: 52).rotationEffect(.degrees(-30))
-                        Image(node.planetAsset).resizable().scaledToFit().frame(width: 96, height: 96)
-                            .shadow(color: UfuqTheme.accent.opacity(0.45), radius: 14)
-                    }
-                    .accessibilityHidden(true)
+                if let due = milestone.dueAt ?? node?.dueDate {
+                    Label("Due \(due.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")
+                        .font(.subheadline)
                 }
             }
-            if let due = milestone.dueAt ?? node?.dueDate {
-                Divider()
-                Label("Due \(due.formatted(date: .long, time: .omitted))", systemImage: "calendar")
-                    .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let node, !typeSize.isAccessibilitySize {
+                ZStack {
+                    Ellipse().stroke(UfuqTheme.action.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                        .frame(width: 74, height: 38).rotationEffect(.degrees(-30))
+                    Image(node.planetAsset).resizable().scaledToFit().frame(width: 72, height: 72)
+                        .shadow(color: UfuqTheme.accent.opacity(0.45), radius: 14)
+                }
+                .accessibilityHidden(true)
             }
-        }
-        .foregroundStyle(UfuqTheme.ink)
-        .padding(UfuqTheme.spacing)
-        .background {
-            RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                .fill(LinearGradient(colors: [UfuqTheme.accent.opacity(scheme == .dark ? 0.32 : 0.13),
-                                               UfuqTheme.surface], startPoint: .topTrailing, endPoint: .bottomLeading))
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-                .overlay { RoundedRectangle(cornerRadius: UfuqTheme.radius).strokeBorder(UfuqTheme.action.opacity(0.3)) }
         }
     }
 
     private func sectionTitle(_ title: String, icon: String, tint: Color) -> some View {
-        HStack(spacing: UfuqTheme.contentSpacing) {
-            Image(systemName: icon).foregroundStyle(tint)
-                .frame(width: 34, height: 34)
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.footnote).foregroundStyle(tint)
+                .frame(width: 26, height: 26)
                 .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityHidden(true)
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(title).font(.subheadline.bold()).accessibilityAddTraits(.isHeader)
         }
     }
 }
@@ -182,5 +200,17 @@ extension MilestoneStatus {
         case .pendingReview: "Pending review"
         case .notApplicable: "Not applicable"
         }
+    }
+}
+
+
+extension Milestone {
+    func isLaunchOverdue(dueDate: Date? = nil) -> Bool {
+        guard stage == .launch, status == .inProgress, let deadline = dueAt ?? dueDate else { return false }
+        return deadline < .now
+    }
+
+    func stageStatusTitle(dueDate: Date? = nil) -> String {
+        isLaunchOverdue(dueDate: dueDate) ? "Overdue" : status.workspaceTitle
     }
 }

@@ -1,0 +1,56 @@
+import Foundation
+
+public struct ProjectMessage: Codable, Identifiable, Hashable, Sendable {
+    public static let maximumLength = 2_000
+
+    public var id: String
+    public var senderID: String
+    public var text: String
+    public var createdAt: Date?
+
+    public init(id: String, senderID: String, text: String, createdAt: Date?) {
+        self.id = id
+        self.senderID = senderID
+        self.text = text
+        self.createdAt = createdAt
+    }
+
+    public static func validatedText(_ value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= maximumLength else { return nil }
+        return trimmed
+    }
+}
+
+public struct MessageReadPosition: Equatable, Comparable, Sendable {
+    public let createdAt: Date
+    public let messageID: String
+
+    public init(createdAt: Date, messageID: String) {
+        self.createdAt = createdAt
+        self.messageID = messageID
+    }
+
+    public static func < (lhs: Self, rhs: Self) -> Bool {
+        lhs.createdAt == rhs.createdAt ? lhs.messageID < rhs.messageID : lhs.createdAt < rhs.createdAt
+    }
+}
+
+extension ProjectMessage {
+    public func continues(_ previous: Self?, calendar: Calendar = .current) -> Bool {
+        guard let previous, senderID == previous.senderID,
+              let date = createdAt, let earlier = previous.createdAt else { return false }
+        return calendar.isDate(date, inSameDayAs: earlier)
+    }
+
+    public func isUnread(by accountID: String, since lastRead: Date?) -> Bool {
+        guard senderID != accountID, let createdAt else { return false }
+        return lastRead.map { createdAt > $0 } ?? true
+    }
+
+    public func isUnread(by accountID: String, after position: MessageReadPosition?) -> Bool {
+        guard senderID != accountID, let createdAt else { return false }
+        let current = MessageReadPosition(createdAt: createdAt, messageID: id)
+        return position.map { current > $0 } ?? true
+    }
+}

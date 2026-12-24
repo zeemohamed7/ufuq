@@ -24,6 +24,8 @@ struct StructureView: View {
     }
 
     private let previewMode: PreviewMode
+    private let presentation: WorkspacePresentation
+    private let requiresSelectedScope: Bool
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
@@ -57,9 +59,14 @@ struct StructureView: View {
 
     init(
         previewMode: PreviewMode = .none,
-        initialTab: VersionTab = .published
+        initialTab: VersionTab = .published,
+        presentation: WorkspacePresentation = .root,
+        initialCohortID: String? = nil
     ) {
         self.previewMode = previewMode
+        self.presentation = presentation
+        self.requiresSelectedScope = initialCohortID != nil
+        self._selectedCohortID = State(initialValue: initialCohortID)
         let resolvedTab: VersionTab = switch previewMode {
         case .publishedPopulated:
             .published
@@ -150,11 +157,10 @@ struct StructureView: View {
             .disabled(isSavingDraft || isLoading)
         }
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .navigationTitle("CLP structure")
-        .navigationBarTitleDisplayMode(.inline)
+        .workspaceScreenTitle("CLP structure", presentation: presentation)
         .navigationDestination(isPresented: $isShowingPublishReview) {
             StructurePublishReviewView(
                 cohortID: snapshot?.primaryCohortID,
@@ -216,10 +222,6 @@ struct StructureView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("CLP structure")
-                .font(.title2.bold())
-                .accessibilityAddTraits(.isHeader)
-
             if isPreview {
                 Label("Preview data", systemImage: "eye")
                     .font(.caption)
@@ -245,15 +247,7 @@ struct StructureView: View {
             }
         }
         .padding(4)
-        .background(
-            UfuqTheme.surface,
-            in: RoundedRectangle(cornerRadius: 16)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .ufuqGlass(radius: 16)
     }
 
     private var publishedSelectorLabel: String {
@@ -407,9 +401,7 @@ struct StructureView: View {
             }
             .multilineTextAlignment(.leading)
             .padding(12)
-            .background(LinearGradient(colors: [.indigo.opacity(0.28), .cyan.opacity(0.08)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: RoundedRectangle(cornerRadius: 16))
+            .ufuqGlass(radius: 16, tint: UfuqTheme.accent.opacity(0.15), interactive: true)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Choose programme and cohort")
@@ -462,6 +454,8 @@ struct StructureView: View {
                 Button("Discard", role: .destructive) { switchScope(id) }
                 Button("Cancel", role: .cancel) {}
             }
+            .scrollContentBackground(.hidden)
+            .background { WorkspaceBackground() }
             .navigationTitle("Choose scope")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingScopeSheet = false } } }
         }
@@ -495,7 +489,7 @@ struct StructureView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
         .padding(.vertical, 12)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+        .ufuqGlass(radius: 14, tint: tint.opacity(0.12))
     }
 
     private var draftChangesCard: some View {
@@ -786,6 +780,8 @@ struct StructureView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { WorkspaceBackground() }
             .navigationTitle("Add stage")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -980,6 +976,9 @@ struct StructureView: View {
             let preferred = selectedCohortID ?? UserDefaults.standard.string(forKey: "ufuq.structure.selectedCohort.\(uid)")
             let loaded = try await CoordinatorStructureService().fetchSnapshot(uid: uid, cohortID: preferred)
             guard token == loadID, authentication.account?.id == uid, !Task.isCancelled else { return }
+            if requiresSelectedScope, let selectedCohortID, loaded.primaryCohortID != selectedCohortID {
+                throw FirebaseAcademicAccessService.ServiceError.notAuthorized
+            }
             let changedScope = snapshot?.primaryCohortID != loaded.primaryCohortID
             snapshot = loaded
             selectedCohortID = loaded.primaryCohortID

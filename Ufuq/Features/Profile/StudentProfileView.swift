@@ -21,9 +21,13 @@ struct StudentProfileView: View {
         WorkspacePage(title: "Profile") {
             header
             statusCard
-            profileMenu
-            skillsMenu
-            appearanceMenu
+            actionTiles
+            readyMenu
+            opportunitiesMenu
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                sectionLabel("Settings")
+                appearanceMenu
+            }
             if assignedRoles.count > 1 { rolesCard }
             if let error = authentication.errorMessage { errorCard(error) }
             signOutCard
@@ -59,34 +63,94 @@ struct StudentProfileView: View {
         VStack(spacing: UfuqTheme.compactSpacing) {
             ZStack {
                 Circle().fill(colorScheme == .dark ? UfuqTheme.surface : UfuqTheme.accent.opacity(0.22))
-                Circle().strokeBorder(UfuqTheme.border, lineWidth: 1)
-                Text(viewModel.initials).font(.title2.bold())
+                Circle().strokeBorder(UfuqTheme.accent.opacity(0.6), lineWidth: 2)
+                Text(viewModel.initials).font(.title.bold())
             }
-            .frame(width: 76, height: 76)
+            .frame(width: 88, height: 88)
             .accessibilityHidden(true)
 
-            Text(viewModel.account.displayName)
-                .font(.title2.bold())
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-            Button {
-                proposedName = viewModel.account.displayName
-                editingName = true
-            } label: {
-                Label(savingName ? "Saving…" : "Edit name", systemImage: "pencil")
+            HStack(spacing: 4) {
+                // Same width as the pencil button, so the name stays centred.
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+                Text(viewModel.account.displayName)
+                    .font(.title2.bold())
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                Button {
+                    proposedName = viewModel.account.displayName
+                    editingName = true
+                } label: {
+                    Group {
+                        if savingName { ProgressView() } else { Image(systemName: "pencil") }
+                    }
                     .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
+                    .frame(width: 44, height: 44)
+                }
+                .foregroundStyle(UfuqTheme.action)
+                .disabled(savingName)
+                .accessibilityLabel("Edit name")
             }
-            .foregroundStyle(UfuqTheme.action)
-            .disabled(savingName)
-            Text(viewModel.account.email)
-                .font(.subheadline).foregroundStyle(.secondary)
-            if let line = viewModel.studentLine {
-                Text(line).font(.subheadline).foregroundStyle(.secondary)
+
+            if let programme = viewModel.profile?.programme, !programme.isEmpty {
+                Text(programme)
+                    .font(.subheadline)
+                    .foregroundStyle(UfuqTheme.ink.opacity(0.75))
+                    .multilineTextAlignment(.center)
             }
+            Text(detailLine)
+                .font(.subheadline)
+                .foregroundStyle(UfuqTheme.ink.opacity(0.65))
+                .multilineTextAlignment(.center)
             profileLinks
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var detailLine: String {
+        [viewModel.profile?.studentNumber, viewModel.account.email]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+    // MARK: - Action tiles
+
+    private var cvDetail: String {
+        viewModel.profile?.cv == nil ? "Not uploaded yet" : "Uploaded"
+    }
+
+    private var actionTiles: some View {
+        HStack(spacing: UfuqTheme.contentSpacing) {
+            NavigationLink {
+                EditProfileView(viewModel: viewModel)
+            } label: {
+                actionTile("Edit profile", detail: "Skills, goals, links",
+                           symbol: "person.crop.circle.badge.checkmark", prominent: true)
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                CVDocumentView(viewModel: viewModel)
+            } label: {
+                actionTile("My CV", detail: cvDetail, symbol: "doc.text", prominent: false)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func actionTile(_ title: String, detail: String, symbol: String, prominent: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: symbol).font(.title3)
+            Spacer(minLength: 0)
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(detail).font(.caption).opacity(0.8)
+        }
+        .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
+        .padding(UfuqTheme.contentSpacing)
+        .foregroundStyle(prominent ? UfuqTheme.onAction : UfuqTheme.ink)
+        .background(prominent ? UfuqTheme.action : UfuqTheme.surface, in: shape)
+        .overlay(shape.strokeBorder(UfuqTheme.border, lineWidth: prominent ? 0 : 1))
+        .contentShape(shape)
     }
     
     private struct LinkItem: Identifiable {
@@ -153,19 +217,9 @@ struct StudentProfileView: View {
             }
         }
     }
-
     // MARK: - Menu cards
-
-    private var profileMenu: some View {
-        UfuqCard {
-            menuRow("Edit profile & CV", symbol: "person") {
-                EditProfileView(viewModel: viewModel)
-            }
-            Divider()
-            menuRow("CV document", symbol: "doc.text") {
-                CVDocumentView(viewModel: viewModel)
-            }
-            Divider()
+    private var readyMenu: some View {
+        menuGroup("Get ready") {
             menuRow("CV preparation checklist", symbol: "checklist") {
                 CVChecklistView(viewModel: viewModel)
             }
@@ -174,20 +228,20 @@ struct StudentProfileView: View {
                 LaunchChecklistView(viewModel: viewModel)
             }
             Divider()
+            menuRow("Skills", symbol: "sparkles") {
+                SkillsView(viewModel: viewModel)
+            }
+        }
+    }
+
+    private var opportunitiesMenu: some View {
+        menuGroup("Opportunities") {
             menuRow("My applications", symbol: "doc.text.magnifyingglass") {
                 ApplicationsView()
             }
             Divider()
             menuRow("Recommendations", symbol: "sparkle.magnifyingglass") {
                 RecommendationsView(account: viewModel.account, profile: viewModel.profile)
-            }
-        }
-    }
-
-    private var skillsMenu: some View {
-        UfuqCard {
-            menuRow("Skills", symbol: "sparkles") {
-                SkillsView(viewModel: viewModel)
             }
         }
     }
@@ -230,6 +284,7 @@ struct StudentProfileView: View {
         } label: {
             HStack(spacing: UfuqTheme.contentSpacing) {
                 Image(systemName: symbol)
+                    .foregroundStyle(UfuqTheme.action)
                     .frame(width: 24)
                     .accessibilityHidden(true)
                 Text(title).font(.subheadline.weight(.medium))
@@ -240,9 +295,29 @@ struct StudentProfileView: View {
                     .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+    private func sectionLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(UfuqTheme.ink.opacity(0.65))
+            .padding(.leading, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
+    
+    private func menuGroup<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            sectionLabel(title)
+            UfuqCard {
+                VStack(spacing: 0) { content() }
+            }
+        }
     }
 
     // MARK: - Preserved account features (roles, errors, sign out)

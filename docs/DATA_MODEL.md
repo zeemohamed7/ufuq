@@ -8,7 +8,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 
 | Collection | Swift model | Ownership and relationship |
 | --- | --- | --- |
-| users | UserAccount | ID = Auth UID; roles/status assigned by trusted staff |
+| users | UserAccount | ID = Auth UID; roles assigned through trusted staff or explicitly rules-validated onboarding; partner-only account status changes use an audited coordinator transaction |
 | programmes | Programme | Admin-managed catalog; IDs are stable keys |
 | cohorts | Cohort | programmeID → programmes; created by a scoped coordinator transaction validated by rules |
 | cohortNameReservations | — | Unique programme, normalized cohort name and academic-year key |
@@ -23,6 +23,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | industryPartnerRegistrations | IndustryPartnerRegistration | ID = Auth UID; owner submits pending request, rules-validated coordinator transaction decides |
 | industryPartnerProfiles | Partner organisation metadata | ID = approved partner UID; provisioned by atomic coordinator approval |
 | industryPartnerRegistrationReviews | Registration review audit | ID = registration UID; immutable rules-validated review record |
+| partnerAccountAccessOperations | Partner account access audit | Auto ID; immutable, atomically linked to a partner-only account status change |
 | studentProfiles | StudentProfile | ID = student UID; private editable profile |
 | studentEnrollments | StudentEnrollment | ID = `{studentUID}_{cohortID}`; CLP participation, separate from account status |
 | supervisorParticipations | SupervisorParticipation | ID = `{supervisorUID}_{cohortID}`; cohort participation, not project assignment |
@@ -31,6 +32,12 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | applicationReviews | ApplicationReview | Private reviewer notes; applicationID → applications |
 | applicationEvents | ApplicationEvent | Append-only student-visible status history |
 | projects | Project | opportunityID → opportunities; explicit participant IDs |
+| projects/{projectID}/meetingRequests | MeetingRequest | Private requests between a student and one assigned supervisor |
+| projects/{projectID}/teamMeetings | ProjectMeeting | Project team invitations, including coordinator-organised meetings, with individual responses |
+| projects/{projectID}/blockers | ProjectBlocker | Student reports visible to the author and assigned academic supervisors |
+| projects/{projectID}/blockers/{blockerID}/conversations/{coordinatorID} | Blocker conversation | Private conversation between the report's student and one coordinator |
+| projects/{projectID}/blockers/{blockerID}/conversations/{coordinatorID}/messages | ProjectMessage | Immutable private messages with an atomic recipient notification |
+| projects/{projectID}/messages | ProjectMessage | One immutable shared discussion per project; sender is an assigned student, supervisor or industry partner |
 | offerSeatCounts | — | Occupied seats per opportunity, including open reservations and accepted offers |
 | activePlacements | Student placement lookup | ID = student UID. Contains only projectID. Created or replaced atomically during acceptance. |
 | projectMemberships | ProjectMembership | ID = applicationID; links accepted application to project/student |
@@ -40,7 +47,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | submissionReviews | SubmissionReview | submissionID → progressSubmissions; assigned reviewer only |
 | users/{uid}/placementOnboarding | — | ID = projectID; immutable student-owned acknowledgement of one active assigned placement |
 | users/{uid}/savedOpportunities | SavedOpportunity | ID = opportunityID; studentID must equal uid |
-| users/{uid}/notifications | AppNotification | recipientID must equal uid; recordID interpreted by destination |
+| users/{uid}/notifications | AppNotification | recipientID must equal uid; recordID interpreted by destination. Meeting notifications use `destination: meeting`, `recordID: projectID`, and open that project's Meetings screen. |
 | users/{uid}/achievements | EarnedAchievement | Server-awarded recognition with review evidence |
 | users/{uid}/recommendations | OpportunityRecommendation | Private suggestions and reasons; optional consent |
 
@@ -61,7 +68,21 @@ to the no-client-role-grants rule for IP onboarding only: an active coordinator 
 approve a verified pending request through an atomic, rules-validated transaction.
 Approval creates the account with exactly the industryPartner role, matching partner
 profile, reviewed request and immutable audit together. Rejection updates only the
-request and audit. Other client role/status grants remain denied.
+request and audit. Other client role grants remain denied except for the separately
+documented academic provisioning flow.
+The coordinator's partner directory queries `users` for `roles` containing
+`industryPartner`, including inactive and multi-role accounts, and exposes their complete
+account documents to active coordinators. Broader user lists and unrelated direct account
+reads remain denied. The KPI separately queries active partners and requires the `users`
+roles/status composite index. Partners need no registration record to appear.
+
+An active coordinator can suspend or restore a partner-only account, but cannot change
+roles or manage multi-role accounts. Each active/suspended transition atomically writes
+an immutable `partnerAccountAccessOperations` audit record and updates only the account
+status, update time and audit reference. The account-level change affects all roles and
+assignments; only partner-only accounts qualify. Pending accounts cannot be restored by
+this flow. Restoration may re-enable existing assignments and postings. Firestore rules
+enforce these constraints and validate both sides of the transaction.
 See [Industry partner onboarding](IP_ONBOARDING.md) for fields, recovery and deployment.
 
 ## Lifecycle rules
@@ -80,10 +101,16 @@ See [Industry partner onboarding](IP_ONBOARDING.md) for fields, recovery and dep
 - Withdrawal updates status and server updatedAt together with an immutable applicationEvents record whose ID is `{applicationID}_withdrawn`. Rules enforce the owner, source status, fixed event payload and atomic write. Offered, accepted and terminal applications cannot be withdrawn. Retried withdrawals are idempotent.
 - A CV is required for every application. Incomplete drafts may omit it. On submit, require a CV and consent, and snapshot the shared profile and exact CV version. Enforce the CV requirement in the server-side submission rules even for older opportunities whose cvRequired field is false. Submission records eligibilityConfirmed true and consentedAt/submittedAt server timestamps; rules require a current profile/CV snapshot and an atomic submitted event. Older application records may omit eligibilityConfirmed. Current profile/account reads are restricted to industry partners with a rules-validated applicant relationship. New student applications use the deterministic document ID `{studentUID}_{opportunityID}`, enforced by Firestore rules. The app saves through a transaction and rejects stale draft edits. Before enabling these rules on an existing dataset, trusted staff must reconcile duplicates and migrate any older auto-ID applications to the deterministic ID, updating dependent references atomically. The app can read existing IDs during that migration.
 - While assigned to an active project, a student can browse listings, review applications, withdraw and decline. New drafts, draft changes, submissions and accepting another offer are blocked. A completed or cancelled project releases the slot. For projects created outside the offer flow, maintain the student lookup alongside assignments. Before rollout, preview existing assignments with `node functions/backfill-active-placements.js --project PROJECT_ID` and review conflicts before adding `--apply`.
-- Student acceptance writes the response, event, any legacy seat reservation, project, membership and milestones in one rules-validated transaction. New individual placements use the application ID for both project and membership. Existing shared projects retain their original membership links. The project starts with no supervisors. The coordinator assigns supervision separately.
+- Student acceptance writes the response, event, any legacy seat reservation, project, membership and milestones in one rules-validated transaction. New placements use the project ID `opportunity_{opportunityID}` and a separate membership keyed by application ID. The first acceptance pins the project cohort and Journey template. Later students must have active enrollment in that cohort and join the pinned version. The project starts with no supervisors. The coordinator assigns supervision separately.
 - Acceptance requires the student's active enrollment in their profile cohort and a published Journey template. The app queries that cohort by descending publishedAt with a limit of one. Deploy the journeyTemplates composite index in firestore.indexes.json before enabling the updated rules and app. Existing accepted offers without membership are not automatically migrated.
 - Initial milestone IDs are {applicationID}_stage_{stageIndex}. The zero-based stageIndex lets rules check each record against the pinned template, including the next required stage. The template stage key remains the Journey identity. The first stage starts in progress, the rest are upcoming, and reviewerID is empty pending assignment. Each additional stage uses another rules document access, so large templates need testing against Firestore transaction limits.
 - Placement onboarding acknowledgements are stored at `users/{studentUID}/placementOnboarding/{projectID}` with `projectID` and a server `completedAt`. Only the student assigned to a currently active project with active cohort enrollment may create the immutable record. The acknowledgement is separate from project assignment, enrollment and academic progress; publishing a new Journey template does not reset it.
+- Each `projects/{projectID}/meetingRequests/{id}` record contains `id`, `projectID`, `studentID`, `supervisorID`, `mode` (teams or campus), `agenda`, future `startsAt`, server `createdAt` and `status`. Student requests start as `pending` and omit `scheduledBySupervisor`. A supervisor may directly schedule a meeting with an assigned student by creating an `accepted` record with `scheduledBySupervisor: true`; this immutable flag identifies the original organiser. Otherwise the student who requested the meeting is the organiser. The assigned student and selected supervisor must have active accounts and cohort grants. Only these two participants may query their requests. Student requests require a supervisor decision; students can cancel pending or accepted meetings and a supervisor can cancel a direct meeting they scheduled. Changes require server `updatedAt`, an active project and future start. A meeting organiser may propose a different future time only for an accepted meeting. The other participant must accept or decline. The current time remains in effect while the proposal is pending; accepting commits the new time, while declining removes the proposal and preserves the original meeting. Team and legacy meeting operations write fixed-content `meeting` notifications atomically with the record update. Invites, decisions, cancellation, rescheduling and Teams-link addition notify the other participant(s); notifications route to the project's Meetings screen and use the device's Meetings preference. The supervisor may attach one optional immutable `teamsLink` when directly scheduling or accepting an online meeting. It must be an HTTPS invitation on teams.microsoft.com or teams.live.com with a /meet/ or /l/meetup-join/ path, up to 2,048 ASCII characters. Agenda and optional reply each allow 1–1,000 trimmed characters. Past pending requests display as expired without a database write.
+- Team invitations use `projects/{projectID}/teamMeetings/{id}` and preserve existing meeting requests separately. An assigned student, supervisor or industry partner organises a meeting with up to 10 other assigned participants. The record contains `id`, `projectID`, `organizerID`, unique `participantIDs`, a `responses` map keyed by invitee UID, `startsAt`, `mode`, `agenda`, server `createdAt`, `cancelled` and an optional `teamsLink`. Each invitee independently changes their own response from `pending` to `accepted` or `declined`. The organiser can cancel. While the project is active and the meeting is in the future, the organiser or an accepted invitee may add one immutable valid Teams link. Cancellation and link updates require a group of at most 10 invitees so notifications and state remain atomic; these operations and new invitations are blocked for older oversized meetings, though their participants can still read and answer them. To reschedule, the organiser proposes a new future time and every currently accepted invitee must reconfirm. The existing time remains in effect while responses are pending. A decline withdraws the proposal and preserves the original time; unanimous acceptance commits the new time. Project members need an invitation, an active account and, for students and supervisors, active cohort grants to read. Clients query with `participantIDs` array-contains their UID. Membership and grants are checked again on every read and update. The link, if supplied, is part of the readable meeting record for invitees. No calendar invitations are sent.
+- Coordinators can organise meetings on active projects within their cohort access. They may invite up to 10 assigned students and supervisors with active cohort access. These invitations carry `coordinatorOrganized: true`. Coordinators query by that marker and their own `organizerID`, so cohort access alone does not expose other meetings. Existing invitations need no migration. Publish the updated Firestore rules before using coordinator scheduling on hosted Firebase.
+- A student reports a blocker at `projects/{projectID}/blockers/{reportID}`. The document contains `id` matching the document ID, `studentID` matching the signed-in student, trimmed `text` of 1–2,000 characters, server `createdAt` and `status` set to `open`. New reports include `category` (`technicalIssue`, `supervisorRelatedIssue`, `workplaceIssue`, `teamConflict`, `timeManagement`, `other`) and `urgency` (`low`, `medium`, `high`). Existing reports and older clients may omit both; they display as not specified. Students must be assigned and actively enrolled and query only their own reports. An assigned student (on their own report) or assigned supervisor can escalate an open report once, recording `escalated`, `escalatedAt` and `escalatedBy`. An escalated report is visible to coordinators whose access includes the project's cohort. Those coordinators can resolve an escalated report on an active project, recording `resolvedAt` and `resolvedBy`, with an optional trimmed `resolutionNote` of 1–2,000 characters. Assigned supervisors can resolve open reports as before. Other reports remain private to the student and assigned supervisors. The original report, category, urgency and escalation audit stay immutable. No deletes or writes on closed projects are allowed. Open reports sort by urgency (high, medium, low, unspecified) and then newest; resolved reports follow.
+- A coordinator can start a private conversation about an escalated report at `projects/{projectID}/blockers/{reportID}/conversations/{coordinatorID}`. Its immutable document contains `id`, `studentID`, `coordinatorName` and server `createdAt`. Only that coordinator and the report's student can read its messages; access rechecks both accounts, the coordinator's cohort grant, and the student's project assignment and active enrollment. Each immutable message contains `id`, `senderID`, trimmed `text` (1–2,000 characters) and server `createdAt`. It is created atomically with a fixed-content notification to the other participant, with destination `blockerMessage`, project `recordID`, `blockerID` and `coordinatorID`. Only active projects accept messages; authorized participants can read history on closed projects. Students can list conversation headers for their own escalated reports. Notifications use the existing supervisor-feedback preference.
+- Project discussion messages are stored at `projects/{projectID}/messages/{messageID}` with exactly `id`, `senderID`, `text` and server `createdAt`; `id` matches the message document. Only active assigned students with active cohort enrollment and assigned academic supervisors with active cohort participation may read or create messages. The authenticated UID supplies `senderID`; roles are derived from current project membership and are never accepted from message fields. Messages are immutable, text is trimmed and limited to 2,000 characters, and only active projects accept new messages. Authorized participants may continue to read history for completed or cancelled projects. Student names resolve through exact reads of assigned `studentDisplay` records; supervisors resolve through the project-scoped `supervisorNames` map. Student display reads remain name-only, direct-get only, and recheck both reader membership and target assignment. Industry partners and coordinators are excluded from this academic discussion. The app listens to the newest 50 messages and pages older history by `createdAt`; Firestore's automatic single-field index is sufficient.
 - Milestones: upcoming → inProgress → pendingReview → approved or changesRequested. Revisions return to pendingReview. Only assigned reviewers approve. Exempt stages require an exemption reason and are excluded from progress.
 - Each submitted revision preserves its prior version and feedback. Draft submissions have nil submittedAt. Reviews are separate append-only records. A review approval and milestone update must be atomic and must refer to the current submission.
 - Progress counts approved applicable stages only. All-exempt/empty journeys display “No applicable stages”, not 100%. Never derive approval from a checklist or uploaded file.
@@ -116,6 +143,8 @@ The email-keyed registry is trusted data and must stay synchronized with Firebas
 
 `createCohort` and `updateCohort` use rules-validated Firestore transactions. Creation checks the coordinator's authorized programme scope and atomically creates the cohort, an immutable request record, a unique name reservation and the addition to only that coordinator's `cohortIDs`. The reservation key is `programmeID|trimmed academicYear|lowercased trimmed cohortName`; rules permit creation but never overwrite an existing reservation, so concurrent duplicate creates cannot both succeed. Updates require existing cohort scope and atomically move the reservation when the name or year changes. The programme relationship cannot be reassigned. Inactive cohorts remain visible to coordinators but are excluded from onboarding.
 
+Before using cohort creation or editing on existing data, backfill reservations for all legacy cohorts using the dry-run-first procedure in [Firebase setup](FIREBASE_SETUP.md#backfill-cohort-name-reservations). Deactivation retains existing enrolments, participation, projects and historical records; it does not delete or publish anything.
+
 Supervisor project assignment changes are also rules-validated transactions. A coordinator may add only an active supervisor with active participation in the project's cohort, or explicitly remove an existing assignment. Deactivating participation does not remove a supervisor from project records; project reads require both an assignment and active participation. Revoking enrolment or participation blocks cohort and project reads immediately without changing the account or deleting project history.
 
 ## Cloudinary and documents
@@ -128,7 +157,7 @@ CVs use DocumentReference with a logical cvs/{uid}/{id} path and optional downlo
 
 Sara owns profile/CV; Shahad owns discovery/saved/notifications; Dana owns applications/milestones; Widad owns reviews/coordinator structures; Zainab owns posting/projects/achievements. Sara and Zainab share recommendations. Models remain shared: propose field changes in a small PR and merge before dependent screen work.
 
-The initial structures cover the main feature contracts. Meetings, discussion messages, course plans, blocker escalation and provider AI-ranking records need their own agreed contracts when those flows are implemented. No live AI service, credentials, network clients or sample personal records are included.
+The initial structures cover the main feature contracts. Course plans, blocker escalation beyond the supervisor and provider AI-ranking records need their own agreed contracts when those flows are implemented. No live AI service, credentials, network clients or sample personal records are included.
 
 ## Supervisor student display access
 
@@ -258,3 +287,73 @@ record keyed by submission ID and updates the milestone in the same transaction.
 Revision requests require feedback. Approval alone sets `approvedAt` and counts
 toward Journey completion. This flow requires the matching Firestore rules and
 uses neither Storage nor Cloud Functions.
+
+
+## Biweekly reflections
+
+Orbit, First Contact, Checkpoint and Alignment accept in-app reflection entries
+with work completed, individual contribution and next steps. Each answer is
+required. First Contact and Checkpoint require a supporting PDF; Orbit and
+Alignment accept one optionally. Files use the encrypted Cloudinary workflow
+already used by Launch. Students submit directly without persisted drafts.
+
+Each reflection submission stores the student's Launch milestone ID as
+`launchMilestoneID`. Rules require it to belong to the same student and project
+and to have a supervisor decision. Approval or a request for revision unlocks
+all four reflections. A Launch revision awaiting review keeps the unlock because
+its existence requires a prior revision request. No earlier reflection decision
+is required to submit another reflection.
+
+Each submitted revision and decision uses the existing immutable records and
+atomic milestone transitions. Assigned academic supervisors review the current
+revision from Reviews. Industry partners cannot read submission or review
+records. Deploy the matching Firestore rules before testing this flow live.
+
+## Project files
+
+The optional opportunity fields `objectives` and `deliverables` accept up to 5,000 characters each. The app no longer creates or displays project brief snapshots. Existing `projects/{projectID}/brief/original` records are not deleted; their rules remain for compatibility with older app builds.
+
+Each `projects/{projectID}/files/{fileID}` document stores fileName, byteCount, contentType, uploadedBy, uploaderName, uploadedAt, encryptedURL and key. The key is a 32-byte Firestore blob. The app encrypts the PDF before uploading its JSON envelope to Cloudinary under `project-files/{fileID}.json`. The shared PDF transport keeps the original proposal folder separate. Project files have no milestone or submission side effects.
+
+Assigned students and supervisors with active cohort grants and assigned industry partners can read. Uploads require an active project and an assigned supervisor or partner. The server checks the uploader UID and display name, server timestamp, type, size and matching asset URL. Files are immutable. Only their original uploader with current management rights may remove them. Completed projects are read-only. Listing by upload time uses a single-field index.
+
+Removal deletes the Firestore entry and its decryption key. Previously exported copies remain. Encrypted Cloudinary assets can remain after removal or a failed metadata write. Permanent asset cleanup requires an authorised administrator. No Cloudinary secret is bundled in the app.
+
+## Thesis and demo submissions
+
+Final Orbit accepts a single PDF containing the thesis and employability skills
+reflection. Landing accepts a single PDF containing the exported presentation
+slides, poster, and viva readiness checklist. Both use the existing encrypted
+Cloudinary workflow and 7 MiB PDF limit.
+
+Final Orbit opens after feedback on Alignment. Landing opens after feedback on
+Final Orbit. An exemption also clears the corresponding prerequisite. The
+submission records the prerequisite milestone ID. Firestore checks the stage,
+student, project and review status before creating the immutable submission.
+Assigned supervisors review the current revision through the existing in-app
+review workflow. Updated rules must be deployed before live testing.
+
+
+## Shared placement migration
+
+Run `node functions/migrate-shared-placement-projects.js --project=PROJECT --opportunity=OPPORTUNITY`
+to preview one opportunity using authorized Admin SDK credentials. After reviewing
+the counts, add `--apply`. Coordinate the release of the updated app and rules
+with migration so older clients do not create additional per-application projects.
+
+The migration moves memberships, milestones, and progress submissions to the
+shared project in one transaction while retaining their document IDs. Reviews and
+encrypted files keep their original submission references. It preserves onboarding
+acknowledgements and updates active placement pointers. It stops on divergent
+cohorts, template versions, staff assignments, or inconsistent records so they
+can be reconciled without expanding access or changing academic history.
+Migration also stops if a source project contains shared files, messages,
+meeting requests, team meetings, blockers or a legacy brief; these records need an authorized
+migration plan before the project can be consolidated.
+
+### Withdrawals after acceptance
+
+After an offer is accepted, the student app withdraws the student's other open
+applications that existed at acceptance. Each withdrawal records an event and
+releases a pending offer's reserved seat in the same transaction. Firestore
+checks that the referenced accepted offer belongs to the same student.

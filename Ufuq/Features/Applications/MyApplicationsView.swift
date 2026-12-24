@@ -14,12 +14,19 @@ struct MyApplicationsView: View {
 
     var body: some View {
         WorkspacePage(title: "My Applications") {
-            Picker("Application section", selection: $section) {
-                ForEach(ApplicationSection.allCases, id: \.self) { section in
-                    Text("\(section.title) \(store.applications.filter { $0.status.section == section }.count)")
-                        .tag(section)
+            UfuqFilterBar(
+                label: "Application section", selection: $section, options: ApplicationSection.allCases,
+                title: { section in
+                    let count = store.applications.filter { $0.status.section == section }.count
+                    return "\(section.title) \(count)"
+                }, symbol: { section in
+                    switch section {
+                    case .active: "paperplane"
+                    case .drafts: "square.and.pencil"
+                    case .history: "clock"
+                    }
                 }
-            }.pickerStyle(.segmented)
+            )
 
             if store.busy { ProgressView("Loading applications…") }
             if let error = store.error {

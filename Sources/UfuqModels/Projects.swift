@@ -179,6 +179,7 @@ public struct Milestone: Codable, Identifiable, Sendable {
     public var status: MilestoneStatus
     public var exemptionReason: String?
     public var approvedAt: Date?
+    public var currentVersion: Int?
     public init(
         id: String,
         projectID: String,
@@ -191,7 +192,8 @@ public struct Milestone: Codable, Identifiable, Sendable {
         reviewerID: String,
         status: MilestoneStatus,
         exemptionReason: String?,
-        approvedAt: Date?
+        approvedAt: Date?,
+        currentVersion: Int? = nil
     ) {
         self.id = id
         self.projectID = projectID
@@ -205,6 +207,7 @@ public struct Milestone: Codable, Identifiable, Sendable {
         self.status = status
         self.exemptionReason = exemptionReason
         self.approvedAt = approvedAt
+        self.currentVersion = currentVersion
     }
 }
 

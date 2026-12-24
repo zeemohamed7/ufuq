@@ -7,23 +7,8 @@ enum WorkspaceStyle {
     static let teams = URL(string: "https://teams.microsoft.com/")!
 }
 
-struct WorkspaceBackground: View {
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .topLeading) {
-                UfuqTheme.background
-                Image("WorkspaceViolet").resizable().frame(width: 600, height: 600).blur(radius: 85)
-                    .position(x: geometry.size.width * 0.84, y: 225)
-                Image("WorkspaceHorizon").resizable().frame(width: 420, height: 390).blur(radius: 80)
-                    .position(x: 40, y: 695)
-            }
-        }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
 struct WorkspacePage<Content: View>: View {
     let title: String
-    var usesAtmosphere = true
     @ViewBuilder var content: Content
     var body: some View {
         ScrollView {
@@ -32,9 +17,7 @@ struct WorkspacePage<Content: View>: View {
                 .frame(maxWidth: 650)
                 .frame(maxWidth: .infinity)
         }
-        .background {
-            if usesAtmosphere { WorkspaceBackground() } else { UfuqTheme.background }
-        }
+        .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink)
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
     }

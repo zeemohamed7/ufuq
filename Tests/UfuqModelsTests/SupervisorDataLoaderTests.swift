@@ -52,3 +52,31 @@ private func milestone(_ project: String) -> Milestone {
     #expect(result.projects.count == 1)
     #expect(result.warnings.isEmpty && result.unavailableProjectIDs.isEmpty)
 }
+
+@Test @MainActor func supervisorBlockersCombineAssignedProjectsWithoutDuplicates() async throws {
+    func report(_ id: String, _ status: String, _ urgency: String, _ date: Int) throws -> ProjectBlocker {
+        let fields: [String: Any] = ["id": id, "studentID": "s", "text": "Help",
+                                     "createdAt": date, "status": status, "urgency": urgency]
+        return try JSONDecoder().decode(ProjectBlocker.self, from: JSONSerialization.data(withJSONObject: fields))
+    }
+    let high = try report("high", "open", "high", 1)
+    let low = try report("low", "open", "low", 2)
+    let resolved = try report("resolved", "resolved", "high", 3)
+    var calls: [String] = []
+    let items = try await SupervisorBlockerLoader.load(projects: [project("p"), project("q"), project("p")]) { project in
+        calls.append(project.id)
+        return project.id == "p" ? [low, resolved] : [high]
+    }
+    #expect(calls == ["p", "q"])
+    #expect(items.map(\.report.id) == ["high", "low", "resolved"])
+    #expect(items.map(\.project.id) == ["q", "p", "p"])
+}
+
+@Test @MainActor func supervisorBlockersDoNotReturnPartialResultsAfterFailure() async {
+    await #expect(throws: ReadFailure.self) {
+        try await SupervisorBlockerLoader.load(projects: [project("p"), project("q")]) { project in
+            if project.id == "q" { throw ReadFailure.denied }
+            return []
+        }
+    }
+}

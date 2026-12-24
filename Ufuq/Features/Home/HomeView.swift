@@ -3,6 +3,7 @@ import FirebaseFirestore
 import UfuqModels
 
 struct HomeView: View {
+    @Binding var projectToOpenFromLaunch: String?
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var programme = ""
@@ -12,8 +13,9 @@ struct HomeView: View {
     @State private var loading = true
     @State private var projectError: String?
     @State private var milestoneError: String?
-    @State private var selectedMilestone: Milestone?
     @State private var loadID = UUID()
+    @State private var profile: StudentProfile?
+    @State private var profileChecked = false
 
     private var studentName: String { authentication.account?.displayName ?? "" }
     private let supportingText = Color(red: 0.76, green: 0.79, blue: 0.86)
@@ -25,14 +27,11 @@ struct HomeView: View {
         WorkspacePage(title: "") {
             greeting
             currentProject
-            launchChecklist
+            if showLaunchChecklist { launchChecklist }
             supportCards
             applicationShortcuts
             horizon
             emptyCard("Course plan", symbol: "calendar", message: "No course plan updates")
-            NavigationLink { AlertsView() } label: {
-                Label("View all notifications", systemImage: "bell")
-            }.buttonStyle(WorkspaceActionStyle())
         }
         .toolbar(.visible, for: .tabBar)
         .toolbar {
@@ -42,10 +41,8 @@ struct HomeView: View {
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await load() }
         .task(id: authentication.account?.id) { await loadProgramme() }
         .refreshable { await load(); await loadProgramme() }
-        .sheet(item: $selectedMilestone) { milestone in
-            if let project {
-                WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline)
-            }
+        .navigationDestination(item: $projectToOpenFromLaunch) { projectID in
+            ProjectsView(initialProjectID: projectID)
         }
     }
 
@@ -69,11 +66,7 @@ struct HomeView: View {
 
     private var greetingActions: some View {
         HStack(spacing: 12) {
-            NavigationLink { AlertsView() } label: {
-                Image(systemName: "bell").font(.title2)
-                    .frame(width: 48, height: 48)
-                    .overlay { Circle().stroke(UfuqTheme.action.opacity(0.3), lineWidth: 1.5) }
-            }.accessibilityLabel("Notifications")
+            NotificationBellLink(diameter: 48, iconFont: .title2, showsOutline: true)
             NavigationLink { ProfileView() } label: {
                 Group {
                     if initials.isEmpty { Image(systemName: "person.fill") }
@@ -87,12 +80,16 @@ struct HomeView: View {
 
     private func loadProgramme() async {
         programme = ""
+        profile = nil
+        profileChecked = false
         guard FirebaseBootstrap.status == .ready, authentication.role == .student,
               let uid = authentication.account?.id else { return }
         do {
             let document = try await Firestore.firestore().collection("studentProfiles").document(uid).getDocument(source: .server)
             guard !Task.isCancelled, authentication.account?.id == uid, authentication.role == .student else { return }
             programme = (document.data()?["programme"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            profile = document.exists ? try? document.data(as: StudentProfile.self) : nil
+            profileChecked = true
         } catch {
             // The greeting/date remains usable when optional programme data cannot load.
         }
@@ -126,36 +123,19 @@ struct HomeView: View {
                              timeline.hasUnassignedStages ? "Awaiting milestone assignment" : timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
                             .font(.subheadline).foregroundStyle(supportingText)
                     }
-                    NavigationLink { PlacementOnboardingView.PlacementJourneyEntryView(project: project) } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
-                            HStack {
-                                Text(progressDescription)
-                                Spacer(minLength: 8)
-                                Image(systemName: "arrow.up.right").accessibilityHidden(true)
-                            }.font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.action)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityHint("Open full journey")
-                    if let current = timeline.current {
-                        Button { selectedMilestone = current } label: {
-                            Text("View \((timeline.title(for: current.stage) ?? current.stage.summaryTitle).lowercased())")
-                        }.buttonStyle(HomeActionButtonStyle(emphasis: .primary))
-                    }
+                    JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: 16) {
-                        journeyLink(project)
-                        Spacer(minLength: 0)
-                        advisorLabel(project)
+                NavigationLink {
+                    if activeProjectCount > 1 {
+                        ProjectsView()
+                    } else {
+                        PlacementOnboardingView.PlacementJourneyEntryView(project: project)
                     }
-                    VStack(alignment: .leading, spacing: 8) {
-                        journeyLink(project)
-                        advisorLabel(project)
-                    }
+                } label: {
+                    Text("Open journey")
                 }
-                if activeProjectCount > 1 {
-                    NavigationLink { ProjectsView() } label: { actionLabel("View all projects") }.buttonStyle(.plain)
-                }
+                .buttonStyle(HomeActionButtonStyle(emphasis: .primary))
+                advisorLabel(project)
             } else {
                 cardHeading("Current Project", symbol: "folder")
                 Text("No Active Project Yet").font(.headline)
@@ -165,11 +145,7 @@ struct HomeView: View {
             }
         }
         .padding(UfuqTheme.spacing).frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: 24).fill(UfuqTheme.surface)
-                .overlay { RoundedRectangle(cornerRadius: 24).fill(UfuqTheme.action.opacity(0.07)) }
-        }
-        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(UfuqTheme.action.opacity(0.3), lineWidth: 1.5).allowsHitTesting(false) }
+        .ufuqGlass(tint: UfuqTheme.accent.opacity(0.15))
     }
 
     private func milestoneHeading(_ milestone: Milestone) -> some View {
@@ -206,16 +182,15 @@ struct HomeView: View {
         return " · Milestone \(index + 1) of \(applicable.count)"
     }
 
-    private func journeyLink(_ project: Project) -> some View {
-        NavigationLink { PlacementOnboardingView.PlacementJourneyEntryView(project: project) } label: {
-            actionLabel("Open CLP journey")
-        }.buttonStyle(.plain)
-    }
-
-    private func advisorLabel(_ project: Project) -> some View {
+    @ViewBuilder private func advisorLabel(_ project: Project) -> some View {
         let names = Array(Set(project.supervisorIDs)).sorted().compactMap { project.supervisorDisplayName(for: $0) }
-        let label = names.isEmpty ? (project.supervisorIDs.isEmpty ? "No supervisor assigned" : "Supervisor assigned") : "Supervisor: " + names.joined(separator: ", ")
-        return Text(label).font(.subheadline).foregroundStyle(supportingText)
+        if !names.isEmpty {
+            Text("Supervisor: " + names.joined(separator: ", "))
+                .font(.subheadline).foregroundStyle(supportingText)
+        } else if project.supervisorIDs.isEmpty {
+            Text("No supervisor assigned")
+                .font(.subheadline).foregroundStyle(supportingText)
+        }
     }
 
     @ViewBuilder private func tilePair<Left: View, Right: View>(
@@ -318,6 +293,14 @@ struct HomeView: View {
         }
     }
 
+    /// Shown until the student has a profile with details, skills & interests and a CV.
+    private var showLaunchChecklist: Bool {
+        guard profileChecked else { return false }
+        guard let profile else { return true }
+        let checklist = LaunchChecklist(profile: profile, cvReviewed: false)
+        return !checklist.steps.prefix(3).allSatisfy(\.isReady)
+    }
+    
     private var launchChecklist: some View {
         UfuqCard {
             Label("Launch Checklist", systemImage: "checklist").font(.title3.weight(.semibold))
@@ -385,10 +368,6 @@ struct HomeView: View {
     }
 
 
-    private var progressDescription: String {
-        "\(timeline.approvedCount) of \(timeline.applicableCount) milestones approved"
-    }
-
     private func cardHeading(_ title: String, symbol: String) -> some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
             Image(systemName: symbol).font(.title3).foregroundStyle(UfuqTheme.action)
@@ -430,7 +409,6 @@ struct HomeView: View {
         project = nil
         activeProjectCount = 0
         timeline = JourneyTimeline(milestones: [])
-        selectedMilestone = nil
         projectError = nil
         milestoneError = nil
         defer { if loadID == requestID { loading = false } }

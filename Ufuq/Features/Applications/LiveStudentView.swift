@@ -52,7 +52,7 @@ struct LiveStudentView: View {
             }
         }
         .navigationTitle("Explore")
-        .scrollContentBackground(.hidden).background(UfuqTheme.background)
+        .scrollContentBackground(.hidden).background { WorkspaceBackground() }
         .refreshable { await store.load() }
     }
 }

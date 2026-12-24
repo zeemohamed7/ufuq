@@ -113,7 +113,7 @@ struct SupervisorMoodleSubmissionView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
         .navigationTitle("Moodle Submission")
@@ -474,9 +474,14 @@ struct SupervisorStudentProgressView: View {
     let isDemo: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(AuthenticatedSession.self) private var session
+
     @State private var feedbackState: SupervisorReviewFeedbackState = .noSubmission
     @State private var requestState: SupervisorProgressUpdateRequestState
     @State private var feedbackReloadToken = 0
+    @State private var expanded = false
+    @State private var timeline: JourneyTimeline?
+    @State private var failed = false
 
     init(
         student: AssignedStudentRecord,
@@ -512,6 +517,10 @@ struct SupervisorStudentProgressView: View {
         "\(student.projectID)#\(student.currentMilestoneID ?? "none")#\(student.latestSubmission?.id ?? "none")-\(isDemo)-\(feedbackReloadToken)"
     }
 
+    private var milestoneCountLabel: String {
+        "\(student.approvedMilestonesCount) of \(student.applicableMilestonesCount)"
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
@@ -527,14 +536,17 @@ struct SupervisorStudentProgressView: View {
 
                 approvedMilestonesSection
 
+                workspaceToolsSection
+
                 nextCheckInSection
             }
             .padding(UfuqTheme.spacing)
             .padding(.bottom, UfuqTheme.spacing * 2)
             .foregroundStyle(UfuqTheme.ink)
         }
+        .foregroundStyle(UfuqTheme.ink)
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
         .navigationTitle("Student Progress")
@@ -575,6 +587,122 @@ struct SupervisorStudentProgressView: View {
                 .accessibilityAddTraits(.isHeader)
 
             SupervisorApprovedMilestonesCard(milestones: student.approvedMilestones)
+        }
+    }
+
+    private var workspaceToolsSection: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            Text("Project workspace")
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+
+            VStack(spacing: 0) {
+                if !isDemo {
+                    ProjectDiscussionCard(projectID: student.projectID, studentID: student.studentID)
+                    Divider().padding(.leading, 51)
+                    NavigationLink { ProjectFilesView(projectID: student.projectID) } label: {
+                        ProjectProgressRow(title: "Shared files", subtitle: "Project PDFs",
+                                           icon: "folder", tint: UfuqTheme.action)
+                    }
+                    Divider().padding(.leading, 51)
+                    NavigationLink {
+                        ProjectBlockersView(projectID: student.projectID, studentID: student.studentID)
+                    } label: {
+                        ProjectProgressRow(title: "Project blockers", subtitle: "View reports", icon: "flag", tint: UfuqTheme.gold)
+                    }
+                    Divider().padding(.leading, 51)
+                }
+                Button { expanded.toggle() } label: {
+                    ProjectProgressRow(
+                        title: "All milestones",
+                        subtitle: "\(milestoneCountLabel) approved",
+                        icon: "text.alignleft",
+                        tint: .mint,
+                        chevron: expanded ? "chevron.up" : "chevron.down"
+                    )
+                }
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+
+                if expanded {
+                    milestonesTimeline
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
+            .overlay {
+                RoundedRectangle(cornerRadius: UfuqTheme.radius)
+                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+
+            NavigationLink { ReviewsView(isDemo: isDemo) } label: {
+                Label("Open submission reviews", systemImage: "doc.text.magnifyingglass")
+                    .frame(minHeight: 44)
+            }
+            .font(.footnote.weight(.semibold))
+            .padding(.horizontal, 4)
+        }
+    }
+
+    @ViewBuilder
+    private var milestonesTimeline: some View {
+        if isDemo {
+            ForEach(student.approvedMilestones) { item in
+                Text(item.title)
+                    .font(.footnote)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 12)
+            }
+        } else if let timeline {
+            if timeline.nodes.isEmpty {
+                Text("No milestones assigned")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 16)
+            }
+            ForEach(timeline.nodes) { node in
+                Divider()
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(node.title ?? node.stage.workspaceTitle).font(.subheadline.bold())
+                    Text(node.milestone?.stageStatusTitle(dueDate: node.dueDate) ?? "Awaiting assignment")
+                    if let date = node.dueDate {
+                        Text("Due \(date.formatted(date: .abbreviated, time: .omitted))")
+                    }
+                    if let date = node.milestone?.approvedAt {
+                        Text("Approved \(date.formatted(date: .abbreviated, time: .omitted))")
+                    }
+                }
+                .font(.footnote)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 12)
+            }
+        } else if failed {
+            Button("Couldn’t load milestones. Try again.") { failed = false }
+                .frame(minHeight: 44)
+        } else {
+            ProgressView()
+                .padding()
+                .task {
+                    guard let uid = session.account?.id, session.role == .supervisor else {
+                        failed = true
+                        return
+                    }
+                    do {
+                        let project = try await FirebaseProjectMessagingService().project(id: student.projectID)
+                        let result = try await FirebaseProjectService().journey(
+                            project: project,
+                            uid: uid,
+                            role: .supervisor,
+                            studentID: student.studentID
+                        )
+                        if !Task.isCancelled && session.account?.id == uid {
+                            timeline = result
+                        }
+                    } catch {
+                        if !Task.isCancelled { failed = true }
+                    }
+                }
         }
     }
 
@@ -786,7 +914,7 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
 
 #Preview("Milestone Approved Confirmation — Dark") {
     ZStack {
-        UfuqSupervisionBackground().ignoresSafeArea()
+        WorkspaceBackground().ignoresSafeArea()
         SupervisorReviewConfirmationOverlay(decision: .approved, onDone: {})
     }
     .preferredColorScheme(.dark)
@@ -794,7 +922,7 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
 
 #Preview("Changes Requested Confirmation — Dark") {
     ZStack {
-        UfuqSupervisionBackground().ignoresSafeArea()
+        WorkspaceBackground().ignoresSafeArea()
         SupervisorReviewConfirmationOverlay(decision: .changesRequested, onDone: {})
     }
     .preferredColorScheme(.dark)
@@ -824,7 +952,7 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
 #Preview("Student Notified Confirmation — Dark") {
     let sampleStudent = SupervisionSnapshot.previewSample.assignedStudents[2]
     ZStack {
-        UfuqSupervisionBackground().ignoresSafeArea()
+        WorkspaceBackground().ignoresSafeArea()
         SupervisorProgressUpdateNotifiedOverlay(
             studentName: sampleStudent.studentLabel,
             projectTitle: sampleStudent.projectTitle,
@@ -842,6 +970,7 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
             initialRequestState: .sending
         )
     }
+    .environment(AuthenticatedSession())
     .preferredColorScheme(.dark)
 }
 
@@ -853,6 +982,7 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
             initialRequestState: .unavailable
         )
     }
+    .environment(AuthenticatedSession())
     .preferredColorScheme(.dark)
 }
 
@@ -864,6 +994,7 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
             initialRequestState: .failed("Unable to reach Firestore.")
         )
     }
+    .environment(AuthenticatedSession())
     .preferredColorScheme(.dark)
 }
 
@@ -874,6 +1005,7 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
             isDemo: true
         )
     }
+    .environment(AuthenticatedSession())
     .preferredColorScheme(.dark)
 }
 
@@ -884,6 +1016,7 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
             isDemo: true
         )
     }
+    .environment(AuthenticatedSession())
     .preferredColorScheme(.light)
 }
 #endif

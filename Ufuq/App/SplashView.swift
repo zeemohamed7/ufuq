@@ -8,7 +8,7 @@ struct SplashView: View {
 
     var body: some View {
         ZStack {
-            UfuqTheme.background.ignoresSafeArea()
+            WorkspaceBackground()
             GeometryReader { geometry in
                 Ellipse()
                     .fill(UfuqTheme.accent.opacity(0.12))
@@ -31,9 +31,6 @@ struct SplashView: View {
                 Group {
                     if isRestoring {
                         ProgressView().accessibilityLabel("Checking session")
-                    } else {
-                        Button("Continue", action: onContinue)
-                            .buttonStyle(.bordered).controlSize(.large)
                     }
                 }
                 .frame(minHeight: 52)

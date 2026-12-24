@@ -18,7 +18,7 @@ public struct SavedOpportunity: Codable, Identifiable, Sendable {
     }
 }
 public enum NotificationDestination: String, Codable, Sendable {
-    case opportunity, application, project, milestone, submission
+    case opportunity, application, project, milestone, submission, meeting, blockerMessage
 }
 public struct AppNotification: Codable, Identifiable, Sendable {
     public var id: String
@@ -29,6 +29,8 @@ public struct AppNotification: Codable, Identifiable, Sendable {
     public var recordID: String
     public var createdAt: Date
     public var readAt: Date?
+    public var blockerID: String?
+    public var coordinatorID: String?
     public init(
         id: String,
         recipientID: String,
@@ -37,7 +39,9 @@ public struct AppNotification: Codable, Identifiable, Sendable {
         destination: NotificationDestination,
         recordID: String,
         createdAt: Date,
-        readAt: Date?
+        readAt: Date?,
+        blockerID: String? = nil,
+        coordinatorID: String? = nil
     ) {
         self.id = id
         self.recipientID = recipientID
@@ -47,6 +51,8 @@ public struct AppNotification: Codable, Identifiable, Sendable {
         self.recordID = recordID
         self.createdAt = createdAt
         self.readAt = readAt
+        self.blockerID = blockerID
+        self.coordinatorID = coordinatorID
     }
 }
 public enum AchievementKind: String, Codable, CaseIterable, Sendable {
