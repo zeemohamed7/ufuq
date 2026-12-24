@@ -502,6 +502,8 @@ private struct RoleNotificationsView: View {
             }
         case .milestone, .submission:
             MilestoneNotificationDestination(account: store.account, role: role, recordID: item.recordID)
+        case .clpStructure:
+            CLPStructureNotificationDestination(account: store.account, role: role, templateID: item.recordID)
         case .opportunity:
             OpportunityNotificationDestination(opportunityID: item.recordID)
         }

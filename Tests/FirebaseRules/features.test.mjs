@@ -633,6 +633,81 @@ test('coordinator supervisor assignment creates atomic supervisor and student no
  assert.equal(otherAssign.destination,'project');
 });
 
+test('CLP structure publish notifies coordinator, active supervisors and unplaced cohort students only',async()=>{
+ await seed({
+  'users/cOther':{id:'cOther',status:'active',roles:['coordinator']},
+  'users/sUnplaced':{id:'sUnplaced',status:'active',roles:['student']},
+  'users/sExisting':{id:'sExisting',status:'active',roles:['student']},
+  'users/sInactive':{id:'sInactive',status:'active',roles:['student']},
+  'users/tInactive':{id:'tInactive',status:'active',roles:['supervisor']},
+  'coordinatorAccess/c':{id:'c',cohortIDs:['cohort1']},
+  'coordinatorAccess/cOther':{id:'cOther',cohortIDs:['cohort2']},
+  'cohorts/cohort1':{id:'cohort1',programmeID:'programme1',name:'Cohort 2023',isActive:true},
+  'studentEnrollments/sUnplaced_cohort1':{id:'sUnplaced_cohort1',studentID:'sUnplaced',cohortID:'cohort1',status:'active'},
+  'studentEnrollments/sExisting_cohort1':{id:'sExisting_cohort1',studentID:'sExisting',cohortID:'cohort1',status:'active'},
+  'studentEnrollments/sInactive_cohort1':{id:'sInactive_cohort1',studentID:'sInactive',cohortID:'cohort1',status:'inactive'},
+  'supervisorParticipations/tInactive_cohort1':{id:'tInactive_cohort1',supervisorID:'tInactive',cohortID:'cohort1',status:'inactive'},
+  'activePlacements/sExisting':{projectID:'existing-clp-proj'},
+  'journeyTemplates/cohort1_v1':{id:'cohort1_v1',cohortID:'cohort1',version:1,stages:[{stage:'launch'}],publishedAt:stamp}
+ });
+ const supSummary='A new reflection stage has been added to Cohort 2023 (v2).';
+ const stuSummary='A new stage (Biweekly reflection 3) was added to your upcoming CLP structure (v2).';
+ const templateData=(id='cohort1_v2',version=2,patch={})=>({
+  id,cohortID:'cohort1',version,stages:[{stage:'launch'}],publishedAt:serverTimestamp(),
+  changeSummary:supSummary,studentChangeSummary:stuSummary,...patch
+ });
+ const clpNote=(id,recipient,title,message,templateID='cohort1_v2',patch={})=>({
+  id,recipientID:recipient,title,message,destination:'clpStructure',recordID:templateID,
+  createdAt:serverTimestamp(),readAt:null,...patch
+ });
+ const publishWithNotifs=async(actor,targets,templateID='cohort1_v2',version=2,tPatch={})=>{
+  const client=db(actor), batch=writeBatch(client);
+  batch.set(doc(client,'journeyTemplates/'+templateID),templateData(templateID,version,tPatch));
+  for(const [recipient,suffix,title,message,notePatch] of targets) {
+   batch.set(doc(client,'users/'+recipient+'/notifications/'+templateID+'_'+suffix),
+    clpNote(templateID+'_'+suffix,recipient,title,message,templateID,notePatch));
+  }
+  return batch.commit();
+ };
+
+ // Standalone or replay notification against old template v1 must fail.
+ await no(setDoc(doc(db('c'),'users/t/notifications/cohort1_v1_supervisor'),
+  clpNote('cohort1_v1_supervisor','t','CLP structure updated','CLP Structure Version 1 was published for Cohort 2023.','cohort1_v1')));
+ await no(setDoc(doc(db('c'),'users/sUnplaced/notifications/cohort1_v1_student'),
+  clpNote('cohort1_v1_student','sUnplaced','CLP structure updated','CLP Structure Version 1 is ready for upcoming journeys in Cohort 2023.','cohort1_v1')));
+
+ // Existing-journey students (with activePlacements), inactive/unrelated users, outside coordinator and forged messages fail.
+ await no(publishWithNotifs('cOther',[['cOther','coordinator','CLP structure published','CLP Structure Version 2 published successfully.']]));
+ await no(publishWithNotifs('sUnplaced',[['sUnplaced','student','CLP structure updated',stuSummary]]));
+ await no(publishWithNotifs('c',[['sExisting','student','CLP structure updated',stuSummary]]));
+ await no(publishWithNotifs('c',[['sInactive','student','CLP structure updated',stuSummary]]));
+ await no(publishWithNotifs('c',[['other','student','CLP structure updated',stuSummary]]));
+ await no(publishWithNotifs('c',[['tInactive','supervisor','CLP structure updated',supSummary]]));
+ await no(publishWithNotifs('c',[['t','supervisor','CLP structure updated','Forged summary']]));
+ await no(publishWithNotifs('c',[['sUnplaced','student','CLP structure updated',stuSummary,{readAt:stamp}]]));
+ await no(publishWithNotifs('c',[['t','coordinator','CLP structure published','CLP Structure Version 2 published successfully.']]));
+
+ // Valid atomic publish + coordinator, active supervisor, and unplaced student notifications succeed.
+ await ok(publishWithNotifs('c',[
+  ['c','coordinator','CLP structure published','CLP Structure Version 2 published successfully.'],
+  ['t','supervisor','CLP structure updated',supSummary],
+  ['sUnplaced','student','CLP structure updated',stuSummary]
+ ]));
+
+ const coordNote=(await ok(read('c','users/c/notifications/cohort1_v2_coordinator'))).data();
+ const supNote=(await ok(read('t','users/t/notifications/cohort1_v2_supervisor'))).data();
+ const stuNote=(await ok(read('sUnplaced','users/sUnplaced/notifications/cohort1_v2_student'))).data();
+ assert.equal(coordNote.destination,'clpStructure');
+ assert.equal(supNote.recordID,'cohort1_v2');
+ assert.equal(stuNote.message,stuSummary);
+ await no(read('sExisting','users/sExisting/notifications/cohort1_v2_student'));
+ // Existing-journey student still cannot receive v2 follow-up even within 60s.
+ await no(setDoc(doc(db('c'),'users/sExisting/notifications/cohort1_v2_student'),
+  clpNote('cohort1_v2_student','sExisting','CLP structure updated',stuSummary)));
+ // Unplaced student can read v2 published template directly.
+ await ok(read('sUnplaced','journeyTemplates/cohort1_v2'));
+});
+
 test('proposal PDF reads allow only coordinators scoped to the project cohort', async()=>{
  await seed({
   'users/pdf-coordinator':{status:'active',roles:['coordinator']},

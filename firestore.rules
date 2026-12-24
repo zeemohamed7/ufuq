@@ -723,6 +723,61 @@ service cloud.firestore {
           note.title == 'Supervisor assigned' &&
           note.message == 'An academic supervisor was assigned to ' + projectTitle + '.'));
     }
+    function activeCohortSupervisor(uid, cohortID) {
+      let p = get(/databases/$(database)/documents/supervisorParticipations/$(uid + '_' + cohortID)).data;
+      return p.supervisorID == uid && p.cohortID == cohortID && p.status == 'active';
+    }
+    function unplacedCohortStudent(uid, cohortID) {
+      let e = get(/databases/$(database)/documents/studentEnrollments/$(uid + '_' + cohortID)).data;
+      return e.studentID == uid && e.cohortID == cohortID && e.status == 'active' &&
+        !exists(/databases/$(database)/documents/activePlacements/$(uid));
+    }
+    function validCLPStructureNotification(recipientID, id) {
+      let note = request.resource.data;
+      let templateID = note.recordID;
+      let template = getAfter(/databases/$(database)/documents/journeyTemplates/$(templateID)).data;
+      let cohortID = template.cohortID;
+      let cohortDoc = get(/databases/$(database)/documents/cohorts/$(cohortID)).data;
+      let cohortName = cohortDoc.get('name', cohortID);
+      let cohortLabel = cohortName is string && cohortName.trim().size() > 0 ? cohortName.trim() : cohortID;
+      let supRaw = template.get('changeSummary', '');
+      let supSummary = supRaw is string && supRaw.trim().size() > 0 ? supRaw.trim() : '';
+      let stuRaw = template.get('studentChangeSummary', '');
+      let stuSummary = stuRaw is string && stuRaw.trim().size() > 0 ? stuRaw.trim() : supSummary;
+      let supExpected = supSummary.size() > 0
+        ? supSummary
+        : 'CLP Structure Version ' + string(template.version) + ' was published for ' + cohortLabel + '.';
+      let stuExpected = stuSummary.size() > 0
+        ? stuSummary
+        : 'CLP Structure Version ' + string(template.version) + ' is ready for upcoming journeys in ' + cohortLabel + '.';
+      let recentPublish = template.publishedAt == request.time ||
+        (template.publishedAt <= request.time && request.time <= template.publishedAt + duration.value(60, 's'));
+      return note.keys().hasOnly(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+        templateID is string && templateID.size() > 0 && !templateID.matches('.*/.*') &&
+        cohortID is string && cohortID.size() > 0 && !cohortID.matches('.*/.*') &&
+        role('coordinator') && cohort(cohortID) &&
+        template.id == templateID && template.version is int && template.version >= 1 &&
+        template.publishedAt is timestamp &&
+        !exists(/databases/$(database)/documents/journeyTemplates/$(cohortID + '_v' + string(template.version + 1))) &&
+        note.id == id && note.recipientID == recipientID &&
+        note.destination == 'clpStructure' &&
+        note.createdAt == request.time && note.readAt == null &&
+        ((id == templateID + '_coordinator' &&
+          recipientID == request.auth.uid &&
+          template.publishedAt == request.time &&
+          note.title == 'CLP structure published' &&
+          note.message == 'CLP Structure Version ' + string(template.version) + ' published successfully.') ||
+         (id == templateID + '_supervisor' &&
+          recentPublish &&
+          activeCohortSupervisor(recipientID, cohortID) &&
+          note.title == 'CLP structure updated' &&
+          note.message == supExpected) ||
+         (id == templateID + '_student' &&
+          recentPublish &&
+          unplacedCohortStudent(recipientID, cohortID) &&
+          note.title == 'CLP structure updated' &&
+          note.message == stuExpected));
+    }
     function meetingNoteIs(note, title, message) {
       return note.title == title && note.message == message;
     }
@@ -929,7 +984,9 @@ service cloud.firestore {
              : validMilestoneReviewNotification(uid, id))
           : request.resource.data.get('destination', '') == 'project'
             ? validSupervisorAssignmentNotification(uid, id)
-            : (validPublisherNotification(uid, id) || validOfferResponseNotification(uid, id));
+            : request.resource.data.get('destination', '') == 'clpStructure'
+              ? validCLPStructureNotification(uid, id)
+              : (validPublisherNotification(uid, id) || validOfferResponseNotification(uid, id));
         allow read: if owner(uid);
         allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) && request.resource.data.readAt == request.time;
       }
@@ -2300,7 +2357,15 @@ service cloud.firestore {
       allow create: if role('coordinator') && cohort(request.resource.data.cohortID) &&
         request.resource.data.id == id && request.resource.data.version is int &&
         request.resource.data.stages is list && request.resource.data.stages.size() > 0 &&
-        request.resource.data.publishedAt is timestamp;
+        request.resource.data.publishedAt is timestamp &&
+        (!('changeSummary' in request.resource.data) ||
+          (request.resource.data.changeSummary is string &&
+           request.resource.data.changeSummary.trim().size() > 0 &&
+           request.resource.data.changeSummary.size() <= 240)) &&
+        (!('studentChangeSummary' in request.resource.data) ||
+          (request.resource.data.studentChangeSummary is string &&
+           request.resource.data.studentChangeSummary.trim().size() > 0 &&
+           request.resource.data.studentChangeSummary.size() <= 240));
       allow update, delete: if false;
     }
     match /journeyTemplateDrafts/{cohortID} {

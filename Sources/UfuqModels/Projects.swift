@@ -137,6 +137,8 @@ public struct JourneyTemplate: Codable, Identifiable, Sendable {
     public var stages: [JourneyStageDefinition]
     public var publishedAt: Date?
     public var semesterStartDate: Date?
+    public var changeSummary: String?
+    public var studentChangeSummary: String?
 
     public static func latestPublished(in cohortID: String, among templates: [Self]) -> Self? {
         templates.filter { $0.cohortID == cohortID && $0.publishedAt != nil }
@@ -154,7 +156,9 @@ public struct JourneyTemplate: Codable, Identifiable, Sendable {
         version: Int,
         stages: [JourneyStageDefinition],
         publishedAt: Date?,
-        semesterStartDate: Date? = nil
+        semesterStartDate: Date? = nil,
+        changeSummary: String? = nil,
+        studentChangeSummary: String? = nil
     ) {
         self.id = id
         self.cohortID = cohortID
@@ -162,6 +166,8 @@ public struct JourneyTemplate: Codable, Identifiable, Sendable {
         self.stages = stages
         self.publishedAt = publishedAt
         self.semesterStartDate = semesterStartDate
+        self.changeSummary = changeSummary
+        self.studentChangeSummary = studentChangeSummary
     }
 }
 
