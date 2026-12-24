@@ -248,7 +248,14 @@ struct CohortsView: View {
     private var filterBarSection: some View {
         UfuqFilterBar(label: "Student status", selection: $selectedFilter,
                       options: CoordinatorCohortFilter.allCases, title: filterLabel(for:),
-                      symbol: nil)
+                      symbol: { filter in
+            switch filter {
+            case .all: "tray"
+            case .needsAction: "exclamationmark.circle"
+            case .unassigned: "person.crop.circle.badge.questionmark"
+            case .overdue: "calendar.badge.exclamationmark"
+            }
+        })
     }
 
     private func filterLabel(for filter: CoordinatorCohortFilter) -> String {
@@ -266,7 +273,7 @@ struct CohortsView: View {
         case .overdue:
             count = snapshot.overdueStudentsCount
         }
-        return "\(filter.rawValue) (\(count))"
+        return "\(filter.rawValue) \(count)"
     }
 
     // MARK: - Warnings

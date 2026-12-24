@@ -6,8 +6,7 @@ struct UfuqFilterBar<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [Value]
     let title: (Value) -> String
-    let symbol: ((Value) -> String)?
-    var usesAccentSelection = false
+    let symbol: (Value) -> String
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var opaque
@@ -17,17 +16,9 @@ struct UfuqFilterBar<Value: Hashable>: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            if symbol != nil {
-                HStack(spacing: 0) { segments(.inline) }.filterSurface(radius: 100)
-            }
+            HStack(spacing: 0) { segments(.inline) }.filterSurface(radius: 100)
             HStack(spacing: 0) { segments(.compact) }.filterSurface(radius: 100)
-            if symbol == nil {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 0) { segments(.compact) }
-                }.filterSurface(radius: 100)
-            } else {
-                VStack(spacing: 2) { segments(.vertical) }.filterSurface(radius: 26)
-            }
+            VStack(spacing: 2) { segments(.vertical) }.filterSurface(radius: 26)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
@@ -37,7 +28,6 @@ struct UfuqFilterBar<Value: Hashable>: View {
 
     private var selectionColor: Color {
         if opaque || contrast == .increased { return UfuqTheme.action }
-        if symbol == nil || usesAccentSelection { return UfuqTheme.accent.opacity(0.32) }
         return scheme == .dark ? .white.opacity(0.21) : .white.opacity(0.85)
     }
 
@@ -51,11 +41,9 @@ struct UfuqFilterBar<Value: Hashable>: View {
                     ? AnyLayout(VStackLayout(spacing: 3))
                     : AnyLayout(HStackLayout(spacing: 6))
                 stack {
-                    if let symbol {
-                        Image(systemName: symbol(value))
-                            .font(.body)
-                            .accessibilityHidden(true)
-                    }
+                    Image(systemName: symbol(value))
+                        .font(.body)
+                        .accessibilityHidden(true)
                     Text(title(value))
                         .font(layout == .compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
                         .monospacedDigit()

@@ -366,31 +366,11 @@ private struct RoleNotificationsView: View {
     // MARK: - All / Unread switcher
 
     private var filterPicker: some View {
-        HStack(spacing: 4) {
-            ForEach(Filter.allCases, id: \.self) { option in
-                let isSelected = (filter == option)
-                Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { filter = option }
-                } label: {
-                    Text(option.rawValue)
-                        .font(.subheadline.weight(isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? UfuqTheme.ink : .secondary)
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: 44)
-                        .background(
-                            isSelected ? UfuqTheme.accent.opacity(0.18) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                        )
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
-        .padding(4)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-        .overlay {
-            RoundedRectangle(cornerRadius: UfuqTheme.radius).strokeBorder(UfuqTheme.border, lineWidth: 1)
-        }
+        UfuqFilterBar(
+            label: "Alert filter", selection: $filter, options: Filter.allCases,
+            title: { $0.rawValue },
+            symbol: { $0 == .all ? "tray" : "envelope.badge" }
+        )
     }
 
     // MARK: - Unread count and Mark all as read

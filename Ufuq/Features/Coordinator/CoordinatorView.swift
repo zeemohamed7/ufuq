@@ -358,8 +358,7 @@ struct CoordinatorView: View {
                     case .unassigned: "person.crop.circle.badge.questionmark"
                     case .blockers: "flag"
                     }
-                },
-                usesAccentSelection: true
+                }
             )
 
             if assignmentsLoading || blockersLoading {
