@@ -107,7 +107,7 @@ struct MeetingsView: View {
                     Label(confirmation, systemImage: "checkmark.circle").foregroundStyle(.green)
                 }
                 if loading {
-                    ProgressView("Loading meetings…").frame(maxWidth: .infinity)
+                    UfuqLoadingView("Loading meetings…").frame(maxWidth: .infinity)
                 } else if failed {
                     Text("Couldn’t load meetings. Check your connection and project access.")
                     Button("Try again") { Task { await load() } }.buttonStyle(UfuqPrimaryButtonStyle())

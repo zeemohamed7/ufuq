@@ -29,7 +29,7 @@ struct MyApplicationsView: View {
             )
 
             if store.busy {
-                ProgressView("Loading applications…")
+                UfuqLoadingView("Loading applications…")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, UfuqTheme.spacing)
             }
@@ -429,7 +429,7 @@ struct StudentApplicationStatusDestination: View {
                     Button("Retry") { Task { await load() } }
                 }
             } else {
-                ProgressView("Loading application…")
+                UfuqLoadingView("Loading application…")
             }
         }
         .task { await load() }

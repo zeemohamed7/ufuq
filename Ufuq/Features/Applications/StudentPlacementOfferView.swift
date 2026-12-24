@@ -209,7 +209,7 @@ private struct AcceptedOfferWorkspace: View {
                 }
                 .buttonStyle(WorkspaceActionStyle(primary: true))
             } else if loading {
-                ProgressView("Checking placement…")
+                UfuqLoadingView("Checking placement…")
             } else if failed {
                 Button("Retry loading placement") { Task { await load() } }
             }

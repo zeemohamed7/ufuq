@@ -10,7 +10,7 @@ struct PublisherApplicantProfileView: View {
 
     var body: some View {
         WorkspacePage(title: "Applicant Profile") {
-            if profileStore.loading { ProgressView("Loading profile…") }
+            if profileStore.loading { UfuqLoadingView("Loading profile…") }
             if let profile = profileStore.profile, let student = profileStore.student {
                 HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
                     applicantAvatar(student)

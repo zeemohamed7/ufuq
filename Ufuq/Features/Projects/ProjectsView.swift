@@ -53,7 +53,7 @@ struct ProjectsView: View {
                 JourneyMilestonesView(project: project, presentation: .pushed,
                                       cohortProjects: projects.filter { $0.cohortID == project.cohortID })
             } else if loading {
-                ProgressView()
+                UfuqLoadingView()
             } else {
                 ContentUnavailableView("Project unavailable", systemImage: "folder",
                                        description: Text(error ?? "Check your cohort access."))
@@ -90,7 +90,7 @@ struct ProjectsView: View {
     private var projectList: some View {
         WorkspacePage(title: activeOnly ? "Active projects" : "Projects") {
             if loading {
-                ProgressView("Loading projects…").frame(maxWidth: .infinity)
+                UfuqLoadingView("Loading projects…").frame(maxWidth: .infinity)
             } else if let error {
                 ContentUnavailableView("Unable to Load Projects", systemImage: "exclamationmark.triangle", description: Text(error))
                 Button("Try again") { Task { await load() } }.buttonStyle(WorkspaceActionStyle())
@@ -226,7 +226,7 @@ private struct StaffProjectWorkspaceView: View {
             Text(project.title).font(.headline)
             UfuqCard {
                 if loading {
-                    ProgressView("Loading milestones…")
+                    UfuqLoadingView("Loading milestones…")
                 } else if let error {
                     Text("Unable to load milestones").font(.subheadline.weight(.semibold))
                     Text(error).font(.footnote).foregroundStyle(.secondary)

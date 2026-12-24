@@ -77,7 +77,7 @@ struct ManageCohortsView: View {
                 Label(success, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(.green)
             }
             if loading {
-                ProgressView("Loading cohorts…")
+                UfuqLoadingView("Loading cohorts…")
             } else if let error {
                 ContentUnavailableView("Unable to Load Cohorts", systemImage: "exclamationmark.triangle",
                                        description: Text(error))
@@ -238,7 +238,7 @@ private struct CohortManagementDetailView: View {
     var body: some View {
         WorkspacePage(title: "Cohort Details") {
             if loading {
-                ProgressView("Loading cohort…")
+                UfuqLoadingView("Loading cohort…")
             } else if let error {
                 ContentUnavailableView("Unable to Load Cohort", systemImage: "exclamationmark.triangle",
                                        description: Text(error))

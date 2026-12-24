@@ -102,7 +102,7 @@ struct PartnerDirectoryView: View {
             }
 
             if loading {
-                ProgressView("Loading industry partners…")
+                UfuqLoadingView("Loading industry partners…")
             } else if filter == .partners {
                 partnerDirectory
             } else if let registrationsError {

@@ -6,6 +6,8 @@ struct ProfileView: View {
     var body: some View {
         if authentication.role == .student, let account = authentication.account {
             StudentProfileView(account: account).id(account.id)
+        } else if authentication.role == .coordinator, let account = authentication.account {
+            CoordinatorProfileView(account: account).id(account.id)
         } else {
             accountList
         }

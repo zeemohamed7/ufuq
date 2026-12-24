@@ -210,7 +210,7 @@ struct CoordinatorAssignSupervisorView: View {
                 }
             }
             if loadingSupervisors {
-                ProgressView("Loading supervisors…")
+                UfuqLoadingView("Loading supervisors…")
             } else if let supervisorLoadError {
                 Text(supervisorLoadError).font(.subheadline).foregroundStyle(UfuqTheme.destructive)
                 Button("Try again") { Task { await loadSupervisors() } }.frame(minHeight: 44)

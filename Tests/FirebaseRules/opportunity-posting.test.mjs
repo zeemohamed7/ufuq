@@ -9,7 +9,7 @@ const draft=(id,uid)=>({id,publisherID:uid,title:'',organizationName:'',descript
  eligibility:'',cvRequired:true,skillClusters:[],status:'draft',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
 before(async()=>{
  const [host,port]=process.env.FIRESTORE_EMULATOR_HOST.split(':');
- env=await initializeTestEnvironment({projectId:'demo-ufuq-posting',firestore:{host,port:Number(port),rules:await readFile('../../firestore.rules','utf8')}});
+ env=await initializeTestEnvironment({projectId:'demo-ufuq-posting',firestore:{host,port:Number(port),rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules','utf8')}});
  await env.withSecurityRulesDisabled(async ctx=>{
   for(const [uid,role,status] of [['sup','supervisor','active'],['other','industryPartner','active'],['ip','industryPartner','active'],['s','student','active'],['blocked','supervisor','suspended']])
    await setDoc(doc(ctx.firestore(),'users',uid),{id:uid,roles:[role],status});

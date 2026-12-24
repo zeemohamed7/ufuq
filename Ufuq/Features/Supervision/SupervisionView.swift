@@ -104,12 +104,7 @@ struct SupervisionView: View {
     private var studentsContentSection: some View {
         if isLoading && snapshot == nil {
             UfuqCard {
-                HStack(spacing: UfuqTheme.contentSpacing) {
-                    ProgressView()
-                    Text("Loading assigned students…")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+                UfuqLoadingView("Loading assigned students…")
             }
         } else if let errorMessage, snapshot == nil {
             UfuqCard {

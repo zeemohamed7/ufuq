@@ -322,20 +322,15 @@ struct StructureView: View {
                 isEditable: false
             )
         } else {
-            UfuqCard {
-                ContentUnavailableView(
-                    "No published CLP structure",
-                    systemImage: "list.bullet.indent",
-                    description: Text("Start with the draft for this cohort.")
-                )
-
-                Button {
-                    selectedTab = .draft
-                } label: {
-                    Text("Open Draft · v\(draftVersion)")
-                }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+            UfuqGlassCard {
+                Label("No published CLP structure", systemImage: "list.bullet.indent")
+                    .font(.headline)
+                Text("Start with the draft for this cohort.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
+            .padding(.top, UfuqTheme.contentSpacing)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 

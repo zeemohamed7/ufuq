@@ -62,7 +62,7 @@ struct StudentProfileView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
             ProfileIdentityHeader(
-                account: viewModel.account,
+                account: authentication.account ?? viewModel.account,
                 details: [viewModel.profile?.programme ?? ""],
                 onEditProfile: { showingEditProfile = true },
                 onEditName: {
@@ -142,7 +142,7 @@ struct StudentProfileView: View {
     private var statusCard: some View {
         switch viewModel.state {
         case .loading:
-            ProgressView("Loading profile…").frame(maxWidth: .infinity)
+            UfuqLoadingView("Loading profile…").frame(maxWidth: .infinity)
         case .failed(let message):
             UfuqCard {
                 Label("Unable to load your profile", systemImage: "exclamationmark.triangle")

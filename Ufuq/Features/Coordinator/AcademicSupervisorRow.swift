@@ -29,7 +29,7 @@ struct AcademicSupervisorRow: View {
                         }
                     }.disabled(saving)
                 }
-            } else { ProgressView() }
+            } else { UfuqLoadingView() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: "\(studentID)_\(cohortID)") { await load() }

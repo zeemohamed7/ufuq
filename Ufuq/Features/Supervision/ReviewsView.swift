@@ -152,12 +152,7 @@ struct ReviewsView: View {
 
             if isLoading && snapshot == nil {
                 UfuqCard {
-                    HStack(spacing: UfuqTheme.contentSpacing) {
-                        ProgressView()
-                        Text("Loading submission reviews…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+                    UfuqLoadingView("Loading submission reviews…")
                 }
             } else if let errorMessage, snapshot == nil {
                 UfuqCard {

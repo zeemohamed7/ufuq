@@ -27,7 +27,7 @@ struct SupervisorAssignmentsView: View {
     var body: some View {
         WorkspacePage(title: "Supervisor access") {
             if loadingCatalogue {
-                ProgressView("Loading cohorts…")
+                UfuqLoadingView("Loading cohorts…")
             } else if let catalogueError {
                 unavailable(catalogueError) { Task { await loadCatalogue() } }
             } else if cohorts.isEmpty {
@@ -48,7 +48,7 @@ struct SupervisorAssignmentsView: View {
                 }
                 WorkspaceSection(title: "Projects") {
                     if loadingProjects {
-                        ProgressView("Loading cohort projects…")
+                        UfuqLoadingView("Loading cohort projects…")
                     } else if let projectError {
                         unavailable(projectError) { Task { await loadProjects() } }
                     } else if projects.isEmpty {

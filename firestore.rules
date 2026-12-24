@@ -85,12 +85,19 @@ service cloud.firestore {
         c.fileName is string && c.fileName.size() <= 255 && c.contentType == 'application/pdf' &&
         c.byteCount is int && c.byteCount > 0 && c.byteCount <= 10 * 1024 * 1024 && c.uploadedAt is timestamp && c.uploadedAt <= request.time);
     }
+    function imageDimension(value, maxSide) {
+      return value is int && value > 0 && value <= maxSide;
+    }
+    function cloudinaryPublicJpeg(c, maxSide) {
+      // keys() requires a map; exact URL equality and path matching require strings.
+      return c.keys().hasOnly(['publicID','secureURL','version','width','height']) &&
+        c.version is int && c.version > 0 &&
+        imageDimension(c.width, maxSide) && imageDimension(c.height, maxSide) &&
+        c.secureURL == 'https://res.cloudinary.com/hkzrvbvf/image/upload/v' + string(c.version) + '/' + c.publicID + '.jpg';
+    }
     function opportunityCover(c) {
-      return c == null || (c is map && c.keys().hasOnly(['publicID','secureURL','version','width','height']) &&
-        c.publicID is string && c.publicID.matches('opportunity-covers/[A-Za-z0-9_-]{1,128}') &&
-        c.version is int && c.version > 0 && c.width is int && c.width > 0 && c.width <= 1600 &&
-        c.height is int && c.height > 0 && c.height <= 1600 && c.secureURL is string &&
-        c.secureURL == 'https://res.cloudinary.com/hkzrvbvf/image/upload/v' + string(c.version) + '/' + c.publicID + '.jpg');
+      return c == null || (cloudinaryPublicJpeg(c, 1600) &&
+        c.publicID.matches('opportunity-covers/[A-Za-z0-9_-]{1,128}'));
     }
     function validOpportunity(d) {
       return d.title is string && d.title.size() <= 200 && d.organizationName is string && d.organizationName.size() <= 200 &&
@@ -430,10 +437,21 @@ service cloud.firestore {
         management.id == uid && management.displayName == displayName &&
         management.updatedAt == request.time;
     }
+    function validOwnerAvatarUpdate(uid) {
+      let d = request.resource.data;
+      let a = d.get('avatar', null);
+      return owner(uid) && resource.data.roles.hasAny(['student','coordinator']) &&
+        d.diff(resource.data).affectedKeys().hasOnly(['avatar','updatedAt']) &&
+        d.updatedAt == request.time && (a == null || (cloudinaryPublicJpeg(a, 512) &&
+        a.publicID.matches('avatars/' + uid + '/[A-Za-z0-9_-]{1,128}')));
+    }
     function validOwnerDisplayNameUpdate(uid) {
       let after = request.resource.data;
+      let changed = after.diff(resource.data).affectedKeys();
       return owner(uid) &&
-        after.diff(resource.data).affectedKeys().hasOnly(['displayName','updatedAt']) &&
+        changed.hasOnly(['displayName','introduction','updatedAt']) &&
+        (!changed.hasAny(['introduction']) ||
+         ('coordinator' in resource.data.roles && after.introduction is string && after.introduction.size() <= 1000)) &&
         after.displayName is string && after.displayName.size() > 0 &&
         after.displayName.size() <= 120 && after.updatedAt == request.time &&
         (!(resource.data.roles.hasAny(['student','supervisor'])) ||
@@ -732,18 +750,17 @@ service cloud.firestore {
       return e.studentID == uid && e.cohortID == cohortID && e.status == 'active' &&
         !exists(/databases/$(database)/documents/activePlacements/$(uid));
     }
+    function clpTextOr(value, fallback) {
+      return value is string && value.trim().size() > 0 ? value.trim() : fallback;
+    }
     function validCLPStructureNotification(recipientID, id) {
       let note = request.resource.data;
       let templateID = note.recordID;
       let template = getAfter(/databases/$(database)/documents/journeyTemplates/$(templateID)).data;
       let cohortID = template.cohortID;
-      let cohortDoc = get(/databases/$(database)/documents/cohorts/$(cohortID)).data;
-      let cohortName = cohortDoc.get('name', cohortID);
-      let cohortLabel = cohortName is string && cohortName.trim().size() > 0 ? cohortName.trim() : cohortID;
-      let supRaw = template.get('changeSummary', '');
-      let supSummary = supRaw is string && supRaw.trim().size() > 0 ? supRaw.trim() : '';
-      let stuRaw = template.get('studentChangeSummary', '');
-      let stuSummary = stuRaw is string && stuRaw.trim().size() > 0 ? stuRaw.trim() : supSummary;
+      let cohortLabel = clpTextOr(get(/databases/$(database)/documents/cohorts/$(cohortID)).data.get('name', cohortID), cohortID);
+      let supSummary = clpTextOr(template.get('changeSummary', ''), '');
+      let stuSummary = clpTextOr(template.get('studentChangeSummary', ''), supSummary);
       let supExpected = supSummary.size() > 0
         ? supSummary
         : 'CLP Structure Version ' + string(template.version) + ' was published for ' + cohortLabel + '.';
@@ -965,7 +982,7 @@ service cloud.firestore {
       // Avoid unrelated partner document reads during an atomic academic grant.
       allow create: if 'academicProvisioningOperationID' in request.resource.data
         ? validAcademicAccountCreate(uid) : approvedPartnerProvisioning(uid);
-      allow update: if validOwnerDisplayNameUpdate(uid) ||
+      allow update: if validOwnerDisplayNameUpdate(uid) || validOwnerAvatarUpdate(uid) ||
         validAcademicAccountUpdate(uid) ||
         ('partnerAccessOperationID' in request.resource.data && validPartnerAccessUpdate(uid));
       match /savedOpportunities/{id} {

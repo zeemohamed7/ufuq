@@ -96,7 +96,7 @@ struct SupervisorBlockerQueueView: View {
                 if session.account == nil || session.role != .supervisor {
                     ContentUnavailableView("Sign In to View Blockers", systemImage: "person.crop.circle.badge.exclamationmark")
                 } else if store.loading || (!store.hasLoaded && store.error == nil) {
-                    ProgressView("Loading blockers…").frame(maxWidth: .infinity)
+                    UfuqLoadingView("Loading blockers…").frame(maxWidth: .infinity)
                 } else if let error = store.error {
                     ContentUnavailableView("Unable to Load Blockers", systemImage: "exclamationmark.triangle",
                                            description: Text(error))

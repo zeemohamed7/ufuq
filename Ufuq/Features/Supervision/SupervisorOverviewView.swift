@@ -330,12 +330,7 @@ struct SupervisorOverviewView: View {
 
             if isLoading && snapshot == nil {
                 UfuqCard {
-                    HStack(spacing: UfuqTheme.contentSpacing) {
-                        ProgressView()
-                        Text("Loading supervision queue…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+                    UfuqLoadingView("Loading supervision queue…")
                 }
             } else if let errorMessage, snapshot == nil {
                 UfuqCard {

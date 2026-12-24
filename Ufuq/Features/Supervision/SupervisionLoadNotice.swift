@@ -6,7 +6,7 @@ struct SupervisionLoadNotice: View {
         if snapshot.isLoadingDetails || !snapshot.warnings.isEmpty {
             UfuqCard {
                 if snapshot.isLoadingDetails {
-                    ProgressView("Students loaded. Loading names and progress…")
+                    UfuqLoadingView("Students loaded. Loading names and progress…")
                 }
                 if !snapshot.warnings.isEmpty {
                     Label("Some Details Are Unavailable", systemImage: "exclamationmark.triangle")

@@ -203,7 +203,7 @@ struct SupervisorStudentProgressView: View {
         } else if failed {
             Button("Couldn’t load milestones. Try again.") { failed = false }.frame(minHeight: 44)
         } else {
-            ProgressView().padding().task {
+            UfuqLoadingView().padding().task {
                 guard let uid = session.account?.id, session.role == .supervisor else { failed = true; return }
                 do {
                     let project = try await FirebaseProjectMessagingService().project(id: student.projectID)

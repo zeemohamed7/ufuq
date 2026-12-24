@@ -192,7 +192,7 @@ struct CoordinatorBlockerQueueView: View {
                 if session.account == nil || session.role != .coordinator {
                     ContentUnavailableView("Sign in to view escalations", systemImage: "person.crop.circle.badge.exclamationmark")
                 } else if store.loading || (!store.hasLoaded && !store.failed) {
-                    ProgressView("Loading escalations…").frame(maxWidth: .infinity)
+                    UfuqLoadingView("Loading escalations…").frame(maxWidth: .infinity)
                 } else if store.failed {
                     ContentUnavailableView("Couldn’t load escalated blockers",
                         systemImage: "exclamationmark.triangle",

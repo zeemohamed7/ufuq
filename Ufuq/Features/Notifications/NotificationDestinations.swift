@@ -23,7 +23,7 @@ struct PublisherResponseDestination: View {
                     retry: { Task { await load() } }
                 )
             } else {
-                ProgressView("Loading application…")
+                UfuqLoadingView("Loading application…")
             }
         }
         .task { await load() }
@@ -49,7 +49,7 @@ struct ProjectNotificationDestination: View {
     var body: some View {
         Group {
             if loading && project == nil {
-                ProgressView("Loading project…")
+                UfuqLoadingView("Loading project…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage, project == nil {
                 NotificationDestinationErrorView(
@@ -232,7 +232,7 @@ struct MilestoneNotificationDestination: View {
     var body: some View {
         Group {
             if loading && milestone == nil {
-                ProgressView("Loading milestone…")
+                UfuqLoadingView("Loading milestone…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage, milestone == nil {
                 NotificationDestinationErrorView(
@@ -423,7 +423,7 @@ struct OpportunityNotificationDestination: View {
     var body: some View {
         Group {
             if loading && opportunity == nil {
-                ProgressView("Loading opportunity…")
+                UfuqLoadingView("Loading opportunity…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let opportunity {
                 OpportunityDetailView(opportunity: opportunity, savedStore: nil)
@@ -482,7 +482,7 @@ struct CLPStructureNotificationDestination: View {
     var body: some View {
         Group {
             if loading && template == nil {
-                ProgressView("Loading CLP structure…")
+                UfuqLoadingView("Loading CLP structure…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let template {
                 structureBody(template)
