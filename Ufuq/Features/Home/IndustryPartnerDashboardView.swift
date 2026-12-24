@@ -169,18 +169,17 @@ struct IndustryPartnerDashboardView: View {
     }
 
     private func deadlineTimelineRow(_ listing: Opportunity, due: Date, first: Bool, last: Bool) -> some View {
-        HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
+        HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
             VStack(spacing: 2) {
                 Text(due.formatted(.dateTime.day())).font(.title3.bold()).monospacedDigit()
                 Text(due.formatted(.dateTime.month(.abbreviated))).font(.caption.weight(.semibold))
             }
             .foregroundStyle(deadlineTint)
             .frame(width: 44)
-            .padding(.top, 14)
             .accessibilityHidden(true)
 
             VStack(spacing: 0) {
-                Rectangle().fill(deadlineTint.opacity(0.3)).frame(width: 1, height: 20)
+                Rectangle().fill(deadlineTint.opacity(0.3)).frame(width: 1)
                     .opacity(first ? 0 : 1)
                 Circle().fill(deadlineTint).frame(width: 8, height: 8)
                 Rectangle().fill(deadlineTint.opacity(0.3)).frame(width: 1)
@@ -190,11 +189,11 @@ struct IndustryPartnerDashboardView: View {
             .accessibilityHidden(true)
 
             Text(listing.title).font(.subheadline.weight(.semibold))
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-            .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+                .padding(.vertical, 4)
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                .padding(.top, 20).accessibilityHidden(true)
+                .accessibilityHidden(true)
         }
         .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
