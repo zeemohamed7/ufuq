@@ -270,27 +270,7 @@ struct OpportunityEditorView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text(editor.draft.title.isEmpty ? "Untitled draft" : editor.draft.title).font(.title.bold())
-                    Text(editor.draft.organizationName)
-                    if let image = editor.draft.coverImage { OpportunityCoverImage(image: image, height: 190) }
-                    Text(editor.draft.description)
-                    if !editor.draft.objectives.isEmpty {
-                        Text("Objectives").font(.headline)
-                        Text(editor.draft.objectives)
-                    }
-                    if !editor.draft.deliverables.isEmpty {
-                        Text("Key deliverables").font(.headline)
-                        Text(editor.draft.deliverables)
-                    }
-                    Label(editor.draft.location, systemImage: "mappin.and.ellipse")
-                    Text(editor.draft.arrangement.rawValue.capitalized)
-                    ForEach([("Start date", editor.draft.startDate), ("End date", editor.draft.endDate), ("Deadline", editor.draft.applicationDeadline)], id: \.0) { item in
-                        Text("\(item.0): \(item.1?.formatted(.dateTime.day().month().year()) ?? "Not set")")
-                    }
-                    Text("Places: \(editor.draft.capacityText)")
-                    Text(editor.draft.eligibility)
-                    Text(editor.draft.cvRequired ? "CV required" : "CV optional")
-                    Text(editor.draft.skillClusters.map(\.postingTitle).joined(separator: " · "))
+                    OpportunityDetailContent(draft: editor.draft)
                     if let error = editor.error { validation(error) }
                     if editable {
                         if !completion.allSatisfy({ $0 }) { validation("Complete the required fields and correct any date errors before publishing.") }
@@ -298,7 +278,7 @@ struct OpportunityEditorView: View {
                             .buttonStyle(UfuqPrimaryButtonStyle())
                             .disabled(publishing || editor.saving || !authorized || !completion.allSatisfy { $0 })
                     }
-                }.padding(20)
+                }.padding(UfuqTheme.spacing)
             }.background { WorkspaceBackground() }.foregroundStyle(UfuqTheme.ink)
                 .navigationTitle("Preview").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { preview = false }.disabled(publishing) }
