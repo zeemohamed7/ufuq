@@ -36,6 +36,7 @@ struct ProjectBlockersView: View {
     private var canReport: Bool { isStudent && project?.status == .active }
     private var amber: Color { scheme == .dark ? UfuqTheme.gold : Color(red: 0.57, green: 0.33, blue: 0) }
     private var green: Color { scheme == .dark ? .mint : Color(red: 0.03, green: 0.42, blue: 0.23) }
+    private var resolvedColor: Color { SupervisionToneStyle.color(for: .approved, colorScheme: scheme) }
 
     var body: some View {
         Group {
@@ -85,12 +86,13 @@ struct ProjectBlockersView: View {
     private var overview: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(isStudent && (project == nil || canReport)
-                             ? "Report a blocker" : "Project blockers")
-                            .font(.title.bold()).accessibilityAddTraits(.isHeader)
-                        if let project {
+                        if isStudent {
+                            Text(project == nil || canReport ? "Report a blocker" : "Project blockers")
+                                .font(.title.bold()).accessibilityAddTraits(.isHeader)
+                        }
+                        if let project, isStudent || reports.isEmpty {
                             Text(project.title).font(.subheadline).foregroundStyle(.secondary)
                         }
                     }.id("heading")
@@ -117,11 +119,27 @@ struct ProjectBlockersView: View {
                     }
                     if loading && reports.isEmpty {
                         UfuqLoadingView("Loading reports…").frame(maxWidth: .infinity)
-                    } else if project != nil {
-                        history
+                    } else if let project {
+                        if isStudent {
+                            history
+                        } else if reports.isEmpty {
+                            ContentUnavailableView(isCoordinator ? "No escalated blockers" : "No reported blockers",
+                                                   systemImage: "checkmark.circle")
+                        } else {
+                            let items = reports.map { report in
+                                BlockerQueueItem(project: project, report: report, studentName: studentName(report),
+                                                 escalatorName: report.escalatedBy.flatMap { project.supervisorDisplayName(for: $0) })
+                            }
+                            BlockerQueueList(kind: isCoordinator ? .escalated : .reported, items: items) { item in
+                                note = ""
+                                error = nil
+                                selected = item.report
+                            }
+                            .disabled(loading || saving)
+                        }
                     }
                 }
-                .padding(.horizontal, UfuqTheme.spacing).padding(.vertical, 12)
+                .padding(.horizontal, UfuqTheme.spacing).padding(.vertical, isStudent ? 12 : UfuqTheme.spacing)
                 .frame(maxWidth: 650, alignment: .leading).frame(maxWidth: .infinity)
             }
             .onChange(of: confirmation) {
@@ -145,9 +163,9 @@ struct ProjectBlockersView: View {
         .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink)
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .workspaceScreenTitle(isStudent ? "" : isCoordinator ? "Escalated blockers" : "Project blockers",
+                              presentation: .pushed)
+        .toolbar(isStudent ? .hidden : .visible, for: .tabBar)
         .task(id: confirmation) {
             guard confirmation != nil else { return }
             try? await Task.sleep(for: .seconds(3))
@@ -260,7 +278,7 @@ struct ProjectBlockersView: View {
 
     private var history: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(isStudent ? "My reports" : isCoordinator ? "Escalated blockers" : "Reported blockers")
+            Text("My reports")
                 .textCase(.uppercase).font(.footnote.bold()).foregroundStyle(.secondary)
                 .accessibilityAddTraits(.isHeader)
             if reports.isEmpty {
@@ -278,7 +296,6 @@ struct ProjectBlockersView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 6) {
                                     metadata(report)
-                                    if !isStudent { Text(names[report.studentID] ?? "Student").font(.headline) }
                                     classification(report)
                                     if report.isEscalated {
                                         Label("Escalated to coordinator", systemImage: "arrow.up.circle")
@@ -331,7 +348,7 @@ struct ProjectBlockersView: View {
 
     private func metadata(_ report: ProjectBlocker) -> some View {
         let open = report.status == .open
-        let tint = open ? amber : green
+        let tint = open ? amber : resolvedColor
         let date = DateFormatter()
         date.doesRelativeDateFormatting = true
         date.dateStyle = .medium
@@ -498,7 +515,7 @@ struct ProjectBlockersView: View {
 
     private func reportCard(_ report: ProjectBlocker) -> some View {
         let status = report.status == .resolved ? "Resolved" : report.isEscalated ? "Escalated" : "Open"
-        let color = report.status == .resolved ? green : report.isEscalated ? UfuqTheme.destructive : amber
+        let color = report.status == .resolved ? resolvedColor : report.isEscalated ? UfuqTheme.destructive : amber
         return UfuqGlassCard {
             ViewThatFits(in: .horizontal) {
                 HStack {

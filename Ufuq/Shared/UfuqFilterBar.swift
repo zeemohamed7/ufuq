@@ -43,6 +43,8 @@ struct UfuqFilterBar<Value: Hashable>: View {
                 stack {
                     Image(systemName: symbol(value))
                         .font(.body)
+                        .foregroundStyle(selected && (opaque || contrast == .increased)
+                                         ? UfuqTheme.onAction : UfuqTheme.ink)
                         .accessibilityHidden(true)
                     Text(title(value))
                         .font(layout == .compact ? .caption.weight(.medium) : .subheadline.weight(.medium))

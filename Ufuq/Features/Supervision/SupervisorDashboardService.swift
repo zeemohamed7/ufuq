@@ -134,7 +134,7 @@ struct EvidenceFileSummary: Identifiable, Hashable {
 
 struct SupervisionSnapshot {
     var assignedStudentCount: Int
-    var roster: [String: String]? = nil
+    var roster: [String: FirebaseAcademicAccessService.RosterStudent]? = nil
     let pendingReviewCount: Int
     let followUpCount: Int
     let totalMilestonesCount: Int

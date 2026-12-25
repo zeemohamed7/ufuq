@@ -1010,25 +1010,30 @@ extension FirebaseAcademicAccessService {
 }
 
 extension FirebaseAcademicAccessService {
-    func supervisedStudents(uid: String) async throws -> [String: String] {
+    struct RosterStudent: Sendable {
+        let name: String
+        var cohortIDs: Set<String>
+    }
+
+    func supervisedStudents(uid: String) async throws -> [String: RosterStudent] {
         let db = Firestore.firestore()
         let memberships = try await db.collection("supervisorParticipations")
             .whereField("supervisorID", isEqualTo: uid).getDocuments(source: .server)
-        var names = [String: String]()
+        var roster = [String: RosterStudent]()
         for member in memberships.documents where member.get("status") as? String == "active" {
             guard let cohortID = member.get("cohortID") as? String else { throw ServiceError.invalidResponse }
-            let roster = try await db.collection("studentEnrollments")
+            let enrollments = try await db.collection("studentEnrollments")
                 .whereField("cohortID", isEqualTo: cohortID)
                 .whereField("status", isEqualTo: "active")
                 .whereField("academicSupervisorID", isEqualTo: uid)
                 .getDocuments(source: .server)
-            for doc in roster.documents {
+            for doc in enrollments.documents {
                 guard let id = doc.get("studentID") as? String, let name = doc.get("academicStudentName") as? String
                 else { throw ServiceError.invalidResponse }
-                names[id] = name
+                roster[id, default: RosterStudent(name: name, cohortIDs: [])].cohortIDs.insert(cohortID)
             }
         }
-        return names
+        return roster
     }
 }
 

@@ -41,8 +41,8 @@ struct CoordinatorView: View {
     @State private var managementRefreshID = 0
     @State private var blockerStore = CoordinatorBlockerStore()
     @State private var selectedFilter: ActionFilter = .all
-    @State private var selectedBlocker: CoordinatorBlockerItem?
-    @State private var fullQueueBlocker: CoordinatorBlockerItem?
+    @State private var selectedBlocker: BlockerQueueItem?
+    @State private var fullQueueBlocker: BlockerQueueItem?
     @State private var fullQueueAssignment: CoordinatorUnassignedProjectItem?
     @State private var fullQueueConfirmation: SupervisorAssignmentConfirmation?
 
@@ -399,9 +399,13 @@ struct CoordinatorView: View {
                     }
                 }
             } else if !assignmentsLoading && !blockersLoading && !assignmentsFailed && !blockersFailed {
-                Label(selectedFilter == .all ? emptyQueueTitle : "No actions in this category", systemImage: "checkmark.circle")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                ContentUnavailableView(
+                    selectedFilter == .all ? emptyQueueTitle : "No pending actions",
+                    systemImage: "checkmark.circle",
+                    description: Text(selectedFilter == .all
+                        ? "No assignments or escalated blockers need your attention."
+                        : "There are no items in this category.")
+                )
             }
         }
     }
@@ -451,8 +455,8 @@ struct CoordinatorView: View {
         }
     }
 
-    private func blockerAction(_ item: CoordinatorBlockerItem, full: Bool) -> some View {
-        CoordinatorBlockerActionRow(item: item) {
+    private func blockerAction(_ item: BlockerQueueItem, full: Bool) -> some View {
+        BlockerActionRow(item: item, presentation: .dashboard) {
             if full { fullQueueBlocker = item } else { selectedBlocker = item }
         }
     }

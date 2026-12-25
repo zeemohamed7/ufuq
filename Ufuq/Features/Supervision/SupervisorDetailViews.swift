@@ -112,7 +112,7 @@ struct SupervisorStudentProgressView: View {
                             NavigationLink {
                                 ProjectBlockersView(projectID: student.projectID, studentID: student.studentID)
                             } label: {
-                                ProjectProgressRow(title: "Project blockers", subtitle: "View reports", icon: "flag", tint: UfuqTheme.gold)
+                                ProjectProgressRow(title: "Project blockers", subtitle: "View reports", icon: "flag", tint: UfuqTheme.destructive)
                             }
                             Divider().padding(.leading, 51)
                         }

@@ -77,7 +77,7 @@ final class FirebaseProjectService {
     func journey(project: Project, uid: String, role: UserRole, studentID: String? = nil) async throws -> JourneyTimeline {
         let all = try await milestones(projectID: project.id, uid: uid, role: role)
         let staffJourney = role == .supervisor || role == .coordinator
-        let records = staffJourney && studentID != nil ? all.filter { $0.studentID == studentID } : all
+        let records = role != .student && studentID != nil ? all.filter { $0.studentID == studentID } : all
         guard role == .student || (staffJourney && Set(records.map(\.studentID)).count <= 1), !project.journeyTemplateID.isEmpty,
               !project.journeyTemplateID.contains("/") else { return JourneyTimeline(milestones: records) }
 

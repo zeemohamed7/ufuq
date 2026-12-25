@@ -115,3 +115,44 @@ struct DirectoryAccessButton: View {
         .disabled(saving)
     }
 }
+
+struct DirectoryEmailButton: View {
+    let entry: AcademicDirectoryEntry
+    @Environment(\.openURL) private var openURL
+    @State private var mailUnavailable = false
+
+    private var emailURL: URL? {
+        let address = entry.email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = address.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts.allSatisfy({ !$0.isEmpty }),
+              !address.contains(where: { $0.isWhitespace || ",;".contains($0) }) else { return nil }
+        var components = URLComponents()
+        components.scheme = "mailto"
+        components.path = address
+        return components.url
+    }
+
+    var body: some View {
+        if let url = emailURL {
+            Button {
+                openURL(url) { opened in
+                    if !opened { mailUnavailable = true }
+                }
+            } label: {
+                Label(entry.role == .student ? "Email student" : "Email supervisor", systemImage: "envelope")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.action)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .contentShape(Rectangle())
+                    .ufuqGlass(radius: 16, tint: UfuqTheme.accent.opacity(0.12), interactive: true)
+            }
+            .buttonStyle(.plain)
+            .alert("Couldn’t open an email app", isPresented: $mailUnavailable) {
+                Button("Copy email address") { UIPasteboard.general.string = entry.email }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(entry.email)
+            }
+        }
+    }
+}

@@ -252,7 +252,7 @@ struct IndustryPartnerDashboardView: View {
     private var projectWorkspaces: some View {
         UfuqManagementList(title: "PROJECT MANAGEMENT") {
             NavigationLink { ProjectsView() } label: {
-                UfuqManagementRow(title: "Project workspaces", symbol: "folder", color: UfuqTheme.action)
+                UfuqManagementRow(title: "Projects", symbol: "folder", color: UfuqTheme.action)
             }
             UfuqManagementDivider()
             NavigationLink { MeetingsView() } label: {
