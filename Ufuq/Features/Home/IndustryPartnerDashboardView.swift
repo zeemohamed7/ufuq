@@ -157,7 +157,7 @@ struct IndustryPartnerDashboardView: View {
                     .background(UfuqTheme.action.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Project workspaces").font(.headline)
+                    Text("Projects").font(.headline)
                     Text("Open your placement teams.").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)

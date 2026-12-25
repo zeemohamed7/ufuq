@@ -550,7 +550,7 @@ struct SupervisorOverviewView: View {
 
             UfuqManagementList(title: "MANAGEMENT") {
                 NavigationLink { ProjectsView() } label: {
-                    UfuqManagementRow(title: "Project workspaces", symbol: "folder", color: UfuqTheme.action)
+                    UfuqManagementRow(title: "Projects", symbol: "folder", color: UfuqTheme.action)
                 }
                 UfuqManagementDivider()
                 NavigationLink {
