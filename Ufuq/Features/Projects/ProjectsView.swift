@@ -26,6 +26,16 @@ struct ProjectsView: View {
     @State private var routeAfterOnboarding: Project?
     @State private var visibleCount = 10
     @State private var coordinatorProjectID: String?
+    @State private var searchText = ""
+    @State private var statusFilter = "All"
+
+    private var filteredProjects: [Project] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return projects.filter {
+            (statusFilter == "All" || $0.status.rawValue.capitalized == statusFilter) &&
+            (query.isEmpty || $0.title.localizedStandardContains(query))
+        }
+    }
 
     private var studentProject: Project? {
         let active = projects.filter { $0.status == .active }
@@ -71,6 +81,8 @@ struct ProjectsView: View {
             await load()
         }
         .refreshable { await load() }
+        .onChange(of: searchText) { _, _ in visibleCount = 10 }
+        .onChange(of: statusFilter) { _, _ in visibleCount = 10 }
         .fullScreenCover(item: $onboardingProject, onDismiss: {
             guard let routeAfterOnboarding else { return }
             self.routeAfterOnboarding = nil
@@ -89,6 +101,12 @@ struct ProjectsView: View {
 
     private var projectList: some View {
         WorkspacePage(title: activeOnly ? "Active projects" : "Projects") {
+            UfuqSearchField(title: "Search projects", text: $searchText)
+            if !activeOnly {
+                UfuqFilterBar(label: "Project status", selection: $statusFilter,
+                              options: ["All", "Active", "Completed"], title: { $0 },
+                              symbol: { $0 == "All" ? "folder" : $0 == "Active" ? "clock" : "checkmark.circle" })
+            }
             if loading {
                 UfuqLoadingView("Loading projects…").frame(maxWidth: .infinity)
             } else if let error {
@@ -98,10 +116,13 @@ struct ProjectsView: View {
                 ContentUnavailableView(activeOnly ? "No Active Projects" : "No Projects Assigned",
                                        systemImage: "folder",
                                        description: Text(activeOnly ? "Active projects will appear here." : "Your projects will appear here once you are assigned to them."))
+            } else if filteredProjects.isEmpty {
+                ContentUnavailableView("No matching projects", systemImage: "magnifyingglass",
+                                       description: Text("Try another search or status filter."))
             } else if authentication.role == .coordinator {
                 VStack(spacing: 0) {
-                    ForEach(Array(projects.prefix(visibleCount))) { project in
-                        if project.id != projects.first?.id { UfuqManagementDivider() }
+                    ForEach(Array(filteredProjects.prefix(visibleCount))) { project in
+                        if project.id != filteredProjects.first?.id { UfuqManagementDivider() }
                         Button { coordinatorProjectID = project.id } label: {
                             CoordinatorProjectRow(project: project)
                         }
@@ -110,39 +131,47 @@ struct ProjectsView: View {
                 }
                 .padding(.horizontal, UfuqTheme.contentSpacing)
                 .ufuqGlass()
-                if projects.count > 10 {
-                    UfuqPaginationControl(visibleCount: $visibleCount, total: projects.count, pageSize: 10)
-                }
+                showMoreProjects
             } else {
-                ForEach(Array(projects.prefix(visibleCount))) { project in
-                    if authentication.role == .student,
-                       project.status == .active,
-                       !acknowledgedProjectIDs.contains(project.id) {
-                        Button { onboardingProject = project } label: {
-                            projectCard(project, action: "Review placement welcome →")
-                        }
-                        .buttonStyle(.plain)
-                    } else {
-                        NavigationLink {
-                            if authentication.role == .student || authentication.role == .supervisor {
-                                JourneyMilestonesView(project: project, presentation: .pushed)
-                            } else {
-                                StaffProjectWorkspaceView(project: project)
+                LazyVStack(spacing: UfuqTheme.spacing) {
+                    ForEach(Array(filteredProjects.prefix(visibleCount))) { project in
+                        if authentication.role == .student,
+                           project.status == .active,
+                           !acknowledgedProjectIDs.contains(project.id) {
+                            Button { onboardingProject = project } label: {
+                                projectCard(project, action: "Review placement welcome →")
                             }
-                        } label: {
-                            projectCard(project, action: authentication.role == .student
-                                       ? "Open CLP journey →" : "Open project workspace →")
+                            .buttonStyle(.plain)
+                        } else {
+                            NavigationLink {
+                                if authentication.role == .student || authentication.role == .supervisor {
+                                    JourneyMilestonesView(project: project, presentation: .pushed)
+                                } else {
+                                    StaffProjectWorkspaceView(project: project)
+                                }
+                            } label: {
+                                projectCard(project, action: authentication.role == .student
+                                           ? "Open CLP journey →" : "Open project workspace →")
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
-                UfuqPaginationControl(visibleCount: $visibleCount, total: projects.count, pageSize: 10)
+                showMoreProjects
             }
         }
     }
 
+    @ViewBuilder private var showMoreProjects: some View {
+        if visibleCount < filteredProjects.count {
+            Button { visibleCount += 10 } label: {
+                Label("Show more", systemImage: "chevron.down")
+            }.buttonStyle(WorkspaceActionStyle())
+        }
+    }
+
     private func projectCard(_ project: Project, action: String) -> some View {
-        UfuqCard {
+        UfuqGlassCard {
             Text(project.title).font(.headline)
             Text(project.status.rawValue.capitalized).font(.subheadline).foregroundStyle(.secondary)
             Text(action).font(.subheadline).foregroundStyle(UfuqTheme.action)
@@ -200,22 +229,24 @@ private struct StaffProjectWorkspaceView: View {
     @State private var timeline = JourneyTimeline(milestones: [])
     @State private var loading = true
     @State private var error: String?
-    @State private var unavailable: String?
     @State private var showingMilestones = false
+    @State private var showingTeamsUnavailable = false
+    @State private var members: [DiscussionMember] = []
+    @State private var teamLoading = true
+    @State private var teamError: String?
 
     private var current: Milestone? { timeline.current }
 
     var body: some View {
         staffWorkspace
-            .preferredColorScheme(.dark)
             .toolbar(.visible, for: .tabBar)
-            .task(id: "\(project.id)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await loadMilestones() }
-            .refreshable { await loadMilestones() }
+            .task(id: "\(project.id)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await loadWorkspace() }
+            .refreshable { await loadWorkspace() }
             .sheet(isPresented: $showingMilestones) {
                 WorkspaceMilestonesPreview(project: project, milestones: timeline.milestones, timeline: timeline)
             }
-            .alert(unavailable ?? "Unavailable", isPresented: Binding(get: { unavailable != nil }, set: { if !$0 { unavailable = nil } })) {
-                Button("OK", role: .cancel) { unavailable = nil }
+            .alert("Microsoft Teams", isPresented: $showingTeamsUnavailable) {
+                Button("OK", role: .cancel) { }
             } message: {
                 Text("This feature is not connected yet. No information has been saved or sent.")
             }
@@ -224,55 +255,86 @@ private struct StaffProjectWorkspaceView: View {
     private var staffWorkspace: some View {
         WorkspacePage(title: "Project Workspace") {
             Text(project.title).font(.headline)
-            UfuqCard {
-                if loading {
-                    UfuqLoadingView("Loading milestones…")
-                } else if let error {
-                    Text("Unable to load milestones").font(.subheadline.weight(.semibold))
-                    Text(error).font(.footnote).foregroundStyle(.secondary)
-                    Button("Try again") { Task { await loadMilestones() } }
-                } else if timeline.nodes.isEmpty {
-                    Text("No milestones assigned yet.").foregroundStyle(.secondary)
-                } else {
-                    if let current {
-                        Text("CURRENT · \((timeline.title(for: current.stage) ?? current.stage.workspaceName).uppercased())")
-                            .font(.caption.weight(.semibold)).foregroundStyle(JourneyAppearance.muted)
-                        if let due = current.dueAt {
-                            Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
-                                .font(.headline)
-                            TimelineView(.periodic(from: .now, by: 60)) { context in
-                                let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: context.date),
-                                                                           to: Calendar.current.startOfDay(for: due)).day ?? 0
-                                Text(days == 0 ? "Due today" : days > 0 ? "\(days) days remaining" : "\(-days) days overdue")
-                                    .font(.subheadline).foregroundStyle(JourneyAppearance.muted)
+            if authentication.role == .industryPartner {
+                UfuqGlassCard {
+                    Label("Shared project workspace", systemImage: "person.3.sequence.fill")
+                        .font(.headline).foregroundStyle(UfuqTheme.action)
+                    Text(project.status.rawValue.capitalized).font(.subheadline)
+                    Text("Discuss the project, arrange meetings and share files with your team.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            } else {
+                UfuqGlassCard {
+                    if loading {
+                        UfuqLoadingView("Loading milestones…")
+                    } else if let error {
+                        Text("Unable to load milestones").font(.subheadline.weight(.semibold))
+                        Text(error).font(.footnote).foregroundStyle(.secondary)
+                        Button("Try again") { Task { await loadWorkspace() } }
+                    } else if timeline.nodes.isEmpty {
+                        Text("No milestones assigned yet.").foregroundStyle(.secondary)
+                    } else {
+                        if let current {
+                            Text("CURRENT · \((timeline.title(for: current.stage) ?? current.stage.workspaceName).uppercased())")
+                                .font(.caption.weight(.semibold)).foregroundStyle(JourneyAppearance.muted)
+                            if let due = current.dueAt {
+                                Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
+                                    .font(.headline)
+                                TimelineView(.periodic(from: .now, by: 60)) { context in
+                                    let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: context.date),
+                                                                               to: Calendar.current.startOfDay(for: due)).day ?? 0
+                                    Text(days == 0 ? "Due today" : days > 0 ? "\(days) days remaining" : "\(-days) days overdue")
+                                        .font(.subheadline).foregroundStyle(JourneyAppearance.muted)
+                                }
+                            }
+                            Text(current.status.workspaceTitle).font(.subheadline)
+                            if !current.instructions.isEmpty { Text(current.instructions).font(.subheadline) }
+                            if let url = current.moodleURL, url.scheme == "https" {
+                                Link("Go to Moodle", destination: url).buttonStyle(WorkspaceActionStyle(primary: true))
                             }
                         }
-                        Text(current.status.workspaceTitle).font(.subheadline)
-                        if !current.instructions.isEmpty { Text(current.instructions).font(.subheadline) }
-                        if let url = current.moodleURL, url.scheme == "https" {
-                            Link("Go to Moodle", destination: url).buttonStyle(WorkspaceActionStyle(primary: true))
+                        if authentication.role != .student {
+                            Button("View milestones and evidence requirements") { showingMilestones = true }
+                                .buttonStyle(WorkspaceActionStyle())
                         }
-                    }
-                    if authentication.role != .student {
-                        Button("View milestones and evidence requirements") { showingMilestones = true }
-                            .buttonStyle(WorkspaceActionStyle())
-                    }
-                    if current == nil {
-                        Text(timeline.hasUnassignedStages ? "Awaiting milestone assignment" : timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
+                        if current == nil {
+                            Text(timeline.hasUnassignedStages ? "Awaiting milestone assignment" : timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
+                        }
                     }
                 }
             }
             WorkspaceSection(title: "Your Team") {
-                UfuqCard {
-                    Text("Team details are not available yet.").foregroundStyle(.secondary)
+                UfuqGlassCard {
+                    if teamLoading {
+                        UfuqLoadingView("Loading team…")
+                    } else if let teamError {
+                        Text("Unable to load team").font(.headline)
+                        Text(teamError).font(.footnote).foregroundStyle(.secondary)
+                        Button("Try again") { Task { await loadWorkspace() } }
+                    } else if members.isEmpty {
+                        Text("No team members assigned.").foregroundStyle(.secondary)
+                    } else {
+                        ForEach(members) { member in
+                            if member.id != members.first?.id { Divider() }
+                            HStack(spacing: UfuqTheme.contentSpacing) {
+                                Image(systemName: member.role == "Student" ? "person" : "person.badge.shield.checkmark")
+                                    .font(.title2).foregroundStyle(UfuqTheme.action)
+                                    .frame(width: 40, height: 40)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(member.name == member.role ? "Name unavailable" : member.name)
+                                        .font(.subheadline.weight(.semibold))
+                                    Text(member.role).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
                 }
-            }.padding(.top, 16)
-            WorkspaceSection(title: "Activity") {
-                Text("Activity history is not available yet.").font(.subheadline).foregroundStyle(.secondary)
-            }.padding(.top, 16)
+            }
             WorkspaceSection(title: "Quick Actions") {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
-                    action("Microsoft Teams", icon: "person.3.fill", tint: UfuqTheme.action)
+                    Button { showingTeamsUnavailable = true } label: {
+                        WorkspaceActionTile(title: "Microsoft Teams", icon: "person.3.fill", tint: UfuqTheme.action)
+                    }
                     if authentication.role == .industryPartner {
                         NavigationLink { MeetingsView(projectID: project.id) } label: {
                             WorkspaceActionTile(title: "Meetings", icon: "calendar", tint: .mint)
@@ -289,8 +351,20 @@ private struct StaffProjectWorkspaceView: View {
         }
     }
 
-    private func action(_ title: String, icon: String, tint: Color) -> some View {
-        Button { unavailable = title } label: { WorkspaceActionTile(title: title, icon: icon, tint: tint) }
+    @MainActor private func loadWorkspace() async {
+        teamLoading = true
+        teamError = nil
+        members = []
+        do {
+            let latest = try await FirebaseProjectMessagingService().project(id: project.id)
+            let roster = await DiscussionMember.roster(latest, ids: latest.studentIDs + latest.supervisorIDs)
+            try Task.checkCancellation()
+            members = roster
+        } catch {
+            if !Task.isCancelled { teamError = error.localizedDescription }
+        }
+        teamLoading = false
+        if authentication.role != .industryPartner { await loadMilestones() }
     }
 
     @MainActor private func loadMilestones() async {
@@ -324,8 +398,7 @@ private struct WorkspaceActionTile: View {
         }
         .padding(20).frame(maxWidth: .infinity, minHeight: 144, alignment: .topLeading)
         .foregroundStyle(UfuqTheme.ink)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-        .overlay { RoundedRectangle(cornerRadius: UfuqTheme.radius).strokeBorder(UfuqTheme.border) }
+        .ufuqGlass(interactive: true)
         .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.radius))
     }
 }

@@ -334,6 +334,21 @@ private struct AcademicDirectoryDetailView: View {
                     Divider()
                     DirectoryDetailRow("Cohort", cohortName(membership), symbol: "person.3")
                 }
+                if entry.role == .student, account.isActive {
+                    ForEach(account.cohortEntries, id: \.cohortID) { membership in
+                        Divider()
+                        if account.cohortEntries.count > 1 {
+                            Text(cohortName(membership)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        HStack(spacing: UfuqTheme.contentSpacing) {
+                            Image(systemName: "person.badge.shield.checkmark")
+                                .font(.title2).foregroundStyle(UfuqTheme.action)
+                                .frame(width: 32)
+                            AcademicSupervisorRow(studentID: membership.id, cohortID: membership.cohortID,
+                                                  coordinatorStudentName: membership.displayName)
+                        }
+                    }
+                }
             }
             if entry.role == .supervisor {
                 SupervisorWorkloadSection(account: account, cohorts: cohorts)
@@ -408,7 +423,6 @@ struct CohortAccessCard: View {
         VStack(spacing: 8) {
             if let active = membershipActive {
                 if active && role == .student {
-                    AcademicSupervisorRow(studentID: uid, cohortID: cohortID, coordinatorStudentName: displayName)
                     CoordinatorStudentProfile(studentID: uid, cohortID: cohortID)
                 }
                 let action = active ? "Revoke cohort access" : "Restore cohort access"
