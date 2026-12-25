@@ -94,7 +94,7 @@ struct AppTabs: View {
     private var launchLoading: some View {
         ZStack {
             WorkspaceBackground()
-            ProgressView("Checking your placement…")
+            UfuqLoadingView("Checking your placement…")
                 .foregroundStyle(UfuqTheme.ink)
         }
         .preferredColorScheme(.dark)

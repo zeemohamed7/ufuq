@@ -144,7 +144,7 @@ private struct LiveDiscoveryContent: View {
         ScrollView {
 
             VStack(spacing: UfuqTheme.spacing) {
-                if store.busy { ProgressView("Loading opportunities…") }
+                if store.busy { UfuqLoadingView("Loading opportunities…") }
                 if let error = store.error {
                     Text(error).font(.footnote).foregroundStyle(.secondary)
                     Button("Retry") { Task { await store.load() } }
@@ -814,7 +814,7 @@ private struct LiveOpportunityDetail: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .accessibilityHint(reason)
             } else {
-                ProgressView().accessibilityLabel(reason)
+                UfuqLoadingView().accessibilityLabel(reason)
             }
         } else if loaded {
             NavigationLink {
@@ -835,7 +835,7 @@ private struct LiveOpportunityDetail: View {
             }
             .buttonStyle(UfuqPrimaryButtonStyle())
         } else {
-            ProgressView("Loading application…")
+            UfuqLoadingView("Loading application…")
                 .font(.subheadline)
                 .frame(maxWidth: .infinity, minHeight: 48)
         }

@@ -28,8 +28,12 @@ struct HomeView: View {
             }
             currentProject
             if showLaunchChecklist { launchChecklist }
-            supportCards
-            applicationShortcuts
+            if project?.status == .active {
+                supportCards
+            }
+            if !loading && projectError == nil && project?.status != .active {
+                applicationShortcuts
+            }
             horizon
             emptyCard("Course plan", symbol: "calendar", message: "No course plan updates")
         }
@@ -81,13 +85,13 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 20) {
             if loading && project == nil {
                 cardHeading("Current Project", symbol: "folder")
-                ProgressView("Loading your project…")
+                UfuqLoadingView("Loading your project…")
             } else if let projectError {
                 errorState("Unable to Load Your Project", message: projectError)
             } else if let project {
                 if loading {
                     Text(project.title).font(.title2.bold())
-                    ProgressView("Loading your next milestone…")
+                    UfuqLoadingView("Loading your next milestone…")
                 } else if let milestoneError {
                     Text(project.title).font(.title2.bold())
                     errorState("Unable to Load Journey", message: milestoneError)

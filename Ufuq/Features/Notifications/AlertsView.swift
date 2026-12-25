@@ -224,7 +224,7 @@ private struct RoleNotificationsView: View {
             }
             if conversations.isEmpty || !preferredEntries.isEmpty { summaryRow }
 
-            if store.loading { ProgressView("Loading notifications…") }
+            if store.loading { UfuqLoadingView("Loading notifications…") }
             if let error = store.errorMessage {
                 UfuqCard {
                     Label("Notification Update Problem", systemImage: "exclamationmark.triangle").font(.headline)
@@ -503,6 +503,8 @@ private struct RoleNotificationsView: View {
             }
         case .milestone, .submission:
             MilestoneNotificationDestination(account: store.account, role: role, recordID: item.recordID)
+        case .clpStructure:
+            CLPStructureNotificationDestination(account: store.account, role: role, templateID: item.recordID)
         case .opportunity:
             OpportunityNotificationDestination(opportunityID: item.recordID)
         }

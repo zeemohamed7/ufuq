@@ -89,7 +89,7 @@ struct PlacementOnboardingView: View {
         private var loadingView: some View {
             ZStack {
                 WorkspaceBackground()
-                ProgressView("Checking your placement…")
+                UfuqLoadingView("Checking your placement…")
                     .foregroundStyle(UfuqTheme.ink)
             }
             .preferredColorScheme(.dark)
@@ -314,7 +314,7 @@ struct PlacementOnboardingView: View {
                 }
             }
             if loadingPreview {
-                ProgressView("Loading your Journey…")
+                UfuqLoadingView("Loading your Journey…")
                     .frame(maxWidth: .infinity, minHeight: 44)
             } else if let journeyError {
                 VStack(alignment: .leading, spacing: 8) {

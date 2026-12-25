@@ -29,7 +29,7 @@ struct LiveStudentView: View {
 
     private var exploreList: some View {
         List {
-            if store.busy { ProgressView("Loading…") }
+            if store.busy { UfuqLoadingView("Loading…") }
             if let error = store.error {
                 Section {
                     Label("Unable to Load Opportunities", systemImage: "exclamationmark.triangle").font(.headline)
@@ -128,7 +128,7 @@ struct LiveApplicationForm: View {
             experience = original?.relevantExperience ?? ""
         }
         .navigationDestination(isPresented: $showingApplications) {
-            MyApplicationsView(store: store, showsExploreButton: false)
+            MyApplicationsView(store: store)
         }
         .alert(submissionSucceeded ? "Application submitted" : "Application", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             if submissionSucceeded {

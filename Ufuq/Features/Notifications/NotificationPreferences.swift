@@ -103,7 +103,7 @@ enum NotificationPreferenceCategory: CaseIterable, Identifiable, Sendable {
 
     static func category(for notification: AppNotification) -> Self {
         switch notification.destination {
-        case .milestone: .clpDeadlines
+        case .milestone, .clpStructure: .clpDeadlines
         case .submission, .project, .blockerMessage: .supervisorFeedback
         case .application: .applications
         case .opportunity: .recommendations

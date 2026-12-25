@@ -44,7 +44,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | offerSeatCounts | — | Occupied seats per opportunity, including open reservations and accepted offers |
 | activePlacements | Student placement lookup | ID = student UID. Contains only projectID. Created or replaced atomically during acceptance. |
 | projectMemberships | ProjectMembership | ID = applicationID; links accepted application to project/student |
-| journeyTemplates | JourneyTemplate | Versioned, ordered stage definitions by cohort. Each stage has a stable string key in `stage` and an optional editable `title`. Older templates use built-in titles. |
+| journeyTemplates | JourneyTemplate | Versioned, ordered stage definitions by cohort. Each stage has a stable string key in `stage` and an optional editable `title`. Older templates use built-in titles. Optional `submissionRequirements` stores ordered `{title, type}` requirements (`text` or `pdf`); `requiredEvidence` retains the same labels for older clients. |
 | milestones | Milestone | projectID + studentID + stage identifies one stage instance |
 | progressSubmissions | ProgressSubmission | milestoneID → milestones; immutable submitted revisions |
 | submissionReviews | SubmissionReview | submissionID → progressSubmissions; assigned reviewer only |
@@ -160,6 +160,10 @@ Before using cohort creation or editing on existing data, backfill reservations 
 Supervisor project assignment changes are also rules-validated transactions. A coordinator may add only an active supervisor with active participation in the project's cohort, or explicitly remove an existing assignment. Deactivating participation does not remove a supervisor from project records; project reads require both an assignment and active participation. Revoking enrolment or participation blocks cohort and project reads immediately without changing the account or deleting project history.
 
 ## Cloudinary and documents
+
+Coordinators may save an optional `users/{uid}.introduction` description of up to 1,000 characters together with their display name and server `updatedAt`. The same batch maintains any existing academic name projections. Only that active coordinator owner can edit this field; roles, account status, email and other identity fields remain protected. Older accounts decode a missing description as `nil`. Student descriptions remain in `studentProfiles.introduction`.
+
+Student and coordinator avatars use owner-only updates to `users/{uid}.avatar` and `updatedAt`, with validated JPEG URLs under `avatars/{uid}/...`. Other account fields and roles remain protected. Uploads use the unsigned `ufuq_student_avatar_unsigned` and `ufuq_coordinator_avatar_unsigned` presets in the existing Cloudinary cloud. See [profile-photo setup](PROFILE_PHOTOS.md).
 
 Cloudinary stores pictures; Firestore stores CloudinaryImage metadata (publicID, secureURL, version, dimensions). publicID is needed to replace/delete assets. Perform signed uploads/deletion through a trusted service; never bundle the Cloudinary API secret in the app. A URL is not an access-control mechanism: private evidence pictures require an authenticated delivery strategy before use.
 

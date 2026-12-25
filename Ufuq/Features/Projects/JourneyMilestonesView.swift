@@ -203,7 +203,7 @@ struct JourneyMilestonesView: View {
                 }
                 separator
             } else if !cohortError {
-                ProgressView("Loading cohort…").frame(minHeight: 52)
+                UfuqLoadingView("Loading cohort…").frame(minHeight: 52)
                 separator
             }
             NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
@@ -360,7 +360,7 @@ struct JourneyMilestonesView: View {
 
     @ViewBuilder private var journey: some View {
         if loading && timeline.nodes.isEmpty {
-            ProgressView("Loading Journey…").frame(maxWidth: .infinity, minHeight: 68)
+            UfuqLoadingView("Loading Journey…").frame(maxWidth: .infinity, minHeight: 68)
         } else if let error {
             VStack {
                 Text(error).font(.subheadline)

@@ -69,7 +69,7 @@ struct AcademicDirectoryView: View {
         WorkspacePage(title: title) {
             VStack(alignment: .leading, spacing: 14) {
                 if loadingCatalogue {
-                    ProgressView("Loading assigned cohorts…")
+                    UfuqLoadingView("Loading assigned cohorts…")
                 } else if let catalogueError {
                     unavailable("Unable to Load Cohorts", message: catalogueError) {
                         Task { await loadCatalogue() }
@@ -108,7 +108,7 @@ struct AcademicDirectoryView: View {
                             Task { await loadEntries() }
                         }
                     } else if loadingEntries {
-                        ProgressView("Loading academic accounts…")
+                        UfuqLoadingView("Loading academic accounts…")
                     } else if filteredAccounts.isEmpty {
                         ContentUnavailableView(
                             role == .student ? "No Students Found" : "No Supervisors Found",
@@ -274,7 +274,7 @@ struct StudentDirectoryDestination: View {
                         ContentUnavailableView("Student details unavailable", systemImage: "person.crop.circle.badge.exclamationmark")
                         Button("Try again") { retry += 1 }.buttonStyle(UfuqPrimaryButtonStyle())
                     } else {
-                        ProgressView("Loading student…").frame(maxWidth: .infinity)
+                        UfuqLoadingView("Loading student…").frame(maxWidth: .infinity)
                     }
                 }
             }
@@ -422,7 +422,7 @@ struct CohortAccessCard: View {
                          ? "\(displayName) will lose access to \(cohortName) and its projects immediately. Their account and assignment history will be kept."
                          : "\(displayName) will regain access to \(cohortName), including any projects still assigned to them.")
                 }
-            } else if accessError == nil { ProgressView() }
+            } else if accessError == nil { UfuqLoadingView() }
             if let accessError { Text(accessError).foregroundStyle(.secondary) }
         }
         .task(id: "\(uid)_\(cohortID)") {

@@ -66,7 +66,7 @@ final class FirebaseAccountService {
         try Auth.auth().signOut()
     }
 
-    func updateDisplayName(_ proposedName: String) async throws {
+    func updateDisplayName(_ proposedName: String, coordinatorIntroduction: String? = nil) async throws {
         try requireConfiguration()
         guard let user = Auth.auth().currentUser else {
             throw ServiceError.accessNotProvisioned
@@ -81,6 +81,12 @@ final class FirebaseAccountService {
         let account = try await accountRef.getDocument(source: .server)
         guard account.exists, let roles = account.data()?["roles"] as? [String] else {
             throw ServiceError.accessNotProvisioned
+        }
+        if let coordinatorIntroduction {
+            guard roles.contains("coordinator"), coordinatorIntroduction.count <= 1000 else {
+                throw NSError(domain: "CoordinatorProfile", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "Use a description of 1,000 characters or fewer."])
+            }
         }
         let sync = try await db.collection("academicDirectorySync").document(user.uid)
             .getDocument(source: .server)
@@ -103,10 +109,9 @@ final class FirebaseAccountService {
 
         let batch = db.batch()
         let now = FieldValue.serverTimestamp()
-        batch.updateData([
-            "displayName": displayName,
-            "updatedAt": now
-        ], forDocument: accountRef)
+        var accountChanges: [String: Any] = ["displayName": displayName, "updatedAt": now]
+        if let coordinatorIntroduction { accountChanges["introduction"] = coordinatorIntroduction }
+        batch.updateData(accountChanges, forDocument: accountRef)
 
         for cohortID in cohortIDs {
             let projectionRef = db.collection("academicDirectory")

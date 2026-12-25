@@ -11,6 +11,7 @@ public enum SkillCluster: String, Codable, CaseIterable, Sendable {
 public struct UserAccount: Codable, Identifiable, Sendable {
     public var id: String
     public var displayName: String
+    public var introduction: String?
     public var email: String
     public var roles: [UserRole]
     public var status: AccountStatus
@@ -21,7 +22,7 @@ public struct UserAccount: Codable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, displayName, email, roles, status, avatar, createdAt, updatedAt
-        case academicProvisioningOperationID
+        case academicProvisioningOperationID, introduction
     }
 
     public init(
@@ -33,8 +34,10 @@ public struct UserAccount: Codable, Identifiable, Sendable {
         avatar: CloudinaryImage?,
         createdAt: Date,
         updatedAt: Date,
-        academicProvisioningOperationID: String? = nil
+        academicProvisioningOperationID: String? = nil,
+        introduction: String? = nil
     ) {
+        self.introduction = introduction
         self.id = id
         let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.displayName = name.flatMap { $0.isEmpty ? nil : $0 } ?? email
@@ -49,6 +52,7 @@ public struct UserAccount: Codable, Identifiable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        introduction = try container.decodeIfPresent(String.self, forKey: .introduction)
         id = try container.decode(String.self, forKey: .id)
         email = try container.decode(String.self, forKey: .email)
         let savedName = try container.decodeIfPresent(String.self, forKey: .displayName)?

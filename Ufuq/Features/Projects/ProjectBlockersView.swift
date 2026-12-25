@@ -44,7 +44,7 @@ struct ProjectBlockersView: View {
                 if let selected {
                     details(selected)
                 } else if loading {
-                    ProgressView("Loading report…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                    UfuqLoadingView("Loading report…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     VStack {
                         ContentUnavailableView("Couldn’t load report", systemImage: "exclamationmark.triangle",
@@ -118,7 +118,7 @@ struct ProjectBlockersView: View {
                         }
                     }
                     if loading && reports.isEmpty {
-                        ProgressView("Loading reports…").frame(maxWidth: .infinity)
+                        UfuqLoadingView("Loading reports…").frame(maxWidth: .infinity)
                     } else if let project {
                         if isStudent {
                             history
