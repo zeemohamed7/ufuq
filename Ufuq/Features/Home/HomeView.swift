@@ -19,25 +19,25 @@ struct HomeView: View {
 
     private var studentName: String { authentication.account?.displayName ?? "" }
     private let supportingText = Color(red: 0.76, green: 0.79, blue: 0.86)
-    private var initials: String {
-        studentName.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
-    }
 
     var body: some View {
         WorkspacePage(title: "") {
             greeting
+            if let profile, !profile.cohortID.isEmpty, profile.id == authentication.account?.id {
+                AcademicSupervisorRow(studentID: profile.id, cohortID: profile.cohortID)
+            }
             currentProject
             if showLaunchChecklist { launchChecklist }
-            supportCards
-            applicationShortcuts
+            if project?.status == .active {
+                supportCards
+            }
+            if !loading && projectError == nil && project?.status != .active {
+                applicationShortcuts
+            }
             horizon
             emptyCard("Course plan", symbol: "calendar", message: "No course plan updates")
         }
         .toolbar(.visible, for: .tabBar)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { greetingActions }
-                .sharedBackgroundVisibility(.hidden)
-        }
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await load() }
         .task(id: authentication.account?.id) { await loadProgramme() }
         .refreshable { await load(); await loadProgramme() }
@@ -64,20 +64,6 @@ struct HomeView: View {
         }
     }
 
-    private var greetingActions: some View {
-        HStack(spacing: 12) {
-            NotificationBellLink(diameter: 48, iconFont: .title2, showsOutline: true)
-            NavigationLink { ProfileView() } label: {
-                Group {
-                    if initials.isEmpty { Image(systemName: "person.fill") }
-                    else { Text(initials.uppercased()).font(.headline.bold()) }
-                }
-                .foregroundStyle(.white).frame(width: 48, height: 48)
-                .background(Color(red: 0.40, green: 0.29, blue: 0.78), in: Circle())
-            }.accessibilityLabel("Your profile")
-        }.buttonStyle(.plain)
-    }
-
     private func loadProgramme() async {
         programme = ""
         profile = nil
@@ -99,13 +85,13 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 20) {
             if loading && project == nil {
                 cardHeading("Current Project", symbol: "folder")
-                ProgressView("Loading your project…")
+                UfuqLoadingView("Loading your project…")
             } else if let projectError {
                 errorState("Unable to Load Your Project", message: projectError)
             } else if let project {
                 if loading {
                     Text(project.title).font(.title2.bold())
-                    ProgressView("Loading your next milestone…")
+                    UfuqLoadingView("Loading your next milestone…")
                 } else if let milestoneError {
                     Text(project.title).font(.title2.bold())
                     errorState("Unable to Load Journey", message: milestoneError)
@@ -214,10 +200,9 @@ struct HomeView: View {
 
     private var supportCards: some View {
         tilePair {
-            dashboardTile {
+            UfuqGlassCard {
                 dashboardIcon("video", tint: .cyan)
                 Text("Meetings").font(.subheadline.weight(.semibold)).foregroundStyle(.cyan)
-                if let project { ProjectSupervisorsView(project: project) }
 
                 Spacer(minLength: 0)
                 NavigationLink { MeetingsView() } label: {

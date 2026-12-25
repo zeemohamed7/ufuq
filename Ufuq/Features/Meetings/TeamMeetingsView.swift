@@ -1,7 +1,7 @@
 import SwiftUI
 import UfuqModels
 
-private func participantName(_ id: String, project: Project, names: [String: String], uid: String) -> String {
+func participantName(_ id: String, project: Project, names: [String: String], uid: String) -> String {
     if id == uid { return "You" }
     if project.studentIDs.contains(id) {
         return names[id] ?? "Student \((project.studentIDs.firstIndex(of: id) ?? 0) + 1)"
@@ -25,130 +25,6 @@ private extension ProjectMeeting {
         project.status == .active && mode == .teams && teamsLink == nil &&
         canJoin(uid: uid) && startsAt > now && participantIDs.count <= 11 &&
         rescheduleStartsAt == nil
-    }
-}
-
-struct TeamMeetingComposer: View {
-    let projects: [Project]
-    let uid: String
-    let names: [String: String]
-    let academicInvitees: [String: Set<String>]?
-    let sent: () -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var projectID = ""
-    @State private var invitees: Set<String> = []
-    @State private var startsAt = Calendar.current.date(byAdding: .day, value: 1, to: .now) ?? .now
-    @State private var mode = MeetingRequest.Mode.teams
-    @State private var agenda = ""
-    @State private var link = ""
-    @State private var saving = false
-    @State private var error: String?
-    @State private var meetingID = UUID().uuidString
-
-    private var project: Project? { projects.first { $0.id == projectID } }
-    private var candidates: [String] {
-        guard let project else { return [] }
-        if let academicInvitees {
-            let eligible = academicInvitees[project.id] ?? []
-            return (project.studentIDs + project.supervisorIDs).filter { eligible.contains($0) }
-        }
-        var seen: Set<String> = [uid]
-        return (project.studentIDs + project.supervisorIDs + project.industryPartnerIDs)
-            .filter { seen.insert($0).inserted }
-    }
-    private var validLink: Bool {
-        let value = link.trimmingCharacters(in: .whitespacesAndNewlines)
-        return mode != .teams || value.isEmpty || MeetingRequest.teamsURL(value) != nil
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Project") {
-                    if projects.count == 1 {
-                        if let project { Text(project.title) }
-                    } else {
-                        Picker("Project", selection: $projectID) {
-                            ForEach(projects) { project in Text(project.title).tag(project.id) }
-                        }
-                    }
-                }
-                if let project {
-                    Section {
-                        ForEach(candidates, id: \.self) { id in
-                            let name = participantName(id, project: project, names: names, uid: uid)
-                            let role = project.studentIDs.contains(id) ? "Student" : "Supervisor"
-                            Toggle(academicInvitees == nil ? name : "\(names[id] ?? name) · \(role)",
-                                   isOn: Binding(get: { invitees.contains(id) }, set: {
-                                       if $0 { invitees.insert(id) } else { invitees.remove(id) }
-                                   }))
-                                .disabled(!invitees.contains(id) && invitees.count >= MeetingNotifications.maximumInvitees)
-                        }
-                    } header: {
-                        Text("Invite participants")
-                    } footer: {
-                        Text("Invite up to 10 people. Each invitee responds separately.")
-                    }
-                }
-                Section("Meeting") {
-                    DatePicker("Date and time", selection: $startsAt, in: Date()...)
-                        .meetingPickerRow()
-                    Picker("Location", selection: $mode) {
-                        Text("Microsoft Teams").tag(MeetingRequest.Mode.teams)
-                        Text("On campus").tag(MeetingRequest.Mode.campus)
-                    }
-                    .meetingPickerRow()
-                    if mode == .teams {
-                        TextField("Teams link (optional)", text: $link)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                        Text("Add the meeting link now or later so participants can join.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        if !validLink {
-                            Text("Enter a valid Microsoft Teams meeting link.").foregroundStyle(UfuqTheme.destructive)
-                        }
-                    }
-                    TextField("Agenda", text: $agenda, axis: .vertical).lineLimit(2...5)
-                    Text("\(agenda.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count) / \(MeetingRequest.limit)")
-                        .font(.caption)
-                        .foregroundStyle(agenda.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count > MeetingRequest.limit
-                                         ? UfuqTheme.destructive : .secondary)
-                }
-                if let error { Text(error).foregroundStyle(UfuqTheme.destructive) }
-            }
-            .navigationTitle(academicInvitees == nil ? "Request a meeting" : "Schedule a meeting")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(saving ? "Sending…" : "Send") { Task { await send() } }
-                        .disabled(saving || invitees.isEmpty ||
-                                  startsAt <= .now || MeetingRequest.validated(agenda) == nil || !validLink)
-                }
-            }
-            .disabled(saving)
-            .onAppear { projectID = projects.first?.id ?? "" }
-            .onChange(of: projectID) { invitees = [] }
-            .interactiveDismissDisabled(saving)
-        }
-    }
-
-    private func send() async {
-        guard let project, !saving, invitees.isSubset(of: Set(candidates)) else { return }
-        saving = true
-        error = nil
-        defer { saving = false }
-        do {
-            try await FirebaseTeamMeetingService().create(
-                id: meetingID, project: project, organizerID: uid, invitees: invitees,
-                startsAt: startsAt, mode: mode, agenda: agenda,
-                teamsLink: mode == .teams ? link.trimmingCharacters(in: .whitespacesAndNewlines) : "",
-                coordinator: academicInvitees != nil
-            )
-            sent()
-        } catch {
-            self.error = (error as? MeetingNotifications.ServiceError)?.localizedDescription
-                ?? "Couldn’t send invitations. Check your project access and connection, then try again."
-        }
     }
 }
 
@@ -232,12 +108,8 @@ struct TeamMeetingDetails: View {
                 }.padding(.horizontal, 20).padding(.top, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    MeetingDetailIdentity(name: identity, projectTitle: project.title, isGroup: others.count != 1)
-                    MeetingDetailSchedule(startsAt: meeting.startsAt, mode: meeting.mode)
-                    statusBanner
-                    section("Agenda") {
-                        Text(meeting.agenda).textSelection(.enabled)
-                    }
+                    MeetingSummary(name: identity, project: project.title, startsAt: meeting.startsAt,
+                                   mode: meeting.mode, agenda: meeting.agenda, group: others.count != 1) { statusBanner }
                     section("Participants") {
                         ForEach(meeting.participantIDs, id: \.self) { id in
                             HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -264,14 +136,14 @@ struct TeamMeetingDetails: View {
                                     Task { await respondToReschedule(.declined) }
                                 }.frame(maxWidth: .infinity, minHeight: 44)
                             } else if project.status == .active && meeting.startsAt > .now && !meeting.cancelled {
-                                Text("Waiting for invitees to respond.")
+                                Text("Waiting for the other participants to respond.")
                                     .font(.footnote).foregroundStyle(.secondary)
                             } else {
                                 Text("This proposal is no longer actionable.")
                                     .font(.footnote).foregroundStyle(.secondary)
                             }
                         }
-                    } else if project.status == .active && meeting.canProposeReschedule(uid: uid, at: .now) {
+                    } else if project.status == .active && meeting.canProposeReschedule(uid: uid, at: .now, studentIDs: project.studentIDs) {
                         section("Propose a new time") {
                             DatePicker("New time", selection: $proposedStartsAt, in: Date()...)
                                 .datePickerStyle(.compact)
@@ -352,11 +224,7 @@ struct TeamMeetingDetails: View {
 
     private var statusBanner: some View {
         let state = meeting.listState(uid: uid, active: project.status == .active, at: .now)
-        let badge = MeetingStateBadge(state: state, rescheduling: meeting.rescheduleStartsAt != nil)
-        return badge
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(badge.tint.opacity(0.13), in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-            .overlay { RoundedRectangle(cornerRadius: UfuqTheme.controlRadius).strokeBorder(badge.tint.opacity(0.4)) }
+        return MeetingStateBadge(state: state, rescheduling: meeting.rescheduleStartsAt != nil)
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -396,7 +264,7 @@ struct TeamMeetingDetails: View {
 
     private func proposeReschedule() async {
         await perform(.propose) {
-            try await FirebaseTeamMeetingService().proposeReschedule(meeting, uid: uid, startsAt: proposedStartsAt)
+            try await FirebaseTeamMeetingService().proposeReschedule(meeting, project: project, uid: uid, startsAt: proposedStartsAt)
         }
     }
 

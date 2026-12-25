@@ -5,11 +5,27 @@ enum AppTab: Hashable {
     case home, explore, journey, students, reviews, postings, applicants, cohort, structure, chat, profile
 }
 
+@MainActor
+@Observable
+final class AppTabController {
+    var selectedTab: AppTab = .home
+    let postingExit = OpportunityExitGuard()
+
+    func open(_ tab: AppTab) {
+        guard tab != selectedTab else { return }
+        postingExit.request { self.selectedTab = tab }
+    }
+}
+
 struct AppTabs: View {
     @Environment(AuthenticatedSession.self) private var authentication
 
-    @State private var selectedTab: AppTab = .home
-    @State private var postingExit = OpportunityExitGuard()
+    @State private var tabController = AppTabController()
+    private var selectedTab: AppTab {
+        get { tabController.selectedTab }
+        nonmutating set { tabController.selectedTab = newValue }
+    }
+    private var postingExit: OpportunityExitGuard { tabController.postingExit }
     @State private var studentLaunchState: StudentLaunchState?
     @State private var projectToOpenFromLaunch: String?
     @State private var chatStore = ChatInboxStore()
@@ -48,6 +64,7 @@ struct AppTabs: View {
             }
             chatStore.start(uid: uid, role: role)
         }
+        .environment(chatStore)
         .onDisappear { chatStore.stop() }
     }
 
@@ -77,7 +94,7 @@ struct AppTabs: View {
     private var launchLoading: some View {
         ZStack {
             WorkspaceBackground()
-            ProgressView("Checking your placement…")
+            UfuqLoadingView("Checking your placement…")
                 .foregroundStyle(UfuqTheme.ink)
         }
         .preferredColorScheme(.dark)
@@ -137,6 +154,7 @@ struct AppTabs: View {
             }
         }
         .environment(postingExit)
+        .environment(tabController)
         .alert("Unsaved changes", isPresented: Binding(
             get: { postingExit.pending != nil }, set: { if !$0 { postingExit.pending = nil } })) {
             Button("Discard unsaved changes and leave", role: .destructive) { postingExit.leave() }
@@ -177,11 +195,7 @@ struct AppTabs: View {
 
     @ViewBuilder
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        WorkspaceNavigation(onHome: { postingExit.request { selectedTab = .home } },
-                            showNotifications: !(authentication.role == .student && title == "Home"),
-                            showBranding: title != "Chat" &&
-                                !(authentication.role == .supervisor && title == "Home") &&
-                                !(authentication.role == .coordinator && ["Home", "Cohort", "Structure"].contains(title))) {
+        WorkspaceNavigation(onHome: { postingExit.request { selectedTab = .home } }) {
             if (authentication.role == .supervisor && (title == "Home" || title == "Students" || title == "Reviews")) ||
                 (authentication.role == .coordinator && (title == "Home" || title == "Cohort" || title == "Structure")) {
                 content()

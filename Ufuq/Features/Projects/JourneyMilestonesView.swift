@@ -5,6 +5,7 @@ struct JourneyMilestonesView: View {
     let project: Project
     let presentation: WorkspacePresentation
     var cohortProjects: [Project] = []
+    var initialStudentID: String? = nil
     @State private var selectedStudentID: String?
     @State private var cohort: Cohort?
     @State private var showingAssignment = false
@@ -13,7 +14,7 @@ struct JourneyMilestonesView: View {
     private var isCoordinator: Bool { authentication.role == .coordinator }
     private var progressStudentID: String? {
         guard isCoordinator else { return nil }
-        if let selectedStudentID, project.studentIDs.contains(selectedStudentID) { return selectedStudentID }
+        if let id = selectedStudentID ?? initialStudentID, project.studentIDs.contains(id) { return id }
         return project.studentIDs.first
     }
     @Environment(AuthenticatedSession.self) private var authentication
@@ -45,10 +46,10 @@ struct JourneyMilestonesView: View {
                         }.font(.subheadline)
                     }
 if isCoordinator {
-    coordinatorActions
     if project.studentIDs.count > 1 { progressPicker }
-    currentStage
     group("Progress") { journey }
+    currentStage
+    coordinatorActions
 } else {
     if authentication.role == .student && error == nil && timeline.isComplete {
         NavigationLink {
@@ -159,15 +160,21 @@ if isCoordinator {
             let isStudent = authentication.role == .student
             let submitsInApp = isStudent && current.stage.supportsInAppSubmission
             TimelineView(.periodic(from: .now, by: 60)) { _ in
-                MilestoneDetails(
-                    milestone: current,
-                    node: node,
-                    count: timeline.nodes.count,
-                    submitsInApp: submitsInApp,
-                    showUpcoming: !isStudent || node.id == timeline.nextUpcomingStageID,
-                    awaitingPriorReview: isStudent && !submitsInApp && timeline.awaitsPriorReview(for: node),
-                    onOpenDetails: { selectedMilestone = current }
-                )
+                Button {
+                    selectedMilestone = current
+                } label: {
+                    MilestoneDetails(
+                        milestone: current,
+                        node: node,
+                        count: timeline.nodes.count,
+                        submitsInApp: submitsInApp,
+                        showUpcoming: !isStudent || node.id == timeline.nextUpcomingStageID,
+                        awaitingPriorReview: isStudent && !submitsInApp && timeline.awaitsPriorReview(for: node),
+                        showsMoodleLink: false
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens stage details")
             }
         }
     }
@@ -197,7 +204,7 @@ if isCoordinator {
                 }
                 separator
             } else if !cohortError {
-                ProgressView("Loading cohort…").frame(minHeight: 52)
+                UfuqLoadingView("Loading cohort…").frame(minHeight: 52)
                 separator
             }
             NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
@@ -329,7 +336,7 @@ if isCoordinator {
 
     @ViewBuilder private var journey: some View {
         if loading && timeline.nodes.isEmpty {
-            ProgressView("Loading Journey…").frame(maxWidth: .infinity, minHeight: 68)
+            UfuqLoadingView("Loading Journey…").frame(maxWidth: .infinity, minHeight: 68)
         } else if let error {
             VStack {
                 Text(error).font(.subheadline)
@@ -444,7 +451,7 @@ struct JourneyPlanetarySummary: View {
                     let size = current ? diameter * 1.4 : diameter
                     ZStack {
                         if current { Image("JourneySummaryHalo").resizable() }
-                        Image(node.planetAsset).resizable().scaledToFit()
+                        JourneyPlanetArtwork(asset: node.planetAsset, phase: Double(node.index))
                             .opacity(node.opacity(current: current))
                     }
                     .frame(width: size, height: size)
@@ -530,7 +537,7 @@ private struct JourneyStageTimeline: View {
         let status = node.milestone?.status
         return ZStack {
             if current { Image("JourneyHalo").resizable().frame(width: 96, height: 96) }
-            Image(node.planetAsset).resizable().scaledToFit()
+            JourneyPlanetArtwork(asset: node.planetAsset, phase: Double(node.index))
                 .frame(width: current ? 116 : 100, height: current ? 116 : 100)
                 .opacity(node.opacity(current: current))
             if status == .approved || status == .notApplicable {

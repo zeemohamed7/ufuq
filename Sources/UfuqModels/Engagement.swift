@@ -18,7 +18,7 @@ public struct SavedOpportunity: Codable, Identifiable, Sendable {
     }
 }
 public enum NotificationDestination: String, Codable, Sendable {
-    case opportunity, application, project, milestone, submission, meeting, blockerMessage
+    case opportunity, application, project, milestone, submission, meeting, blockerMessage, clpStructure
 }
 public struct AppNotification: Codable, Identifiable, Sendable {
     public var id: String

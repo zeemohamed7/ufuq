@@ -14,91 +14,37 @@ struct SupervisorMoodleSubmissionView: View {
     let item: SupervisorMoodleItem
     let isDemo: Bool
 
-    @State private var showingUnavailableNotice = false
-
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                UfuqCard {
-                    Text(item.studentLabel)
-                        .font(.title3.bold())
-
-                    Text("\(item.projectTitle) · \(item.stageName)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    Text(isDemo ? "Submitted on Moodle" : item.statusHeadline)
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.top, 2)
-
-                    if !isDemo {
-                        Text("\(item.milestoneTitle) · \(item.detailsText)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                if let submission = item.submission {
-                    SupervisorSubmissionCard(submission: submission)
-                }
-
-                if let moodleURL = item.moodleURL {
-                    Link(destination: moodleURL) {
-                        HStack(spacing: 6) {
-                            Text("Open Moodle")
-                            Image(systemName: "arrow.up.right")
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-                } else {
-                    Button {
-                        showingUnavailableNotice = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text("Open Moodle")
-                            Image(systemName: "arrow.up.right")
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-
-                    if showingUnavailableNotice {
-                        UfuqCard {
-                            Label("Moodle Link Unavailable", systemImage: "info.circle")
-                                .font(.headline)
-
-                            Text(
-                                isDemo
-                                    ? "No external Moodle submission URL is configured for this preview record."
-                                    : "No external Moodle URL is configured on this milestone record yet."
-                            )
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-
-                if !isDemo {
-                    UfuqCard {
-                        Label("Review Decision Unavailable", systemImage: "lock.shield")
-                            .font(.headline)
-
-                        Text("Submitting formal review approvals or change requests requires trusted backend actions and is not enabled on client devices.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+        WorkspacePage(title: "Submission") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(item.studentLabel).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text(item.projectTitle).font(.subheadline).foregroundStyle(.secondary)
+            }
+            CheckpointProgressSection(title: item.milestoneTitle) {
+                Text(item.stageName).font(.subheadline).foregroundStyle(.secondary)
+                Text(item.statusHeadline).font(.subheadline.weight(.semibold))
+            }
+            if let submission = item.submission {
+                SupervisorSubmissionCard(submission: submission)
+            } else {
+                CheckpointProgressSection(title: "Evidence") {
+                    Text("Nothing submitted yet.").font(.subheadline).foregroundStyle(.secondary)
                 }
             }
-            .padding(UfuqTheme.spacing)
-            .foregroundStyle(UfuqTheme.ink)
+            if let moodleURL = item.moodleURL {
+                Link(destination: moodleURL) {
+                    Label("Open Moodle", systemImage: "arrow.up.right").frame(minHeight: 44)
+                }
+                .buttonStyle(.plain).foregroundStyle(UfuqTheme.action)
+            }
+            if !isDemo {
+                NavigationLink { ReviewsView(isDemo: false) } label: {
+                    Label("Open submission reviews", systemImage: "doc.text.magnifyingglass")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(WorkspaceActionStyle(pill: true))
+            }
         }
-        .background {
-            WorkspaceBackground()
-                .ignoresSafeArea()
-        }
-        .navigationTitle("Moodle Submission")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -110,6 +56,7 @@ struct SupervisorStudentProgressView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var expanded = false
+    @State private var showingSubmission = false
     @State private var timeline: JourneyTimeline?
     @State private var failed = false
     @Environment(AuthenticatedSession.self) private var session
@@ -132,7 +79,7 @@ struct SupervisorStudentProgressView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
+            LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 HStack(spacing: 14) {
                     let initials = student.studentLabel.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
                     Text(String(initials).uppercased()).font(.title3.bold()).foregroundStyle(UfuqTheme.action)
@@ -177,7 +124,7 @@ struct SupervisorStudentProgressView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 16)
-                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+                    .ufuqGlass(radius: 20)
                     NavigationLink { ReviewsView(isDemo: isDemo) } label: {
                         Label("Open submission reviews", systemImage: "doc.text.magnifyingglass")
                             .frame(minHeight: 44)
@@ -190,49 +137,53 @@ struct SupervisorStudentProgressView: View {
         }
         .foregroundStyle(UfuqTheme.ink)
         .background { WorkspaceBackground() }
-        .navigationTitle("")
+        .navigationTitle("Student progress")
         .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private var checkpoint: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("CURRENT CHECKPOINT").font(.caption.bold()).foregroundStyle(.secondary)
-            Text(student.currentMilestoneTitle).font(.title2.bold())
-            HStack(spacing: 6) {
-                Circle().fill(statusColor).frame(width: 8, height: 8)
-                Text(status).bold().foregroundStyle(statusColor)
-                if let due = student.currentDueAt {
-                    Text("· Due \(due.formatted(.dateTime.day().month(.abbreviated)))").foregroundStyle(.secondary)
-                }
-            }.font(.subheadline)
-            if student.applicableMilestonesCount > 0 {
-                HStack(spacing: 3) {
-                    ForEach(0..<student.applicableMilestonesCount, id: \.self) { index in
-                        Capsule().fill(index < student.approvedMilestonesCount ? UfuqTheme.action :
-                            index == student.approvedMilestonesCount ? statusColor : UfuqTheme.ink.opacity(0.15))
-                            .frame(height: 6)
-                    }
-                }.padding(.top, 8).accessibilityHidden(true)
-                Text("\(count) milestones approved").font(.footnote).foregroundStyle(.secondary)
+        .navigationDestination(isPresented: $showingSubmission) {
+            if !isDemo, let milestoneID = student.currentMilestoneID,
+               let stage = JourneyStage.defaults.first(where: { $0.workspaceName == student.currentStageName }),
+               stage.supportsInAppSubmission {
+                LaunchProposalReviewView(
+                    milestoneID: milestoneID, title: student.currentMilestoneTitle,
+                    isReflection: stage.isBiweeklyReflection, onReviewed: {}
+                )
+            } else {
+                SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(student: student), isDemo: isDemo)
             }
         }
     }
 
+    private var checkpoint: some View {
+        CheckpointProgressSummary(
+            title: student.currentMilestoneTitle, status: status, tint: statusColor,
+            due: student.currentDueAt, approved: student.approvedMilestonesCount,
+            applicable: student.applicableMilestonesCount,
+            onReview: student.actionKind == .moodle ? { showingSubmission = true } : nil
+        )
+    }
+
     private var evidence: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(student.currentMilestoneTitle).font(.title2.bold())
-                if !student.currentInstructions.isEmpty { Text(student.currentInstructions) }
-                if let submission = student.latestSubmission {
-                    SupervisorSubmissionCard(submission: submission)
-                } else {
-                    Text("Nothing submitted yet").foregroundStyle(.secondary)
+        WorkspacePage(title: "Evidence") {
+            Text(student.currentMilestoneTitle).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            if !student.currentInstructions.isEmpty {
+                CheckpointProgressSection(title: "What to do") {
+                    Text(student.currentInstructions).font(.subheadline).textSelection(.enabled)
                 }
-                if let url = student.moodleURL {
-                    Link("View evidence on Moodle", destination: url).buttonStyle(UfuqPrimaryButtonStyle())
+            }
+            if let submission = student.latestSubmission {
+                SupervisorSubmissionCard(submission: submission)
+            } else {
+                CheckpointProgressSection(title: "Evidence") {
+                    Text("Nothing submitted yet.").font(.subheadline).foregroundStyle(.secondary)
                 }
-            }.padding(UfuqTheme.spacing).frame(maxWidth: .infinity, alignment: .leading)
-        }.background { WorkspaceBackground() }.navigationTitle("Evidence")
+            }
+            if let url = student.moodleURL {
+                Link(destination: url) {
+                    Label("Open Moodle", systemImage: "arrow.up.right").frame(minHeight: 44)
+                }
+                .buttonStyle(.plain).foregroundStyle(UfuqTheme.action)
+            }
+        }
     }
 
     @ViewBuilder private var milestones: some View {
@@ -252,7 +203,7 @@ struct SupervisorStudentProgressView: View {
         } else if failed {
             Button("Couldn’t load milestones. Try again.") { failed = false }.frame(minHeight: 44)
         } else {
-            ProgressView().padding().task {
+            UfuqLoadingView().padding().task {
                 guard let uid = session.account?.id, session.role == .supervisor else { failed = true; return }
                 do {
                     let project = try await FirebaseProjectMessagingService().project(id: student.projectID)
@@ -273,9 +224,7 @@ struct SupervisorSubmissionCard: View {
     let submission: ProgressSubmissionSummary
 
     var body: some View {
-        UfuqCard {
-            Text("Submitted revision v\(submission.version)")
-                .font(.headline)
+        CheckpointProgressSection(title: "Submitted revision \(submission.version)") {
 
             Text("Submitted \(submission.submittedAt.formatted(date: .abbreviated, time: .shortened))")
                 .font(.caption)

@@ -55,14 +55,14 @@ struct PublishingView: View {
                         Button("Refresh listings") { Task { await load() } }.disabled(busy)
                     }
                 }
-                if loading { ProgressView("Loading your opportunities…").frame(maxWidth: .infinity) }
+                if loading { UfuqLoadingView("Loading your opportunities…").frame(maxWidth: .infinity) }
                 else if visible.isEmpty && error == nil {
                     ContentUnavailableView("No \((filter?.rawValue ?? "saved").capitalized) Opportunities", systemImage: "doc.text",
                                            description: Text("Create a draft to start a new listing."))
                 } else {
                     ForEach(visible) { listing in listingCard(listing) }
                 }
-                if busy { ProgressView("Updating opportunity…").frame(maxWidth: .infinity) }
+                if busy { UfuqLoadingView("Updating opportunity…").frame(maxWidth: .infinity) }
                 Color.clear.frame(height: 40).accessibilityHidden(true)
             } else {
                 ContentUnavailableView("Publisher Access Required", systemImage: "lock",

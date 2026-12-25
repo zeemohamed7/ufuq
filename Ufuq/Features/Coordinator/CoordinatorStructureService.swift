@@ -24,7 +24,9 @@ private struct StructureWritePayload: Codable {
     let stages: [JourneyStageDefinition]
     let updatedBy: String?
     let semesterStartDate: Date?
-    var updatedAt: Date?
+    var updatedAt: Date? = nil
+    var changeSummary: String? = nil
+    var studentChangeSummary: String? = nil
 }
 
 // MARK: - Canonical Seven-Stage CLP Terminology
@@ -167,7 +169,10 @@ extension JourneyStageDefinition {
             daysAfterStart: max(0, daysAfterStart),
             reviewerRole: reviewerRole,
             dueDate: dueDate,
-            title: title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            title: title?.trimmingCharacters(in: .whitespacesAndNewlines),
+            submissionRequirements: submissionRequirements?.map {
+                StageSubmissionRequirement(title: $0.title.trimmingCharacters(in: .whitespacesAndNewlines), type: $0.type)
+            }.filter { !$0.title.isEmpty }
         )
     }
 
@@ -177,6 +182,7 @@ extension JourneyStageDefinition {
         return lhs.stage == rhs.stage && lhs.title == rhs.title
             && lhs.instructions == rhs.instructions
             && lhs.requiredEvidence == rhs.requiredEvidence
+            && lhs.resolvedSubmissionRequirements == rhs.resolvedSubmissionRequirements
             && lhs.hasSameSchedule(as: rhs)
             && lhs.reviewerRole == rhs.reviewerRole
     }
@@ -331,6 +337,7 @@ struct CoordinatorStructureDiff: Equatable {
             let guidanceDiffers = normalizedDraft.title != normalizedPublished.title
                 || normalizedDraft.instructions != normalizedPublished.instructions
                 || normalizedDraft.requiredEvidence != normalizedPublished.requiredEvidence
+                || normalizedDraft.resolvedSubmissionRequirements != normalizedPublished.resolvedSubmissionRequirements
                 || normalizedDraft.reviewerRole != normalizedPublished.reviewerRole
             let scheduleDiffers = !normalizedDraft.hasSameSchedule(as: normalizedPublished)
             let positionDiffers = index != publishedIndex
@@ -645,11 +652,288 @@ final class CoordinatorStructureService {
         }
 
         guard let cohortID else { throw CoordinatorStructureError.missingCohortScope }
+        guard let uid = Auth.auth().currentUser?.uid, !uid.isEmpty else {
+            throw NSError(domain: "CoordinatorStructure", code: 401,
+                          userInfo: [NSLocalizedDescriptionKey: "Sign in again to publish CLP structure changes."])
+        }
+
+        let db = Firestore.firestore()
+        let cohortLabel = await fetchCohortLabel(cohortID: cohortID, in: db)
+        let summaries = Self.makeNotificationSummaries(
+            publishedTemplate: publishedTemplate,
+            draftStages: stages,
+            draftVersion: draftVersion,
+            semesterStartDate: semesterStartDate,
+            diff: diff,
+            cohortLabel: cohortLabel
+        )
+
         let id = "\(cohortID)_v\(draftVersion)"
-        var data = try Firestore.Encoder().encode(StructureWritePayload(id: id, cohortID: cohortID, version: draftVersion, stages: stages, updatedBy: nil, semesterStartDate: semesterStartDate))
-        data["publishedAt"] = FieldValue.serverTimestamp()
-        try await Firestore.firestore().collection("journeyTemplates").document(id).setData(data)
-        return JourneyTemplate(id: id, cohortID: cohortID, version: draftVersion, stages: stages, publishedAt: Date(), semesterStartDate: semesterStartDate)
+        var data = try Firestore.Encoder().encode(StructureWritePayload(
+            id: id,
+            cohortID: cohortID,
+            version: draftVersion,
+            stages: stages,
+            updatedBy: nil,
+            semesterStartDate: semesterStartDate,
+            changeSummary: summaries.supervisor,
+            studentChangeSummary: summaries.student
+        ))
+        let timestamp = FieldValue.serverTimestamp()
+        data["publishedAt"] = timestamp
+
+        let targets = try await fetchNotificationTargets(
+            cohortID: cohortID,
+            publisherUID: uid,
+            templateID: id,
+            summaries: summaries,
+            in: db
+        )
+
+        // Commit the published template and coordinator confirmation atomically first
+        // so rule or recipient checks never leave a partial template publish.
+        let publishBatch = db.batch()
+        publishBatch.setData(data, forDocument: db.collection("journeyTemplates").document(id))
+        let coordinatorNoteID = "\(id)_coordinator"
+        publishBatch.setData([
+            "id": coordinatorNoteID,
+            "recipientID": uid,
+            "title": "CLP structure published",
+            "message": "CLP Structure Version \(draftVersion) published successfully.",
+            "destination": NotificationDestination.clpStructure.rawValue,
+            "recordID": id,
+            "createdAt": timestamp,
+            "readAt": NSNull()
+        ], forDocument: db.collection("users").document(uid).collection("notifications").document(coordinatorNoteID))
+        try await publishBatch.commit()
+
+        await sendNotificationBatches(targets, templateID: id, in: db)
+
+        return JourneyTemplate(
+            id: id,
+            cohortID: cohortID,
+            version: draftVersion,
+            stages: stages,
+            publishedAt: Date(),
+            semesterStartDate: semesterStartDate,
+            changeSummary: summaries.supervisor,
+            studentChangeSummary: summaries.student
+        )
+    }
+
+    private struct CLPNotificationTarget {
+        let recipientID: String
+        let notificationID: String
+        let message: String
+        let lookupCost: Int
+    }
+
+    private static let maximumNotificationLookupBudgetPerBatch = 12
+
+    private static func clampedSummary(_ text: String) -> String {
+        let singleLine = text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard singleLine.count > 235 else { return singleLine }
+        return String(singleLine.prefix(232)).trimmingCharacters(in: .whitespacesAndNewlines) + "..."
+    }
+
+    private static func makeNotificationSummaries(
+        publishedTemplate: JourneyTemplate?,
+        draftStages: [JourneyStageDefinition],
+        draftVersion: Int,
+        semesterStartDate: Date?,
+        diff: CoordinatorStructureDiff,
+        cohortLabel: String
+    ) -> (supervisor: String, student: String) {
+        guard let publishedTemplate else {
+            return (
+                clampedSummary("Initial CLP structure (v\(draftVersion)) published for \(cohortLabel)."),
+                clampedSummary("Your CLP structure (v\(draftVersion)) for upcoming journeys in \(cohortLabel) is now available.")
+            )
+        }
+
+        let publishedStageKeys = Set(publishedTemplate.stages.map(\.stage))
+        let draftStageKeys = Set(draftStages.map(\.stage))
+        let addedStages = draftStages.filter { !publishedStageKeys.contains($0.stage) }
+        let removedStages = publishedTemplate.stages.filter { !draftStageKeys.contains($0.stage) }
+
+        if !addedStages.isEmpty && removedStages.isEmpty && diff.scheduleChangedStages.isEmpty {
+            if addedStages.count == 1 {
+                let stageTitle = addedStages[0].structureTitle
+                return (
+                    clampedSummary("A new \(stageTitle.lowercased()) stage has been added to \(cohortLabel) (v\(draftVersion))."),
+                    clampedSummary("A new stage (\(stageTitle)) was added to your upcoming CLP structure (v\(draftVersion)).")
+                )
+            }
+            let names = Self.formattedStageNames(addedStages.map(\.structureTitle))
+            return (
+                clampedSummary("New stages (\(names)) were added to \(cohortLabel) (v\(draftVersion))."),
+                clampedSummary("New stages (\(names)) were added to your upcoming CLP structure (v\(draftVersion)).")
+            )
+        }
+
+        if diff.scheduleChangedStages.count == 1 && addedStages.isEmpty && removedStages.isEmpty && !diff.orderChanged {
+            let stage = diff.scheduleChangedStages[0]
+            if let dueDate = stage.dueDate {
+                let dateText = dueDate.formatted(.dateTime.day().month(.wide))
+                return (
+                    clampedSummary("\(cohortLabel) (v\(draftVersion)): \(stage.structureTitle) deadline changed to \(dateText)."),
+                    clampedSummary("Your \(stage.structureTitle.lowercased()) deadline has changed to \(dateText) (v\(draftVersion)).")
+                )
+            }
+            return (
+                clampedSummary("\(cohortLabel) (v\(draftVersion)): \(stage.structureTitle) schedule changed to \(stage.structureScheduleLabel)."),
+                clampedSummary("Your \(stage.structureTitle.lowercased()) schedule changed to \(stage.structureScheduleLabel) (v\(draftVersion)).")
+            )
+        }
+
+        let changeDescription: String
+        if diff.hasChanges {
+            changeDescription = diff.reviewWhatChangesSummary
+        } else if let semesterStartDate {
+            let dateText = semesterStartDate.formatted(.dateTime.day().month(.wide).year())
+            changeDescription = "Semester start date updated to \(dateText)."
+        } else {
+            changeDescription = "Semester schedule updated."
+        }
+
+        return (
+            clampedSummary("\(cohortLabel) (v\(draftVersion)): \(changeDescription)"),
+            clampedSummary("Upcoming CLP structure (v\(draftVersion)): \(changeDescription)")
+        )
+    }
+
+    private static func formattedStageNames(_ items: [String]) -> String {
+        switch items.count {
+        case 0: return ""
+        case 1: return items[0]
+        case 2: return "\(items[0]) and \(items[1])"
+        default: return "\(items.dropLast().joined(separator: ", ")) and \(items[items.count - 1])"
+        }
+    }
+
+    private func fetchCohortLabel(cohortID: String, in db: Firestore) async -> String {
+        guard let doc = try? await db.collection("cohorts").document(cohortID).getDocument(source: .server),
+              let name = (doc.data()?["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else {
+            return cohortID
+        }
+        return name
+    }
+
+    private func fetchNotificationTargets(
+        cohortID: String,
+        publisherUID: String,
+        templateID: String,
+        summaries: (supervisor: String, student: String),
+        in db: Firestore
+    ) async throws -> [CLPNotificationTarget] {
+        let supervisorSnap = try await db.collection("supervisorParticipations")
+            .whereField("cohortID", isEqualTo: cohortID)
+            .getDocuments(source: .server)
+        var seenSupervisors: Set<String> = []
+        var targets: [CLPNotificationTarget] = []
+        for doc in supervisorSnap.documents {
+            guard doc.get("status") as? String == "active",
+                  let supervisorID = doc.get("supervisorID") as? String,
+                  !supervisorID.isEmpty,
+                  supervisorID != publisherUID,
+                  doc.documentID == "\(supervisorID)_\(cohortID)",
+                  seenSupervisors.insert(supervisorID).inserted else { continue }
+            targets.append(CLPNotificationTarget(
+                recipientID: supervisorID,
+                notificationID: "\(templateID)_supervisor",
+                message: summaries.supervisor,
+                lookupCost: 1
+            ))
+        }
+
+        let enrollmentSnap = try await db.collection("studentEnrollments")
+            .whereField("cohortID", isEqualTo: cohortID)
+            .getDocuments(source: .server)
+        let cohortProjects = try await projectService.projects(cohortID: cohortID)
+        // New CLP versions apply only to new journeys; skip students with existing placements.
+        let existingJourneyStudents = Set(cohortProjects.flatMap(\.studentIDs))
+
+        var seenStudents: Set<String> = []
+        for doc in enrollmentSnap.documents {
+            guard doc.get("status") as? String == "active",
+                  let studentID = doc.get("studentID") as? String,
+                  !studentID.isEmpty,
+                  studentID != publisherUID,
+                  doc.documentID == "\(studentID)_\(cohortID)",
+                  !existingJourneyStudents.contains(studentID),
+                  seenStudents.insert(studentID).inserted else { continue }
+            targets.append(CLPNotificationTarget(
+                recipientID: studentID,
+                notificationID: "\(templateID)_student",
+                message: summaries.student,
+                lookupCost: 2
+            ))
+        }
+        return targets
+    }
+
+    private func sendNotificationBatches(
+        _ targets: [CLPNotificationTarget],
+        templateID: String,
+        in db: Firestore
+    ) async {
+        guard !targets.isEmpty else { return }
+        var chunks: [[CLPNotificationTarget]] = []
+        var current: [CLPNotificationTarget] = []
+        var currentCost = 0
+        for target in targets {
+            if !current.isEmpty && currentCost + target.lookupCost > Self.maximumNotificationLookupBudgetPerBatch {
+                chunks.append(current)
+                current = []
+                currentCost = 0
+            }
+            current.append(target)
+            currentCost += target.lookupCost
+        }
+        if !current.isEmpty { chunks.append(current) }
+
+        for chunk in chunks {
+            do {
+                let batch = db.batch()
+                let timestamp = FieldValue.serverTimestamp()
+                for target in chunk {
+                    let ref = db.collection("users").document(target.recipientID)
+                        .collection("notifications").document(target.notificationID)
+                    batch.setData([
+                        "id": target.notificationID,
+                        "recipientID": target.recipientID,
+                        "title": "CLP structure updated",
+                        "message": target.message,
+                        "destination": NotificationDestination.clpStructure.rawValue,
+                        "recordID": templateID,
+                        "createdAt": timestamp,
+                        "readAt": NSNull()
+                    ], forDocument: ref)
+                }
+                try await batch.commit()
+            } catch {
+                // Retry individually so a concurrent offer acceptance for one student does not drop others.
+                for target in chunk {
+                    let ref = db.collection("users").document(target.recipientID)
+                        .collection("notifications").document(target.notificationID)
+                    try? await ref.setData([
+                        "id": target.notificationID,
+                        "recipientID": target.recipientID,
+                        "title": "CLP structure updated",
+                        "message": target.message,
+                        "destination": NotificationDestination.clpStructure.rawValue,
+                        "recordID": templateID,
+                        "createdAt": FieldValue.serverTimestamp(),
+                        "readAt": NSNull()
+                    ])
+                }
+            }
+        }
     }
 
     // MARK: - Validation

@@ -107,8 +107,8 @@ struct FirebaseTeamMeetingService {
         try await batch.commit()
     }
 
-    func proposeReschedule(_ meeting: ProjectMeeting, uid: String, startsAt: Date) async throws {
-        guard meeting.canProposeReschedule(uid: uid, at: .now), startsAt > .now,
+    func proposeReschedule(_ meeting: ProjectMeeting, project: Project, uid: String, startsAt: Date) async throws {
+        guard project.id == meeting.projectID, meeting.canProposeReschedule(uid: uid, at: .now, studentIDs: project.studentIDs), startsAt > .now,
               startsAt != meeting.startsAt else {
             throw FirebaseProjectService.ReadError.assignmentUnavailable
         }
@@ -159,7 +159,7 @@ struct FirebaseTeamMeetingService {
             event = .rescheduled
         } else {
             fields["reschedulePendingCount"] = (meeting.reschedulePendingCount ?? 1) - 1
-            recipients = [meeting.organizerID]
+            recipients = [meeting.rescheduleProposedBy ?? meeting.organizerID]
             event = .rescheduleAccepted
         }
         let batch = Firestore.firestore().batch()

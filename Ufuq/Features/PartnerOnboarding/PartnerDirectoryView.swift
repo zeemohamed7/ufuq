@@ -1,3 +1,4 @@
+import FirebaseFirestore
 import SwiftUI
 import UfuqModels
 
@@ -101,7 +102,7 @@ struct PartnerDirectoryView: View {
             }
 
             if loading {
-                ProgressView("Loading industry partners…")
+                UfuqLoadingView("Loading industry partners…")
             } else if filter == .partners {
                 partnerDirectory
             } else if let registrationsError {
@@ -227,6 +228,27 @@ private struct PartnerAccountDetailView: View {
     @State private var saving = false
     @State private var error: String?
 
+    @State private var profile: [String: String] = [:]
+    @State private var profileFailed = false
+
+    private func value(_ key: String, fallback: String?) -> String? {
+        for case let text? in [profile[key], fallback] {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return nil
+    }
+
+    private func loadProfile() async {
+        profileFailed = false
+        do {
+            let result = try await Firestore.firestore().collection("industryPartnerProfiles")
+                .document(account.id).getDocument(source: .server)
+            try Task.checkCancellation()
+            profile = (result.data() ?? [:]).compactMapValues { $0 as? String }
+        } catch { if !Task.isCancelled { profileFailed = true } }
+    }
+
     private var canChangeAccess: Bool {
         account.roles == [.industryPartner] && (account.status == .active || account.status == .suspended)
     }
@@ -235,14 +257,31 @@ private struct PartnerAccountDetailView: View {
         WorkspacePage(title: "Partner Details") {
             DirectoryAccountSummary(name: account.displayName, status: account.status) {
                 DirectoryDetailRow("Email", account.email, symbol: "envelope")
-                if let registration {
+                if let name = value("organizationName", fallback: registration?.organizationName) {
                     Divider()
-                    DirectoryDetailRow("Organisation", registration.organizationName, symbol: "building.2")
-                    if !registration.jobTitle.isEmpty {
-                        Divider()
-                        DirectoryDetailRow("Job title", registration.jobTitle, symbol: "briefcase")
-                    }
+                    DirectoryDetailRow("Organisation", name, symbol: "building.2")
                 }
+                if let job = value("jobTitle", fallback: registration?.jobTitle) {
+                    Divider()
+                    DirectoryDetailRow("Job title", job, symbol: "briefcase")
+                }
+                if let phone = value("phone", fallback: registration?.phone) {
+                    Divider()
+                    DirectoryDetailRow("Phone", phone, symbol: "phone")
+                }
+                if let site = value("website", fallback: registration?.website) {
+                    Divider()
+                    DirectoryDetailRow("Website", site, symbol: "globe")
+                }
+                if let description = value("organizationDescription", fallback: registration?.organizationDescription) {
+                    Divider()
+                    DirectoryDetailRow("About the organisation", description, symbol: "text.alignleft")
+                }
+                Divider()
+                DirectoryDetailRow("Joined", account.createdAt.formatted(date: .abbreviated, time: .omitted), symbol: "calendar")
+            }
+            if profileFailed {
+                Button("Partner profile unavailable. Retry") { Task { await loadProfile() } }
             }
             if let registration {
                 NavigationLink {
@@ -272,6 +311,7 @@ private struct PartnerAccountDetailView: View {
                 Text(error).font(.footnote).foregroundStyle(UfuqTheme.destructive)
             }
         }
+        .task(id: account.id) { await loadProfile() }
         .alert(
             account.status == .active ? "Revoke partner access?" : "Restore partner access?", isPresented: $confirming
         ) {

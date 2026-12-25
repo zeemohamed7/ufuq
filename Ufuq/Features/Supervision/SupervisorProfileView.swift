@@ -84,20 +84,6 @@ struct SupervisorProfileView: View {
         return authentication.account
     }
 
-    private var displayName: String {
-        let trimmed = activeAccount?.displayName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? "Academic Supervisor" : trimmed
-    }
-
-    private var emailText: String {
-        let trimmed = activeAccount?.email.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? "Signed-in account" : trimmed
-    }
-
-    private var initials: String {
-        Self.makeInitials(from: displayName)
-    }
-
     private var assignedRoles: [UserRole] {
         guard let account = activeAccount else { return [] }
         return Array(Set(account.roles)).sorted { $0.rawValue < $1.rawValue }
@@ -140,47 +126,17 @@ struct SupervisorProfileView: View {
 
     // MARK: - Profile Header
 
+    @ViewBuilder
     private var profileHeader: some View {
-        VStack(spacing: UfuqTheme.compactSpacing) {
-            ZStack {
-                Circle()
-                    .fill(
-                        colorScheme == .dark
-                            ? UfuqTheme.surface
-                            : UfuqTheme.accent.opacity(0.22)
-                    )
-                Circle()
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-
-                Text(initials)
-                    .font(.title2.bold())
-                    .foregroundStyle(UfuqTheme.ink)
-            }
-            .frame(width: 76, height: 76)
-            .accessibilityHidden(true)
-
-            Text(displayName)
-                .font(.title2.bold())
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-
-            Text(emailText)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-
-            Text("Academic Supervisor")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+        if let account = activeAccount {
+            ProfileIdentityHeader(account: account, details: ["Academic Supervisor", account.email])
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, UfuqTheme.compactSpacing)
     }
 
     // MARK: - Navigation Card
 
     private var navigationCard: some View {
-        UfuqCard {
+        UfuqGlassCard {
             profileActionRow(
                 title: "Assigned students",
                 symbol: "person"
@@ -202,7 +158,7 @@ struct SupervisorProfileView: View {
     // MARK: - Settings Card
 
     private var settingsCard: some View {
-        UfuqCard {
+        UfuqGlassCard {
             profileActionRow(
                 title: "Appearance · \(appearancePreference.summaryLabel(systemScheme: colorScheme))",
                 symbol: appearancePreference == .light ? "sun.max" : "moon"
@@ -225,7 +181,7 @@ struct SupervisorProfileView: View {
     // MARK: - Preserved Shared Account Capabilities
 
     private var assignedRolesCard: some View {
-        UfuqCard {
+        UfuqGlassCard {
             Text("Assigned Roles")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
@@ -258,7 +214,7 @@ struct SupervisorProfileView: View {
     }
 
     private func errorCard(_ error: String) -> some View {
-        UfuqCard {
+        UfuqGlassCard {
             Label("Unable to Complete the Account Action", systemImage: "exclamationmark.triangle")
                 .font(.headline)
             Text(error)
@@ -354,28 +310,6 @@ struct SupervisorProfileView: View {
         .preferredColorScheme(appearancePreference.colorScheme)
     }
 
-    // MARK: - Helpers
-
-    private static func makeInitials(from name: String) -> String {
-        let ignoredPrefixes: Set<String> = ["dr", "dr.", "prof", "prof.", "mr", "mr.", "ms", "ms.", "mrs", "mrs."]
-        let allWords = name
-            .split(whereSeparator: { $0.isWhitespace })
-            .map(String.init)
-        let strippedWords = allWords.filter { !ignoredPrefixes.contains($0.lowercased()) }
-        let words = strippedWords.count >= 2 ? strippedWords : allWords
-
-        if words.count >= 2,
-           let first = words.first?.first,
-           let last = words.last?.first {
-            return "\(first)\(last)".uppercased()
-        }
-
-        if let single = words.first, !single.isEmpty {
-            return String(single.prefix(2)).uppercased()
-        }
-
-        return "AS"
-    }
 }
 
 // MARK: - Previews

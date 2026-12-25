@@ -25,9 +25,9 @@ struct SupervisorAssignmentsView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: "Supervisor Assignments") {
+        WorkspacePage(title: "Supervisor access") {
             if loadingCatalogue {
-                ProgressView("Loading cohorts…")
+                UfuqLoadingView("Loading cohorts…")
             } else if let catalogueError {
                 unavailable(catalogueError) { Task { await loadCatalogue() } }
             } else if cohorts.isEmpty {
@@ -42,13 +42,13 @@ struct SupervisorAssignmentsView: View {
 
             if !loadingCatalogue, catalogueError == nil, let cohort = cohorts.first(where: { $0.id == selectedCohortID }) {
                 if !cohort.isActive {
-                    Label("This cohort is inactive. Existing assignments can be removed, but new supervisors cannot be assigned.",
+                    Label("This cohort is inactive. You can remove existing access. New access is paused.",
                           systemImage: "pause.circle")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 WorkspaceSection(title: "Projects") {
                     if loadingProjects {
-                        ProgressView("Loading cohort projects…")
+                        UfuqLoadingView("Loading cohort projects…")
                     } else if let projectError {
                         unavailable(projectError) { Task { await loadProjects() } }
                     } else if projects.isEmpty {
@@ -179,7 +179,7 @@ struct CoordinatorProjectRow: View {
         let names = project.supervisorIDs.compactMap { project.supervisorDisplayName(for: $0) }
         if !names.isEmpty && names.count == project.supervisorIDs.count { return names.joined(separator: ", ") }
         return project.supervisorIDs.isEmpty
-            ? "No supervisor assigned"
+            ? "Supervisor access pending"
             : "\(project.supervisorIDs.count) assigned supervisor\(project.supervisorIDs.count == 1 ? "" : "s")"
     }
 }

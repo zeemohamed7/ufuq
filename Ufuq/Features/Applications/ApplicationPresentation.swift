@@ -47,9 +47,9 @@ extension ApplicationStatus {
     var nextActionTitle: String {
         switch self {
         case .draft: "Continue draft"
-        case .offered: "View offer status"
+        case .offered, .accepted, .declined: "View offer status"
         case .submitted, .reviewing, .shortlisted: "View status"
-        case .accepted, .rejected, .declined, .withdrawn: "View details"
+        case .rejected, .withdrawn: "View details"
         }
     }
 

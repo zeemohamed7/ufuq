@@ -12,6 +12,7 @@ import UfuqModels
 
 struct CoordinatorAssignSupervisorView: View {
     private let projectID: String
+    private let studentIDs: Set<String>
     private let projectTitle: String
     private let cohortID: String
     private let project: Project?
@@ -26,6 +27,7 @@ struct CoordinatorAssignSupervisorView: View {
     init(item: CoordinatorUnassignedProjectItem, focusStudent: CoordinatorStudentInfo? = nil,
          observedSupervisors: [CoordinatorSupervisorCandidate],
          onAssigned: @escaping (SupervisorAssignmentConfirmation) -> Void = { _ in }) {
+        studentIDs = Set(item.students.map(\.id))
         projectID = item.projectID
         projectTitle = item.projectTitle
         cohortID = item.cohortID
@@ -43,6 +45,7 @@ struct CoordinatorAssignSupervisorView: View {
 
     init(project: Project, cohort: Cohort, projects: [Project],
          onAssigned: @escaping (SupervisorAssignmentConfirmation) -> Void) {
+        studentIDs = Set(project.studentIDs)
         projectID = project.id
         projectTitle = project.title
         cohortID = cohort.id
@@ -107,7 +110,7 @@ struct CoordinatorAssignSupervisorView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if allowsAssignment { assignButton }
             }
-            .alert("Remove supervisor assignment?", isPresented: Binding(
+            .alert("Remove project access?", isPresented: Binding(
                 get: { removalID != nil }, set: { if !$0 { removalID = nil } }
             ), presenting: removalID) { id in
                 Button("Cancel", role: .cancel) {}
@@ -119,7 +122,7 @@ struct CoordinatorAssignSupervisorView: View {
                 WorkspaceBackground()
                     .ignoresSafeArea()
             }
-            .navigationTitle(allowsAssignment ? "Assign supervisor" : "Project supervisors")
+            .navigationTitle("Supervisor access")
             .task(id: cohortID) { if allowsAssignment { await loadSupervisors() } }
             .task(id: cohortID) { await loadSummary() }
             .navigationBarTitleDisplayMode(.inline)
@@ -140,7 +143,7 @@ struct CoordinatorAssignSupervisorView: View {
         } label: {
             HStack(spacing: UfuqTheme.compactSpacing) {
                 if isSubmitting { ProgressView() }
-                Text(isSubmitting ? "Saving…" : "Assign supervisor")
+                Text(isSubmitting ? "Saving…" : "Grant project access")
             }
         }
         .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
@@ -207,12 +210,12 @@ struct CoordinatorAssignSupervisorView: View {
                 }
             }
             if loadingSupervisors {
-                ProgressView("Loading supervisors…")
+                UfuqLoadingView("Loading supervisors…")
             } else if let supervisorLoadError {
                 Text(supervisorLoadError).font(.subheadline).foregroundStyle(UfuqTheme.destructive)
                 Button("Try again") { Task { await loadSupervisors() } }.frame(minHeight: 44)
             } else if eligible.isEmpty {
-                Text("No supervisors available to assign.")
+                Text("No other assigned supervisors are available. Check Student Details for pending assignments.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
@@ -295,10 +298,11 @@ struct CoordinatorAssignSupervisorView: View {
         selectedSupervisorID = nil
         do {
             let entries = try await FirebaseAcademicAccessService().activeAcademicSupervisors(cohortID: cohortID)
+            let allowed = try await FirebaseAcademicAccessService().supervisorsForStudents(studentIDs, cohortID: cohortID)
             guard !Task.isCancelled else { return }
             let assigned = Set(project?.supervisorIDs ?? [])
             supervisorNames = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.displayName) })
-            eligible = entries.filter { !assigned.contains($0.id) }.map { entry in
+            eligible = entries.filter { allowed.contains($0.id) && !assigned.contains($0.id) }.map { entry in
                 CoordinatorSupervisorCandidate(
                     id: entry.id, displayName: entry.displayName,
                     activeProjectCount: workloads[entry.id, default: 0]
@@ -357,7 +361,7 @@ struct SupervisorAssignmentConfirmationOverlay: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                Text("Supervisor assigned")
+                Text("Project access granted")
                     .font(.title3.bold())
                     .foregroundStyle(UfuqTheme.ink)
                     .accessibilityAddTraits(.isHeader)
@@ -387,186 +391,6 @@ struct SupervisorAssignmentConfirmationOverlay: View {
             .padding(.horizontal, UfuqTheme.spacing)
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
-        }
-    }
-}
-
-// MARK: - Read-Only Coordinator Checkpoint Progress View
-
-struct CoordinatorCheckpointProgressView: View {
-    let item: CoordinatorOverdueCheckpointItem
-    let isDemo: Bool
-
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var showingMoodleUnavailable = false
-
-    private var badgeTone: SupervisionTone {
-        switch item.statusBadgeText {
-        case "ON TRACK":
-            return .approved
-        case "OVERDUE", "AT RISK", "CHECKPOINT OVERDUE", "NO SUPERVISOR":
-            return .attention
-        default:
-            return .neutral
-        }
-    }
-
-    private var statusColor: Color {
-        SupervisionToneStyle.color(for: badgeTone, colorScheme: colorScheme)
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                UfuqCard {
-                    Text(item.student.label)
-                        .font(.title2.bold())
-
-                    Text(item.projectTitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    SupervisionStatusBadge(text: item.statusBadgeText, color: statusColor)
-
-                    if let dueAt = item.dueAt {
-                        Text("\(item.milestoneTitle) · Due \(dueAt.formatted(.dateTime.day().month(.abbreviated)))")
-                            .font(.subheadline.weight(.semibold))
-                    } else {
-                        Text(item.milestoneTitle)
-                            .font(.subheadline.weight(.semibold))
-                    }
-
-                    Text("Status: \(item.milestoneStatusTitle) · Supervisor: \(item.supervisorSummary)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    if item.applicableMilestonesCount > 0 {
-                        Text("\(item.approvedMilestonesCount) of \(item.applicableMilestonesCount) milestones approved")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("No applicable stages")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if !item.instructions.isEmpty {
-                        Text(item.instructions)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                evidenceSection
-                approvedMilestonesSection
-
-                if !isDemo {
-                    UfuqCard {
-                        Label("Read-only coordinator view", systemImage: "lock.shield")
-                            .font(.headline)
-
-                        Text("Milestone status updates, review approvals and automated follow-up notifications require trusted backend operations and are read-only on client devices.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .padding(UfuqTheme.spacing)
-            .foregroundStyle(UfuqTheme.ink)
-        }
-        .background {
-            WorkspaceBackground()
-                .ignoresSafeArea()
-        }
-        .navigationTitle("Checkpoint progress")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private var evidenceSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            Text("Evidence")
-                .font(.title3.bold())
-                .accessibilityAddTraits(.isHeader)
-
-            if let submission = item.latestSubmission {
-                SupervisorSubmissionCard(submission: submission)
-            } else {
-                UfuqCard {
-                    Text("No submitted evidence record")
-                        .font(.subheadline.weight(.semibold))
-                    Text("No submitted revision has been recorded in Firestore for this milestone yet.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if let moodleURL = item.moodleURL {
-                Link(destination: moodleURL) {
-                    HStack(spacing: 6) {
-                        Text("View evidence on Moodle")
-                        Image(systemName: "arrow.up.right")
-                            .accessibilityHidden(true)
-                    }
-                }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-            } else {
-                Button {
-                    showingMoodleUnavailable = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Text("View evidence on Moodle")
-                        Image(systemName: "arrow.up.right")
-                            .accessibilityHidden(true)
-                    }
-                }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-
-                if showingMoodleUnavailable {
-                    UfuqCard {
-                        Label("Moodle link unavailable", systemImage: "info.circle")
-                            .font(.headline)
-                        Text(
-                            isDemo
-                                ? "No external Moodle link is configured for this preview record."
-                                : "No external Moodle URL is configured on this milestone record yet."
-                        )
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-    }
-
-    private var approvedMilestonesSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            Text("Approved milestones")
-                .font(.title3.bold())
-                .accessibilityAddTraits(.isHeader)
-
-            UfuqCard {
-                if item.approvedMilestones.isEmpty {
-                    Text("No approved milestones yet.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(Array(item.approvedMilestones.enumerated()), id: \.element.id) { index, milestone in
-                        if index > 0 {
-                            Divider()
-                        }
-                        HStack(alignment: .firstTextBaseline, spacing: UfuqTheme.compactSpacing) {
-                            if let date = milestone.approvedAt ?? milestone.dueAt {
-                                Text(date.formatted(.dateTime.day().month(.abbreviated)))
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-                            Text(milestone.title)
-                                .font(.subheadline)
-                            Spacer(minLength: 0)
-                        }
-                    }
-                }
-            }
         }
     }
 }

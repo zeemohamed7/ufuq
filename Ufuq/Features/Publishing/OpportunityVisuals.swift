@@ -33,7 +33,7 @@ struct OpportunityCoverImage: View {
             default:
                 ZStack {
                     UfuqTheme.surface
-                    ProgressView("Loading image…")
+                    UfuqLoadingView("Loading image…")
                 }
             }
         }

@@ -116,10 +116,6 @@ struct SupervisorOverviewView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("\(supervisorName) · Your students and priority reviews")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
             if isDemo {
                 Label("Preview data", systemImage: "eye")
                     .font(.caption)
@@ -137,7 +133,7 @@ struct SupervisorOverviewView: View {
                     UfuqDashboardKPICard(
                         title: "Assigned",
                         symbol: "person.2",
-                        value: statValue { "\($0.assignedStudentCount)" },
+                        value: statValue { !isDemo && $0.roster == nil ? "—" : "\($0.assignedStudentCount)" },
                         color: UfuqTheme.ink
                     )
                     .accessibilityHint("Opens the Students tab")
@@ -334,12 +330,7 @@ struct SupervisorOverviewView: View {
 
             if isLoading && snapshot == nil {
                 UfuqCard {
-                    HStack(spacing: UfuqTheme.contentSpacing) {
-                        ProgressView()
-                        Text("Loading supervision queue…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+                    UfuqLoadingView("Loading supervision queue…")
                 }
             } else if let errorMessage, snapshot == nil {
                 UfuqCard {

@@ -7,6 +7,20 @@ public struct ProjectMessage: Codable, Identifiable, Hashable, Sendable {
     public var senderID: String
     public var text: String
     public var createdAt: Date?
+    public var editedAt: Date?
+    public var deletedAt: Date?
+    public var mentionIDs: [String]?
+
+    public func isNewer(thanDeletion cutoff: Date?) -> Bool {
+        guard let cutoff else { return true }
+        guard let createdAt else { return false }
+        return createdAt > cutoff
+    }
+
+    public func wasRead(through marker: MessageReadPosition) -> Bool {
+        guard let createdAt else { return false }
+        return MessageReadPosition(createdAt: createdAt, messageID: id) <= marker
+    }
 
     public init(id: String, senderID: String, text: String, createdAt: Date?) {
         self.id = id
@@ -44,12 +58,12 @@ extension ProjectMessage {
     }
 
     public func isUnread(by accountID: String, since lastRead: Date?) -> Bool {
-        guard senderID != accountID, let createdAt else { return false }
+        guard deletedAt == nil, senderID != accountID, let createdAt else { return false }
         return lastRead.map { createdAt > $0 } ?? true
     }
 
     public func isUnread(by accountID: String, after position: MessageReadPosition?) -> Bool {
-        guard senderID != accountID, let createdAt else { return false }
+        guard deletedAt == nil, senderID != accountID, let createdAt else { return false }
         let current = MessageReadPosition(createdAt: createdAt, messageID: id)
         return position.map { current > $0 } ?? true
     }

@@ -62,7 +62,7 @@ struct RecommendationsView: View {
         } else {
             switch model.state {
             case .loading:
-                ProgressView("Finding matches…").frame(maxWidth: .infinity)
+                UfuqLoadingView("Finding matches…").frame(maxWidth: .infinity)
             case .failed(let message):
                 UfuqCard {
                     Label("Unable to load recommendations", systemImage: "exclamationmark.triangle")
