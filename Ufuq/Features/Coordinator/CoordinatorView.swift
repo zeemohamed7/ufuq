@@ -288,47 +288,34 @@ struct CoordinatorView: View {
 
     private var actionQueueSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            HStack {
-                Text("Action queue")
-                    .font(.title2.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                NavigationLink {
-                    ScrollView {
-                        actionQueueContent(full: true)
-                            .padding(UfuqTheme.spacing)
-                            .foregroundStyle(UfuqTheme.ink)
-                    }
-                    .background { WorkspaceBackground().ignoresSafeArea() }
-                    .workspaceScreenTitle("Action queue", presentation: .pushed)
-                    .refreshable {
-                        await load()
-                        await loadBlockers()
-                    }
-                    .sheet(item: $fullQueueAssignment) { item in
-                        CoordinatorAssignSupervisorView(
-                            item: item, observedSupervisors: snapshot?.observedSupervisors ?? [],
-                            onAssigned: { fullQueueConfirmation = $0 }
+            UfuqActionQueueHeader {
+                ScrollView {
+                    actionQueueContent(full: true)
+                        .padding(UfuqTheme.spacing)
+                        .foregroundStyle(UfuqTheme.ink)
+                }
+                .background { WorkspaceBackground().ignoresSafeArea() }
+                .workspaceScreenTitle("Action queue", presentation: .pushed)
+                .refreshable {
+                    await load()
+                    await loadBlockers()
+                }
+                .sheet(item: $fullQueueAssignment) { item in
+                    CoordinatorAssignSupervisorView(
+                        item: item, observedSupervisors: snapshot?.observedSupervisors ?? [],
+                        onAssigned: { fullQueueConfirmation = $0 }
+                    )
+                }
+                .sheet(item: $fullQueueBlocker, onDismiss: { Task { await loadBlockers() } }) { item in
+                    ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
+                }
+                .overlay {
+                    if let fullQueueConfirmation {
+                        SupervisorAssignmentConfirmationOverlay(
+                            confirmation: fullQueueConfirmation,
+                            onDone: { self.fullQueueConfirmation = nil }
                         )
                     }
-                    .sheet(item: $fullQueueBlocker, onDismiss: { Task { await loadBlockers() } }) { item in
-                        ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
-                    }
-                    .overlay {
-                        if let fullQueueConfirmation {
-                            SupervisorAssignmentConfirmationOverlay(
-                                confirmation: fullQueueConfirmation,
-                                onDone: { self.fullQueueConfirmation = nil }
-                            )
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("View all")
-                        Image(systemName: "chevron.right").accessibilityHidden(true)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
                 }
             }
             actionQueueContent(full: false)
@@ -399,12 +386,11 @@ struct CoordinatorView: View {
                     }
                 }
             } else if !assignmentsLoading && !blockersLoading && !assignmentsFailed && !blockersFailed {
-                ContentUnavailableView(
-                    selectedFilter == .all ? emptyQueueTitle : "No pending actions",
-                    systemImage: "checkmark.circle",
-                    description: Text(selectedFilter == .all
+                UfuqEmptyActionQueue(
+                    title: selectedFilter == .all ? emptyQueueTitle : "No pending actions",
+                    message: selectedFilter == .all
                         ? "No assignments or escalated blockers need your attention."
-                        : "There are no items in this category.")
+                        : "There are no items in this category."
                 )
             }
         }

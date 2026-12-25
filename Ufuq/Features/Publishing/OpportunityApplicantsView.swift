@@ -3,12 +3,13 @@ import UfuqModels
 
 struct OpportunityApplicantsView: View {
     let listing: Opportunity
+    var initialFilter: ApplicantFilter = .all
     @Environment(AuthenticatedSession.self) private var authentication
 
     var body: some View {
         if let account = authentication.account, account.id == listing.publisherID,
            authentication.role == .industryPartner {
-            PublisherApplicationsView(account: account, listing: listing)
+            PublisherApplicationsView(account: account, listing: listing, initialFilter: initialFilter)
                 .id(account.id + ":" + listing.id)
                 .toolbar(.visible, for: .tabBar)
         } else {

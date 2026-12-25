@@ -1,25 +1,8 @@
 import SwiftUI
 import UfuqModels
 
-private enum ApplicantFilter: String, CaseIterable {
-    case all = "All", toReview = "To review", reviewing = "Under review"
-    case shortlisted = "Shortlisted", offered = "Offers", history = "History"
-
-    func includes(_ status: ApplicationStatus) -> Bool {
-        switch self {
-        case .all: status != .draft
-        case .toReview: status == .submitted
-        case .reviewing: status == .reviewing
-        case .shortlisted: status == .shortlisted
-        case .offered: status == .offered
-        case .history: status.section == .history
-        }
-    }
-}
-
 /// Filtered inbox backed only by the publisher's own opportunity/application records.
 struct PublisherApplicationsView: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var store: PublisherApplicationsViewModel
     @State private var filter: ApplicantFilter = .all
     @State private var opportunityID = ""
@@ -28,14 +11,15 @@ struct PublisherApplicationsView: View {
 
     private let listing: Opportunity?
 
-    init(account: UserAccount, listing: Opportunity? = nil) {
+    init(account: UserAccount, listing: Opportunity? = nil, initialFilter: ApplicantFilter = .all) {
+        _filter = State(initialValue: initialFilter)
         self.listing = listing
         _store = State(initialValue: PublisherApplicationsViewModel(account: account, listingID: listing?.id))
     }
 
     private var records: [Application] {
         store.applications.filter { application in
-            filter.includes(application.status) &&
+            filter.includes(application) &&
             (opportunityID.isEmpty || application.opportunityID == opportunityID) &&
             (search.isEmpty || application.snapshot?.displayName.localizedCaseInsensitiveContains(search) == true ||
              application.snapshot?.programme.localizedCaseInsensitiveContains(search) == true ||
@@ -44,64 +28,68 @@ struct PublisherApplicationsView: View {
     }
 
     var body: some View {
+        let results = records
         WorkspacePage(title: "Applicants") {
-            VStack(alignment: .leading, spacing: 12) {
-                // Stack controls at accessibility sizes so selected values stay readable.
-                let layout = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(spacing: 12))
-                    : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                 if let listing {
                     Text(store.listings.first?.title ?? listing.title).font(.title2.bold())
-                    statusFilter
-                } else {
-                    layout { statusFilter; opportunityFilter }
                 }
-                Text("\(records.count) \(records.count == 1 ? "application" : "applications")")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                UfuqSearchField(title: listing == nil ? "Search applicants or opportunities" : "Search applicants",
+                                text: $search)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        statusFilter
+                        if listing == nil { opportunityFilter }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .scrollClipDisabled()
             }
+
             if store.loading { UfuqLoadingView("Loading applications…") }
             if let error = store.errorMessage {
-                UfuqCard {
-                    Label("Unable to Refresh Applicants", systemImage: "exclamationmark.triangle").font(.headline)
+                UfuqGlassCard {
+                    Label("Unable to refresh applicants", systemImage: "exclamationmark.triangle").font(.headline)
                     Text(error).font(.subheadline)
                     Button("Retry") { Task { await store.load() } }.frame(minHeight: 44)
                 }
-            } else if !store.loading && records.isEmpty {
-                ContentUnavailableView("No Applications to Show", systemImage: "doc.text",
-                    description: Text(store.applications.isEmpty
-                        ? "Submitted applications for your opportunities will appear here."
-                        : "Try another status, opportunity or search."))
-            }
-            ForEach(Array(records.prefix(visibleCount))) { application in
-                NavigationLink {
-                    PublisherApplicationDetailView(store: store, applicationID: application.id)
-                } label: {
-                    UfuqCard {
-                        Text(application.snapshot?.displayName ?? "Applicant snapshot unavailable").font(.headline)
-                        Text(store.listings.first(where: { $0.id == application.opportunityID })?.title ?? "Opportunity unavailable")
-                            .font(.subheadline)
-                        Text(application.snapshot?.programme ?? "").font(.subheadline).foregroundStyle(.secondary)
-                        HStack {
-                            HStack(spacing: UfuqTheme.compactSpacing) {
-                                Circle().fill(application.status.indicatorColor)
-                                    .frame(width: 8, height: 8).accessibilityHidden(true)
-                                Text(application.status.publisherTitle)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(UfuqTheme.ink)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").accessibilityHidden(true)
-                        }
-                        if let date = application.submittedAt {
-                            Text("Submitted \(date.formatted(date: .abbreviated, time: .omitted))")
-                                .font(.caption).foregroundStyle(.secondary)
+            } else if !store.loading && results.isEmpty {
+                ContentUnavailableView {
+                    Label(store.applications.isEmpty ? "No applications yet" : "No matching applicants",
+                          systemImage: "person.2")
+                } description: {
+                    Text(store.applications.isEmpty
+                        ? "Submitted applications will appear here."
+                        : "Try another search or filter.")
+                } actions: {
+                    if !store.applications.isEmpty {
+                        Button("Clear filters") {
+                            search = ""
+                            opportunityID = ""
+                            filter = .all
                         }
                     }
-                }.buttonStyle(.plain)
+                }
             }
-            UfuqPaginationControl(visibleCount: $visibleCount, total: records.count, pageSize: 10)
+            LazyVStack(spacing: UfuqTheme.contentSpacing) {
+                ForEach(results.prefix(visibleCount)) { application in
+                    NavigationLink {
+                        PublisherApplicationDetailView(store: store, applicationID: application.id)
+                    } label: {
+                        applicantCard(application)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if results.count > 10 {
+                    UfuqPaginationControl(visibleCount: $visibleCount, total: results.count, pageSize: 10)
+                } else if !results.isEmpty {
+                    Text("\(results.count) \(results.count == 1 ? "application" : "applications")")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
         }
-        .searchable(text: $search, prompt: "Search applicants or opportunities")
+        .scrollDismissesKeyboard(.interactively)
         .onChange(of: filter) { _, _ in visibleCount = 10 }
         .onChange(of: opportunityID) { _, _ in visibleCount = 10 }
         .onChange(of: search) { _, _ in visibleCount = 10 }
@@ -115,7 +103,7 @@ struct PublisherApplicationsView: View {
                 ForEach(ApplicantFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
         } label: {
-            filterLabel("Status", value: filter.rawValue)
+            UfuqFilterChip(label: "Status", value: filter == .all ? nil : filter.rawValue, fallback: "All statuses")
         }
         .accessibilityLabel("Filter by status")
         .accessibilityValue(filter.rawValue)
@@ -128,7 +116,8 @@ struct PublisherApplicationsView: View {
                 ForEach(store.listings) { Text($0.title).tag($0.id) }
             }
         } label: {
-            filterLabel("Opportunity", value: selectedOpportunity)
+            UfuqFilterChip(label: "Opportunity", value: opportunityID.isEmpty ? nil : selectedOpportunity,
+                           fallback: "All opportunities")
         }
         .accessibilityLabel("Filter by opportunity")
         .accessibilityValue(selectedOpportunity)
@@ -138,23 +127,65 @@ struct PublisherApplicationsView: View {
         store.listings.first { $0.id == opportunityID }?.title ?? "All opportunities"
     }
 
-    private func filterLabel(_ title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(value).font(.subheadline.weight(.medium))
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.down").font(.caption.weight(.semibold))
-                    .foregroundStyle(UfuqTheme.action).accessibilityHidden(true)
+    private func applicantCard(_ application: Application) -> some View {
+        let snapshot = application.snapshot
+        let initials = snapshot?.displayName.split(whereSeparator: \.isWhitespace)
+            .prefix(2).compactMap(\.first).map(String.init).joined().uppercased() ?? ""
+        return UfuqGlassCard {
+            HStack(spacing: UfuqTheme.contentSpacing) {
+                Group {
+                    if initials.isEmpty {
+                        Image(systemName: "person")
+                    } else {
+                        Text(initials).font(.subheadline.bold())
+                    }
+                }
+                .foregroundStyle(UfuqTheme.action)
+                .frame(width: 40, height: 40)
+                .background(UfuqTheme.action.opacity(0.14), in: Circle())
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(snapshot?.displayName ?? "Applicant snapshot unavailable").font(.headline)
+                    if listing == nil {
+                        Text(store.listings.first { $0.id == application.opportunityID }?.title ?? "Opportunity unavailable")
+                            .font(.subheadline)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary).accessibilityHidden(true)
             }
+            if let programme = snapshot?.programme, !programme.isEmpty {
+                Text(programme).font(.footnote).foregroundStyle(.secondary)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    statusBadge(application).fixedSize(horizontal: true, vertical: false)
+                    Spacer()
+                    submittedDate(application).fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    statusBadge(application)
+                    submittedDate(application)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .foregroundStyle(UfuqTheme.ink)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .padding(12)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-        .overlay { RoundedRectangle(cornerRadius: UfuqTheme.controlRadius).strokeBorder(UfuqTheme.border) }
-        .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+        .multilineTextAlignment(.leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func statusBadge(_ application: Application) -> some View {
+        SupervisionStatusBadge(text: application.status.publisherTitle, color: application.status.indicatorColor)
+    }
+
+    @ViewBuilder private func submittedDate(_ application: Application) -> some View {
+        if let date = application.submittedAt {
+            Text(date, format: .dateTime.day().month(.abbreviated).year())
+                .font(.caption).foregroundStyle(.secondary)
+                .accessibilityLabel("Submitted \(date.formatted(date: .abbreviated, time: .omitted))")
+        }
     }
 }

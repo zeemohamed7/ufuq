@@ -453,7 +453,7 @@ struct AcademicFilterRow: View {
                             }
                         }
                     } label: {
-                        chip("Programme", value: programmes.first { $0.id == programmeID }?.name,
+                        UfuqFilterChip(label: "Programme", value: programmes.first { $0.id == programmeID }?.name,
                              fallback: "All programmes")
                     }
                 }
@@ -467,7 +467,7 @@ struct AcademicFilterRow: View {
                             }
                         }
                     } label: {
-                        chip("Cohort", value: cohorts.first { $0.id == cohortID.wrappedValue }?.name,
+                        UfuqFilterChip(label: "Cohort", value: cohorts.first { $0.id == cohortID.wrappedValue }?.name,
                              fallback: "All cohorts")
                     }
                 }
@@ -475,19 +475,5 @@ struct AcademicFilterRow: View {
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .scrollClipDisabled()
-    }
-
-    private func chip(_ label: String, value: String?, fallback: String) -> some View {
-        HStack(spacing: 6) {
-            Text(value ?? fallback).lineLimit(1).frame(maxWidth: 210)
-            Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
-        }
-        .font(.subheadline)
-        .foregroundStyle(value == nil ? UfuqTheme.ink : UfuqTheme.action)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(minHeight: 44)
-        .glassControl(selected: value != nil)
-        .accessibilityLabel("\(label), \(value ?? fallback)")
     }
 }

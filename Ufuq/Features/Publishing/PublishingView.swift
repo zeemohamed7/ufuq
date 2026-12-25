@@ -21,6 +21,10 @@ struct PublishingView: View {
     @State private var pending: PostingAction?
     @State private var requestID = UUID()
 
+    init(initialFilter: OpportunityStatus? = nil) {
+        _filter = State(initialValue: initialFilter)
+    }
+
     private var authorized: Bool { authentication.role == .industryPartner }
     private var sessionKey: String { "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")" }
     private var visible: [Opportunity] { listings.filter { filter == nil || $0.status == filter } }
