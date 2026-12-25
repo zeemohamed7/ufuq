@@ -273,9 +273,7 @@ struct IndustryPartnerDashboardView: View {
                 UfuqManagementRow(title: "Applicants", symbol: "person.2", color: .blue)
             }
             UfuqManagementDivider()
-            NavigationLink { ProjectsView() } label: {
-                UfuqManagementRow(title: "Projects", symbol: "folder", color: UfuqTheme.action)
-            }
+            ProjectWorkspacesLink()
             UfuqManagementDivider()
             NavigationLink { PublishingView() } label: {
                 UfuqManagementRow(title: "Postings", symbol: "list.bullet.rectangle", color: .indigo)

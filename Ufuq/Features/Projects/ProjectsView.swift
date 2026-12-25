@@ -1,6 +1,16 @@
 import SwiftUI
 import UfuqModels
 
+struct ProjectWorkspacesLink: View {
+    static let title = "Project workspaces"
+
+    var body: some View {
+        NavigationLink { ProjectsView() } label: {
+            UfuqManagementRow(title: Self.title, symbol: "folder", color: UfuqTheme.action)
+        }
+    }
+}
+
 struct ProjectsView: View {
     let initialProjectID: String?
     let presentation: WorkspacePresentation
@@ -86,8 +96,16 @@ struct ProjectsView: View {
         }
     }
 
+    private var projectListTitle: String {
+        if activeOnly { return "Active projects" }
+        switch authentication.role {
+        case .supervisor, .industryPartner: return ProjectWorkspacesLink.title
+        default: return "Projects"
+        }
+    }
+
     private var projectList: some View {
-        WorkspacePage(title: activeOnly ? "Active projects" : "Projects") {
+        WorkspacePage(title: projectListTitle) {
             if loading {
                 UfuqLoadingView("Loading projects…").frame(maxWidth: .infinity)
             } else if let error {

@@ -21,27 +21,52 @@ struct PublishingView: View {
     @State private var pending: PostingAction?
     @State private var requestID = UUID()
 
-    init(initialFilter: OpportunityStatus? = nil) {
+    private let presentation: WorkspacePresentation
+    @State private var search = ""
+    @State private var visibleCount = 10
+
+    init(initialFilter: OpportunityStatus? = nil, presentation: WorkspacePresentation = .pushed) {
+        self.presentation = presentation
         _filter = State(initialValue: initialFilter)
     }
 
     private var authorized: Bool { authentication.role == .industryPartner }
     private var sessionKey: String { "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")" }
-    private var visible: [Opportunity] { listings.filter { filter == nil || $0.status == filter } }
+    private var matches: [Opportunity] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return listings }
+        return listings.filter {
+            $0.title.localizedStandardContains(query) || $0.organizationName.localizedStandardContains(query)
+        }
+    }
 
     var body: some View {
-        WorkspacePage(title: "Opportunities") {
+        let searched = matches
+        let results = searched.filter { filter == nil || $0.status == filter }
+        WorkspacePage(title: "Postings", presentation: presentation) {
             if authorized {
-                Button {
-                    readOnly = false; editing = nil; editorID = UUID(); showEditor = true
-                } label: { Label("Create opportunity", systemImage: "plus") }
-                    .buttonStyle(UfuqPrimaryButtonStyle()).disabled(busy)
+                HStack(spacing: 10) {
+                    UfuqSearchField(title: "Search title or organisation", text: $search)
+                    Button {
+                        readOnly = false
+                        editing = nil
+                        editorID = UUID()
+                        showEditor = true
+                    } label: {
+                        Image(systemName: "plus").font(.headline)
+                            .foregroundStyle(UfuqTheme.action)
+                            .frame(width: 48, height: 48).glassControl()
+                    }
+                    .accessibilityLabel("Create opportunity")
+                    .disabled(busy)
+                }
                 UfuqFilterBar(
                     label: "Listing status", selection: $filter, options: [nil, .draft, .published, .closed],
                     title: { status in
-                        guard let status else { return "All \(listings.count)" }
-                        let count = listings.filter { $0.status == status }.count
-                        return "\(status.rawValue.capitalized) \(count)"
+                        let label = status?.rawValue.capitalized ?? "All"
+                        guard !loading, error == nil || !listings.isEmpty else { return label }
+                        let count = status.map { value in searched.filter { $0.status == value }.count } ?? searched.count
+                        return "\(label) \(count)"
                     }, symbol: { status in
                         switch status {
                         case nil: "tray"
@@ -53,18 +78,32 @@ struct PublishingView: View {
                 )
                 if let notice { Text(notice).font(.subheadline).foregroundStyle(UfuqTheme.action) }
                 if let error {
-                    UfuqCard {
+                    UfuqGlassCard {
                         Label("Unable to Complete Request", systemImage: "exclamationmark.triangle").font(.headline)
                         Text(error).font(.subheadline)
                         Button("Refresh listings") { Task { await load() } }.disabled(busy)
                     }
                 }
                 if loading { UfuqLoadingView("Loading your opportunities…").frame(maxWidth: .infinity) }
-                else if visible.isEmpty && error == nil {
-                    ContentUnavailableView("No \((filter?.rawValue ?? "saved").capitalized) Opportunities", systemImage: "doc.text",
-                                           description: Text("Create a draft to start a new listing."))
+                else if results.isEmpty && error == nil {
+                    if listings.isEmpty {
+                        ContentUnavailableView("No postings yet", systemImage: "doc.text",
+                                               description: Text("Tap + to create an opportunity."))
+                    } else {
+                        ContentUnavailableView {
+                            Label("No matching postings", systemImage: "magnifyingglass")
+                        } actions: {
+                            Button("Clear filters") { search = ""; filter = nil }
+                                .foregroundStyle(UfuqTheme.action)
+                        }
+                    }
                 } else {
-                    ForEach(visible) { listing in listingCard(listing) }
+                    LazyVStack(spacing: UfuqTheme.spacing) {
+                        ForEach(results.prefix(visibleCount)) { listing in listingCard(listing) }
+                    }
+                    if results.count > 10 {
+                        UfuqPaginationControl(visibleCount: $visibleCount, total: results.count, pageSize: 10)
+                    }
                 }
                 if busy { UfuqLoadingView("Updating opportunity…").frame(maxWidth: .infinity) }
                 Color.clear.frame(height: 40).accessibilityHidden(true)
@@ -73,6 +112,9 @@ struct PublishingView: View {
                     description: Text("Sign in as an industry partner to manage opportunities."))
             }
         }
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: search) { visibleCount = 10 }
+        .onChange(of: filter) { visibleCount = 10 }
         .toolbar(.visible, for: .tabBar)
         .task(id: sessionKey) { await load() }
         .refreshable { await load() }
@@ -101,25 +143,19 @@ struct PublishingView: View {
     }
 
     private func listingCard(_ listing: Opportunity) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        UfuqGlassCard {
             // Separate sibling controls avoid nesting menu/actions inside a button.
             Button { open(listing, editing: false) } label: {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 12) {
-                        Text(initials(listing.organizationName)).font(.subheadline.bold())
-                            .frame(width: 48, height: 48)
-                            .background(OpportunityPalette.status(listing.status).opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
-                            .accessibilityHidden(true)
-                        Text(listing.organizationName.isEmpty ? "Organization not set" : listing.organizationName)
-                            .font(.subheadline.weight(.semibold)).lineLimit(2)
-                        Spacer(minLength: 0)
-                        Text(listing.status.rawValue.capitalized).font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .foregroundStyle(OpportunityPalette.status(listing.status))
-                            .background(OpportunityPalette.status(listing.status).opacity(0.14), in: Capsule())
-                    }
                     if let image = listing.coverImage { OpportunityCoverImage(image: image) }
-                    Text(listing.title.isEmpty ? "Untitled draft" : listing.title).font(.headline)
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(listing.title.isEmpty ? "Untitled draft" : listing.title)
+                            .font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                        SupervisionStatusBadge(text: listing.status.rawValue.capitalized,
+                                               color: OpportunityPalette.status(listing.status))
+                    }
+                    Text(listing.organizationName.isEmpty ? "Organisation not set" : listing.organizationName)
+                        .font(.subheadline).foregroundStyle(.secondary)
                     Text("\(listing.location.isEmpty ? "Location not set" : listing.location) · \(listing.arrangement == .onsite ? "On-site" : listing.arrangement.rawValue.capitalized)")
                         .font(.subheadline)
                     if listing.status == .draft {
@@ -132,13 +168,15 @@ struct PublishingView: View {
                         Text(unavailableCounts.contains(listing.id) ? "Application counts couldn’t load" : "Loading application counts…")
                             .font(.subheadline)
                     }
-                    TimelineView(.periodic(from: .now, by: 60)) { context in
-                        deadline(listing, now: context.date)
+                    if listing.status != .closed {
+                        TimelineView(.periodic(from: .now, by: 60)) { context in
+                            deadline(listing, now: context.date)
+                        }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityHint("Opens the listing")
             if listing.status == .closed {
-                Text("Reopen isn’t available yet. Duplicate to create a new listing.").font(.caption)
+                Text("Duplicate to post again.").font(.caption)
             }
             HStack(spacing: 10) {
                 Button {
@@ -148,11 +186,7 @@ struct PublishingView: View {
                     }
                 } label: {
                     Text(listing.status == .draft ? "Continue editing" : "Review applicants")
-                        .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 44)
-                        .foregroundStyle(listing.status == .published ? UfuqTheme.onAction : UfuqTheme.action)
-                        .background(listing.status == .published ? UfuqTheme.action : .clear, in: Capsule())
-                        .overlay { Capsule().stroke(UfuqTheme.action.opacity(0.6)) }
-                }.disabled(busy)
+                }.buttonStyle(DirectoryGlassButtonStyle()).disabled(busy)
                 Menu {
                     Button("Edit", systemImage: "pencil") { open(listing, editing: true) }.disabled(listing.status != .draft)
                     Button("Duplicate", systemImage: "plus.square.on.square") { Task { await duplicate(listing) } }
@@ -164,34 +198,17 @@ struct PublishingView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis").frame(width: 44, height: 44)
-                        .overlay { Circle().stroke(UfuqTheme.border) }
+                        .glassControl(radius: 22)
                 }.accessibilityLabel("Actions for \(listing.title)").disabled(busy)
             }
-        }.padding(16).foregroundStyle(UfuqTheme.ink)
-            .background {
-                Button { open(listing, editing: false) } label: {
-                    RoundedRectangle(cornerRadius: 20).fill(UfuqTheme.surface)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 20).fill(LinearGradient(
-                                colors: [OpportunityPalette.status(listing.status).opacity(0.07), .clear],
-                                startPoint: .topLeading, endPoint: .bottomTrailing))
-                        }
-                }.buttonStyle(.plain).accessibilityHidden(true)
-            }
-            .overlay { RoundedRectangle(cornerRadius: 20).stroke(OpportunityPalette.status(listing.status).opacity(0.3)).allowsHitTesting(false) }
-    }
-
-    private func initials(_ name: String) -> String {
-        let result = name.split(whereSeparator: { $0.isWhitespace }).prefix(2).compactMap(\.first).map(String.init).joined()
-        return result.isEmpty ? "?" : result.uppercased()
+        }
     }
 
     private func deadline(_ listing: Opportunity, now: Date) -> some View {
         let remaining = listing.applicationDeadline.map { $0.timeIntervalSince(now) }
         let urgent = listing.status != .closed && remaining.map { $0 > 0 && $0 <= 3 * 86400 } == true
         let text: String
-        if listing.status == .closed { text = "Closed" }
-        else if let date = listing.applicationDeadline, let remaining {
+        if let date = listing.applicationDeadline, let remaining {
             let days = max(1, Int(ceil(remaining / 86400)))
             let relative = remaining <= 0 ? "Deadline passed" : days >= 14 ? "Closes in \(Int(ceil(Double(days) / 7))) weeks" : days == 1 ? "Closes within 1 day" : "Closes in \(days) days"
             text = "\(relative) · \(date.formatted(.dateTime.day().month(.abbreviated).year()))"
