@@ -427,12 +427,41 @@ struct SupervisorApprovedMilestonesCard: View {
 struct SupervisorNextCheckInCard: View {
     let checkIn: SupervisorCheckInInfo?
     let isDemo: Bool
+    var isLoading: Bool = false
+    var errorMessage: String? = nil
+    var onRetry: (() -> Void)? = nil
 
     @State private var showingTeamsUnavailable = false
 
+    private var isTeamsCheckIn: Bool {
+        guard let checkIn else { return false }
+        return checkIn.meetingURL != nil || checkIn.platform.localizedCaseInsensitiveContains("teams")
+    }
+
     var body: some View {
         UfuqCard {
-            if let checkIn {
+            if isLoading {
+                HStack(spacing: UfuqTheme.contentSpacing) {
+                    ProgressView()
+                    Text("Loading upcoming check-in…")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            } else if let errorMessage {
+                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                    Label("Unable to load check-in", systemImage: "exclamationmark.triangle")
+                        .font(.subheadline.weight(.semibold))
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let onRetry {
+                        Button("Try again", action: onRetry)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(UfuqTheme.action)
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                }
+            } else if let checkIn {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(formattedCheckInDate(checkIn.date))
                         .font(.subheadline.weight(.medium))
@@ -453,7 +482,7 @@ struct SupervisorNextCheckInCard: View {
                         }
                     }
                     .buttonStyle(SupervisorOutlineActionButtonStyle())
-                } else {
+                } else if isTeamsCheckIn {
                     Button {
                         showingTeamsUnavailable.toggle()
                     } label: {
@@ -473,7 +502,7 @@ struct SupervisorNextCheckInCard: View {
                     }
                 }
             } else {
-                Text("Meeting information is not available yet.")
+                Text("No upcoming confirmed check-ins scheduled.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

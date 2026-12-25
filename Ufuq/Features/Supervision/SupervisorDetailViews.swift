@@ -640,6 +640,18 @@ struct SupervisorStudentProgressView: View {
     @State private var expanded = false
     @State private var timeline: JourneyTimeline?
     @State private var failed = false
+    @State private var liveCheckIn: SupervisorCheckInInfo?
+    @State private var isLoadingCheckIn = false
+    @State private var checkInErrorMessage: String?
+    @State private var checkInReloadToken = 0
+    @State private var studentBlockers: [ProjectBlocker] = []
+    @State private var isLoadingBlockers = false
+    @State private var blockersErrorMessage: String?
+    @State private var blockersReloadToken = 0
+    @State private var projectSupervisorIDs: Set<String> = []
+    @State private var selectedBlockerForDetail: ProjectBlocker?
+    @State private var showingEscalateSheet = false
+    @State private var showingEscalatedConfirmation = false
     private let hasInitialRequestStateOverride: Bool
 
     init(
@@ -670,7 +682,20 @@ struct SupervisorStudentProgressView: View {
             return .previewSample
         }
         #endif
-        return nil
+        return liveCheckIn
+    }
+
+    private var checkInTaskKey: String {
+        "\(student.projectID)#\(student.studentID)-\(session.account?.id ?? "none")-\(isDemo)-\(checkInReloadToken)"
+    }
+
+    private var blockersTaskKey: String {
+        "\(student.projectID)#\(student.studentID)-\(session.account?.id ?? "none")-\(isDemo)-\(blockersReloadToken)"
+    }
+
+    private var hasExistingSupervisorEscalation: Bool {
+        let targetID = student.currentMilestoneID.map { "sup_\($0)" } ?? "sup_\(student.studentID)"
+        return studentBlockers.contains { $0.id == targetID || ($0.isSupervisorInitiated && $0.status == .open && $0.milestoneID == student.currentMilestoneID) }
     }
 
     private var feedbackTaskKey: String {
@@ -696,6 +721,8 @@ struct SupervisorStudentProgressView: View {
 
                 approvedMilestonesSection
 
+                blockersAndEscalationsSection
+
                 workspaceToolsSection
 
                 nextCheckInSection
@@ -717,6 +744,31 @@ struct SupervisorStudentProgressView: View {
         .task(id: requestHistoryTaskKey) {
             await loadProgressUpdateRequestState()
         }
+        .task(id: checkInTaskKey) {
+            await loadNextCheckIn()
+        }
+        .task(id: blockersTaskKey) {
+            await loadStudentBlockers()
+        }
+        .sheet(item: $selectedBlockerForDetail, onDismiss: { blockersReloadToken += 1 }) { report in
+            ProjectBlockersView(projectID: student.projectID, initialReportID: report.id)
+        }
+        .sheet(isPresented: $showingEscalateSheet) {
+            SupervisorEscalateConcernSheet(
+                studentName: student.studentLabel,
+                projectID: student.projectID,
+                projectTitle: student.projectTitle,
+                studentID: student.studentID,
+                supervisorID: session.account?.id ?? "",
+                milestoneID: student.currentMilestoneID,
+                milestoneTitle: student.currentMilestoneTitle
+            ) {
+                showingEscalateSheet = false
+                blockersReloadToken += 1
+                showingEscalatedConfirmation = true
+                SupervisorRefreshCenter.shared.notifyDataDidChange()
+            }
+        }
         .overlay {
             if showingNotifiedOverlay {
                 SupervisorProgressUpdateNotifiedOverlay(
@@ -724,6 +776,13 @@ struct SupervisorStudentProgressView: View {
                     projectTitle: student.projectTitle
                 ) {
                     showingNotifiedOverlay = false
+                }
+            } else if showingEscalatedConfirmation {
+                SupervisorConfirmationAlertOverlay(
+                    title: "Escalated to coordinator",
+                    message: "Your escalation for \(student.studentLabel) has been sent to the cohort coordinator for review."
+                ) {
+                    showingEscalatedConfirmation = false
                 }
             }
         }
@@ -981,13 +1040,229 @@ struct SupervisorStudentProgressView: View {
         }
     }
 
+    private var blockersAndEscalationsSection: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            HStack {
+                Text("Blockers & escalations")
+                    .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if !isDemo && session.role == .supervisor {
+                    Button {
+                        showingEscalateSheet = true
+                    } label: {
+                        Label("Escalate concern", systemImage: "exclamationmark.bubble")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .disabled(hasExistingSupervisorEscalation)
+                    .foregroundStyle(hasExistingSupervisorEscalation ? .secondary : UfuqTheme.action)
+                    .frame(minHeight: 44)
+                }
+            }
+
+            if isDemo {
+                UfuqCard {
+                    Text("Live blockers and coordinator escalations appear here when signed in.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            } else if isLoadingBlockers && studentBlockers.isEmpty {
+                UfuqCard {
+                    HStack(spacing: UfuqTheme.contentSpacing) {
+                        ProgressView()
+                        Text("Loading student blockers…")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else if let blockersErrorMessage, studentBlockers.isEmpty {
+                UfuqCard {
+                    Label("Unable to load blockers", systemImage: "exclamationmark.triangle")
+                        .font(.subheadline.weight(.semibold))
+                    Text(blockersErrorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("Try again") { blockersReloadToken += 1 }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(UfuqTheme.action)
+                        .frame(minHeight: 44, alignment: .leading)
+                }
+            } else if studentBlockers.isEmpty {
+                UfuqCard {
+                    Text("No blockers or escalations recorded for this student.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                VStack(spacing: UfuqTheme.compactSpacing) {
+                    ForEach(studentBlockers.prefix(5)) { report in
+                        Button {
+                            selectedBlockerForDetail = report
+                        } label: {
+                            UfuqCard {
+                                HStack(spacing: 8) {
+                                    SupervisionStatusBadge(
+                                        text: report.status == .resolved ? "Resolved" : (report.isEscalated ? "Escalated" : "Open"),
+                                        color: SupervisionToneStyle.color(
+                                            for: report.status == .resolved ? .approved : (report.isEscalated ? .attention : .review),
+                                            colorScheme: colorScheme
+                                        )
+                                    )
+                                    if report.isSupervisorInitiated {
+                                        Text("Escalated by supervisor")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(UfuqTheme.action)
+                                    }
+                                    Spacer(minLength: 0)
+                                    Text(report.createdAt.formatted(.dateTime.day().month(.abbreviated)))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                Text(report.text)
+                                    .font(.subheadline)
+                                    .foregroundStyle(UfuqTheme.ink)
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(3)
+
+                                if report.status == .resolved {
+                                    Divider()
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 6) {
+                                            Text(blockerResolverLabel(for: report))
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(SupervisionToneStyle.color(for: .approved, colorScheme: colorScheme))
+                                            if let resolvedAt = report.resolvedAt {
+                                                Text("· \(resolvedAt.formatted(date: .abbreviated, time: .shortened))")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        if let note = report.resolutionNote, !note.isEmpty {
+                                            Text(note)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .multilineTextAlignment(.leading)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if !isDemo && hasExistingSupervisorEscalation {
+                Text("An escalation is already recorded for this milestone.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    private func blockerResolverLabel(for report: ProjectBlocker) -> String {
+        guard let resolverID = report.resolvedBy else { return "Resolved" }
+        if resolverID == session.account?.id { return "Resolved by you" }
+        if projectSupervisorIDs.contains(resolverID) { return "Resolved by supervisor" }
+        return "Resolved by coordinator"
+    }
+
     private var nextCheckInSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
             Text("Next check-in")
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            SupervisorNextCheckInCard(checkIn: displayedCheckIn, isDemo: isDemo)
+            SupervisorNextCheckInCard(
+                checkIn: displayedCheckIn,
+                isDemo: isDemo,
+                isLoading: !isDemo && isLoadingCheckIn,
+                errorMessage: isDemo ? nil : checkInErrorMessage,
+                onRetry: { checkInReloadToken += 1 }
+            )
+        }
+    }
+
+    @MainActor
+    private func loadNextCheckIn() async {
+        guard !isDemo else { return }
+        guard let uid = session.account?.id, session.role == .supervisor else {
+            liveCheckIn = nil
+            checkInErrorMessage = nil
+            return
+        }
+
+        isLoadingCheckIn = true
+        checkInErrorMessage = nil
+        defer { isLoadingCheckIn = false }
+
+        do {
+            let inbox = try await FirebaseMeetingService().load(
+                uid: uid,
+                role: .supervisor,
+                projectID: student.projectID,
+                resolveNames: false
+            )
+            let teamMeetings = try await FirebaseTeamMeetingService().load(
+                projects: inbox.projects,
+                uid: uid
+            )
+            guard !Task.isCancelled else { return }
+
+            let now = Date()
+            if let project = inbox.project(student.projectID) {
+                projectSupervisorIDs = Set(project.supervisorIDs)
+            }
+
+            let individualCandidates: [SupervisorCheckInInfo] = inbox.requests.compactMap { req in
+                guard req.studentID == student.studentID,
+                      req.listState(uid: uid, role: .supervisor, active: inbox.active(req), at: now) == .confirmed,
+                      req.startsAt >= now else { return nil }
+                let platform = req.mode == .teams ? "Microsoft Teams" : "In person"
+                let teamsURL = req.teamsLink.flatMap { MeetingRequest.teamsURL($0) }
+                return SupervisorCheckInInfo(date: req.startsAt, platform: platform, meetingURL: teamsURL)
+            }
+
+            let teamCandidates: [SupervisorCheckInInfo] = teamMeetings.compactMap { meeting in
+                let isActive = inbox.project(meeting.projectID)?.status == .active
+                guard meeting.participantIDs.contains(student.studentID),
+                      meeting.listState(uid: uid, active: isActive, at: now) == .confirmed,
+                      meeting.startsAt >= now else { return nil }
+                let platform = meeting.mode == .teams ? "Microsoft Teams (Team)" : "In person (Team)"
+                let teamsURL = meeting.teamsLink.flatMap { MeetingRequest.teamsURL($0) }
+                return SupervisorCheckInInfo(date: meeting.startsAt, platform: platform, meetingURL: teamsURL)
+            }
+
+            liveCheckIn = (individualCandidates + teamCandidates).min(by: { $0.date < $1.date })
+        } catch {
+            guard !Task.isCancelled else { return }
+            checkInErrorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func loadStudentBlockers() async {
+        guard !isDemo else { return }
+        guard session.account != nil, session.role == .supervisor else {
+            studentBlockers = []
+            blockersErrorMessage = nil
+            return
+        }
+
+        isLoadingBlockers = true
+        blockersErrorMessage = nil
+        defer { isLoadingBlockers = false }
+
+        do {
+            let loaded = try await FirebaseProjectBlockerService(projectID: student.projectID)
+                .load(studentID: student.studentID)
+            guard !Task.isCancelled else { return }
+            studentBlockers = loaded
+        } catch {
+            guard !Task.isCancelled else { return }
+            blockersErrorMessage = error.localizedDescription
         }
     }
 
@@ -1132,6 +1407,159 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
             .contentShape(Capsule())
+    }
+}
+
+// MARK: - Supervisor-Initiated Escalation Sheet (Priority 4)
+
+struct SupervisorEscalateConcernSheet: View {
+    let studentName: String
+    let projectID: String
+    let projectTitle: String
+    let studentID: String
+    let supervisorID: String
+    let milestoneID: String?
+    let milestoneTitle: String
+    let onSubmitted: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var reasonText = ""
+    @State private var category: ProjectBlocker.Category = .timeManagement
+    @State private var urgency: ProjectBlocker.Urgency = .high
+    @State private var isSubmitting = false
+    @State private var errorMessage: String?
+
+    private var validatedReason: String? {
+        ProjectBlocker.validatedText(reasonText)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+                    UfuqCard {
+                        Text(studentName)
+                            .font(.headline)
+                        Text(projectTitle)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        if milestoneID != nil, !milestoneTitle.isEmpty {
+                            Text("Milestone: \(milestoneTitle)")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(UfuqTheme.action)
+                        }
+                        Text("This escalation will be marked as submitted by you (academic supervisor) and sent directly to the cohort coordinator.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    UfuqCard {
+                        Text("Category")
+                            .font(.subheadline.weight(.semibold))
+                        Picker("Category", selection: $category) {
+                            ForEach(ProjectBlocker.Category.allCases, id: \.self) { value in
+                                Text(value.title).tag(value)
+                            }
+                        }
+                        .pickerStyle(.menu)
+
+                        Divider()
+
+                        Text("Urgency")
+                            .font(.subheadline.weight(.semibold))
+                        Picker("Urgency", selection: $urgency) {
+                            ForEach(ProjectBlocker.Urgency.allCases, id: \.self) { level in
+                                Text(level.title).tag(level)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        Divider()
+
+                        Text("Escalation reason")
+                            .font(.subheadline.weight(.semibold))
+                        TextEditor(text: $reasonText)
+                            .frame(minHeight: 110)
+                            .padding(8)
+                            .scrollContentBackground(.hidden)
+                            .background(
+                                UfuqTheme.background.opacity(0.45),
+                                in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+                                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
+                                    .allowsHitTesting(false)
+                            }
+
+                        let charCount = reasonText.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count
+                        Text("\(charCount) / \(ProjectBlocker.limit) characters")
+                            .font(.caption2)
+                            .foregroundStyle(charCount > ProjectBlocker.limit ? UfuqTheme.destructive : .secondary)
+                    }
+
+                    if let errorMessage {
+                        UfuqCard {
+                            Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme))
+                        }
+                    }
+
+                    Button {
+                        Task { await submit() }
+                    } label: {
+                        if isSubmitting {
+                            HStack(spacing: UfuqTheme.compactSpacing) {
+                                ProgressView()
+                                    .tint(colorScheme == .dark ? UfuqTheme.background : UfuqTheme.surface)
+                                Text("Submitting escalation…")
+                            }
+                        } else {
+                            Text("Escalate to coordinator")
+                        }
+                    }
+                    .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                    .disabled(isSubmitting || validatedReason == nil)
+                }
+                .padding(UfuqTheme.spacing)
+                .foregroundStyle(UfuqTheme.ink)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background { WorkspaceBackground().ignoresSafeArea() }
+            .navigationTitle("Escalate Concern")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(isSubmitting)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func submit() async {
+        guard let reason = validatedReason, !supervisorID.isEmpty else { return }
+        isSubmitting = true
+        errorMessage = nil
+        defer { isSubmitting = false }
+
+        do {
+            try await FirebaseProjectBlockerService(projectID: projectID).escalateConcern(
+                studentID: studentID,
+                supervisorID: supervisorID,
+                milestoneID: milestoneID,
+                text: reason,
+                category: category,
+                urgency: urgency
+            )
+            onSubmitted()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }
 

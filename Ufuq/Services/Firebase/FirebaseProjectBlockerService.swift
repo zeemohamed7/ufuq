@@ -52,6 +52,62 @@ struct FirebaseProjectBlockerService {
         ])
     }
 
+    func escalateConcern(
+        studentID: String,
+        supervisorID: String,
+        milestoneID: String?,
+        text: String,
+        category: ProjectBlocker.Category,
+        urgency: ProjectBlocker.Urgency
+    ) async throws {
+        guard let value = ProjectBlocker.validatedText(text) else {
+            throw CocoaError(.coderInvalidValue)
+        }
+        let cleanedMilestone = milestoneID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveMilestoneID = (cleanedMilestone?.isEmpty == false) ? cleanedMilestone : nil
+        let reportID = effectiveMilestoneID.map { "sup_\($0)" } ?? "sup_\(studentID)"
+        let ref = reports.document(reportID)
+        let timestamp = FieldValue.serverTimestamp()
+
+        _ = try await Firestore.firestore().runTransaction { @Sendable transaction, errorPointer in
+            do {
+                let existing = try transaction.getDocument(ref)
+                if existing.exists {
+                    let message = effectiveMilestoneID != nil
+                        ? "An escalation has already been submitted for this milestone."
+                        : "An escalation has already been submitted for this student."
+                    errorPointer?.pointee = NSError(
+                        domain: "FirebaseProjectBlockerService",
+                        code: 1,
+                        userInfo: [NSLocalizedDescriptionKey: message]
+                    )
+                    return nil
+                }
+                var fields: [String: Any] = [
+                    "id": reportID,
+                    "studentID": studentID,
+                    "reportedBy": supervisorID,
+                    "text": value,
+                    "category": category.rawValue,
+                    "urgency": urgency.rawValue,
+                    "status": "open",
+                    "createdAt": timestamp,
+                    "escalated": true,
+                    "escalatedAt": timestamp,
+                    "escalatedBy": supervisorID
+                ]
+                if let effectiveMilestoneID {
+                    fields["milestoneID"] = effectiveMilestoneID
+                }
+                transaction.setData(fields, forDocument: ref)
+                return reportID
+            } catch let error as NSError {
+                errorPointer?.pointee = error
+                return nil
+            }
+        }
+    }
+
     func resolve(id: String, resolverID: String, note: String) async throws {
         var update: [String: Any] = [
             "status": "resolved", "resolvedBy": resolverID, "resolvedAt": FieldValue.serverTimestamp()

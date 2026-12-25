@@ -1956,10 +1956,35 @@ service cloud.firestore {
             changed.hasOnly(['escalated','escalatedAt','escalatedBy']) &&
             d.escalated == true && d.escalatedAt == request.time && d.escalatedBy == request.auth.uid;
         }
+        function validSupervisorEscalation(p, d) {
+          let hasMilestone = 'milestoneID' in d;
+          let m = hasMilestone ? get(/databases/$(database)/documents/milestones/$(d.milestoneID)).data : null;
+          return reviewer(p) && p.status == 'active' &&
+            d.keys().hasOnly(['id','studentID','reportedBy','milestoneID','text','createdAt',
+              'status','category','urgency','escalated','escalatedAt','escalatedBy']) &&
+            d.keys().hasAll(['id','studentID','reportedBy','text','createdAt',
+              'status','category','urgency','escalated','escalatedAt','escalatedBy']) &&
+            d.id == reportID &&
+            d.studentID is string && d.studentID in p.studentIDs &&
+            d.reportedBy == request.auth.uid && d.reportedBy != d.studentID &&
+            d.status == 'open' && d.createdAt == request.time &&
+            d.escalated == true && d.escalatedAt == request.time && d.escalatedBy == request.auth.uid &&
+            d.category in ['technicalIssue','supervisorRelatedIssue','workplaceIssue',
+              'teamConflict','timeManagement','other'] &&
+            d.urgency in ['low','medium','high'] &&
+            d.text is string && d.text == d.text.trim() && d.text.size() > 0 && d.text.size() <= 2000 &&
+            (!hasMilestone
+              ? reportID == 'sup_' + d.studentID
+              : (d.milestoneID is string && d.milestoneID.size() > 0 && d.milestoneID.size() <= 120 &&
+                 !d.milestoneID.matches('.*/.*') &&
+                 reportID == 'sup_' + d.milestoneID &&
+                 m.id == d.milestoneID && m.projectID == id && m.studentID == d.studentID));
+        }
         allow read: if reviewer(projectData()) ||
           (cohort(projectData().cohortID) && resource.data.get('escalated', false) == true) ||
           (reporter(projectData()) && resource.data.studentID == request.auth.uid);
-        allow create: if validReport(projectData(), request.resource.data);
+        allow create: if validReport(projectData(), request.resource.data) ||
+          validSupervisorEscalation(projectData(), request.resource.data);
         allow update: if resolveReport(projectData(), request.resource.data) ||
           escalateReport(projectData(), request.resource.data);
         allow delete: if false;
