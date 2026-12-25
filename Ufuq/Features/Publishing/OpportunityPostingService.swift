@@ -14,6 +14,32 @@ final class OpportunityPostingService {
         guard Auth.auth().currentUser?.uid == uid else { throw failure("Sign in again to manage opportunities.") }
     }
 
+    func organizationName(uid: String) async throws -> String? {
+        try authorize(uid)
+        let db = Firestore.firestore()
+        func clean(_ value: String?) -> String? {
+            guard let value else { return nil }
+            let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return name.isEmpty ? nil : name
+        }
+        let profile = try await db.collection("industryPartnerProfiles")
+            .document(uid).getDocument(source: .server)
+        if let name = clean(profile.get("organizationName") as? String) { return name }
+
+        // Older approved accounts can have registration data without a profile projection.
+        let registration = try await db.collection("industryPartnerRegistrations")
+            .document(uid).getDocument(source: .server)
+        if registration.get("status") as? String == "approved",
+           let name = clean(registration.get("organizationName") as? String) { return name }
+
+        // Legacy provisioned partners may predate registration. Reuse their own
+        // posting data only when it identifies one unambiguous organization.
+        let names = try await listings(uid: uid).compactMap { clean($0.organizationName) }
+        guard let first = names.first,
+              names.allSatisfy({ $0.localizedCaseInsensitiveCompare(first) == .orderedSame }) else { return nil }
+        return first
+    }
+
     func listings(uid: String) async throws -> [Opportunity] {
         try authorize(uid)
         let result = try await Firestore.firestore().collection("opportunities")

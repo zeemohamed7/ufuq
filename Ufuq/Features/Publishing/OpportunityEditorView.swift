@@ -16,6 +16,8 @@ struct OpportunityEditorView: View {
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var uploadingImage = false
     @State private var imageError: String?
+    @State private var organizationEdited = false
+    @State private var organizationLoadFailed = false
     @FocusState private var focused: String?
 
     init(original: Opportunity?, readOnly: Bool = false, onSaved: @escaping () -> Void) {
@@ -51,6 +53,10 @@ struct OpportunityEditorView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     field("Title", text: $editor.draft.title, limit: 200)
                     field("Organization name", text: $editor.draft.organizationName, limit: 200)
+                    if organizationLoadFailed {
+                        Text("Couldn’t load your organization name. You can enter it above.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     field("Summary", text: $editor.draft.description, multiline: true, limit: 20000)
                     field("Objectives (optional)", text: $editor.draft.objectives, multiline: true, limit: 5000)
                     field("Key deliverables (optional)", text: $editor.draft.deliverables, multiline: true, limit: 5000)
@@ -72,12 +78,12 @@ struct OpportunityEditorView: View {
                         }
                     }
                     if let message = editor.draft.endDateError { validation(message) }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Duration (calculated)").font(.subheadline.weight(.semibold))
-                        Text(editor.draft.durationWeeks().map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) weeks" } ?? "Choose valid start and end dates")
-                            .foregroundStyle(muted).frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-                            .padding(14).background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                    HStack(alignment: .firstTextBaseline, spacing: UfuqTheme.contentSpacing) {
+                        Text("Duration").font(.subheadline.weight(.semibold))
+                        Text(editor.draft.durationWeeks().map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) weeks" } ?? "—")
+                            .font(.subheadline).foregroundStyle(muted)
                     }
+                    .accessibilityElement(children: .combine)
                     dateField("Application deadline", value: $editor.draft.applicationDeadline)
                     if let message = editor.draft.deadlineError { validation(message) }
                     if let deadline = editor.draft.applicationDeadline, deadline <= Date() {
@@ -105,6 +111,8 @@ struct OpportunityEditorView: View {
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.visible, for: .tabBar)
         .onAppear { updateExitGuard() }
+        .task(id: authentication.account?.id) { await prefillOrganization() }
+        .onChange(of: editor.draft.organizationName) { _, _ in organizationEdited = true }
         .onChange(of: editor.draft) { _, _ in
             updateExitGuard()
             if editable, authorized, let uid = authentication.account?.id { editor.schedule(uid: uid, onSaved: onSaved) }
@@ -119,6 +127,23 @@ struct OpportunityEditorView: View {
         .onDisappear { exitGuard.needsWarning = false; exitGuard.saving = false; exitGuard.discard = nil }
         .sheet(isPresented: $showSkills) { skillPicker }
         .sheet(isPresented: $preview) { previewSheet }
+    }
+
+    @MainActor private func prefillOrganization() async {
+        guard editable, authorized, !organizationEdited,
+              editor.draft.organizationName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let uid = authentication.account?.id else { return }
+        do {
+            let name = try await OpportunityPostingService().organizationName(uid: uid)
+            guard !Task.isCancelled, authentication.account?.id == uid, editable, authorized,
+                  !organizationEdited,
+                  editor.draft.organizationName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            guard let name else { organizationLoadFailed = true; return }
+            organizationLoadFailed = false
+            editor.draft.organizationName = name
+        } catch {
+            if !Task.isCancelled, authentication.account?.id == uid { organizationLoadFailed = true }
+        }
     }
 
     private var coverImageSection: some View {
@@ -270,27 +295,7 @@ struct OpportunityEditorView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text(editor.draft.title.isEmpty ? "Untitled draft" : editor.draft.title).font(.title.bold())
-                    Text(editor.draft.organizationName)
-                    if let image = editor.draft.coverImage { OpportunityCoverImage(image: image, height: 190) }
-                    Text(editor.draft.description)
-                    if !editor.draft.objectives.isEmpty {
-                        Text("Objectives").font(.headline)
-                        Text(editor.draft.objectives)
-                    }
-                    if !editor.draft.deliverables.isEmpty {
-                        Text("Key deliverables").font(.headline)
-                        Text(editor.draft.deliverables)
-                    }
-                    Label(editor.draft.location, systemImage: "mappin.and.ellipse")
-                    Text(editor.draft.arrangement.rawValue.capitalized)
-                    ForEach([("Start date", editor.draft.startDate), ("End date", editor.draft.endDate), ("Deadline", editor.draft.applicationDeadline)], id: \.0) { item in
-                        Text("\(item.0): \(item.1?.formatted(.dateTime.day().month().year()) ?? "Not set")")
-                    }
-                    Text("Places: \(editor.draft.capacityText)")
-                    Text(editor.draft.eligibility)
-                    Text(editor.draft.cvRequired ? "CV required" : "CV optional")
-                    Text(editor.draft.skillClusters.map(\.postingTitle).joined(separator: " · "))
+                    OpportunityDetailContent(draft: editor.draft)
                     if let error = editor.error { validation(error) }
                     if editable {
                         if !completion.allSatisfy({ $0 }) { validation("Complete the required fields and correct any date errors before publishing.") }
@@ -298,7 +303,7 @@ struct OpportunityEditorView: View {
                             .buttonStyle(UfuqPrimaryButtonStyle())
                             .disabled(publishing || editor.saving || !authorized || !completion.allSatisfy { $0 })
                     }
-                }.padding(20)
+                }.padding(UfuqTheme.spacing)
             }.background { WorkspaceBackground() }.foregroundStyle(UfuqTheme.ink)
                 .navigationTitle("Preview").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { preview = false }.disabled(publishing) }
@@ -368,7 +373,13 @@ private struct OpportunityDateInput: View {
                 selection = value ?? Date()
                 choosing = true
             } label: {
-                Text(value?.formatted(.dateTime.day().month(.abbreviated).year()) ?? "Choose date")
+                HStack(spacing: UfuqTheme.compactSpacing) {
+                    Text(value?.formatted(.dateTime.day().month(.abbreviated).year()) ?? "Choose date")
+                    Spacer(minLength: 0)
+                    Image(systemName: "calendar")
+                        .foregroundStyle(UfuqTheme.action)
+                        .accessibilityHidden(true)
+                }
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                     .padding(.horizontal, 12)
                     .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))

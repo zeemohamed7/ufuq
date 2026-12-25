@@ -59,8 +59,12 @@ struct ProjectsView: View {
         }
         .navigationDestination(item: $selectedProjectID) { id in
             if let project = projects.first(where: { $0.id == id }) {
-                JourneyMilestonesView(project: project, presentation: .pushed,
-                                      cohortProjects: authentication.role == .coordinator ? projects.filter { $0.cohortID == project.cohortID } : [])
+                if authentication.role == .industryPartner {
+                    StaffProjectWorkspaceView(project: project)
+                } else {
+                    JourneyMilestonesView(project: project, presentation: .pushed,
+                                          cohortProjects: authentication.role == .coordinator ? projects.filter { $0.cohortID == project.cohortID } : [])
+                }
             } else if loading {
                 UfuqLoadingView()
             } else {
@@ -172,5 +176,186 @@ struct ProjectsView: View {
             projects = []
             self.error = error.localizedDescription
         }
+    }
+}
+
+private struct StaffProjectWorkspaceView: View {
+    let project: Project
+    @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var timeline = JourneyTimeline(milestones: [])
+    @State private var loading = true
+    @State private var error: String?
+    @State private var showingMilestones = false
+    @State private var showingTeamsUnavailable = false
+    @State private var members: [DiscussionMember] = []
+    @State private var teamLoading = true
+    @State private var teamError: String?
+
+    private var current: Milestone? { timeline.current }
+
+    var body: some View {
+        staffWorkspace
+            .toolbar(.visible, for: .tabBar)
+            .task(id: "\(project.id)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await loadWorkspace() }
+            .refreshable { await loadWorkspace() }
+            .sheet(isPresented: $showingMilestones) {
+                WorkspaceMilestonesPreview(project: project, milestones: timeline.milestones, timeline: timeline)
+            }
+            .alert("Microsoft Teams", isPresented: $showingTeamsUnavailable) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text("This feature is not connected yet. No information has been saved or sent.")
+            }
+    }
+
+    private var staffWorkspace: some View {
+        WorkspacePage(title: "Project Workspace") {
+            Text(project.title).font(.headline)
+            if authentication.role == .industryPartner {
+                UfuqGlassCard {
+                    Label("Shared project workspace", systemImage: "person.3.sequence.fill")
+                        .font(.headline).foregroundStyle(UfuqTheme.action)
+                    Text(project.status.rawValue.capitalized).font(.subheadline)
+                    Text("Discuss the project, arrange meetings and share files with your team.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            } else {
+                UfuqGlassCard {
+                    if loading {
+                        UfuqLoadingView("Loading milestones…")
+                    } else if let error {
+                        Text("Unable to load milestones").font(.subheadline.weight(.semibold))
+                        Text(error).font(.footnote).foregroundStyle(.secondary)
+                        Button("Try again") { Task { await loadWorkspace() } }
+                    } else if timeline.nodes.isEmpty {
+                        Text("No milestones assigned yet.").foregroundStyle(.secondary)
+                    } else {
+                        if let current {
+                            Text("CURRENT · \((timeline.title(for: current.stage) ?? current.stage.workspaceName).uppercased())")
+                                .font(.caption.weight(.semibold)).foregroundStyle(JourneyAppearance.muted)
+                            if let due = current.dueAt {
+                                Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
+                                    .font(.headline)
+                                TimelineView(.periodic(from: .now, by: 60)) { context in
+                                    let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: context.date),
+                                                                               to: Calendar.current.startOfDay(for: due)).day ?? 0
+                                    Text(days == 0 ? "Due today" : days > 0 ? "\(days) days remaining" : "\(-days) days overdue")
+                                        .font(.subheadline).foregroundStyle(JourneyAppearance.muted)
+                                }
+                            }
+                            Text(current.status.workspaceTitle).font(.subheadline)
+                            if !current.instructions.isEmpty { Text(current.instructions).font(.subheadline) }
+                            if let url = current.moodleURL, url.scheme == "https" {
+                                Link("Go to Moodle", destination: url).buttonStyle(WorkspaceActionStyle(primary: true))
+                            }
+                        }
+                        if authentication.role != .student {
+                            Button("View milestones and evidence requirements") { showingMilestones = true }
+                                .buttonStyle(WorkspaceActionStyle())
+                        }
+                        if current == nil {
+                            Text(timeline.hasUnassignedStages ? "Awaiting milestone assignment" : timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
+                        }
+                    }
+                }
+            }
+            WorkspaceSection(title: "Your Team") {
+                UfuqGlassCard {
+                    if teamLoading {
+                        UfuqLoadingView("Loading team…")
+                    } else if let teamError {
+                        Text("Unable to load team").font(.headline)
+                        Text(teamError).font(.footnote).foregroundStyle(.secondary)
+                        Button("Try again") { Task { await loadWorkspace() } }
+                    } else if members.isEmpty {
+                        Text("No team members assigned.").foregroundStyle(.secondary)
+                    } else {
+                        ForEach(members) { member in
+                            if member.id != members.first?.id { Divider() }
+                            HStack(spacing: UfuqTheme.contentSpacing) {
+                                Image(systemName: member.role == "Student" ? "person" : "person.badge.shield.checkmark")
+                                    .font(.title2).foregroundStyle(UfuqTheme.action)
+                                    .frame(width: 40, height: 40)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(member.name == member.role ? "Name unavailable" : member.name)
+                                        .font(.subheadline.weight(.semibold))
+                                    Text(member.role).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+            WorkspaceSection(title: "Quick Actions") {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
+                    Button { showingTeamsUnavailable = true } label: {
+                        WorkspaceActionTile(title: "Microsoft Teams", icon: "person.3.fill", tint: UfuqTheme.action)
+                    }
+                    if authentication.role == .industryPartner {
+                        NavigationLink { MeetingsView(projectID: project.id) } label: {
+                            WorkspaceActionTile(title: "Meetings", icon: "calendar", tint: .mint)
+                        }
+                        NavigationLink { ProjectDiscussionView(projectID: project.id) } label: {
+                            WorkspaceActionTile(title: "Project discussion", icon: "bubble.left", tint: UfuqTheme.action)
+                        }
+                        NavigationLink { ProjectFilesView(projectID: project.id) } label: {
+                            WorkspaceActionTile(title: "Shared files", icon: "doc", tint: .indigo)
+                        }
+                    }
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    @MainActor private func loadWorkspace() async {
+        teamLoading = true
+        teamError = nil
+        members = []
+        do {
+            let latest = try await FirebaseProjectMessagingService().project(id: project.id)
+            let roster = await DiscussionMember.roster(latest, ids: latest.studentIDs + latest.supervisorIDs)
+            try Task.checkCancellation()
+            members = roster
+        } catch {
+            if !Task.isCancelled { teamError = error.localizedDescription }
+        }
+        teamLoading = false
+        if authentication.role != .industryPartner { await loadMilestones() }
+    }
+
+    @MainActor private func loadMilestones() async {
+        guard authentication.role != .student else { return }
+        timeline = JourneyTimeline(milestones: []); error = nil; loading = true
+        defer { loading = false }
+        guard let account = authentication.account, let role = authentication.role else {
+            error = "Sign in to view milestones."; return
+        }
+        do {
+            let records = try await FirebaseProjectService().journey(project: project, uid: account.id, role: role)
+            guard !Task.isCancelled, authentication.account?.id == account.id, authentication.role == role else { return }
+            timeline = records
+        } catch {
+            guard !Task.isCancelled, authentication.account?.id == account.id, authentication.role == role else { return }
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+private struct WorkspaceActionTile: View {
+    let title: String
+    let icon: String
+    let tint: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Image(systemName: icon).font(.title2).foregroundStyle(tint).accessibilityHidden(true)
+            Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(20).frame(maxWidth: .infinity, minHeight: 144, alignment: .topLeading)
+        .foregroundStyle(UfuqTheme.ink)
+        .ufuqGlass(interactive: true)
+        .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.radius))
     }
 }
