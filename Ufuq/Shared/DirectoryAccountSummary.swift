@@ -175,33 +175,46 @@ struct DirectoryEmailButton: View {
     }
 
     @Environment(\.openURL) private var openURL
+    @State private var choosing = false
     @State private var mailUnavailable = false
-
-    private var emailURL: URL? {
-        let parts = address.split(separator: "@", omittingEmptySubsequences: false)
-        guard parts.count == 2, parts.allSatisfy({ !$0.isEmpty }),
-              !address.contains(where: { $0.isWhitespace || ",;".contains($0) }) else { return nil }
-        var components = URLComponents()
-        components.scheme = "mailto"
-        components.path = address
-        return components.url
-    }
+    @State private var clients: [EmailRecipient.Client] = []
 
     var body: some View {
-        if let url = emailURL {
+        if let recipient = EmailRecipient(address) {
             Button {
-                openURL(url) { opened in
-                    if !opened { mailUnavailable = true }
+                clients = EmailRecipient.Client.allCases.filter { client in
+                    guard let url = recipient.composeURL(for: client) else { return false }
+                    return UIApplication.shared.canOpenURL(url)
+                }
+                if clients.isEmpty {
+                    UIPasteboard.general.string = recipient.address
+                    mailUnavailable = true
+                } else {
+                    choosing = true
                 }
             } label: {
                 Label(title, systemImage: "envelope")
             }
             .buttonStyle(DirectoryGlassButtonStyle())
-            .alert("Couldn’t open an email app", isPresented: $mailUnavailable) {
-                Button("Copy email address") { UIPasteboard.general.string = address }
+            .confirmationDialog("Choose an email app", isPresented: $choosing, titleVisibility: .visible) {
+                ForEach(clients, id: \.self) { client in
+                    Button(client.rawValue) {
+                        UIPasteboard.general.string = recipient.address
+                        guard let url = recipient.composeURL(for: client) else { mailUnavailable = true; return }
+                        openURL(url) { opened in
+                            if !opened { mailUnavailable = true }
+                        }
+                    }
+                }
+                Button("Copy email address only") { UIPasteboard.general.string = recipient.address }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(address)
+                Text("The address will also be copied to your clipboard.")
+            }
+            .alert("Email address copied", isPresented: $mailUnavailable) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Couldn’t open an email app. Paste the address into a new message.")
             }
         }
     }
