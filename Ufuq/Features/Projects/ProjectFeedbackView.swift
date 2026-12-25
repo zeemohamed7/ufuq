@@ -1,4 +1,3 @@
-import FirebaseFirestore
 import SwiftUI
 import UfuqModels
 
@@ -10,7 +9,7 @@ struct ProjectFeedbackView: View {
     let milestones: [Milestone]
     @Environment(AuthenticatedSession.self) private var session
     @Environment(\.colorScheme) private var scheme
-    @State private var updates: [Update] = []
+    @State private var updates: [SubmissionUpdate] = []
     @State private var loading = true
     @State private var failed = false
     @State private var visibleCount = 10
@@ -18,7 +17,7 @@ struct ProjectFeedbackView: View {
     @State private var search = ""
     @State private var filter = Filter.all
 
-    private enum Filter: String, CaseIterable {
+    fileprivate enum Filter: String, CaseIterable {
         case all = "All", pending = "Pending", changes = "Changes", approved = "Approved"
 
         var symbol: String {
@@ -28,30 +27,6 @@ struct ProjectFeedbackView: View {
             case .changes: "arrow.counterclockwise"
             case .approved: "checkmark.circle"
             }
-        }
-    }
-
-    private struct Update: Identifiable {
-        let id: String
-        let title: String
-        let submittedAt: Date
-        let version: Int
-        let review: SubmissionReview?
-
-        var status: Filter {
-            switch review?.decision {
-            case .approved: .approved
-            case .changesRequested: .changes
-            case nil: .pending
-            }
-        }
-
-        func matches(_ query: String) -> Bool {
-            if query.isEmpty || title.localizedStandardContains(query) { return true }
-            guard let review else { return false }
-            return review.feedback.localizedStandardContains(query) ||
-                review.requestedChanges.contains { $0.localizedStandardContains(query) } ||
-                review.verifiedSkills.contains { $0.displayName.localizedStandardContains(query) }
         }
     }
 
@@ -129,7 +104,7 @@ struct ProjectFeedbackView: View {
         }
     }
 
-    private func updateCard(_ update: Update) -> some View {
+    private func updateCard(_ update: SubmissionUpdate) -> some View {
         UfuqGlassCard {
             HStack(alignment: .firstTextBaseline) {
                 Text(update.title).font(.headline).accessibilityAddTraits(.isHeader)
@@ -177,12 +152,12 @@ struct ProjectFeedbackView: View {
         }
     }
 
-    private func submittedDate(_ update: Update) -> some View {
+    private func submittedDate(_ update: SubmissionUpdate) -> some View {
         Text("Submitted \(update.submittedAt.formatted(date: .abbreviated, time: .shortened))")
             .font(.caption).foregroundStyle(.secondary)
     }
 
-    private func badge(_ update: Update) -> some View {
+    private func badge(_ update: SubmissionUpdate) -> some View {
         let title: String
         let tone: SupervisionTone
         switch update.review?.decision {
@@ -212,30 +187,30 @@ struct ProjectFeedbackView: View {
             return
         }
         do {
-            let db = Firestore.firestore()
-            let submissions = try await db.collection("progressSubmissions")
-                .whereField("projectID", isEqualTo: project.id)
-                .whereField("studentID", isEqualTo: studentID)
-                .getDocuments(source: .server)
-            var result: [Update] = []
-            for doc in submissions.documents {
-                try Task.checkCancellation()
-                guard let date = doc.get("submittedAt") as? Timestamp else { continue }
-                guard let milestoneID = doc.get("milestoneID") as? String,
-                      let version = doc.get("version") as? Int else { throw FirebaseProjectService.ReadError.invalidRecord }
-                let reviews = try await db.collection("submissionReviews")
-                    .whereField("submissionID", isEqualTo: doc.documentID)
-                    .getDocuments(source: .server)
-                let review = try reviews.documents.map { try $0.data(as: SubmissionReview.self) }
-                    .max { $0.createdAt < $1.createdAt }
-                let stage = milestones.first { $0.id == milestoneID }?.stage
-                result.append(Update(id: doc.documentID, title: stage?.workspaceTitle ?? "Submission",
-                                     submittedAt: date.dateValue(), version: version, review: review))
-            }
+            let result = try await FirebaseProjectService().submissionUpdates(
+                projectID: project.id, studentID: studentID, milestones: milestones)
             guard key == identity, !Task.isCancelled else { return }
-            updates = result.sorted { ($0.review?.createdAt ?? $0.submittedAt) > ($1.review?.createdAt ?? $1.submittedAt) }
+            updates = result
         } catch {
             if key == identity && !Task.isCancelled { failed = true }
         }
+    }
+}
+
+private extension SubmissionUpdate {
+    var status: ProjectFeedbackView.Filter {
+        switch review?.decision {
+        case .approved: .approved
+        case .changesRequested: .changes
+        case nil: .pending
+        }
+    }
+
+    func matches(_ query: String) -> Bool {
+        if query.isEmpty || title.localizedStandardContains(query) { return true }
+        guard let review else { return false }
+        return review.feedback.localizedStandardContains(query) ||
+            review.requestedChanges.contains { $0.localizedStandardContains(query) } ||
+            review.verifiedSkills.contains { $0.displayName.localizedStandardContains(query) }
     }
 }

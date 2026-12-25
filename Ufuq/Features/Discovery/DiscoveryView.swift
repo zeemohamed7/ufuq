@@ -108,7 +108,7 @@ private struct LiveDiscoveryContent: View {
 
     private var savedLinkButton: some View {
         NavigationLink {
-            SavedView()
+            SavedView(fromExplore: true)
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: savedOpportunitiesCount > 0 ? "bookmark.fill" : "bookmark")
@@ -282,7 +282,7 @@ private struct LiveDiscoveryContent: View {
                 }
                 // 8. Horizon Queue Bottom Banner
                 NavigationLink {
-                    SavedView()
+                    SavedView(fromExplore: true)
                 } label: {
                     HStack {
                         Text("View your saved opportunities")
@@ -438,9 +438,7 @@ struct RadarArcShape: Shape {
 }// MARK: - 3. Figma Opportunity Card
 struct FigmaOpportunityCard: View {
     let opportunity: Opportunity
-        let savedStore: SavedOpportunitiesStore
-
-        private var isSaved: Bool { savedStore.isSaved(opportunity.id) }
+    let savedStore: SavedOpportunitiesStore
 
     private var requirementsText: String {
         [opportunity.eligibility, opportunity.cvRequired ? "CV required" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
@@ -460,18 +458,7 @@ struct FigmaOpportunityCard: View {
 
                 Spacer()
 
-                Button {
-                    Task { await savedStore.toggle(opportunity.id) }
-                } label: {
-                    Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(isSaved ? UfuqTheme.action : .secondary)
-                        .frame(width: 44, height: 44)
-                        .glassControl(selected: isSaved, radius: 22)
-                }
-                .buttonStyle(.plain)
-                .disabled(savedStore.busyIDs.contains(opportunity.id))
-                .accessibilityLabel(isSaved ? "Remove from saved" : "Save opportunity")
+                OpportunityBookmarkButton(opportunity: opportunity, savedStore: savedStore)
             }
 
             HStack(spacing: UfuqTheme.compactSpacing) {

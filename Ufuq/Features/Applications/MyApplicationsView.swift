@@ -85,30 +85,12 @@ struct MyApplicationsView: View {
 
     private func applicationCard(_ application: Application, opportunity: Opportunity?) -> some View {
         let draft = application.status == .draft
-        let coverURL = opportunity?.coverImage.flatMap { $0.secureURL.scheme == "https" ? $0.secureURL : nil }
         return UfuqGlassCard {
             Button {
                 selectedApplicationID = application.id
             } label: {
                 VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                    HStack(spacing: UfuqTheme.contentSpacing) {
-                        ApplicationOpportunityThumbnail(url: coverURL)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(opportunity?.title ?? "Opportunity unavailable").font(.headline)
-                            if let opportunity {
-                                Text(opportunity.organizationName).font(.subheadline)
-                                let meta = [opportunity.arrangement.rawValue.capitalized, opportunity.location]
-                                    .filter { !$0.isEmpty }.joined(separator: " · ")
-                                if !meta.isEmpty { Text(meta).font(.footnote).foregroundStyle(.secondary) }
-                            } else {
-                                Text("This listing may have closed or been removed.")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.right").font(.caption.bold())
-                            .foregroundStyle(.secondary).accessibilityHidden(true)
-                    }
+                    OpportunitySummaryRow(opportunity: opportunity)
                     ApplicationStatusLine(status: application.status, title: application.status.applicationTitle) {
                         ApplicationDates(application: application, compact: true)
                     }
@@ -286,43 +268,6 @@ struct ApplicationStatusView: View {
             Text(text).font(.subheadline).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-        }
-    }
-}
-
-private struct ApplicationOpportunityThumbnail: View {
-    let url: URL?
-
-    var body: some View {
-        Group {
-            if let url {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    default:
-                        fallback
-                    }
-                }
-            } else {
-                fallback
-            }
-        }
-        .frame(width: 56, height: 56)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityHidden(true)
-    }
-
-    private var fallback: some View {
-        ZStack {
-            LinearGradient(
-                colors: [UfuqTheme.action.opacity(0.45), UfuqTheme.ink.opacity(0.85)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            Image(systemName: "briefcase")
-                .font(.title3)
-                .foregroundStyle(UfuqTheme.onAction.opacity(0.9))
         }
     }
 }
