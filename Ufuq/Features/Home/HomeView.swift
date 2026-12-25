@@ -88,22 +88,18 @@ private struct StudentDashboard: View {
     }
 
     private var metrics: some View {
-        UfuqDashboardKPIGrid {
+        UfuqDashboardKPIGrid(twoColumns: true) {
             NavigationLink { ApplicationsView() } label: {
-                UfuqDashboardKPICard(title: "Applications", symbol: "doc.text",
-                                     value: applications?.count.formatted() ?? "—", color: .indigo)
+                UfuqDashboardKPICard(title: "Applications", value: applications?.count.formatted() ?? "—")
             }
             NavigationLink { SavedView() } label: {
-                UfuqDashboardKPICard(title: "Saved", symbol: "bookmark",
-                                     value: savedCount?.formatted() ?? "—", color: UfuqTheme.gold)
+                UfuqDashboardKPICard(title: "Saved", value: savedCount?.formatted() ?? "—")
             }
             NavigationLink { journey } label: {
-                UfuqDashboardKPICard(title: "Approved", symbol: "checkmark.circle",
-                                     value: approvedValue, color: .green)
+                UfuqDashboardKPICard(title: "Approved", value: approvedValue)
             }
             NavigationLink { MeetingsView() } label: {
-                UfuqDashboardKPICard(title: "Meetings", symbol: "calendar",
-                                     value: meetings?.confirmed.formatted() ?? "—", color: UfuqTheme.action)
+                UfuqDashboardKPICard(title: "Meetings", value: meetings?.confirmed.formatted() ?? "—")
             }
         }
         .buttonStyle(.plain)

@@ -217,30 +217,30 @@ private struct LiveDiscoveryContent: View {
             RecommendationMatcher.recommend(profile: $0, opportunities: opportunities,
                 excluding: Set(store.applications.map(\.opportunityID)))
         } ?? []
+        let highlights = matches.prefix(2).compactMap { match in
+            opportunities.first { $0.id == match.opportunityID }?.title
+        }
         return NavigationLink {
             RecommendationsView(account: store.account, profile: profile)
         } label: {
             UfuqGlassCard {
-                HStack(spacing: UfuqTheme.contentSpacing) {
-                    RadarArcShape()
-                        .stroke(UfuqTheme.action, lineWidth: 1.5)
-                        .frame(width: 64, height: 36)
-                        .overlay {
-                            if !matches.isEmpty {
-                                Circle().fill(UfuqTheme.gold).frame(width: 7, height: 7)
-                                    .offset(x: 10, y: 4)
-                            }
-                        }
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Orbit Radar").font(.headline)
-                        Text(radarSummary(profile: profile, count: matches.count))
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
+                HStack {
+                    Text("Orbit Radar").font(.headline)
+                    Spacer()
                     Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
+                OrbitRadarScan(count: highlights.count)
+                    .frame(height: 110)
+                    .accessibilityHidden(true)
+                ForEach(highlights.indices, id: \.self) { index in
+                    HStack(spacing: 8) {
+                        Circle().fill(OrbitRadarScan.tint(index)).frame(width: 8, height: 8)
+                        Text(highlights[index]).font(.subheadline).lineLimit(1)
+                    }
+                }
+                Text(radarSummary(profile: profile, count: matches.count))
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             .contentShape(Rectangle())
         }
@@ -255,23 +255,68 @@ private struct LiveDiscoveryContent: View {
     }
 }
 
-struct RadarArcShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let center = CGPoint(x: rect.midX, y: rect.maxY)
-        let maxRadius = min(rect.width * 0.47, rect.height * 0.95)
-        let radii: [CGFloat] = [maxRadius * 0.40, maxRadius * 0.68, maxRadius * 0.96]
+private struct OrbitRadarScan: View {
+    let count: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var visible = false
 
-        for r in radii {
-            path.addArc(
-                center: center,
-                radius: r,
-                startAngle: .degrees(180),
-                endAngle: .degrees(0),
-                clockwise: false
-            )
+    static func tint(_ index: Int) -> Color {
+        index == 0 ? UfuqTheme.gold : UfuqTheme.action
+    }
+
+    var body: some View {
+        let paused = reduceMotion || scenePhase != .active || !visible
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            let phase = paused ? 0.62 : (1 - cos(time * .pi / 3)) / 2
+            Canvas { canvas, size in
+                let center = CGPoint(x: size.width / 2, y: size.height - 5)
+                let radius = min(center.x - 6, center.y - 2)
+                guard radius > 0 else { return }
+                let accent = UfuqTheme.action
+                for scale in [0.4, 0.68, 1.0] {
+                    var arc = Path()
+                    arc.addArc(center: center, radius: radius * scale,
+                               startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+                    canvas.stroke(arc, with: .color(accent.opacity(0.32)), lineWidth: 1.5)
+                }
+
+                func point(_ fraction: Double, _ distance: CGFloat) -> CGPoint {
+                    CGPoint(x: center.x - cos(fraction * .pi) * distance,
+                            y: center.y - sin(fraction * .pi) * distance)
+                }
+                // A soft fan follows the scanner in either direction.
+                var fan = Path()
+                fan.move(to: center)
+                fan.addArc(center: center, radius: radius,
+                           startAngle: .degrees(180 + 180 * max(0, phase - 0.09)),
+                           endAngle: .degrees(180 + 180 * min(1, phase + 0.09)), clockwise: false)
+                fan.closeSubpath()
+                canvas.fill(fan, with: .color(accent.opacity(0.11)))
+                var beam = Path()
+                beam.move(to: center)
+                beam.addLine(to: point(phase, radius))
+                canvas.stroke(beam, with: .color(accent.opacity(0.85)), lineWidth: 1.5)
+                canvas.fill(Path(ellipseIn: CGRect(x: center.x - 4, y: center.y - 4, width: 8, height: 8)),
+                            with: .color(accent))
+
+                for index in 0..<count {
+                    let angle = index == 0 ? 0.29 : 0.71
+                    let p = point(angle, radius * 0.68)
+                    let pulse = paused ? 0 : max(0, 1 - abs(phase - angle) * 6)
+                    let tint = Self.tint(index)
+                    let halo = CGFloat(9 + 10 * pulse)
+                    canvas.fill(Path(ellipseIn: CGRect(x: p.x - halo, y: p.y - halo,
+                                                       width: halo * 2, height: halo * 2)),
+                                with: .color(tint.opacity(0.14 + 0.16 * pulse)))
+                    canvas.fill(Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)),
+                                with: .color(tint))
+                }
+            }
         }
-        return path
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
     }
 }
 
