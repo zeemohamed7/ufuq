@@ -101,3 +101,94 @@ private struct OpportunityThumbnail: View {
         }
     }
 }
+
+extension Opportunity {
+    func matchesDiscoverySearch(_ query: String) -> Bool {
+        query.isEmpty || title.localizedStandardContains(query) ||
+            organizationName.localizedStandardContains(query) ||
+            location.localizedStandardContains(query) ||
+            skillClusters.contains {
+                $0.displayName.localizedStandardContains(query) || $0.rawValue.localizedStandardContains(query)
+            }
+    }
+}
+
+struct OpportunityGrid: View {
+    let opportunities: [Opportunity]
+    let savedStore: SavedOpportunitiesStore
+    @Binding var visibleCount: Int
+    @Binding var selectedID: String?
+    var showRequirements = false
+    var showsTotal = true
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var columns: [GridItem] {
+        let count = horizontalSizeClass == .regular && !typeSize.isAccessibilitySize ? 2 : 1
+        return Array(repeating: GridItem(.flexible(), spacing: UfuqTheme.contentSpacing, alignment: .top), count: count)
+    }
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: UfuqTheme.contentSpacing) {
+            ForEach(opportunities.prefix(visibleCount)) { opportunity in
+                card(opportunity)
+            }
+        }
+        if opportunities.count > 10 {
+            UfuqPaginationControl(visibleCount: $visibleCount, total: opportunities.count, pageSize: 10)
+        } else if showsTotal {
+            Text(opportunities.count == 1 ? "1 opportunity" : "\(opportunities.count) opportunities")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func card(_ opportunity: Opportunity) -> some View {
+        UfuqGlassCard {
+            Button {
+                selectedID = opportunity.id
+            } label: {
+                VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                    OpportunitySummaryRow(opportunity: opportunity)
+                    if showRequirements {
+                        if let start = opportunity.startDate, let end = opportunity.endDate {
+                            Text("\(start.formatted(date: .abbreviated, time: .omitted)) – \(end.formatted(date: .abbreviated, time: .omitted))")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        let requirements = [opportunity.eligibility, opportunity.cvRequired ? "CV required" : ""]
+                            .filter { !$0.isEmpty }.joined(separator: " · ")
+                        if !requirements.isEmpty {
+                            Text(requirements).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    if !opportunity.skillClusters.isEmpty {
+                        Text(opportunity.skillClusters.map(\.displayName).joined(separator: " · "))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens opportunity details")
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    if opportunity.status == .closed {
+                        SupervisionStatusBadge(text: "Closed", color: .secondary)
+                    } else if let date = opportunity.applicationDeadline {
+                        Text("\(date <= .now ? "Closed" : "Closes") \(date.formatted(date: .abbreviated, time: .omitted))")
+                            .font(.subheadline.weight(.medium))
+                    } else {
+                        Text("No closing date set").font(.subheadline)
+                    }
+                    if let date = savedStore.savedDate(for: opportunity.id) {
+                        Text("Saved \(date.formatted(date: .abbreviated, time: .omitted))")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                OpportunityBookmarkButton(opportunity: opportunity, savedStore: savedStore)
+                    .disabled(savedStore.loading)
+            }
+        }
+    }
+}

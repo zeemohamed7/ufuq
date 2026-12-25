@@ -18,8 +18,6 @@ private struct SavedContent: View {
     let fromExplore: Bool
     @Environment(AppTabController.self) private var tabs
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var catalogue: LiveApplications
     @State private var savedStore: SavedOpportunitiesStore
     @State private var sort: SortOption = .closingSoon
@@ -39,20 +37,11 @@ private struct SavedContent: View {
         _savedStore = State(initialValue: SavedOpportunitiesStore(userID: account.id))
     }
 
-    private var columns: [GridItem] {
-        let count = horizontalSizeClass == .regular && !typeSize.isAccessibilitySize ? 2 : 1
-        return Array(repeating: GridItem(.flexible(), spacing: UfuqTheme.contentSpacing, alignment: .top), count: count)
-    }
-
     private var results: [Opportunity] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let ids = savedStore.savedIDs
         let matches = catalogue.opportunities.filter { opportunity in
-            ids.contains(opportunity.id) && (query.isEmpty ||
-                opportunity.title.localizedStandardContains(query) ||
-                opportunity.organizationName.localizedStandardContains(query) ||
-                opportunity.location.localizedStandardContains(query) ||
-                opportunity.skillClusters.contains { $0.displayName.localizedStandardContains(query) })
+            ids.contains(opportunity.id) && opportunity.matchesDiscoverySearch(query)
         }
         switch sort {
         case .closingSoon:
@@ -96,17 +85,8 @@ private struct SavedContent: View {
             }
 
             if !opportunities.isEmpty {
-                LazyVGrid(columns: columns, spacing: UfuqTheme.contentSpacing) {
-                    ForEach(opportunities.prefix(visibleCount)) { opportunity in
-                        card(opportunity)
-                    }
-                }
-                if opportunities.count > 10 {
-                    UfuqPaginationControl(visibleCount: $visibleCount, total: opportunities.count, pageSize: 10)
-                } else {
-                    Text(opportunities.count == 1 ? "1 opportunity" : "\(opportunities.count) opportunities")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
+                OpportunityGrid(opportunities: opportunities, savedStore: savedStore,
+                                visibleCount: $visibleCount, selectedID: $selectedID)
             }
             if !loading {
                 Button("Explore opportunities", systemImage: "safari") {
@@ -138,45 +118,6 @@ private struct SavedContent: View {
                     "Bookmark an opportunity in Explore to find it here.")
         } actions: {
             if searching { Button("Clear search") { search = "" } }
-        }
-    }
-
-    private func card(_ opportunity: Opportunity) -> some View {
-        UfuqGlassCard {
-            Button {
-                selectedID = opportunity.id
-            } label: {
-                VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                    OpportunitySummaryRow(opportunity: opportunity)
-                    if !opportunity.skillClusters.isEmpty {
-                        Text(opportunity.skillClusters.map(\.displayName).joined(separator: " · "))
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens opportunity details")
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    if opportunity.status == .closed {
-                        SupervisionStatusBadge(text: "Closed", color: .secondary)
-                    } else if let date = opportunity.applicationDeadline {
-                        Text("\(date <= .now ? "Closed" : "Closes") \(date.formatted(date: .abbreviated, time: .omitted))")
-                            .font(.subheadline.weight(.medium))
-                    } else {
-                        Text("No closing date set").font(.subheadline)
-                    }
-                    if let date = savedStore.savedDate(for: opportunity.id) {
-                        Text("Saved \(date.formatted(date: .abbreviated, time: .omitted))")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                OpportunityBookmarkButton(opportunity: opportunity, savedStore: savedStore)
-                    .disabled(savedStore.loading)
-            }
         }
     }
 }

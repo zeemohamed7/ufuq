@@ -1,28 +1,7 @@
 import SwiftUI
 import UfuqModels
 
-// MARK: - Metadata from the current opportunity schema
-private extension Opportunity {
-    var coverPhotoURL: URL? {
-        guard let url = coverImage?.secureURL, url.scheme == "https" else { return nil }
-        return url
-    }
-    var cardCategoryLabel: String { "PLACEMENT" }
-    var detailCategoryLabel: String { "INDUSTRY PLACEMENT" }
-    var durationAndModeText: String {
-        var parts = [arrangement.rawValue.capitalized, location]
-        if let startDate, let endDate {
-            parts.append("\(startDate.formatted(date: .abbreviated, time: .omitted)) – \(endDate.formatted(date: .abbreviated, time: .omitted))")
-        }
-        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-    var closingDateShortText: String {
-        applicationDeadline.map { "Closes \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "No closing date set"
-    }
-    var closingDateFullText: String { closingDateShortText }
-}
-
-// MARK: - 1. Main Explore Screen
+// MARK: - Explore
 struct DiscoveryView: View {
     @Environment(AuthenticatedSession.self) private var authentication
 
@@ -42,22 +21,14 @@ private struct LiveDiscoveryContent: View {
         _savedStore = State(initialValue: SavedOpportunitiesStore(userID: account.id))
     }
 
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var searchText = ""
     @State private var selectedLocation = "All"
     @State private var sortByClosingSoon = false
     @State private var selectedProgramme = "All"
     @State private var showProgrammePicker = false
-    @State private var didAppear = false
-
-    // Adaptive grid columns: 1 column on iPhone, 2 columns on iPad
-    private var gridColumns: [GridItem] {
-        if horizontalSizeClass == .regular {
-            return [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)]
-        } else {
-            return [GridItem(.flexible())]
-        }
-    }
+    @State private var visibleCount = 10
+    @State private var selectedID: String?
+    @State private var loading = true
 
     private var hasActiveFilters: Bool {
         !searchText.isEmpty || selectedLocation != "All" || sortByClosingSoon || selectedProgramme != "All"
@@ -75,11 +46,9 @@ private struct LiveDiscoveryContent: View {
     }
 
     private var filteredOpportunities: [Opportunity] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = opportunities.filter { opp in
-            let matchesSearch = searchText.isEmpty ||
-                opp.title.localizedCaseInsensitiveContains(searchText) ||
-                opp.organizationName.localizedCaseInsensitiveContains(searchText) ||
-                opp.skillClusters.contains { $0.rawValue.localizedCaseInsensitiveContains(searchText) }
+            let matchesSearch = opp.matchesDiscoverySearch(query)
             let matchesLocation: Bool
             switch selectedLocation {
             case "Remote": matchesLocation = opp.arrangement == .remote
@@ -96,14 +65,8 @@ private struct LiveDiscoveryContent: View {
     }
 
     private var savedOpportunitiesCount: Int {
-        opportunities.filter { savedStore.isSaved($0.id) }.count
-    }
-
-    private var resultsCountLabel: some View {
-        Text(filteredOpportunities.count == 1 ? "1 opportunity" : "\(filteredOpportunities.count) opportunities")
-            .font(.subheadline)
-            .monospacedDigit()
-            .foregroundStyle(.secondary)
+        let ids = savedStore.savedIDs
+        return store.opportunities.filter { ids.contains($0.id) }.count
     }
 
     private var savedLinkButton: some View {
@@ -141,279 +104,154 @@ private struct LiveDiscoveryContent: View {
     }
 
     var body: some View {
-        ScrollView {
-
-            VStack(spacing: UfuqTheme.spacing) {
-                if store.busy { UfuqLoadingView("Loading opportunities…") }
-                if let error = store.error {
-                    Text(error).font(.footnote).foregroundStyle(.secondary)
-                    Button("Retry") { Task { await store.load() } }
-                }
-                // 1. AI Orbit Radar Card
-                AIOrbitRadarCard()
-
-                // 2. Search Bar
-                HStack(spacing: UfuqTheme.compactSpacing) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField("Search title, organisation or skill...", text: $searchText)
-                        .textFieldStyle(.plain)
-                        .font(.body)
-                    if !searchText.isEmpty {
-                        Button {
-                            searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .accessibilityLabel("Clear search")
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-                .ufuqGlass(radius: 16)
-
-                // 4. Secondary Filter Chips
-                ScrollView(.horizontal) {
-                    HStack(spacing: 10) {
-                        Button {
-                            var transaction = Transaction()
-                            transaction.disablesAnimations = true
-                            withTransaction(transaction) {
-                                showProgrammePicker = true
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(selectedProgramme == "All" ? "Programme" : selectedProgramme)
-                                Image(systemName: "chevron.down")
-                                    .font(.caption2)
-                            }
-                            .font(.subheadline)
-                            .foregroundStyle(selectedProgramme == "All" ? UfuqTheme.ink : UfuqTheme.action)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .frame(minHeight: 44)
-                            .glassControl(selected: selectedProgramme != "All")
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Programme, \(selectedProgramme)")
-
-                        Menu {
-                            Picker("Location & eligibility", selection: $selectedLocation) {
-                                Text("All locations").tag("All")
-                                Text("Manama (Hybrid)").tag("Manama")
-                                Text("On campus").tag("On campus")
-                                Text("Remote").tag("Remote")
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(selectedLocation == "All" ? "Location & eligibility" : selectedLocation)
-                                Image(systemName: "chevron.down")
-                                    .font(.caption2)
-                            }
-                            .font(.subheadline)
-                            .foregroundStyle(selectedLocation == "All" ? UfuqTheme.ink : UfuqTheme.action)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .frame(minHeight: 44)
-                            .glassControl(selected: selectedLocation != "All")
-                        }
-
-                        Button {
-                            withAnimation {
-                                sortByClosingSoon.toggle()
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text("Closing soon")
-                                Image(systemName: sortByClosingSoon ? "checkmark" : "chevron.down")
-                                    .font(.caption2)
-                            }
-                            .font(.subheadline)
-                            .foregroundStyle(sortByClosingSoon ? UfuqTheme.action : UfuqTheme.ink)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .frame(minHeight: 44)
-                            .glassControl(selected: sortByClosingSoon)
-                        }
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                }
-
-                // 5. Results Counter and Saved Link
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: UfuqTheme.compactSpacing) {
-                        resultsCountLabel
-                        Spacer(minLength: UfuqTheme.compactSpacing)
-                        savedLinkButton
-                    }
-
-                    VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                        resultsCountLabel
-                        savedLinkButton
-                    }
-                }
-                .padding(.top, 4)
-
-                // 7. Opportunity Cards Grid (Adaptive for iPhone & iPad)
-                if filteredOpportunities.isEmpty {
-                    ContentUnavailableView {
-                        Label(opportunities.isEmpty ? "No opportunities to show yet" : "No matching opportunities", systemImage: "line.3.horizontal.decrease.circle")
-                    } description: {
-                        Text(opportunities.isEmpty ? "Published opportunities will appear here." : "Try clearing your filters or searching with different keywords.")
-                    } actions: {
-                        if hasActiveFilters {
-                            Button("Reset filters") {
-                                withAnimation {
-                                    resetFilters()
-                                }
-                            }
-                            .buttonStyle(.bordered)
-                            .frame(minHeight: 44)
-                        }
-                    }
-                    .padding(.vertical, 32)
-                } else {
-                    LazyVGrid(columns: gridColumns, spacing: 16) {
-                        ForEach(filteredOpportunities) { opp in
-                            FigmaOpportunityCard(opportunity: opp, savedStore: savedStore)
-                        }
-                    }
-                }
-                // 8. Horizon Queue Bottom Banner
-                NavigationLink {
-                    SavedView(fromExplore: true)
-                } label: {
-                    HStack {
-                        Text("View your saved opportunities")
-                            .font(.subheadline)
-                            .foregroundStyle(UfuqTheme.ink)
-                        Spacer()
-                        HStack(spacing: 4) {
-                            Text("Review")
-                            Image(systemName: "arrow.right")
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(UfuqTheme.action)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 14)
-                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                            .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    }
-                }
-                .buttonStyle(.plain)
-                .padding(.top, UfuqTheme.compactSpacing)
+        let results = filteredOpportunities
+        WorkspacePage(title: "Explore", presentation: .root) {
+            if !loading && store.error == nil {
+                radar
             }
-            .padding(.horizontal, UfuqTheme.spacing)
-            .padding(.bottom, 32)
-        }
-        .background(WorkspaceBackground())
-        .task { await store.load() }
-        .task { await savedStore.load() }
-        .refreshable {
-            await store.load()
-            await savedStore.load()
-        }
-        .onAppear {
-            if didAppear {
-                Task { await savedStore.load() }
-            } else {
-                didAppear = true
+            UfuqSearchField(title: "Search opportunities", text: $searchText)
+            filters
+            HStack {
+                if !loading && store.error == nil {
+                    Text(results.count == 1 ? "1 result" : "\(results.count) results")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                if hasActiveFilters {
+                    Button("Reset") { resetFilters() }
+                        .accessibilityLabel("Reset filters")
+                        .font(.subheadline).foregroundStyle(UfuqTheme.action)
+                        .frame(minHeight: 44)
+                }
+                Spacer()
+                savedLinkButton
+            }
+            if loading {
+                UfuqLoadingView("Loading opportunities…").frame(maxWidth: .infinity)
+            } else if let error = store.error ?? savedStore.errorMessage {
+                UfuqGlassCard {
+                    Label("Couldn’t refresh Explore", systemImage: "exclamationmark.triangle").font(.headline)
+                    Text(error).font(.subheadline).foregroundStyle(.secondary)
+                    Button("Retry") { Task { await reload() } }
+                        .buttonStyle(DirectoryGlassButtonStyle())
+                        .disabled(store.busy || savedStore.loading)
+                }
+            } else if results.isEmpty {
+                ContentUnavailableView {
+                    Label(opportunities.isEmpty ? "No opportunities yet" : "No matching opportunities",
+                          systemImage: "magnifyingglass")
+                } description: {
+                    Text(opportunities.isEmpty ? "Published opportunities will appear here." :
+                        "Try another search or clear your filters.")
+                }
+            }
+            if !results.isEmpty {
+                OpportunityGrid(opportunities: results, savedStore: savedStore,
+                                visibleCount: $visibleCount, selectedID: $selectedID, showRequirements: true, showsTotal: false)
             }
         }
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: searchText) { visibleCount = 10 }
+        .onChange(of: selectedProgramme) { visibleCount = 10 }
+        .onChange(of: selectedLocation) { visibleCount = 10 }
+        .onChange(of: sortByClosingSoon) { visibleCount = 10 }
+        .task { await reload() }
+        .refreshable { await reload() }
         .fullScreenCover(isPresented: $showProgrammePicker) {
             ProgrammePickerSheet(selectedProgramme: $selectedProgramme)
                 .presentationBackground(.clear)
         }
-        .navigationTitle("Explore")
+        .navigationDestination(item: $selectedID) { id in
+            if let opportunity = store.opportunities.first(where: { $0.id == id }) {
+                OpportunityDetailView(opportunity: opportunity, savedStore: savedStore)
+            }
+        }
         .toolbar(.visible, for: .tabBar)
     }
-}
 
-// MARK: - 2. AI Orbit Radar Card Component
-struct AIOrbitRadarCard: View {
-    @Environment(\.colorScheme) private var colorScheme
+    private func reload() async {
+        guard savedStore.busyIDs.isEmpty else { return }
+        async let catalogue: Void = store.loadDashboardRecords()
+        async let bookmarks: Void = savedStore.load()
+        _ = await (catalogue, bookmarks)
+        loading = false
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("AI Orbit Radar")
-                    .font(.headline)
-                    .foregroundStyle(UfuqTheme.ink)
-                Spacer()
-                Text("No recommendations yet")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
-            ZStack {
-                RadarArcShape()
-                    .stroke(UfuqTheme.border, lineWidth: 1.5)
-
-                GeometryReader { geo in
-                    let w = geo.size.width
-                    let h = geo.size.height
-
-                    Circle()
-                        .fill(UfuqTheme.gold)
-                        .frame(width: 12, height: 12)
-                        .shadow(color: UfuqTheme.gold.opacity(0.6), radius: 6)
-                        .position(x: w * 0.36, y: h * 0.42)
-
-                    Circle()
-                        .fill(UfuqTheme.accent)
-                        .frame(width: 12, height: 12)
-                        .shadow(color: UfuqTheme.accent.opacity(0.6), radius: 6)
-                        .position(x: w * 0.64, y: h * 0.50)
+    private var filters: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                Button { showProgrammePicker = true } label: {
+                    UfuqFilterChip(label: "Programme", value: selectedProgramme == "All" ? nil : selectedProgramme,
+                                   fallback: "Programme")
+                }
+                .buttonStyle(.plain)
+                Menu {
+                    Picker("Location", selection: $selectedLocation) {
+                        Text("All locations").tag("All")
+                        Text("Manama").tag("Manama")
+                        Text("On campus").tag("On campus")
+                        Text("Remote").tag("Remote")
+                    }
+                } label: {
+                    UfuqFilterChip(label: "Location", value: selectedLocation == "All" ? nil : selectedLocation,
+                                   fallback: "Location")
+                }
+                Menu {
+                    Picker("Sort by", selection: $sortByClosingSoon) {
+                        Text("Default order").tag(false)
+                        Text("Closing soon").tag(true)
+                    }
+                } label: {
+                    UfuqFilterChip(label: "Sort by", value: sortByClosingSoon ? "Closing soon" : nil,
+                                   fallback: "Sort by")
                 }
             }
-            .frame(height: 110)
-            .clipped()
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollClipDisabled()
+    }
 
-            HStack(spacing: 16) {
-                HStack(spacing: 6) {
-                    Circle().fill(UfuqTheme.gold).frame(width: 8, height: 8)
-                    Text("Mobile placement")
-                        .font(.caption)
-                        .foregroundStyle(UfuqTheme.ink)
-                }
-
-                HStack(spacing: 6) {
-                    Circle().fill(UfuqTheme.accent).frame(width: 8, height: 8)
-                    Text("Game Lab project")
-                        .font(.caption)
-                        .foregroundStyle(UfuqTheme.ink)
+    private var radar: some View {
+        let profile = store.profile
+        let matches = profile.map {
+            RecommendationMatcher.recommend(profile: $0, opportunities: opportunities,
+                excluding: Set(store.applications.map(\.opportunityID)))
+        } ?? []
+        return NavigationLink {
+            RecommendationsView(account: store.account, profile: profile)
+        } label: {
+            UfuqGlassCard {
+                HStack(spacing: UfuqTheme.contentSpacing) {
+                    RadarArcShape()
+                        .stroke(UfuqTheme.action, lineWidth: 1.5)
+                        .frame(width: 64, height: 36)
+                        .overlay {
+                            if !matches.isEmpty {
+                                Circle().fill(UfuqTheme.gold).frame(width: 7, height: 7)
+                                    .offset(x: 10, y: 4)
+                            }
+                        }
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Orbit Radar").font(.headline)
+                        Text(radarSummary(profile: profile, count: matches.count))
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
             }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .multilineTextAlignment(.leading)
+    }
 
-            Text("Based on your skills and interests · See matches →")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(UfuqTheme.spacing)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            ZStack {
-                UfuqTheme.surface
-                LinearGradient(
-                    colors: [
-                        UfuqTheme.accent.opacity(colorScheme == .dark ? 0.26 : 0.30),
-                        UfuqTheme.accent.opacity(colorScheme == .dark ? 0.05 : 0.06)
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: UfuqTheme.radius))
-        .overlay {
-            RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+    private func radarSummary(profile: StudentProfile?, count: Int) -> String {
+        guard profile?.recommendationConsent == true else { return "About personalised recommendations" }
+        if count == 0 { return "No profile matches yet" }
+        return count == 1 ? "1 recommended opportunity" : "\(count) recommended opportunities"
     }
 }
 
@@ -435,157 +273,9 @@ struct RadarArcShape: Shape {
         }
         return path
     }
-}// MARK: - 3. Figma Opportunity Card
-struct FigmaOpportunityCard: View {
-    let opportunity: Opportunity
-    let savedStore: SavedOpportunitiesStore
-
-    private var requirementsText: String {
-        [opportunity.eligibility, opportunity.cvRequired ? "CV required" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    private var skillsText: String {
-        opportunity.skillClusters.map(\.rawValue).joined(separator: " · ")
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(opportunity.cardCategoryLabel)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-
-                Spacer()
-
-                OpportunityBookmarkButton(opportunity: opportunity, savedStore: savedStore)
-            }
-
-            HStack(spacing: UfuqTheme.compactSpacing) {
-                HStack(spacing: 4) {
-                    Image(systemName: "sparkles")
-                        .font(.caption2)
-                    Text("Profile fit")
-                        .font(.caption2.weight(.bold))
-                }
-                .foregroundStyle(UfuqTheme.action)
-
-                Text(skillsText)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            Text(opportunity.title)
-                .font(.title3.bold())
-                .foregroundStyle(UfuqTheme.ink)
-                .lineLimit(2)
-
-            OpportunityPhotoBanner(opportunity: opportunity, height: 150, cornerRadius: 14)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(opportunity.organizationName)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Text(opportunity.durationAndModeText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Text(requirementsText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.top, 2)
-
-            HStack {
-                Text(opportunity.closingDateShortText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Spacer()
-
-                NavigationLink {
-                    OpportunityDetailView(opportunity: opportunity, savedStore: savedStore)
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("View details")
-                        Image(systemName: "arrow.up.right")
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(UfuqTheme.onAction)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(UfuqTheme.action, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.top, 4)
-        }
-        .padding(UfuqTheme.spacing)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-        .overlay {
-            RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
-        }
-    }
 }
 
-// MARK: - Shared Photo Banner
-struct OpportunityPhotoBanner: View {    let opportunity: Opportunity
-    let height: CGFloat
-    let cornerRadius: CGFloat
-
-    var body: some View {
-        if let url = opportunity.coverPhotoURL {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image
-                        .resizable()
-                        .scaledToFill()
-                        .frame(height: height)
-                        .frame(maxWidth: .infinity)
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-                case .failure:
-                    fallbackBanner
-                case .empty:
-                    ZStack {
-                        RoundedRectangle(cornerRadius: cornerRadius)
-                            .fill(UfuqTheme.border)
-                            .frame(height: height)
-                        ProgressView()
-                    }
-                @unknown default:
-                    fallbackBanner
-                }
-            }
-        } else {
-            fallbackBanner
-        }
-    }
-
-    private var fallbackBanner: some View {
-        ZStack(alignment: .bottomLeading) {
-            RoundedRectangle(cornerRadius: cornerRadius)
-                .fill(
-                    LinearGradient(
-                        colors: [UfuqTheme.action.opacity(0.45), UfuqTheme.ink.opacity(0.85)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .frame(height: height)
-
-            Image(systemName: "briefcase")
-                .font(.title)
-                .foregroundStyle(UfuqTheme.onAction.opacity(0.9))
-                .padding(14)
-        }
-    }
-}
-
-// MARK: - 4. Figma Opportunity Detail View
+// MARK: - Opportunity details
 struct OpportunityDetailView: View {
     @Environment(AuthenticatedSession.self) private var authentication
     let opportunity: Opportunity
@@ -595,7 +285,8 @@ struct OpportunityDetailView: View {
     var body: some View {
         if let account = authentication.account {
             LiveOpportunityDetail(
-                account: account, opportunity: opportunity, savedStore: savedStore, previewOnly: previewOnly
+                account: account, opportunity: opportunity, savedStore: savedStore,
+                previewOnly: previewOnly || authentication.role != .student
             )
             .id(account.id)
         }
@@ -616,140 +307,42 @@ private struct LiveOpportunityDetail: View {
         self.previewOnly = previewOnly
     }
 
-    private var isSaved: Bool { savedStore?.isSaved(opportunity.id) ?? false }
-
-    private var roleSummaryText: String { opportunity.description }
-    private var focusAreas: [String] { opportunity.skillClusters.map(\.rawValue) }
-    private var keyDeliverables: [String] {
-        guard let text = opportunity.deliverables, !text.isEmpty else {
-            return ["Deliverables will be confirmed with your supervisor."]
-        }
-        return [text]
-    }
     private var applyButtonLabel: String {
         guard let application = store.application(for: opportunity.id) else { return "Apply for placement" }
         if application.offer != nil { return "View offer" }
-        return application.status == .draft ? "Apply for placement" : "Review application"
+        return application.status == .draft ? "Continue draft" : "Review application"
+    }
+
+    private var duration: String? {
+        let start = opportunity.startDate?.formatted(date: .abbreviated, time: .omitted)
+        let end = opportunity.endDate?.formatted(date: .abbreviated, time: .omitted)
+        switch (start, end) {
+        case let (start?, end?): return "\(start) – \(end)"
+        case let (start?, nil): return "Starts \(start)"
+        case let (nil, end?): return "Ends \(end)"
+        default: return nil
+        }
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                
-                // Card 1: Hero Photo + Header Info
-                VStack(alignment: .leading, spacing: 0) {
-                    OpportunityPhotoBanner(opportunity: opportunity, height: 185, cornerRadius: 0)
-
-                    VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                        Text(opportunity.detailCategoryLabel)
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(UfuqTheme.action)
-
-                        Text(opportunity.title)
-                            .font(.title2.bold())
-                            .foregroundStyle(UfuqTheme.ink)
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(opportunity.organizationName == "Bahrain Polytechnic"
-                                 ? "Bahrain Polytechnic"
-                                 : "\(opportunity.organizationName) · Bahrain Polytechnic")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-
-                            Text(opportunity.durationAndModeText)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-
-                            Text([opportunity.capacity.map { "\($0) places" }, opportunity.closingDateFullText].compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.top, 2)
-                    }
-                    .padding(UfuqTheme.spacing)
-                }
-                .background(UfuqTheme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: UfuqTheme.radius))
-                .overlay {
-                    RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                        .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-
-                // Card 2: Role overview + Focus areas
-                UfuqCard {
-                    Label {
-                        Text("Role Overview")
-                            .font(.headline)
-                            .foregroundStyle(UfuqTheme.ink)
-                    } icon: {
-                        Image(systemName: "briefcase")
-                            .foregroundStyle(UfuqTheme.action)
-                    }
-
-                    Text(roleSummaryText)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    if let objectives = opportunity.objectives, !objectives.isEmpty {
-                        Text("Objectives").font(.caption.bold()).foregroundStyle(UfuqTheme.action)
-                        Text(objectives).font(.subheadline).foregroundStyle(.secondary)
-                    }
-
-                    Text("Focus Areas")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(UfuqTheme.action)
-                        .padding(.top, 4)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(focusAreas, id: \.self) { area in
-                            Text("• \(area)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-
-                // Card 3: Academic credit & supervision + Key deliverables
-                UfuqCard {
-                    Label {
-                        Text("Academic Credit & Supervision")
-                            .font(.headline)
-                            .foregroundStyle(UfuqTheme.ink)
-                    } icon: {
-                        Image(systemName: "graduationcap")
-                            .foregroundStyle(UfuqTheme.action)
-                    }
-
-                    Text("Confirm supervision details with the placement provider.")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(UfuqTheme.ink)
-
-                    Text("Credit and workload are confirmed by Bahrain Polytechnic.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    Text("Key Deliverables")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(UfuqTheme.action)
-                        .padding(.top, 4)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(keyDeliverables, id: \.self) { deliverable in
-                            Text(deliverable)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+        WorkspacePage(title: previewOnly ? "Opportunity preview" : "Opportunity details") {
+            if let image = opportunity.coverImage, image.secureURL.scheme == "https" {
+                OpportunityCoverImage(image: image, height: 185)
+            }
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                Text(opportunity.title.isEmpty ? "Untitled opportunity" : opportunity.title)
+                    .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                if !opportunity.organizationName.isEmpty {
+                    Label(opportunity.organizationName, systemImage: "building.2")
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
-            .padding(UfuqTheme.spacing)
+            placementDetails
+            roleDetails
+            requirements
         }
-        .background(WorkspaceBackground())
-        .navigationTitle(previewOnly ? "Opportunity Preview" : "Opportunity Details")
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .tabBar)
-        .safeAreaInset(edge: .bottom) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if !previewOnly { studentActions }
         }
         .task {
@@ -757,31 +350,89 @@ private struct LiveOpportunityDetail: View {
         }
     }
 
-    private var studentActions: some View {
-        HStack(spacing: UfuqTheme.contentSpacing) {
-            Button {
-                Task { await savedStore?.toggle(opportunity.id) }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
-                    Text(isSaved ? "Saved" : "Save")
-                }
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 18)
-                .frame(minHeight: 48)
-                .contentShape(Rectangle())
-                .foregroundStyle(isSaved ? UfuqTheme.action : UfuqTheme.ink)
+    private var placementDetails: some View {
+        UfuqGlassCard {
+            let mode = opportunity.arrangement == .onsite ? "On-site" : opportunity.arrangement.rawValue.capitalized
+            DirectoryDetailRow("Location", [mode, opportunity.location].filter { !$0.isEmpty }.joined(separator: " · "),
+                               symbol: "mappin.and.ellipse")
+            if let duration {
+                Divider()
+                DirectoryDetailRow("Placement dates", duration, symbol: "calendar")
             }
-            .buttonStyle(.plain)
-            .disabled(savedStore == nil || (savedStore?.busyIDs.contains(opportunity.id) ?? false))
-            .accessibilityLabel(isSaved ? "Remove from saved" : "Save opportunity")
-
-            applicationAction
+            if let capacity = opportunity.capacity {
+                Divider()
+                DirectoryDetailRow("Capacity", capacity == 1 ? "1 place" : "\(capacity) places", symbol: "person.2")
+            }
+            Divider()
+            DirectoryDetailRow("Application deadline",
+                               opportunity.applicationDeadline?.formatted(date: .abbreviated, time: .shortened) ?? "No deadline set",
+                               symbol: "clock")
         }
-        .padding(6)
-        .ufuqGlass(radius: 18)
-        .padding(.horizontal, UfuqTheme.contentSpacing)
-        .padding(.vertical, UfuqTheme.compactSpacing)
+    }
+
+    private var roleDetails: some View {
+        UfuqGlassCard {
+            descriptionSection("Role overview", opportunity.description)
+            if let objectives = opportunity.objectives, !objectives.isEmpty {
+                Divider()
+                descriptionSection("Objectives", objectives)
+            }
+            if !opportunity.skillClusters.isEmpty {
+                Divider()
+                DirectoryDetailRow("Focus areas", opportunity.skillClusters.map(\.displayName).joined(separator: " · "),
+                                   symbol: "sparkles")
+            }
+            Divider()
+            let deliverables = opportunity.deliverables?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            descriptionSection("Key deliverables", deliverables.isEmpty
+                               ? "Confirm deliverables with your supervisor." : deliverables)
+        }
+    }
+
+    private func descriptionSection(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(text).font(.subheadline).lineSpacing(3).textSelection(.enabled)
+        }
+    }
+
+    private var requirements: some View {
+        UfuqGlassCard {
+            if !opportunity.eligibility.isEmpty {
+                DirectoryDetailRow("Eligibility", opportunity.eligibility, symbol: "checklist")
+                Divider()
+            }
+            if opportunity.cvRequired {
+                DirectoryDetailRow("Application", "CV required", symbol: "doc.text")
+                Divider()
+            }
+            DirectoryDetailRow("Supervision", "Confirm supervision details with the placement provider.",
+                               symbol: "person.2")
+            Divider()
+            DirectoryDetailRow("Academic credit", "Bahrain Polytechnic confirms credit and workload.",
+                               symbol: "graduationcap")
+        }
+    }
+
+    private var studentActions: some View {
+        VStack(spacing: UfuqTheme.compactSpacing) {
+            if let error = savedStore?.errorMessage {
+                Text(error).font(.footnote).foregroundStyle(UfuqTheme.destructive)
+            }
+            HStack(spacing: UfuqTheme.contentSpacing) {
+                if let savedStore {
+                    OpportunityBookmarkButton(opportunity: opportunity, savedStore: savedStore)
+                        .disabled(savedStore.loading)
+                }
+                applicationAction
+            }
+        }
+        .frame(maxWidth: 602)
+        .padding(.horizontal, WorkspaceStyle.inset)
+        .padding(.vertical, UfuqTheme.contentSpacing)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 
     @ViewBuilder
@@ -798,34 +449,45 @@ private struct LiveOpportunityDetail: View {
                     .accessibilityLabel(reason)
             } else if store.placementState == .failed {
                 Button("Retry check") { Task { await load() } }
-                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .buttonStyle(DirectoryGlassButtonStyle())
                     .accessibilityHint(reason)
             } else {
                 UfuqLoadingView().accessibilityLabel(reason)
             }
-        } else if loaded {
+        } else if loaded, let application = store.application(for: opportunity.id), application.status != .draft {
             NavigationLink {
-                LiveApplicationForm(store: store, opportunity: opportunity)
+                ApplicationStatusView(store: store, applicationID: application.id)
             } label: {
-                HStack(spacing: 6) {
-                    Text(applyButtonLabel)
-                    Image(systemName: "arrow.right").accessibilityHidden(true)
+                Text(applyButtonLabel)
+            }
+            .buttonStyle(UfuqPrimaryButtonStyle())
+        } else if loaded {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                if opportunity.status != .published || (opportunity.applicationDeadline ?? .distantFuture) <= context.date {
+                    Label("Applications closed", systemImage: "lock.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                } else {
+                    applyLink
                 }
-                .frame(maxWidth: .infinity)
             }
-            .buttonStyle(UfuqPrimaryButtonStyle())
         } else if store.error != nil {
-            Button {
-                Task { await load() }
-            } label: {
-                Text("Retry loading application").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(UfuqPrimaryButtonStyle())
+            Button("Retry loading application") { Task { await load() } }
+                .buttonStyle(UfuqPrimaryButtonStyle())
         } else {
             UfuqLoadingView("Loading application…")
                 .font(.subheadline)
                 .frame(maxWidth: .infinity, minHeight: 48)
         }
+    }
+
+    private var applyLink: some View {
+        NavigationLink {
+            LiveApplicationForm(store: store, opportunity: opportunity)
+        } label: {
+            Label(applyButtonLabel, systemImage: "paperplane")
+        }
+        .buttonStyle(UfuqPrimaryButtonStyle())
     }
 
     private func load() async {

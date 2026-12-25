@@ -452,6 +452,15 @@ struct JourneyMilestonesView: View {
 
 struct JourneyPlanetarySummary: View {
     let timeline: JourneyTimeline
+    var onSelect: ((Milestone) -> Void)? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var launched = false
+
+    private var destination: CGFloat? {
+        guard onSelect != nil, let current = timeline.current,
+              let node = timeline.nodes.first(where: { $0.milestone?.id == current.id }) else { return nil }
+        return timeline.nodes.count == 1 ? 0.5 : CGFloat(node.index) / CGFloat(timeline.nodes.count - 1)
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -469,18 +478,67 @@ struct JourneyPlanetarySummary: View {
                     let t = count == 1 ? 0.5 : CGFloat(node.index) / CGFloat(max(1, count - 1))
                     let current = node.milestone != nil && node.milestone?.id == timeline.current?.id
                     let size = current ? diameter * 1.4 : diameter
-                    ZStack {
+                    let artwork = ZStack {
                         if current { Image("JourneySummaryHalo").resizable() }
                         JourneyPlanetArtwork(asset: node.planetAsset, phase: Double(node.index))
                             .opacity(node.opacity(current: current))
                     }
                     .frame(width: size, height: size)
+                    Group {
+                        if let onSelect, let stage = node.milestone {
+                            Button { onSelect(stage) } label: {
+                                artwork
+                                    .frame(width: min(44, spacing), height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(node.title ?? stage.stage.workspaceTitle)
+                            .accessibilityValue(stage.status.workspaceTitle)
+                            .accessibilityHint("Shows stage details")
+                        } else {
+                            artwork
+                        }
+                    }
                     .position(x: inset + span * t, y: count == 1 ? 50 : 30 + 184 * (t - 0.5) * (t - 0.5))
+                }
+                if let destination {
+                    JourneyRocket(progress: launched || reduceMotion ? destination : 0,
+                                  inset: inset, span: span, single: count == 1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .onAppear {
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 1.25)) {
+                                launched = true
+                            }
+                        }
                 }
             }
             .frame(width: width, height: 100, alignment: .topLeading)
         }
-        .frame(height: 100)
+        .frame(height: destination == nil ? 100 : 130)
+    }
+}
+
+/// Follow the same arc as the planets, leaving the stage buttons unobstructed.
+nonisolated private struct JourneyRocket: View, Animatable {
+    var progress: CGFloat
+    let inset: CGFloat
+    let span: CGFloat
+    let single: Bool
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let offset = progress - 0.5
+        let y = single ? 50 : 30 + 184 * offset * offset
+        let slope = single ? 0 : 368 * offset / max(1, span)
+        Image("LaunchReadyRocket").resizable().scaledToFit()
+            .frame(width: 24, height: 36)
+            .rotationEffect(.radians(.pi / 2 + atan(Double(slope))))
+            .position(x: inset + span * progress, y: y + 38)
     }
 }
 

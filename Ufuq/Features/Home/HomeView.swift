@@ -21,6 +21,7 @@ private struct StudentDashboard: View {
     let account: UserAccount
     @State private var project: Project?
     @State private var timeline: JourneyTimeline?
+    @State private var selectedStage: Milestone?
     @State private var projectFailed = false
     @State private var profile: StudentProfile?
     @State private var applications: [Application]?
@@ -35,8 +36,14 @@ private struct StudentDashboard: View {
             savedCount == nil || meetings == nil
     }
 
+    private var greeting: String {
+        guard let first = account.displayName.split(whereSeparator: \.isWhitespace).first,
+              !first.contains("@") else { return "Home" }
+        return "Hi, \(first)"
+    }
+
     var body: some View {
-        WorkspacePage(title: "Home", presentation: .root) {
+        WorkspacePage(title: greeting, presentation: .root) {
             if loading {
                 UfuqLoadingView("Loading your dashboard…").frame(maxWidth: .infinity)
             } else {
@@ -67,6 +74,12 @@ private struct StudentDashboard: View {
                 if project == nil && !projectFailed { placementPrompt }
                 followUp
                 opportunities
+            }
+        }
+        .sheet(item: $selectedStage) { stage in
+            if let project, let timeline {
+                WorkspaceMilestonesPreview(project: project, milestones: [stage],
+                                           timeline: timeline, isStudentStage: true)
             }
         }
         .toolbar(.visible, for: .tabBar)
@@ -114,6 +127,7 @@ private struct StudentDashboard: View {
             CheckpointStatusLabel(title: "Active project", tint: .green)
             Text(project.title).font(.title3.bold())
             if let timeline {
+                JourneyPlanetarySummary(timeline: timeline, onSelect: { selectedStage = $0 })
                 if let current = timeline.current {
                     Text(timeline.title(for: current.stage) ?? current.stage.workspaceTitle)
                         .font(.subheadline.weight(.semibold))
@@ -132,10 +146,13 @@ private struct StudentDashboard: View {
                          timeline.applicableCount == 0 ? "No applicable stages" : "All applicable milestones approved")
                         .font(.subheadline)
                 }
-                JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
                 if timeline.applicableCount > 0 {
-                    Text("\(timeline.approvedCount) of \(timeline.applicableCount) approved")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    HStack {
+                        Text("\(timeline.approvedCount) of \(timeline.applicableCount) approved")
+                        Spacer()
+                        Text("Tap a planet").foregroundStyle(UfuqTheme.action).accessibilityHidden(true)
+                    }
+                    .font(.footnote).foregroundStyle(.secondary)
                 }
             } else {
                 Text("Milestone progress unavailable").font(.subheadline)
