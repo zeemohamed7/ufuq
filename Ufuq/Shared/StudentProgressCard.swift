@@ -59,7 +59,9 @@ struct StudentProgressCard<Actions: View>: View {
                 }
             }
 
-            if compact {
+            if compact && milestone.isEmpty {
+                Text(project).font(.subheadline).foregroundStyle(.secondary)
+            } else if compact {
                 Text("\(Text(project).fontWeight(.semibold))\(Text(" · \(milestone)").foregroundStyle(.secondary))")
                     .font(.subheadline)
             } else {
@@ -98,7 +100,22 @@ struct StudentProgressCard<Actions: View>: View {
                 Text(supervisor).font(.subheadline).foregroundStyle(.secondary)
             }
 
-            actions()
+            let actionLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: 10))
+            actionLayout {
+                actions()
+                if let onViewStudent {
+                    Button("Details", action: onViewStudent)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(UfuqTheme.ink)
+                        .frame(minHeight: 44)
+                        .accessibilityLabel("Student details for \(name)")
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .tint(UfuqTheme.action)
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 
@@ -132,5 +149,50 @@ struct StudentProgressCard<Actions: View>: View {
         }
         .frame(minHeight: 44)
         .contentShape(Rectangle())
+    }
+}
+
+enum StudentListSort: String, CaseIterable, Identifiable {
+    case actionPriority = "Action priority"
+    case studentNameOrID = "Student name or ID"
+    case projectName = "Project name"
+    case checkpointDueDate = "Checkpoint due date"
+    case milestoneCompletion = "Milestone completion"
+
+    var id: String { rawValue }
+    var title: String { rawValue }
+}
+
+struct StudentListSearchBar: View {
+    @Binding var search: String
+    @Binding var sort: StudentListSort
+    let includesStudentID: Bool
+    var hasScope = false
+    let resetFilters: () -> Void
+
+    var body: some View {
+        HStack(spacing: UfuqTheme.compactSpacing) {
+            UfuqSearchField(title: includesStudentID ? "Search name, ID or project" : "Search name or project",
+                            text: $search)
+            Menu {
+                Picker("Sort by", selection: $sort) {
+                    ForEach(StudentListSort.allCases) { option in
+                        Text(option == .studentNameOrID && !includesStudentID ? "Student name" : option.title)
+                            .tag(option)
+                    }
+                }.pickerStyle(.menu)
+                Button("Reset filters", systemImage: "arrow.counterclockwise") {
+                    sort = .actionPriority
+                    resetFilters()
+                }
+            } label: {
+                let scoped = hasScope || sort != .actionPriority
+                Image(systemName: "slider.horizontal.3")
+                    .foregroundStyle(scoped ? UfuqTheme.action : UfuqTheme.ink)
+                    .frame(width: 52, height: 52)
+                    .ufuqGlass(radius: 16, tint: scoped ? UfuqTheme.accent.opacity(0.18) : nil)
+            }
+            .accessibilityLabel("Sort and reset filters")
+        }
     }
 }

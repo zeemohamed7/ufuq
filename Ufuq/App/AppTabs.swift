@@ -138,7 +138,7 @@ struct AppTabs: View {
                 Tab("Students", systemImage: "person.2", value: AppTab.students) { destination("Students") { SupervisionView(isDemo: false) } }
             case .industryPartner:
                 Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { IndustryPartnerDashboardView() } }
-                Tab("Postings", systemImage: "list.bullet.rectangle", value: AppTab.postings) { destination("Postings") { PublishingView() } }
+                Tab("Postings", systemImage: "list.bullet.rectangle", value: AppTab.postings) { destination("Postings") { PublishingView(presentation: .root) } }
             case .coordinator:
                 Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { CoordinatorView() } }
                 Tab("Cohort", systemImage: "person.3", value: AppTab.cohort) { destination("Cohort") { CohortsView() } }

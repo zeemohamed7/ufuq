@@ -1,6 +1,16 @@
 import SwiftUI
 import UfuqModels
 
+struct ProjectWorkspacesLink: View {
+    static let title = "Project workspaces"
+
+    var body: some View {
+        NavigationLink { ProjectsView() } label: {
+            UfuqManagementRow(title: Self.title, symbol: "folder", color: UfuqTheme.action)
+        }
+    }
+}
+
 struct ProjectsView: View {
     let initialProjectID: String?
     let presentation: WorkspacePresentation
@@ -24,18 +34,7 @@ struct ProjectsView: View {
     @State private var projectToOpen: Project?
     @State private var openProjectLink = false
     @State private var routeAfterOnboarding: Project?
-    @State private var visibleCount = 10
-    @State private var coordinatorProjectID: String?
-    @State private var searchText = ""
-    @State private var statusFilter = "All"
-
-    private var filteredProjects: [Project] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return projects.filter {
-            (statusFilter == "All" || $0.status.rawValue.capitalized == statusFilter) &&
-            (query.isEmpty || $0.title.localizedStandardContains(query))
-        }
-    }
+    @State private var selectedProjectID: String?
 
     private var studentProject: Project? {
         let active = projects.filter { $0.status == .active }
@@ -58,15 +57,19 @@ struct ProjectsView: View {
                 }
             }
         }
-        .navigationDestination(item: $coordinatorProjectID) { id in
-            if authentication.role == .coordinator, let project = projects.first(where: { $0.id == id }) {
-                JourneyMilestonesView(project: project, presentation: .pushed,
-                                      cohortProjects: projects.filter { $0.cohortID == project.cohortID })
+        .navigationDestination(item: $selectedProjectID) { id in
+            if let project = projects.first(where: { $0.id == id }) {
+                if authentication.role == .industryPartner {
+                    StaffProjectWorkspaceView(project: project)
+                } else {
+                    JourneyMilestonesView(project: project, presentation: .pushed,
+                                          cohortProjects: authentication.role == .coordinator ? projects.filter { $0.cohortID == project.cohortID } : [])
+                }
             } else if loading {
                 UfuqLoadingView()
             } else {
                 ContentUnavailableView("Project unavailable", systemImage: "folder",
-                                       description: Text(error ?? "Check your cohort access."))
+                                       description: Text(error ?? "Check your project access."))
             }
         }
         .onChange(of: CoordinatorRefreshCenter.shared.revision) { _, _ in
@@ -81,8 +84,6 @@ struct ProjectsView: View {
             await load()
         }
         .refreshable { await load() }
-        .onChange(of: searchText) { _, _ in visibleCount = 10 }
-        .onChange(of: statusFilter) { _, _ in visibleCount = 10 }
         .fullScreenCover(item: $onboardingProject, onDismiss: {
             guard let routeAfterOnboarding else { return }
             self.routeAfterOnboarding = nil
@@ -99,14 +100,16 @@ struct ProjectsView: View {
         }
     }
 
+    private var projectListTitle: String {
+        if activeOnly { return "Active projects" }
+        switch authentication.role {
+        case .supervisor, .industryPartner: return ProjectWorkspacesLink.title
+        default: return "Projects"
+        }
+    }
+
     private var projectList: some View {
-        WorkspacePage(title: activeOnly ? "Active projects" : "Projects") {
-            UfuqSearchField(title: "Search projects", text: $searchText)
-            if !activeOnly {
-                UfuqFilterBar(label: "Project status", selection: $statusFilter,
-                              options: ["All", "Active", "Completed"], title: { $0 },
-                              symbol: { $0 == "All" ? "folder" : $0 == "Active" ? "clock" : "checkmark.circle" })
-            }
+        WorkspacePage(title: projectListTitle) {
             if loading {
                 UfuqLoadingView("Loading projects…").frame(maxWidth: .infinity)
             } else if let error {
@@ -116,66 +119,20 @@ struct ProjectsView: View {
                 ContentUnavailableView(activeOnly ? "No Active Projects" : "No Projects Assigned",
                                        systemImage: "folder",
                                        description: Text(activeOnly ? "Active projects will appear here." : "Your projects will appear here once you are assigned to them."))
-            } else if filteredProjects.isEmpty {
-                ContentUnavailableView("No matching projects", systemImage: "magnifyingglass",
-                                       description: Text("Try another search or status filter."))
-            } else if authentication.role == .coordinator {
-                VStack(spacing: 0) {
-                    ForEach(Array(filteredProjects.prefix(visibleCount))) { project in
-                        if project.id != filteredProjects.first?.id { UfuqManagementDivider() }
-                        Button { coordinatorProjectID = project.id } label: {
-                            CoordinatorProjectRow(project: project)
-                        }
-                        .buttonStyle(.plain)
+            } else if let role = authentication.role {
+                ProjectList(projects: projects, role: role, activeOnly: activeOnly, needsWelcome: needsWelcome) { project in
+                    if needsWelcome(project) {
+                        onboardingProject = project
+                    } else {
+                        selectedProjectID = project.id
                     }
                 }
-                .padding(.horizontal, UfuqTheme.contentSpacing)
-                .ufuqGlass()
-                showMoreProjects
-            } else {
-                LazyVStack(spacing: UfuqTheme.spacing) {
-                    ForEach(Array(filteredProjects.prefix(visibleCount))) { project in
-                        if authentication.role == .student,
-                           project.status == .active,
-                           !acknowledgedProjectIDs.contains(project.id) {
-                            Button { onboardingProject = project } label: {
-                                projectCard(project, action: "Review placement welcome →")
-                            }
-                            .buttonStyle(.plain)
-                        } else {
-                            NavigationLink {
-                                if authentication.role == .student || authentication.role == .supervisor {
-                                    JourneyMilestonesView(project: project, presentation: .pushed)
-                                } else {
-                                    StaffProjectWorkspaceView(project: project)
-                                }
-                            } label: {
-                                projectCard(project, action: authentication.role == .student
-                                           ? "Open CLP journey →" : "Open project workspace →")
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                showMoreProjects
             }
         }
     }
 
-    @ViewBuilder private var showMoreProjects: some View {
-        if visibleCount < filteredProjects.count {
-            Button { visibleCount += 10 } label: {
-                Label("Show more", systemImage: "chevron.down")
-            }.buttonStyle(WorkspaceActionStyle())
-        }
-    }
-
-    private func projectCard(_ project: Project, action: String) -> some View {
-        UfuqGlassCard {
-            Text(project.title).font(.headline)
-            Text(project.status.rawValue.capitalized).font(.subheadline).foregroundStyle(.secondary)
-            Text(action).font(.subheadline).foregroundStyle(UfuqTheme.action)
-        }
+    private func needsWelcome(_ project: Project) -> Bool {
+        authentication.role == .student && project.status == .active && !acknowledgedProjectIDs.contains(project.id)
     }
 
     private func showsJourneyAsRoot(for project: Project) -> Bool {

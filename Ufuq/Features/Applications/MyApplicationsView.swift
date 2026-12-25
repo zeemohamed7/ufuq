@@ -21,9 +21,9 @@ struct MyApplicationsView: View {
                     return "\(section.title) \(count)"
                 }, symbol: { section in
                     switch section {
-                    case .active: "doc.text"
+                    case .active: "paperplane"
                     case .drafts: "square.and.pencil"
-                    case .history: "clock.arrow.circlepath"
+                    case .history: "clock"
                     }
                 }
             )

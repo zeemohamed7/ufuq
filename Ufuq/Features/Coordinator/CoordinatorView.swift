@@ -41,8 +41,8 @@ struct CoordinatorView: View {
     @State private var managementRefreshID = 0
     @State private var blockerStore = CoordinatorBlockerStore()
     @State private var selectedFilter: ActionFilter = .all
-    @State private var selectedBlocker: CoordinatorBlockerItem?
-    @State private var fullQueueBlocker: CoordinatorBlockerItem?
+    @State private var selectedBlocker: BlockerQueueItem?
+    @State private var fullQueueBlocker: BlockerQueueItem?
     @State private var fullQueueAssignment: CoordinatorUnassignedProjectItem?
     @State private var fullQueueConfirmation: SupervisorAssignmentConfirmation?
 
@@ -288,47 +288,34 @@ struct CoordinatorView: View {
 
     private var actionQueueSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            HStack {
-                Text("Action queue")
-                    .font(.title2.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                NavigationLink {
-                    ScrollView {
-                        actionQueueContent(full: true)
-                            .padding(UfuqTheme.spacing)
-                            .foregroundStyle(UfuqTheme.ink)
-                    }
-                    .background { WorkspaceBackground().ignoresSafeArea() }
-                    .workspaceScreenTitle("Action queue", presentation: .pushed)
-                    .refreshable {
-                        await load()
-                        await loadBlockers()
-                    }
-                    .sheet(item: $fullQueueAssignment) { item in
-                        CoordinatorAssignSupervisorView(
-                            item: item, observedSupervisors: snapshot?.observedSupervisors ?? [],
-                            onAssigned: { fullQueueConfirmation = $0 }
+            UfuqActionQueueHeader {
+                ScrollView {
+                    actionQueueContent(full: true)
+                        .padding(UfuqTheme.spacing)
+                        .foregroundStyle(UfuqTheme.ink)
+                }
+                .background { WorkspaceBackground().ignoresSafeArea() }
+                .workspaceScreenTitle("Action queue", presentation: .pushed)
+                .refreshable {
+                    await load()
+                    await loadBlockers()
+                }
+                .sheet(item: $fullQueueAssignment) { item in
+                    CoordinatorAssignSupervisorView(
+                        item: item, observedSupervisors: snapshot?.observedSupervisors ?? [],
+                        onAssigned: { fullQueueConfirmation = $0 }
+                    )
+                }
+                .sheet(item: $fullQueueBlocker, onDismiss: { Task { await loadBlockers() } }) { item in
+                    ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
+                }
+                .overlay {
+                    if let fullQueueConfirmation {
+                        SupervisorAssignmentConfirmationOverlay(
+                            confirmation: fullQueueConfirmation,
+                            onDone: { self.fullQueueConfirmation = nil }
                         )
                     }
-                    .sheet(item: $fullQueueBlocker, onDismiss: { Task { await loadBlockers() } }) { item in
-                        ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
-                    }
-                    .overlay {
-                        if let fullQueueConfirmation {
-                            SupervisorAssignmentConfirmationOverlay(
-                                confirmation: fullQueueConfirmation,
-                                onDone: { self.fullQueueConfirmation = nil }
-                            )
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("View all")
-                        Image(systemName: "chevron.right").accessibilityHidden(true)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
                 }
             }
             actionQueueContent(full: false)
@@ -399,9 +386,12 @@ struct CoordinatorView: View {
                     }
                 }
             } else if !assignmentsLoading && !blockersLoading && !assignmentsFailed && !blockersFailed {
-                Label(selectedFilter == .all ? emptyQueueTitle : "No actions in this category", systemImage: "checkmark.circle")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                UfuqEmptyActionQueue(
+                    title: selectedFilter == .all ? emptyQueueTitle : "No pending actions",
+                    message: selectedFilter == .all
+                        ? "No assignments or escalated blockers need your attention."
+                        : "There are no items in this category."
+                )
             }
         }
     }
@@ -451,8 +441,8 @@ struct CoordinatorView: View {
         }
     }
 
-    private func blockerAction(_ item: CoordinatorBlockerItem, full: Bool) -> some View {
-        CoordinatorBlockerActionRow(item: item) {
+    private func blockerAction(_ item: BlockerQueueItem, full: Bool) -> some View {
+        BlockerActionRow(item: item, presentation: .dashboard) {
             if full { fullQueueBlocker = item } else { selectedBlocker = item }
         }
     }

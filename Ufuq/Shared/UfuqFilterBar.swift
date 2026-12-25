@@ -43,6 +43,8 @@ struct UfuqFilterBar<Value: Hashable>: View {
                 stack {
                     Image(systemName: symbol(value))
                         .font(.body)
+                        .foregroundStyle(selected && (opaque || contrast == .increased)
+                                         ? UfuqTheme.onAction : UfuqTheme.ink)
                         .accessibilityHidden(true)
                     Text(title(value))
                         .font(layout == .compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
@@ -71,5 +73,25 @@ struct UfuqFilterBar<Value: Hashable>: View {
 private extension View {
     func filterSurface(radius: CGFloat) -> some View {
         padding(4).ufuqGlass(radius: radius, tint: UfuqTheme.accent.opacity(0.12))
+    }
+}
+
+struct UfuqFilterChip: View {
+    let label: String
+    let value: String?
+    let fallback: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(value ?? fallback).lineLimit(1).frame(maxWidth: 210)
+            Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
+        }
+        .font(.subheadline)
+        .foregroundStyle(value == nil ? UfuqTheme.ink : UfuqTheme.action)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(minHeight: 44)
+        .glassControl(selected: value != nil)
+        .accessibilityLabel("\(label), \(value ?? fallback)")
     }
 }

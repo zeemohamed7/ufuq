@@ -165,6 +165,20 @@ test('application drafts private; submission and decisions remain server-only',a
  await ok(getDocs(query(collection(db('ip'),'applications'),where('opportunityID','==','pub'),where('status','in',['submitted','reviewing','shortlisted','offered','accepted','rejected','declined','withdrawn']))));
  await no(read('s','applicationReviews/r'));await ok(read('ip','applicationReviews/r'));await ok(read('s','applicationEvents/e'));
 });
+test('project workspace separates team milestones from individual submission feedback', async()=>{
+ const updates=uid=>getDocs(query(collection(db(uid),'progressSubmissions'),
+  where('projectID','==','p'),where('studentID','==','s')));
+ const reviews=uid=>getDocs(query(collection(db(uid),'submissionReviews'),where('submissionID','==','sub')));
+ for(const uid of ['s','t']) {
+  assert.equal((await ok(updates(uid))).size,1);
+  assert.equal((await ok(reviews(uid))).size,1);
+ }
+ for(const uid of ['other','ip']) {
+  await no(updates(uid));
+  await no(reviews(uid));
+ }
+ await ok(getDocs(query(collection(db('ip'),'milestones'),where('projectID','==','p'))));
+});
 test('submission feedback reads and server-only review writes',async()=>{
  await ok(read('s','submissionReviews/r'));await no(read('other','submissionReviews/r'));await ok(read('t','submissionReviews/r'));
  const history=uid=>getDocs(query(collection(db(uid),'progressSubmissions'),where('projectID','==','p'),where('studentID','==','s'),where('milestoneID','==','m')));
@@ -636,6 +650,8 @@ test('coordinator supervisor assignment creates atomic supervisor and student no
 test('CLP structure publish notifies coordinator, active supervisors and unplaced cohort students only',async()=>{
  await seed({
   'users/cOther':{id:'cOther',status:'active',roles:['coordinator']},
+  'users/sOutside':{id:'sOutside',status:'active',roles:['student']},
+  'studentEnrollments/sOutside_cohort2':{id:'sOutside_cohort2',studentID:'sOutside',cohortID:'cohort2',status:'active'},
   'users/sUnplaced':{id:'sUnplaced',status:'active',roles:['student']},
   'users/sExisting':{id:'sExisting',status:'active',roles:['student']},
   'users/sInactive':{id:'sInactive',status:'active',roles:['student']},
@@ -681,7 +697,7 @@ test('CLP structure publish notifies coordinator, active supervisors and unplace
  await no(publishWithNotifs('sUnplaced',[['sUnplaced','student','CLP structure updated',stuSummary]]));
  await no(publishWithNotifs('c',[['sExisting','student','CLP structure updated',stuSummary]]));
  await no(publishWithNotifs('c',[['sInactive','student','CLP structure updated',stuSummary]]));
- await no(publishWithNotifs('c',[['other','student','CLP structure updated',stuSummary]]));
+ await no(publishWithNotifs('c',[['sOutside','student','CLP structure updated',stuSummary]]));
  await no(publishWithNotifs('c',[['tInactive','supervisor','CLP structure updated',supSummary]]));
  await no(publishWithNotifs('c',[['t','supervisor','CLP structure updated','Forged summary']]));
  await no(publishWithNotifs('c',[['sUnplaced','student','CLP structure updated',stuSummary,{readAt:stamp}]]));
@@ -700,7 +716,7 @@ test('CLP structure publish notifies coordinator, active supervisors and unplace
  assert.equal(coordNote.destination,'clpStructure');
  assert.equal(supNote.recordID,'cohort1_v2');
  assert.equal(stuNote.message,stuSummary);
- await no(read('sExisting','users/sExisting/notifications/cohort1_v2_student'));
+ assert.equal((await ok(read('sExisting','users/sExisting/notifications/cohort1_v2_student'))).exists(),false);
  // Existing-journey student still cannot receive v2 follow-up even within 60s.
  await no(setDoc(doc(db('c'),'users/sExisting/notifications/cohort1_v2_student'),
   clpNote('cohort1_v2_student','sExisting','CLP structure updated',stuSummary)));
@@ -731,4 +747,62 @@ test('proposal PDF reads allow only coordinators scoped to the project cohort', 
  await no(getDoc(doc(env.unauthenticatedContext().firestore(),'launchProposalPDFs/pdf-scope')));
  await seed({'coordinatorAccess/pdf-coordinator':{cohortIDs:[]}});
  await no(read('pdf-coordinator','launchProposalPDFs/pdf-scope'));
+});
+
+test('assigned student contact requires current supervision and never grants directory listing', async()=>{
+  const path = 'academicDirectory/contact/accounts/s';
+  const membership = 'supervisorParticipations/t_contact';
+  const enrollment = 'studentEnrollments/s_contact';
+  const assignment = {studentID:'s',cohortID:'contact',status:'active',academicSupervisorID:'t'};
+  const participation = {supervisorID:'t',cohortID:'contact',status:'active'};
+  await seed({
+    [path]:{id:'s',role:'student',cohortID:'contact',accountStatus:'active',email:'s@example.test'},
+    [membership]:participation, [enrollment]:assignment
+  });
+  await ok(read('t',path));
+  await no(getDocs(collection(db('t'),'academicDirectory/contact/accounts')));
+  await no(edit('t',path,{email:'changed@example.test'}));
+  await no(read('t','studentProfiles/s'));
+  await seed({[enrollment]:{...assignment,academicSupervisorID:'other'}});
+  await no(read('t',path));
+  await seed({[enrollment]:{...assignment,status:'revoked'}});
+  await no(read('t',path));
+  await seed({[enrollment]:assignment,[membership]:{...participation,status:'revoked'}});
+  await no(read('t',path));
+});
+
+test('academic chat works before placement and separates assignment histories', async()=>{
+  const path = 'studentEnrollments/s_pre';
+  const thread = path+'/supervisorChats/t';
+  const msg = thread+'/messages/m';
+  const assignment = {studentID:'s',cohortID:'pre',status:'active',academicSupervisorID:'t'};
+  const member = {supervisorID:'t',cohortID:'pre',status:'active'};
+  await seed({[path]:assignment, 'supervisorParticipations/t_pre':member,
+    'users/second':{roles:['supervisor'],status:'active'},
+    'supervisorParticipations/second_pre':{...member,supervisorID:'second'}});
+  const send = (uid,id,extra={})=>setDoc(doc(db(uid),thread+'/messages/'+id),
+    {id,senderID:uid,text:'Hello',createdAt:serverTimestamp(),...extra});
+  await ok(send('t','m'));
+  await ok(send('s','reply'));
+  await ok(getDocs(collection(db('s'),thread+'/messages')));
+  const data = (await ok(read('t',msg))).data();
+  const marker = {createdAt:data.createdAt,messageID:'m'};
+  await ok(setDoc(doc(db('s'),thread+'/readStates/s'),marker));
+  await no(setDoc(doc(db('s'),thread+'/readStates/t'),marker));
+  await no(send('s','fake',{senderID:'t'}));
+  await no(send('t','empty',{text:'  '}));
+  await no(send('s','long',{text:'a'.repeat(2001)}));
+  for(const uid of ['other','second','c','ip']) {
+    await no(read(uid,msg));
+    await no(send(uid,'outsider'));
+  }
+  await seed({[path]:{...assignment,academicSupervisorID:'second'}});
+  await no(read('second',msg));
+  await no(read('t',msg));
+  await no(send('s','stale'));
+  await seed({[path]:{...assignment,status:'revoked'}});
+  await no(read('t',msg));
+  await seed({[path]:assignment,'supervisorParticipations/t_pre':{...member,status:'revoked'}});
+  await no(read('s',msg));
+  await no(send('t','revoked'));
 });

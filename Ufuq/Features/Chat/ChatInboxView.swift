@@ -1,3 +1,4 @@
+import FirebaseFirestore
 import SwiftUI
 import UfuqModels
 
@@ -164,6 +165,7 @@ struct ChatInboxView: View {
 
     @ViewBuilder private func destination(_ id: ChatConversationID) -> some View {
         switch id {
+        case .academic(let chat): AcademicConversationView(chat: chat)
         case .project(let projectID):
             ProjectDiscussionView(projectID: projectID)
         case .room(let projectID, let room):
@@ -255,7 +257,11 @@ private struct NewMessageView: View {
         let projectID: String
         let projectTitle: String
         let member: DiscussionMember
-        var id: String { "\(projectID.utf8.count)_\(projectID)\(member.id)" }
+        var academic: AcademicChat? = nil
+        var id: String {
+            if let academic { return ChatConversationID.academic(academic).preferenceKey }
+            return "\(projectID.utf8.count)_\(projectID)\(member.id)"
+        }
     }
 
     struct Destination: Hashable {
@@ -271,6 +277,7 @@ private struct NewMessageView: View {
     @State private var search = ""
     @State private var title = ""
     @State private var naming = false
+    @State private var academicDestination: AcademicChat?
     @State private var destination: Destination?
     @State private var loading = true
     @State private var failed = false
@@ -295,7 +302,7 @@ private struct NewMessageView: View {
                     Button("Couldn’t load contacts. Retry") { Task { await load() } }
                 } else if contacts.isEmpty {
                     ContentUnavailableView("No contacts available", systemImage: "person.2",
-                        description: Text("People from active projects will appear here."))
+                        description: Text(mode == .group ? "People from active projects will appear here." : "Contacts appear once you have an academic assignment or an active project."))
                 } else if naming {
                     Text("Group name").font(.headline)
                     TextField("Enter a group name", text: $title)
@@ -318,7 +325,8 @@ private struct NewMessageView: View {
                         let checked = selected.contains { $0.id == contact.id }
                         Button {
                             if mode == .message {
-                                open([contact])
+                                if let chat = contact.academic { academicDestination = chat }
+                                else { open([contact]) }
                             } else if checked {
                                 selected.removeAll { $0.id == contact.id }
                             } else if selected.count < 19 {
@@ -370,6 +378,7 @@ private struct NewMessageView: View {
             Button("OK") {}
         } message: { Text("Check your connection and project access, then try again.") }
         .task(id: session.account?.id) { await load() }
+        .navigationDestination(item: $academicDestination) { AcademicConversationView(chat: $0) }
         .navigationDestination(item: $destination) { chat in
             ProjectDiscussionView(projectID: chat.projectID, room: chat.room)
         }
@@ -439,7 +448,100 @@ private struct NewMessageView: View {
                 }
             }
             try Task.checkCancellation()
+            if mode == .message {
+                let projectPeers = Set(list.map { $0.member.id })
+                for (chat, peer) in try await AcademicChat.contacts(uid: uid, role: role)
+                    where !projectPeers.contains(peer.id) {
+                    list.append(Contact(projectID: "", projectTitle: "Academic supervision", member: peer, academic: chat))
+                }
+            }
             contacts = list.sorted { $0.member.name.localizedCaseInsensitiveCompare($1.member.name) == .orderedAscending }
         } catch { if !Task.isCancelled { failed = true } }
+    }
+}
+
+struct AcademicConversationView: View {
+    let chat: AcademicChat
+    @Environment(AuthenticatedSession.self) private var session
+    @Environment(ChatInboxStore.self) private var inbox: ChatInboxStore?
+    @Environment(\.scenePhase) private var phase
+    @State private var draft = ""
+    @State private var sending = false
+    @State private var failed = false
+    @State private var checking = true
+
+    private var messages: [ProjectMessage]? {
+        guard let uid = session.account?.id else { return nil }
+        return inbox?.academicMessages(chat, accountID: uid)
+    }
+
+    var body: some View {
+        VStack {
+            if let messages {
+                Label("Private · Academic supervision", systemImage: "lock")
+                    .font(.footnote).foregroundStyle(.secondary)
+                if messages.isEmpty {
+                    ContentUnavailableView("No messages yet", systemImage: "bubble.left",
+                                           description: Text("Send a message to start the conversation."))
+                } else {
+                    PrivateMessageList(messages: messages, uid: session.account?.id)
+                }
+            } else if checking || inbox?.loading == true {
+                ProgressView("Loading messages…")
+            } else {
+                ContentUnavailableView {
+                    Label("Chat unavailable", systemImage: "lock")
+                } description: {
+                    Text("Check your connection and academic assignment.")
+                } actions: {
+                    Button("Retry") { Task { await inbox?.refresh() } }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom) {
+            if messages != nil {
+                VStack {
+                    if failed { Text("Couldn’t send. Try again.").foregroundStyle(UfuqTheme.destructive) }
+                    MessageComposerRow(sending: sending, canSend: !sending && ProjectMessage.validatedText(draft) != nil,
+                                       send: { Task { await send() } }) {
+                        TextField("Message", text: $draft, axis: .vertical)
+                            .lineLimit(1...5).padding(12).frame(minHeight: 44)
+                            .onChange(of: draft) { _, text in
+                                if text.count > ProjectMessage.maximumLength {
+                                    draft = String(text.prefix(ProjectMessage.maximumLength))
+                                }
+                            }
+                    }
+                }.padding(.horizontal, UfuqTheme.contentSpacing)
+            }
+        }
+        .background { WorkspaceBackground().ignoresSafeArea() }
+        .toolbar(.hidden, for: .tabBar)
+        .navigationTitle(inbox?.academicTitle(chat) ?? "Academic supervision")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: session.account?.id) {
+            if messages == nil { await inbox?.refresh() }
+            checking = false
+        }
+        .task(id: phase == .active ? messages?.last?.id : nil) {
+            guard phase == .active, let uid = session.account?.id, let last = messages?.last else { return }
+            try? await FirebaseChatReadService().markRead(.academic(chat), uid: uid, messageID: last.id)
+        }
+    }
+
+    private func send() async {
+        guard !sending, messages != nil, let uid = session.account?.id,
+              let text = ProjectMessage.validatedText(draft) else { return }
+        let original = draft
+        sending = true
+        failed = false
+        defer { sending = false }
+        do {
+            let ref = chat.thread.collection("messages").document()
+            try await ref.setData(["id": ref.documentID, "senderID": uid, "text": text,
+                                   "createdAt": FieldValue.serverTimestamp()])
+            if draft == original { draft = "" }
+        } catch { failed = true }
     }
 }

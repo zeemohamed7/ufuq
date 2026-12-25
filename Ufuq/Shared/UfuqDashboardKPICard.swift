@@ -2,10 +2,12 @@ import SwiftUI
 
 struct UfuqDashboardKPIGrid<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .caption2) private var minimumCardWidth: CGFloat = 76
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        UfuqDashboardKPIGridLayout(forceTwoColumns: dynamicTypeSize.isAccessibilitySize) {
+        UfuqDashboardKPIGridLayout(forceTwoColumns: dynamicTypeSize.isAccessibilitySize,
+                                   minimumCardWidth: minimumCardWidth) {
             content()
         }
     }
@@ -13,6 +15,7 @@ struct UfuqDashboardKPIGrid<Content: View>: View {
 
 private struct UfuqDashboardKPIGridLayout: Layout {
     let forceTwoColumns: Bool
+    let minimumCardWidth: CGFloat
     private let spacing = UfuqTheme.compactSpacing
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -40,7 +43,9 @@ private struct UfuqDashboardKPIGridLayout: Layout {
         let idealWidth = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
         let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
             ?? idealWidth * CGFloat(subviews.count) + spacing * CGFloat(subviews.count - 1)
-        let fourColumnsFit = idealWidth * 4 + spacing * 3 <= width
+        // All four-card dashboards switch rows at the same width regardless of label length.
+        let requiredWidth = subviews.count == 4 ? minimumCardWidth : idealWidth
+        let fourColumnsFit = requiredWidth * 4 + spacing * 3 <= width
         let columns = min(subviews.count, forceTwoColumns || !fourColumnsFit ? 2 : 4)
         let cellWidth = max(0, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns))
         let cellHeight = subviews.map {

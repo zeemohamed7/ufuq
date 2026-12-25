@@ -4,7 +4,7 @@ import UfuqModels
 
 struct CoordinatorStudentProfile: View {
     let studentID: String
-    let cohortID: String
+    let cohortIDs: Set<String>
     @Environment(AuthenticatedSession.self) private var session
     @State private var profile: StudentProfile?
     @State private var preview: CVPreviewSource?
@@ -12,29 +12,8 @@ struct CoordinatorStudentProfile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            Text("Student profile").font(.headline)
             if let profile {
-                UfuqGlassCard {
-                    if !profile.introduction.isEmpty {
-                        DirectoryDetailRow("About", profile.introduction, symbol: "person")
-                        Divider()
-                    }
-                    if !profile.skills.isEmpty {
-                        DirectoryDetailRow("Skills", profile.skills.map(\.applicationTitle).joined(separator: ", "), symbol: "star")
-                        Divider()
-                    }
-                    if !profile.interests.isEmpty {
-                        DirectoryDetailRow("Interests", profile.interests.joined(separator: ", "), symbol: "heart")
-                        Divider()
-                    }
-                    if let goal = profile.developmentGoal {
-                        DirectoryDetailRow("Development goal", goal.applicationTitle, symbol: "target")
-                        Divider()
-                    }
-                    profileLink("LinkedIn", profile.linkedInURL, .linkedIn)
-                    Divider()
-                    profileLink("GitHub", profile.githubURL, .github)
-                    Divider()
+                DirectoryStudentProfileRows(profile: profile) {
                     if let cv = profile.cv, cv.uploadedBy == studentID, cv.downloadURL != nil {
                         CVAttachmentRow(fileName: cv.fileName) { preview = CVPreviewSource(document: cv) }
                     } else {
@@ -45,19 +24,9 @@ struct CoordinatorStudentProfile: View {
                 Button("Profile unavailable. Retry") { Task { await load() } }
             } else { UfuqLoadingView() }
         }
-        .task(id: "\(session.account?.id ?? "")_\(studentID)_\(cohortID)") { await load() }
+        .task(id: "\(session.account?.id ?? "")_\(session.role?.rawValue ?? "")_\(studentID)") { await load() }
         .sheet(item: $preview) { source in
             if let uid = session.account?.id { CVPreviewSheet(source: source, uid: uid) }
-        }
-    }
-
-    @ViewBuilder private func profileLink(_ label: String, _ raw: String?, _ kind: ProfileLinkKind) -> some View {
-        if let clean = ProfileLink.normalized(raw ?? "", kind: kind), let url = URL(string: clean) {
-            Link(destination: url) {
-                Label(label, systemImage: "arrow.up.right.square").frame(minHeight: 44)
-            }
-        } else {
-            DirectoryDetailRow(label, "Not added", symbol: "link")
         }
     }
 
@@ -69,7 +38,7 @@ struct CoordinatorStudentProfile: View {
             let record = try await Firestore.firestore().collection("studentProfiles").document(studentID)
                 .getDocument(source: .server).data(as: StudentProfile.self)
             try Task.checkCancellation()
-            guard record.id == studentID, record.cohortID == cohortID else { failed = true; return }
+            guard record.id == studentID, cohortIDs.contains(record.cohortID) else { failed = true; return }
             profile = record
         } catch { if !Task.isCancelled { failed = true } }
     }

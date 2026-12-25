@@ -301,24 +301,12 @@ struct StudentDirectoryDestination: View {
 }
 
 private struct AcademicDirectoryDetailView: View {
-    @Environment(\.openURL) private var openURL
-    @State private var mailUnavailable = false
+    @State private var memberships: [String: Bool] = [:]
     let account: AcademicDirectoryAccount
     let cohorts: [Cohort]
     let programmes: [Programme]
 
     private var entry: AcademicDirectoryEntry { account.entry }
-
-    private var emailURL: URL? {
-        let address = entry.email.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parts = address.split(separator: "@", omittingEmptySubsequences: false)
-        guard parts.count == 2, parts.allSatisfy({ !$0.isEmpty }),
-              !address.contains(where: { $0.isWhitespace || ",;".contains($0) }) else { return nil }
-        var components = URLComponents()
-        components.scheme = "mailto"
-        components.path = address
-        return components.url
-    }
 
     var body: some View {
         WorkspacePage(title: entry.role == .student ? "Student Details" : "Supervisor Details") {
@@ -328,52 +316,36 @@ private struct AcademicDirectoryDetailView: View {
                     Divider()
                 }
                 DirectoryDetailRow("University email", entry.email, symbol: "envelope")
-                if account.cohortEntries.count == 1, let membership = account.cohortEntries.first {
-                    Divider()
-                    DirectoryDetailRow("Programme", programmeName(membership), symbol: "graduationcap")
-                    Divider()
-                    DirectoryDetailRow("Cohort", cohortName(membership), symbol: "person.3")
-                }
-                if entry.role == .student, account.isActive {
+                if entry.role == .student || account.cohortEntries.count == 1 {
                     ForEach(account.cohortEntries, id: \.cohortID) { membership in
                         Divider()
-                        if account.cohortEntries.count > 1 {
-                            Text(cohortName(membership)).font(.caption).foregroundStyle(.secondary)
+                        DirectoryDetailRow("Programme", programmeName(membership), symbol: "graduationcap")
+                        Divider()
+                        DirectoryDetailRow("Cohort", cohortName(membership), symbol: "person.3")
+                        if entry.role == .student, memberships[membership.cohortID] == true {
+                            Divider()
+                            HStack(spacing: UfuqTheme.contentSpacing) {
+                                Image(systemName: "person.badge.shield.checkmark")
+                                    .foregroundStyle(UfuqTheme.action).frame(width: 24).accessibilityHidden(true)
+                                AcademicSupervisorRow(studentID: entry.id, cohortID: membership.cohortID,
+                                                      coordinatorStudentName: entry.displayName)
+                            }
                         }
-                        HStack(spacing: UfuqTheme.contentSpacing) {
-                            Image(systemName: "person.badge.shield.checkmark")
-                                .font(.title2).foregroundStyle(UfuqTheme.action)
-                                .frame(width: 32)
-                            AcademicSupervisorRow(studentID: membership.id, cohortID: membership.cohortID,
-                                                  coordinatorStudentName: membership.displayName)
-                        }
+                    }
+                }
+                if entry.role == .student {
+                    let activeIDs = Set(account.cohortEntries.map(\.cohortID).filter { memberships[$0] == true })
+                    if !activeIDs.isEmpty {
+                        Divider()
+                        CoordinatorStudentProfile(studentID: entry.id, cohortIDs: activeIDs)
+                            .id(activeIDs)
                     }
                 }
             }
             if entry.role == .supervisor {
                 SupervisorWorkloadSection(account: account, cohorts: cohorts)
             }
-            if let url = emailURL {
-                Button {
-                    openURL(url) { opened in
-                        if !opened { mailUnavailable = true }
-                    }
-                } label: {
-                    Label(entry.role == .student ? "Email student" : "Email supervisor", systemImage: "envelope")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(UfuqTheme.action)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .contentShape(Rectangle())
-                        .ufuqGlass(radius: 16, tint: UfuqTheme.accent.opacity(0.12), interactive: true)
-                }
-                .buttonStyle(.plain)
-                .alert("Couldn’t open an email app", isPresented: $mailUnavailable) {
-                    Button("Copy email address") { UIPasteboard.general.string = entry.email }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text(entry.email)
-                }
-            }
+            DirectoryEmailButton(entry: entry)
 
             ForEach(account.cohortEntries, id: \.cohortID) { cohortEntry in
                 let cohort = cohorts.first { $0.id == cohortEntry.cohortID }
@@ -393,7 +365,8 @@ private struct AcademicDirectoryDetailView: View {
                         .buttonStyle(.plain)
                     }
                     CohortAccessCard(uid: cohortEntry.id, cohortID: cohortEntry.cohortID, role: cohortEntry.role,
-                                     displayName: cohortEntry.displayName, cohortName: cohortName(cohortEntry))
+                                     displayName: cohortEntry.displayName, cohortName: cohortName(cohortEntry),
+                                     membershipActive: $memberships[cohortEntry.cohortID])
                 }
             }
         }
@@ -414,7 +387,7 @@ struct CohortAccessCard: View {
     let role: UserRole
     let displayName: String
     let cohortName: String
-    @State private var membershipActive: Bool?
+    @Binding var membershipActive: Bool?
     @State private var confirmingChange = false
     @State private var accessError: String?
     @State private var saving = false
@@ -422,9 +395,6 @@ struct CohortAccessCard: View {
     var body: some View {
         VStack(spacing: 8) {
             if let active = membershipActive {
-                if active && role == .student {
-                    CoordinatorStudentProfile(studentID: uid, cohortID: cohortID)
-                }
                 let action = active ? "Revoke cohort access" : "Restore cohort access"
                 DirectoryAccessButton(active: active, saving: saving, title: action) {
                     confirmingChange = true
@@ -483,7 +453,7 @@ struct AcademicFilterRow: View {
                             }
                         }
                     } label: {
-                        chip("Programme", value: programmes.first { $0.id == programmeID }?.name,
+                        UfuqFilterChip(label: "Programme", value: programmes.first { $0.id == programmeID }?.name,
                              fallback: "All programmes")
                     }
                 }
@@ -497,7 +467,7 @@ struct AcademicFilterRow: View {
                             }
                         }
                     } label: {
-                        chip("Cohort", value: cohorts.first { $0.id == cohortID.wrappedValue }?.name,
+                        UfuqFilterChip(label: "Cohort", value: cohorts.first { $0.id == cohortID.wrappedValue }?.name,
                              fallback: "All cohorts")
                     }
                 }
@@ -505,19 +475,5 @@ struct AcademicFilterRow: View {
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .scrollClipDisabled()
-    }
-
-    private func chip(_ label: String, value: String?, fallback: String) -> some View {
-        HStack(spacing: 6) {
-            Text(value ?? fallback).lineLimit(1).frame(maxWidth: 210)
-            Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
-        }
-        .font(.subheadline)
-        .foregroundStyle(value == nil ? UfuqTheme.ink : UfuqTheme.action)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(minHeight: 44)
-        .glassControl(selected: value != nil)
-        .accessibilityLabel("\(label), \(value ?? fallback)")
     }
 }
