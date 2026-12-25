@@ -6,31 +6,23 @@ struct ProfileView: View {
     var body: some View {
         if authentication.role == .student, let account = authentication.account {
             StudentProfileView(account: account).id(account.id)
+        } else if authentication.role == .coordinator, let account = authentication.account {
+            CoordinatorProfileView(account: account).id(account.id)
         } else {
             accountList
         }
     }
 
     private var accountList: some View {
-        List {
+        WorkspacePage(title: "Profile") {
             if let account = authentication.account {
-                Section("Your Account") {
-                    Text(account.displayName).font(.headline)
-                    Text(account.email)
-                    Label(authentication.role?.title ?? "Account", systemImage: "person.crop.circle")
-                }.listRowBackground(UfuqTheme.surface)
-                if authentication.role == .student {
-                    Section {
-                        NavigationLink {
-                            ApplicationsView()
-                        } label: {
-                            Label("My applications", systemImage: "doc.text")
-                                .frame(minHeight: 44)
-                        }
-                    }.listRowBackground(UfuqTheme.surface)
-                }
+                ProfileIdentityHeader(
+                    account: account,
+                    details: [authentication.role?.title ?? "Account", account.email]
+                )
                 if Set(account.roles).count > 1 {
-                    Section("Switch Workspace") {
+                    UfuqGlassCard {
+                        Text("Switch workspace").font(.headline)
                         ForEach(Array(Set(account.roles)).sorted { $0.rawValue < $1.rawValue }, id: \.self) { role in
                             Button {
                                 authentication.selectRole(role)
@@ -46,21 +38,21 @@ struct ProfileView: View {
                             }
                             .accessibilityValue(authentication.role == role ? "Selected" : "Not selected")
                         }
-                    }.listRowBackground(UfuqTheme.surface)
+                    }
                 }
                 if let error = authentication.errorMessage {
-                    Section {
+                    UfuqGlassCard {
                         Label("Unable to Complete the Account Action", systemImage: "exclamationmark.triangle")
                             .font(.headline)
                         Text(error).foregroundStyle(.secondary)
                         Text("Try the action again. Contact your coordinator if the problem continues.").font(.footnote).foregroundStyle(.secondary)
-                    }.listRowBackground(UfuqTheme.surface)
+                    }
                 }
-                Section {
+                UfuqGlassCard {
                     Button("Sign out", role: .destructive) { authentication.signOut() }
                         .frame(minHeight: 44)
-                }.listRowBackground(UfuqTheme.surface)
+                }
             }
-        }.scrollContentBackground(.hidden).background(UfuqTheme.background).navigationTitle("Profile")
+        }
     }
 }

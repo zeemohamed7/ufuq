@@ -9,7 +9,7 @@ const draft=(id,uid)=>({id,publisherID:uid,title:'',organizationName:'',descript
  eligibility:'',cvRequired:true,skillClusters:[],status:'draft',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
 before(async()=>{
  const [host,port]=process.env.FIRESTORE_EMULATOR_HOST.split(':');
- env=await initializeTestEnvironment({projectId:'demo-ufuq-posting',firestore:{host,port:Number(port),rules:await readFile('../../firestore.rules','utf8')}});
+ env=await initializeTestEnvironment({projectId:'demo-ufuq-posting',firestore:{host,port:Number(port),rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules','utf8')}});
  await env.withSecurityRulesDisabled(async ctx=>{
   for(const [uid,role,status] of [['sup','supervisor','active'],['other','industryPartner','active'],['ip','industryPartner','active'],['s','student','active'],['blocked','supervisor','suspended']])
    await setDoc(doc(ctx.firestore(),'users',uid),{id:uid,roles:[role],status});
@@ -157,4 +157,12 @@ test('supervisors cannot create drafts or manage even their legacy listings',asy
  await no(deleteDoc(ref('legacy-draft')));
  await no(change(ref('legacy-published'),'closed'));
  await no(getDocs(query(collection(db('sup'),'opportunities'),where('publisherID','==','sup'))));
+});
+
+test('brief fields are optional bounded text on partner drafts', async () => {
+ const ref=doc(db('ip'),'opportunities','brief');
+ await ok(setDoc(ref,{...draft('brief','ip'),objectives:'Design',deliverables:'Report'}));
+ await no(updateDoc(ref,{objectives:55,updatedAt:serverTimestamp()}));
+ await no(updateDoc(ref,{deliverables:'x'.repeat(5001),updatedAt:serverTimestamp()}));
+ await ok(updateDoc(ref,{deliverables:'Final report',updatedAt:serverTimestamp()}));
 });

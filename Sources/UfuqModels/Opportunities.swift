@@ -12,6 +12,8 @@ public struct Opportunity: Codable, Identifiable, Sendable {
     public var title: String
     public var organizationName: String
     public var description: String
+    public var objectives: String?
+    public var deliverables: String?
     public var location: String
     public var arrangement: WorkingArrangement
     public var startDate: Date?

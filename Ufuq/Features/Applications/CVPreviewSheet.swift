@@ -9,15 +9,19 @@ struct CVPreviewSource: Identifiable {
 }
 
 struct CVAttachmentRow: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let fileName: String
     let onPreview: () -> Void
 
     var body: some View {
         Button(action: onPreview) {
             HStack(spacing: UfuqTheme.contentSpacing) {
-                Label(fileName, systemImage: "doc.text")
-                    .multilineTextAlignment(.leading)
+                Image(systemName: "doc.text")
+                    .font(.title3).foregroundStyle(UfuqTheme.action)
+                    .frame(width: 36, height: 40)
+                    .background(UfuqTheme.action.opacity(0.12),
+                                in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
+                Text(fileName).multilineTextAlignment(.leading)
                 Spacer(minLength: UfuqTheme.compactSpacing)
                 Image(systemName: "eye").accessibilityHidden(true)
             }
@@ -25,12 +29,8 @@ struct CVAttachmentRow: View {
             .foregroundStyle(UfuqTheme.ink)
             .padding(.horizontal, UfuqTheme.contentSpacing)
             .frame(minHeight: 52)
-            .background(reduceTransparency ? UfuqTheme.surface : Color.clear,
-                        in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-            .glassEffect(
-                reduceTransparency ? .identity : .regular.interactive(),
-                in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-            )
+            .padding(.vertical, 8)
+            .ufuqGlass(radius: 16, tint: UfuqTheme.accent.opacity(0.10), interactive: true)
             .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
         }
         .buttonStyle(.plain)
@@ -48,14 +48,27 @@ struct CVPreviewSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Text(source.fileName).font(.subheadline).foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, UfuqTheme.spacing)
-                    .padding(.vertical, UfuqTheme.contentSpacing)
+                HStack(spacing: UfuqTheme.contentSpacing) {
+                    Image(systemName: "doc.text").foregroundStyle(UfuqTheme.action)
+                        .accessibilityHidden(true)
+                    Text(source.fileName).font(.subheadline.weight(.medium))
+                        .textSelection(.enabled)
+                    Spacer(minLength: 0)
+                    if let document {
+                        Text("\(document.pageCount) \(document.pageCount == 1 ? "page" : "pages")")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(UfuqTheme.contentSpacing)
+                .ufuqGlass(radius: 16)
+                .padding(.horizontal, UfuqTheme.contentSpacing)
+                .padding(.vertical, UfuqTheme.contentSpacing)
                 if let document {
                     CVPDFView(document: document)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .padding(.horizontal, UfuqTheme.contentSpacing)
+                        .padding(.bottom, UfuqTheme.contentSpacing)
                 } else if let errorMessage {
                     ContentUnavailableView {
                         Label("Unable to Preview CV", systemImage: "doc.text")
@@ -66,10 +79,24 @@ struct CVPreviewSheet: View {
                             .buttonStyle(.bordered).frame(minHeight: 44)
                     }
                 } else {
-                    ProgressView("Loading CV…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(alignment: .leading, spacing: 16) {
+                        ForEach(0..<8, id: \.self) { index in
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(UfuqTheme.ink.opacity(0.10))
+                                .frame(maxWidth: index == 0 ? 160 : .infinity)
+                                .frame(height: index == 0 ? 22 : 12)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ufuqGlass(radius: 16)
+                    .padding(UfuqTheme.contentSpacing)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Loading CV")
                 }
             }
-            .background(UfuqTheme.background)
+            .background { WorkspaceBackground() }
             .navigationTitle("CV Preview").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

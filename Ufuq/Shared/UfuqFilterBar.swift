@@ -1,0 +1,75 @@
+import SwiftUI
+
+/// One glass surface for the group. The selected segment moves inside it.
+struct UfuqFilterBar<Value: Hashable>: View {
+    let label: String
+    @Binding var selection: Value
+    let options: [Value]
+    let title: (Value) -> String
+    let symbol: (Value) -> String
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
+    @Namespace private var indicator
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) { segments(.inline) }.filterSurface(radius: 100)
+            HStack(spacing: 0) { segments(.compact) }.filterSurface(radius: 100)
+            VStack(spacing: 2) { segments(.vertical) }.filterSurface(radius: 26)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
+    }
+
+    private enum Layout { case inline, compact, vertical }
+
+    private var selectionColor: Color {
+        if opaque || contrast == .increased { return UfuqTheme.action }
+        return scheme == .dark ? .white.opacity(0.21) : .white.opacity(0.85)
+    }
+
+    private func segments(_ layout: Layout) -> some View {
+        ForEach(options, id: \.self) { value in
+            let selected = selection == value
+            Button {
+                selection = value
+            } label: {
+                let stack = layout == .compact
+                    ? AnyLayout(VStackLayout(spacing: 3))
+                    : AnyLayout(HStackLayout(spacing: 6))
+                stack {
+                    Image(systemName: symbol(value))
+                        .font(.body)
+                        .accessibilityHidden(true)
+                    Text(title(value))
+                        .font(layout == .compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
+                        .monospacedDigit()
+                }
+                .fixedSize(horizontal: layout != .vertical, vertical: true)
+                .foregroundStyle(selected && (opaque || contrast == .increased) ? UfuqTheme.onAction : UfuqTheme.ink)
+                .padding(.horizontal, layout == .compact ? 5 : 9)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background {
+                    if selected {
+                        Capsule().fill(selectionColor)
+                            .matchedGeometryEffect(id: layout, in: indicator)
+                    }
+                }
+                .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: selection)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+    }
+}
+
+private extension View {
+    func filterSurface(radius: CGFloat) -> some View {
+        padding(4).ufuqGlass(radius: radius, tint: UfuqTheme.accent.opacity(0.12))
+    }
+}

@@ -3,6 +3,9 @@ import FirebaseFirestore
 import UfuqModels
 
 struct HomeView: View {
+    @Binding var projectToOpenFromLaunch: String?
+    var openProjectsFromWidget: Binding<Bool> = .constant(false)
+    var widgetSubmissionRoute: Binding<WidgetRoute?> = .constant(nil)
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var programme = ""
@@ -12,42 +15,46 @@ struct HomeView: View {
     @State private var loading = true
     @State private var projectError: String?
     @State private var milestoneError: String?
-    @State private var selectedMilestone: Milestone?
     @State private var loadID = UUID()
     @State private var profile: StudentProfile?
     @State private var profileChecked = false
 
     private var studentName: String { authentication.account?.displayName ?? "" }
     private let supportingText = Color(red: 0.76, green: 0.79, blue: 0.86)
-    private var initials: String {
-        studentName.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
-    }
 
     var body: some View {
         WorkspacePage(title: "") {
             greeting
+                .navigationDestination(isPresented: openProjectsFromWidget) {
+                    ProjectsView(
+                        initialSubmissionRoute: widgetSubmissionRoute.wrappedValue,
+                        onConsumedSubmissionRoute: { widgetSubmissionRoute.wrappedValue = nil }
+                    )
+                }
+            if let profile, !profile.cohortID.isEmpty, profile.id == authentication.account?.id {
+                AcademicSupervisorRow(studentID: profile.id, cohortID: profile.cohortID)
+            }
             currentProject
             if showLaunchChecklist { launchChecklist }
-            supportCards
-            applicationShortcuts
+            if project?.status == .active {
+                supportCards
+            }
+            if !loading && projectError == nil && project?.status != .active {
+                applicationShortcuts
+            }
             horizon
             emptyCard("Course plan", symbol: "calendar", message: "No course plan updates")
-            NavigationLink { AlertsView() } label: {
-                Label("View all notifications", systemImage: "bell")
-            }.buttonStyle(WorkspaceActionStyle())
         }
         .toolbar(.visible, for: .tabBar)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { greetingActions }
-                .sharedBackgroundVisibility(.hidden)
-        }
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await load() }
         .task(id: authentication.account?.id) { await loadProgramme() }
         .refreshable { await load(); await loadProgramme() }
-        .sheet(item: $selectedMilestone) { milestone in
-            if let project {
-                WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline)
-            }
+        .navigationDestination(item: $projectToOpenFromLaunch) { projectID in
+            ProjectsView(
+                initialProjectID: projectID,
+                initialSubmissionRoute: widgetSubmissionRoute.wrappedValue,
+                onConsumedSubmissionRoute: { widgetSubmissionRoute.wrappedValue = nil }
+            )
         }
     }
 
@@ -67,24 +74,6 @@ struct HomeView: View {
                     .font(.subheadline).foregroundStyle(supportingText)
             }
         }
-    }
-
-    private var greetingActions: some View {
-        HStack(spacing: 12) {
-            NavigationLink { AlertsView() } label: {
-                Image(systemName: "bell").font(.title2)
-                    .frame(width: 48, height: 48)
-                    .overlay { Circle().stroke(UfuqTheme.action.opacity(0.3), lineWidth: 1.5) }
-            }.accessibilityLabel("Notifications")
-            NavigationLink { ProfileView() } label: {
-                Group {
-                    if initials.isEmpty { Image(systemName: "person.fill") }
-                    else { Text(initials.uppercased()).font(.headline.bold()) }
-                }
-                .foregroundStyle(.white).frame(width: 48, height: 48)
-                .background(Color(red: 0.40, green: 0.29, blue: 0.78), in: Circle())
-            }.accessibilityLabel("Your profile")
-        }.buttonStyle(.plain)
     }
 
     private func loadProgramme() async {
@@ -108,13 +97,13 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 20) {
             if loading && project == nil {
                 cardHeading("Current Project", symbol: "folder")
-                ProgressView("Loading your project…")
+                UfuqLoadingView("Loading your project…")
             } else if let projectError {
                 errorState("Unable to Load Your Project", message: projectError)
             } else if let project {
                 if loading {
                     Text(project.title).font(.title2.bold())
-                    ProgressView("Loading your next milestone…")
+                    UfuqLoadingView("Loading your next milestone…")
                 } else if let milestoneError {
                     Text(project.title).font(.title2.bold())
                     errorState("Unable to Load Journey", message: milestoneError)
@@ -133,16 +122,18 @@ struct HomeView: View {
                             .font(.subheadline).foregroundStyle(supportingText)
                     }
                     JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
-                    if let current = timeline.current {
-                        Button { selectedMilestone = current } label: {
-                            Text("View \((timeline.title(for: current.stage) ?? current.stage.summaryTitle).lowercased())")
-                        }.buttonStyle(HomeActionButtonStyle(emphasis: .primary))
+                }
+                NavigationLink {
+                    if activeProjectCount > 1 {
+                        ProjectsView()
+                    } else {
+                        PlacementOnboardingView.PlacementJourneyEntryView(project: project)
                     }
+                } label: {
+                    Text("Open journey")
                 }
+                .buttonStyle(HomeActionButtonStyle(emphasis: .primary))
                 advisorLabel(project)
-                if activeProjectCount > 1 {
-                    NavigationLink { ProjectsView() } label: { actionLabel("View all projects") }.buttonStyle(.plain)
-                }
             } else {
                 cardHeading("Current Project", symbol: "folder")
                 Text("No Active Project Yet").font(.headline)
@@ -152,11 +143,7 @@ struct HomeView: View {
             }
         }
         .padding(UfuqTheme.spacing).frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: 24).fill(UfuqTheme.surface)
-                .overlay { RoundedRectangle(cornerRadius: 24).fill(UfuqTheme.action.opacity(0.07)) }
-        }
-        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(UfuqTheme.action.opacity(0.3), lineWidth: 1.5).allowsHitTesting(false) }
+        .ufuqGlass(tint: UfuqTheme.accent.opacity(0.15))
     }
 
     private func milestoneHeading(_ milestone: Milestone) -> some View {
@@ -225,10 +212,9 @@ struct HomeView: View {
 
     private var supportCards: some View {
         tilePair {
-            dashboardTile {
+            UfuqGlassCard {
                 dashboardIcon("video", tint: .cyan)
                 Text("Meetings").font(.subheadline.weight(.semibold)).foregroundStyle(.cyan)
-                if let project { ProjectSupervisorsView(project: project) }
 
                 Spacer(minLength: 0)
                 NavigationLink { MeetingsView() } label: {
@@ -420,7 +406,6 @@ struct HomeView: View {
         project = nil
         activeProjectCount = 0
         timeline = JourneyTimeline(milestones: [])
-        selectedMilestone = nil
         projectError = nil
         milestoneError = nil
         defer { if loadID == requestID { loading = false } }

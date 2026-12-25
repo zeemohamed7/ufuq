@@ -44,19 +44,20 @@ private enum SupervisorAppearancePreference: String, CaseIterable, Identifiable 
 }
 
 struct SupervisorProfileView: View {
-    var onSelectTab: (Int) -> Void = { _ in }
+    var onSelectTab: (AppTab) -> Void = { _ in }
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
 
     @AppStorage("ufuq.supervisor.appearance") private var appearanceRawValue = SupervisorAppearancePreference.system.rawValue
     @State private var showingAppearanceSheet = false
+    @State private var showingReviews = false
 
     #if DEBUG
     private let previewAccount: UserAccount?
     #endif
 
-    init(onSelectTab: @escaping (Int) -> Void = { _ in }) {
+    init(onSelectTab: @escaping (AppTab) -> Void = { _ in }) {
         self.onSelectTab = onSelectTab
         #if DEBUG
         self.previewAccount = nil
@@ -64,7 +65,7 @@ struct SupervisorProfileView: View {
     }
 
     #if DEBUG
-    fileprivate init(previewAccount: UserAccount, onSelectTab: @escaping (Int) -> Void = { _ in }) {
+    fileprivate init(previewAccount: UserAccount, onSelectTab: @escaping (AppTab) -> Void = { _ in }) {
         self.onSelectTab = onSelectTab
         self.previewAccount = previewAccount
     }
@@ -81,20 +82,6 @@ struct SupervisorProfileView: View {
         }
         #endif
         return authentication.account
-    }
-
-    private var displayName: String {
-        let trimmed = activeAccount?.displayName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? "Academic Supervisor" : trimmed
-    }
-
-    private var emailText: String {
-        let trimmed = activeAccount?.email.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? "Signed-in account" : trimmed
-    }
-
-    private var initials: String {
-        Self.makeInitials(from: displayName)
     }
 
     private var assignedRoles: [UserRole] {
@@ -123,7 +110,7 @@ struct SupervisorProfileView: View {
             .foregroundStyle(UfuqTheme.ink)
         }
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
         .navigationTitle("Profile")
@@ -132,56 +119,29 @@ struct SupervisorProfileView: View {
         .sheet(isPresented: $showingAppearanceSheet) {
             appearancePickerSheet
         }
+        .navigationDestination(isPresented: $showingReviews) {
+            ReviewsView(isDemo: false)
+        }
     }
 
     // MARK: - Profile Header
 
+    @ViewBuilder
     private var profileHeader: some View {
-        VStack(spacing: UfuqTheme.compactSpacing) {
-            ZStack {
-                Circle()
-                    .fill(
-                        colorScheme == .dark
-                            ? UfuqTheme.surface
-                            : UfuqTheme.accent.opacity(0.22)
-                    )
-                Circle()
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-
-                Text(initials)
-                    .font(.title2.bold())
-                    .foregroundStyle(UfuqTheme.ink)
-            }
-            .frame(width: 76, height: 76)
-            .accessibilityHidden(true)
-
-            Text(displayName)
-                .font(.title2.bold())
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-
-            Text(emailText)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-
-            Text("Academic Supervisor")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+        if let account = activeAccount {
+            ProfileIdentityHeader(account: account, details: ["Academic Supervisor", account.email])
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, UfuqTheme.compactSpacing)
     }
 
     // MARK: - Navigation Card
 
     private var navigationCard: some View {
-        UfuqCard {
+        UfuqGlassCard {
             profileActionRow(
                 title: "Assigned students",
                 symbol: "person"
             ) {
-                onSelectTab(1)
+                onSelectTab(.students)
             }
 
             Divider()
@@ -190,7 +150,7 @@ struct SupervisorProfileView: View {
                 title: "Submission reviews",
                 symbol: "list.clipboard"
             ) {
-                onSelectTab(2)
+                showingReviews = true
             }
         }
     }
@@ -198,7 +158,7 @@ struct SupervisorProfileView: View {
     // MARK: - Settings Card
 
     private var settingsCard: some View {
-        UfuqCard {
+        UfuqGlassCard {
             profileActionRow(
                 title: "Appearance · \(appearancePreference.summaryLabel(systemScheme: colorScheme))",
                 symbol: appearancePreference == .light ? "sun.max" : "moon"
@@ -221,7 +181,7 @@ struct SupervisorProfileView: View {
     // MARK: - Preserved Shared Account Capabilities
 
     private var assignedRolesCard: some View {
-        UfuqCard {
+        UfuqGlassCard {
             Text("Assigned Roles")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
@@ -254,7 +214,7 @@ struct SupervisorProfileView: View {
     }
 
     private func errorCard(_ error: String) -> some View {
-        UfuqCard {
+        UfuqGlassCard {
             Label("Unable to Complete the Account Action", systemImage: "exclamationmark.triangle")
                 .font(.headline)
             Text(error)
@@ -336,7 +296,7 @@ struct SupervisorProfileView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(UfuqTheme.background)
+            .background { WorkspaceBackground() }
             .navigationTitle("Appearance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -350,28 +310,6 @@ struct SupervisorProfileView: View {
         .preferredColorScheme(appearancePreference.colorScheme)
     }
 
-    // MARK: - Helpers
-
-    private static func makeInitials(from name: String) -> String {
-        let ignoredPrefixes: Set<String> = ["dr", "dr.", "prof", "prof.", "mr", "mr.", "ms", "ms.", "mrs", "mrs."]
-        let allWords = name
-            .split(whereSeparator: { $0.isWhitespace })
-            .map(String.init)
-        let strippedWords = allWords.filter { !ignoredPrefixes.contains($0.lowercased()) }
-        let words = strippedWords.count >= 2 ? strippedWords : allWords
-
-        if words.count >= 2,
-           let first = words.first?.first,
-           let last = words.last?.first {
-            return "\(first)\(last)".uppercased()
-        }
-
-        if let single = words.first, !single.isEmpty {
-            return String(single.prefix(2)).uppercased()
-        }
-
-        return "AS"
-    }
 }
 
 // MARK: - Previews

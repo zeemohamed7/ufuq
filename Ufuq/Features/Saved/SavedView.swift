@@ -75,7 +75,7 @@ private struct SavedContent: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                if isLoading { ProgressView("Loading saved opportunities…") }
+                if isLoading { UfuqLoadingView("Loading saved opportunities…") }
 
                 if let errorText {
                     Text(errorText).font(.footnote).foregroundStyle(.secondary)
@@ -175,7 +175,7 @@ private struct SavedContent: View {
             .padding(.horizontal, UfuqTheme.spacing)
             .padding(.bottom, 32)
         }
-        .background(UfuqAtmosphereBackground())
+        .background(WorkspaceBackground())
         .navigationTitle("Saved opportunities")
         .navigationBarTitleDisplayMode(.inline)
         .task { await reload() }

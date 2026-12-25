@@ -1,26 +1,19 @@
 import SwiftUI
 
-extension EnvironmentValues {
-    @Entry var workspaceHomeAction: () -> Void = {}
-}
-
-/// Shared workspace header; the same tab-selection action is available to pushed destinations.
+/// Each signed-in tab owns one header. Pushed screens keep native back navigation.
 struct WorkspaceNavigation<Content: View>: View {
     var onHome: () -> Void
-    var showNotifications = true
     @ViewBuilder var content: Content
 
     var body: some View {
         NavigationStack {
-            content.toolbar { WorkspaceToolbar(onHome: onHome, showNotifications: showNotifications) }
+            content.toolbar { WorkspaceToolbar(onHome: onHome) }
         }
-        .environment(\.workspaceHomeAction, onHome)
     }
 }
 
-struct WorkspaceToolbar: ToolbarContent {
+private struct WorkspaceToolbar: ToolbarContent {
     var onHome: () -> Void
-    var showNotifications = true
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
@@ -36,10 +29,19 @@ struct WorkspaceToolbar: ToolbarContent {
             .accessibilityLabel("Ufuq, Home")
         }
         .sharedBackgroundVisibility(.hidden)
-        if showNotifications {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                NotificationBellLink()
-            }
+        ToolbarItem(placement: .topBarTrailing) {
+            NotificationBellLink()
         }
+    }
+}
+
+enum WorkspacePresentation {
+    case root, pushed
+}
+
+extension View {
+    func workspaceScreenTitle(_ title: String, presentation: WorkspacePresentation) -> some View {
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(presentation == .root ? .large : .inline)
     }
 }

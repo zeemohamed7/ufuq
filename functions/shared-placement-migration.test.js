@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
@@ -35,10 +36,19 @@ test('shared project migration preserves submitted revisions, evidence and feedb
   batch.set(db.doc('launchProposalPDFs/' + revisionID), { data: Buffer.from('synthetic evidence') });
   await batch.commit();
 
-  const command = ['functions/migrate-shared-placement-projects.js', '--project=' + projectId, '--opportunity=' + opportunity];
+  const command = [fileURLToPath(new URL('./migrate-shared-placement-projects.js', import.meta.url)),
+    '--project=' + projectId, '--opportunity=' + opportunity];
   try {
     await run(process.execPath, command);
     assert.equal((await db.doc('projects/' + projectID).get()).exists, false);
+    for (const collection of ['files', 'messages', 'meetingRequests', 'teamMeetings', 'blockers', 'brief']) {
+      const record = db.doc(`projects/${sourceID}/${collection}/record`);
+      await record.set({value: 'preserve'});
+      await assert.rejects(run(process.execPath, [...command, '--apply']), /Reconcile these records before migration/);
+      assert.equal((await db.doc('projects/' + projectID).get()).exists, false);
+      assert.equal((await db.doc('projects/' + sourceID).get()).get('status'), 'active');
+      await record.delete();
+    }
     await run(process.execPath, [...command, '--apply']);
     assert.deepEqual((await db.doc('projects/' + projectID).get()).get('studentIDs'), [uid]);
     assert.equal((await db.doc('activePlacements/' + uid).get()).get('projectID'), projectID);

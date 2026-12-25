@@ -28,6 +28,21 @@ enum UfuqTheme {
     }
 }
 
+/// Shared dashboard artwork, anchored to the screen behind scrolling content.
+struct WorkspaceBackground: View {
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .topLeading) {
+                UfuqTheme.background
+                Image("WorkspaceViolet").resizable().frame(width: 600, height: 600).blur(radius: 85)
+                    .position(x: geometry.size.width * 0.84, y: 225)
+                Image("WorkspaceHorizon").resizable().frame(width: 420, height: 390).blur(radius: 80)
+                    .position(x: 40, y: 695)
+            }
+        }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 struct UfuqCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
@@ -50,7 +65,7 @@ struct FeaturePlaceholder: View {
     let message: String
     var body: some View {
         ContentUnavailableView(title, systemImage: symbol, description: Text(message))
-            .background(UfuqTheme.background)
+            .background { WorkspaceBackground() }
             .navigationTitle(title)
     }
 }

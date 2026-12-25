@@ -45,10 +45,24 @@ Before deploying the revised rules to a project with existing academic data, mig
 
 - First inspect a dry run: `node functions/migrate-academic-university-registry.js --project PROJECT_ID`.
 - After reviewing the inventory and confirming the Auth UID/email mappings, apply it with `node functions/migrate-academic-university-registry.js --project PROJECT_ID --apply`. The one-time Admin SDK script migrates `academicAccountRegistry/{UID}` to the email-keyed registry and updates existing management projections; it does not create Auth accounts or delete the legacy documents.
-- Create a `cohortNameReservations/{key}` record for every existing cohort, using `programmeID|trimmed academicYear|lowercased trimmed cohortName`. Check for duplicate keys first; existing duplicates need a reviewed resolution before the rules can enforce uniqueness.
-- Do not rewrite existing student profiles or CV metadata. Existing profiles are intentionally not readable by coordinators.
+- Backfill cohort name reservations as described below before enabling cohort creation or editing.
+- Do not rewrite existing student profiles or CV metadata. An active coordinator can read a single student profile when the student account and enrolment are active and the profile cohort is within scope. This includes all stored fields and CV metadata. Legacy private storage files retain owner-only access.
 
 These are hosted data migrations for an authorized operator to perform; the app, tests and build do not change hosted records or deploy rules. Do not deploy the revised rules until the migration and cohort reservations are reviewed.
+
+### Backfill cohort name reservations
+
+The create and edit transactions depend on a reservation for **every** existing cohort, including those outside the current coordinator's scope. Without this backfill, a new duplicate can be created and edits to legacy cohorts can fail. The Admin SDK script uses `programmeID|trimmed academicYear|lowercased trimmed cohortName`, inventories all cohorts and reservations, and stops on duplicate keys, conflicting reservations or unsupported metadata. It does not change cohort records or delete reservations.
+
+Use authorized Application Default Credentials as described in the [import instructions](../README.md#import-university-accounts). Confirm the project and emulator environment before running. Schedule a maintenance window: stop **all** cohort creation and editing, including trusted administrative writes, from before the first preview until the final verification. Per-record transactions recheck records but cannot protect the global inventory from concurrent writes.
+
+```sh
+node functions/backfill-cohort-name-reservations.js --project PROJECT_ID
+node functions/backfill-cohort-name-reservations.js --project PROJECT_ID --apply
+node functions/backfill-cohort-name-reservations.js --project PROJECT_ID
+```
+
+The first and last commands are read-only; apply only after reviewing the preview. The final preview must report zero missing reservations. If duplicates, conflicts, unsupported IDs, names, or whitespace in academic years are reported, stop and have an authorized administrator review and resolve the underlying data before retrying. Do not silently rename cohorts. A failed apply can leave earlier reservations in place; repeat the preview and apply after resolving the error. No Cloud Functions deployment is required.
 
 The app does not create Auth identities, reset passwords, change email verification, send invitations, sign students in, or interrupt the coordinator's authenticated session. It associates only the UID in a matching enabled registry record with its permitted Ufuq role and selected cohort through an atomic transaction. Missing registry entries, disabled accounts, duplicate emails and role mismatches are reported as failed results; they are not reported as successfully onboarded. Firestore rules cannot confirm that an Auth UID still exists after the migration, so trusted operators must keep registry records synchronized with the university source. Student numbers remain optional; names are not inferred from email.
 
@@ -56,7 +70,7 @@ For the local `demo-ufuq` emulators, the seeder creates `coordinator@ufuq.test`,
 
 ## App-side integration
 
-`FirebaseBootstrap.configure()` runs at app initialization. `FirebaseAccountService` handles sign-in, restoration and sign-out. The shared coordinator academic access service reads the assigned programme/cohort catalogue, validates pasted emails against the university registry, and uses Firestore transactions for student/supervisor access grants, cohort create/update and project supervisor assignments. Directory screens read only the minimal projection for a selected authorized cohort. Firestore rules remain authoritative on every read and write; client-side role and cohort selections are not authorization.
+`FirebaseBootstrap.configure()` runs at app initialization. `FirebaseAccountService` handles sign-in, restoration and sign-out. The shared coordinator academic access service reads the assigned programme/cohort catalogue, validates pasted emails against the university registry, and uses Firestore transactions for student/supervisor access grants, cohort create/update and project supervisor assignments. Academic directories read only the minimal projection for selected authorized cohorts. The partner directory permits active coordinators to query complete partner account documents, including inactive and multi-role accounts; other roles and broader user queries remain denied. Coordinators can suspend or restore only partner-only accounts with an atomic audit. Firestore rules remain authoritative on every read and write; client-side role and cohort selections are not authorization.
 
 Pictures will use Cloudinary through a separate upload service. No Cloudinary secrets belong in the app. Private CV/evidence storage remains a separate decision.
 
@@ -65,7 +79,8 @@ Pictures will use Cloudinary through a separate upload service. No Cloudinary se
 - Build once without the plist and confirm demo launch.
 - Build with the real plist and verify sign-in for an active provisioned test account.
 - Verify wrong password, absent account record, suspended account and offline failures.
-- Test rules in the emulator: unauthenticated reads denied; own get allowed; other-user get denied; collection listing denied; all user writes denied; other collections denied.
+- Test rules in the emulator: unauthenticated reads denied; own get allowed; other-user get denied except for explicitly authorized flows; broad user collection listing denied; partner queries allowed only to active coordinators; role writes remain restricted; partner access changes require an atomic audit and reject multi-role accounts.
+- Review and deploy the `users` roles/status composite index together with the matching rules before using the active-partner directory against hosted Firebase. Builds do not deploy either.
 - Deploy only after those checks, using an explicit project ID. No deployment is performed by builds or by this repository.
 
 Reference: https://firebase.google.com/docs/ios/setup and https://firebase.google.com/docs/firestore/security/rules-conditions
@@ -86,7 +101,13 @@ npm ci
 npm test
 ```
 
-Tests cover registry enumeration denial, scoped lookup and minimal account management projections, full candidate account-read denial, directories, profile isolation, academic role grants, denied role escalation, cross-cohort access, atomic writes, idempotent retries, cohort uniqueness and project supervisor assignment rules. The emulator seeder uses synthetic accounts and does not connect to hosted Firebase. Keep the dependency lockfile committed. No cloud credentials or login are needed.
+Tests cover registry enumeration denial, scoped lookup and minimal account management projections, full candidate account-read denial, directories, profile isolation, academic role grants, denied role escalation, cross-cohort access, atomic writes, idempotent retries, cohort uniqueness, project supervisor assignment, project discussion membership/content/immutability and student display-name isolation. The emulator seeder uses synthetic accounts and does not connect to hosted Firebase. Keep the dependency lockfile committed. No cloud credentials or login are needed.
+
+### Project discussions
+
+Deploy the updated Firestore rules before using rooms, inbox preferences, group exits, message editing, deletion, mentions or shared read receipts on hosted Firebase. Existing project messages remain compatible. Assigned students, supervisors and industry partners can use project chat. Students and supervisors also need active cohort access. Coordinators retain their separate private blocker conversations.
+
+Room discovery uses a single-field array-contains query on `memberIDs`. Message history uses `createdAt`. The inbox supplies grouped in-app alerts and highlights mentions without copying message bodies into notification documents. There is no remote push delivery. The app listens to each academic participant’s own cohort grant because changes to a separate grant may not immediately invalidate an open message listener.
 
 To run the iOS app against the local emulators, keep the Firebase plist needed for app configuration and add `--use-firebase-emulators` to the Debug scheme's launch arguments. The Debug app then connects Auth, Firestore and Storage to localhost. `UFUQ_FIREBASE_EMULATOR_HOST` may override the host for a device on the same development network. Without that explicit launch argument, app connections are unchanged.
 
@@ -127,3 +148,9 @@ CVs now upload directly to Cloudinary REST with an unsigned PDF preset. Follow
 upgrade is required for this flow. Review and deploy the profile rules that allow
 downloadURL before live metadata saves. CV files are link-accessible; metadata
 records retain owner-only Firestore access.
+
+### Academic supervision and meeting time proposals
+
+Apply the updated Firestore rules before rolling out the client. On an emulator, open Coordinator Home and refresh Cohort to fill missing academic supervisors for existing active enrolments. This can write enrolment records. Check a student without a placement on Student Home and the assigned supervisor’s Students tab. Confirm the supervisor cannot open unrelated projects. A cohort without any eligible supervisors should show pending assignments until a supervisor joins.
+
+For an upcoming confirmed meeting, propose another time as an invited student. Verify that the organiser receives the proposal and the original time stays in place until all other participants accept. Repeat with a decline and check the original time remains.

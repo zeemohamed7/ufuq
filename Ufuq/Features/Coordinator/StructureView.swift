@@ -24,6 +24,8 @@ struct StructureView: View {
     }
 
     private let previewMode: PreviewMode
+    private let presentation: WorkspacePresentation
+    private let requiresSelectedScope: Bool
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
@@ -44,22 +46,29 @@ struct StructureView: View {
 
     @State private var editingStagePayload: StructureStageEditorPayload?
     @State private var isShowingPublishReview = false
-    @State private var showingDraftSavedOverlay = false
     @State private var showingPublishedOverlay = false
     @State private var customTitle = ""
     @State private var customInstructions = ""
+    @State private var customRequirementTitle = ""
+    @State private var customSubmissionType: StageSubmissionType = .pdf
     @State private var showingAddStageSheet = false
     @State private var showingScopeSheet = false
     @State private var selectedCohortID: String?
     @State private var semesterStartDate: Date?
     @State private var loadID = UUID()
     @State private var pendingScope: String?
+    @State private var stagePendingDeletion: JourneyStageDefinition?
 
     init(
         previewMode: PreviewMode = .none,
-        initialTab: VersionTab = .published
+        initialTab: VersionTab = .published,
+        presentation: WorkspacePresentation = .root,
+        initialCohortID: String? = nil
     ) {
         self.previewMode = previewMode
+        self.presentation = presentation
+        self.requiresSelectedScope = initialCohortID != nil
+        self._selectedCohortID = State(initialValue: initialCohortID)
         let resolvedTab: VersionTab = switch previewMode {
         case .publishedPopulated:
             .published
@@ -116,11 +125,11 @@ struct StructureView: View {
     // MARK: - Body
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                headerSection
+        List {
+            Group {
+                if isPreview { headerSection }
 
-                if isLoading && snapshot == nil {
+                if snapshot == nil && errorMessage == nil {
                     loadingCard
                 } else if let errorMessage, snapshot == nil {
                     errorCard(errorMessage)
@@ -128,8 +137,19 @@ struct StructureView: View {
                     if snapshot.primaryCohortID == nil && snapshot.grantedCohortIDs.isEmpty && snapshot.publishedTemplate == nil {
                         noCohortAccessCard
                     } else {
-                        scopeSelector(snapshot)
-                        versionSelector
+                        scopeSelector(snapshot).padding(.vertical, 8)
+                        versionSelector.padding(.vertical, 8)
+                        if selectedTab == .published {
+                            Button {
+                                selectedTab = .draft
+                                if lastSavedAt == nil && !hasLocalEdits {
+                                    Task { await saveDraft() }
+                                }
+                            } label: {
+                                Label(lastSavedAt != nil || hasLocalEdits ? "Continue draft" : "New draft", systemImage: "square.and.pencil")
+                            }
+                            .buttonStyle(CoordinatorStructureSecondaryButtonStyle())
+                        }
 
                         if !snapshot.warnings.isEmpty {
                             warningsBanner(snapshot.warnings)
@@ -144,17 +164,21 @@ struct StructureView: View {
                     }
                 }
             }
-            .padding(UfuqTheme.spacing)
-            .padding(.bottom, UfuqTheme.spacing * 2)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 0, leading: UfuqTheme.spacing, bottom: 0, trailing: UfuqTheme.spacing))
             .foregroundStyle(UfuqTheme.ink)
             .disabled(isSavingDraft || isLoading)
         }
+        .listStyle(.plain)
+        .listRowSpacing(0)
+        .scrollContentBackground(.hidden)
+        .environment(\.editMode, .constant(selectedTab == .draft ? .active : .inactive))
         .background {
-            UfuqSupervisionBackground()
+            WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .navigationTitle("CLP structure")
-        .navigationBarTitleDisplayMode(.inline)
+        .workspaceScreenTitle("CLP structure", presentation: presentation)
         .navigationDestination(isPresented: $isShowingPublishReview) {
             StructurePublishReviewView(
                 cohortID: snapshot?.primaryCohortID,
@@ -183,13 +207,7 @@ struct StructureView: View {
                     draftStages[payload.index] = updated
                     recomputeHasLocalEdits()
                     saveStatusMessage = nil
-                },
-                onMoveUp: payload.isEditable && payload.index > 0 ? {
-                    moveDraftStage(from: payload.index, to: payload.index - 1)
-                } : nil,
-                onMoveDown: payload.isEditable && payload.index < draftStages.count - 1 ? {
-                    moveDraftStage(from: payload.index, to: payload.index + 1)
-                } : nil
+                }
             )
         }
         .sheet(isPresented: $showingAddStageSheet) {
@@ -198,12 +216,23 @@ struct StructureView: View {
         .sheet(isPresented: $showingScopeSheet) {
             scopeSheet
         }
+        .alert("Delete stage?", isPresented: Binding(
+            get: { stagePendingDeletion != nil },
+            set: { if !$0 { stagePendingDeletion = nil } }
+        ), presenting: stagePendingDeletion) { stage in
+            Button("Delete stage", role: .destructive) {
+                guard selectedTab == .draft, draftStages.count > 1 else { return }
+                withAnimation { draftStages.removeAll { $0.stage == stage.stage } }
+                recomputeHasLocalEdits()
+                saveStatusMessage = nil
+                stagePendingDeletion = nil
+            }
+            Button("Cancel", role: .cancel) { stagePendingDeletion = nil }
+        } message: { stage in
+            Text("Remove \(stage.structureTitle) from this draft?")
+        }
         .overlay {
-            if showingDraftSavedOverlay {
-                DraftSavedConfirmationOverlay {
-                    showingDraftSavedOverlay = false
-                }
-            } else if showingPublishedOverlay {
+            if showingPublishedOverlay {
                 StructurePublishedConfirmationOverlay {
                     showingPublishedOverlay = false
                     selectedTab = .published
@@ -216,10 +245,6 @@ struct StructureView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("CLP structure")
-                .font(.title2.bold())
-                .accessibilityAddTraits(.isHeader)
-
             if isPreview {
                 Label("Preview data", systemImage: "eye")
                     .font(.caption)
@@ -245,15 +270,7 @@ struct StructureView: View {
             }
         }
         .padding(4)
-        .background(
-            UfuqTheme.surface,
-            in: RoundedRectangle(cornerRadius: 16)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .ufuqGlass(radius: 16)
     }
 
     private var publishedSelectorLabel: String {
@@ -279,7 +296,7 @@ struct StructureView: View {
                 .background {
                     if isSelected {
                         RoundedRectangle(cornerRadius: 12)
-                            .fill(tab == .draft ? Color(red: 0.70, green: 0.61, blue: 1) : Color.mint)
+                            .fill(UfuqTheme.action)
                     }
                 }
                 .contentShape(Rectangle())
@@ -293,11 +310,11 @@ struct StructureView: View {
     @ViewBuilder
     private var publishedModeContent: some View {
         if let template = publishedTemplate {
-            structureSummaryCard(stages: template.stages)
+            structureSummaryCard(stages: template.stages).padding(.vertical, 8)
             if let date = template.publishedAt {
                 Label("Published \(date.formatted(date: .abbreviated, time: .omitted)) · Read only", systemImage: "checkmark.seal.fill")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(colorScheme == .dark ? Color.mint : UfuqTheme.ink)
+                    .foregroundStyle(UfuqTheme.action)
             }
 
             orderedStagesSection(
@@ -305,20 +322,15 @@ struct StructureView: View {
                 isEditable: false
             )
         } else {
-            UfuqCard {
-                ContentUnavailableView(
-                    "No published CLP structure",
-                    systemImage: "list.bullet.indent",
-                    description: Text("Start with the draft for this cohort.")
-                )
-
-                Button {
-                    selectedTab = .draft
-                } label: {
-                    Text("Open Draft · v\(draftVersion)")
-                }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+            UfuqGlassCard {
+                Label("No published CLP structure", systemImage: "list.bullet.indent")
+                    .font(.headline)
+                Text("Start with the draft for this cohort.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
+            .padding(.top, UfuqTheme.contentSpacing)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -326,17 +338,28 @@ struct StructureView: View {
 
     @ViewBuilder
     private var draftModeContent: some View {
-        structureSummaryCard(stages: draftStages)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Draft · v\(draftVersion)").font(.headline)
+                Spacer()
+                draftSaveStatus
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Draft · v\(draftVersion)").font(.headline)
+                draftSaveStatus
+            }
+        }
+        structureSummaryCard(stages: draftStages).padding(.vertical, 8)
 
         StructureDateField(title: "Semester start", date: $semesterStartDate)
             .onChange(of: semesterStartDate) { _, _ in
                 recomputeHasLocalEdits()
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(colorScheme == .dark ? Color.mint : UfuqTheme.ink)
+            .foregroundStyle(UfuqTheme.action)
             .padding(.horizontal, 14)
             .padding(.vertical, 4)
-            .background(Color.mint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+            .background(UfuqTheme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
 
         orderedStagesSection(
             stages: draftStages,
@@ -380,10 +403,18 @@ struct StructureView: View {
             .disabled(draftStages.isEmpty || isSavingDraft)
         }
 
+    }
+
+    @ViewBuilder
+    private var draftSaveStatus: some View {
         if hasLocalEdits {
-            Text("Unsaved changes").foregroundStyle(UfuqTheme.gold)
+            Text("Unsaved changes")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         } else if let lastSavedAt {
             Text("Saved \(lastSavedAt.formatted(date: .abbreviated, time: .shortened))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -391,9 +422,9 @@ struct StructureView: View {
         Button { showingScopeSheet = true } label: {
             HStack(spacing: 12) {
                 Image(systemName: "graduationcap.fill")
-                    .foregroundStyle(colorScheme == .dark ? Color.cyan : Color.blue)
+                    .foregroundStyle(UfuqTheme.action)
                     .frame(width: 38, height: 38)
-                    .background(Color.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 11))
+                    .background(UfuqTheme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 11))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(snapshot.selectableScopes.first { $0.cohortID == snapshot.primaryCohortID }?.cohortName
                          ?? "Cohort \(snapshot.primaryCohortID ?? "—")")
@@ -407,9 +438,7 @@ struct StructureView: View {
             }
             .multilineTextAlignment(.leading)
             .padding(12)
-            .background(LinearGradient(colors: [.indigo.opacity(0.28), .cyan.opacity(0.08)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: RoundedRectangle(cornerRadius: 16))
+            .ufuqGlass(radius: 16, tint: UfuqTheme.accent.opacity(0.15), interactive: true)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Choose programme and cohort")
@@ -462,6 +491,8 @@ struct StructureView: View {
                 Button("Discard", role: .destructive) { switchScope(id) }
                 Button("Cancel", role: .cancel) {}
             }
+            .scrollContentBackground(.hidden)
+            .background { WorkspaceBackground() }
             .navigationTitle("Choose scope")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingScopeSheet = false } } }
         }
@@ -482,8 +513,8 @@ struct StructureView: View {
         let dates = stages.compactMap { $0.dueDate ?? snapshot?.stageDueDates[$0.stage] }.sorted()
         return HStack(spacing: 8) {
             structureStat("\(stages.count)", "Stages", tint: UfuqTheme.action)
-            structureStat(dates.first?.formatted(.dateTime.day().month(.abbreviated)) ?? "—", "First due", tint: .cyan)
-            structureStat(dates.last?.formatted(.dateTime.day().month(.abbreviated)) ?? "—", "Last due", tint: UfuqTheme.gold)
+            structureStat(dates.first?.formatted(.dateTime.day().month(.abbreviated)) ?? "—", "First due", tint: UfuqTheme.action)
+            structureStat(dates.last?.formatted(.dateTime.day().month(.abbreviated)) ?? "—", "Last due", tint: UfuqTheme.action)
         }
     }
 
@@ -495,7 +526,7 @@ struct StructureView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
         .padding(.vertical, 12)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+        .ufuqGlass(radius: 14, tint: tint.opacity(0.12))
     }
 
     private var draftChangesCard: some View {
@@ -584,35 +615,45 @@ struct StructureView: View {
         stages: [JourneyStageDefinition],
         isEditable: Bool
     ) -> some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+        Section {
+            ForEach(Array(stages.enumerated()), id: \.element.stage) { index, stageDef in
+                StructureStageSwipeRow(canDelete: isEditable && stages.count > 1,
+                                       onDelete: { stagePendingDeletion = stageDef }) {
+                    stageRow(index: index, totalCount: stages.count, stageDef: stageDef, isEditable: isEditable)
+                }
+                .moveDisabled(!isEditable)
+            }
+            .onMove { source, destination in
+                guard isEditable else { return }
+                moveDraftStages(from: source, to: destination)
+            }
+        } header: {
             HStack(alignment: .firstTextBaseline) {
                 Text("Ordered stages")
                     .font(.title3.bold())
+                    .foregroundStyle(UfuqTheme.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if isEditable {
-                    Button("Add stage") { customTitle = ""; customInstructions = ""; showingAddStageSheet = true }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(UfuqTheme.action)
-                }
-            }
-
-            VStack(spacing: 0) {
-                ForEach(Array(stages.enumerated()), id: \.offset) { index, stageDef in
-                    if index > 0 {
-                        Divider()
-                            .overlay(UfuqTheme.border)
+                    Button("Add stage") {
+                        customTitle = ""
+                        customInstructions = ""
+                        customRequirementTitle = ""
+                        customSubmissionType = .pdf
+                        showingAddStageSheet = true
                     }
-
-                    stageRow(
-                        index: index,
-                        totalCount: stages.count,
-                        stageDef: stageDef,
-                        isEditable: isEditable
-                    )
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.action)
                 }
             }
+            .textCase(nil)
         }
+    }
+
+    private func moveDraftStages(from source: IndexSet, to destination: Int) {
+        draftStages.move(fromOffsets: source, toOffset: destination)
+        recomputeHasLocalEdits()
+        saveStatusMessage = nil
     }
 
     private func stageRow(
@@ -630,7 +671,10 @@ struct StructureView: View {
                 openStageSheet(index: index, totalCount: totalCount, stageDef: stageDef, isEditable: isEditable)
             } label: {
                 HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
-                    stageNumberBadge(number: index + 1, isHighlighted: isHighlighted)
+                    JourneyPlanetArtwork(asset: structurePlanetAsset(stageDef.stage, index: index),
+                                         phase: Double(index), showsOrbit: true)
+                        .frame(width: 58, height: 58)
+                        .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(stageDef.structureTitle)
@@ -638,6 +682,9 @@ struct StructureView: View {
                             .foregroundStyle(UfuqTheme.ink)
                             .multilineTextAlignment(.leading)
 
+                        Text(stageDef.stage.structureStageName)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(stageColor(number: index + 1))
                         Text(stageSubtitle(for: stageDef))
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -645,106 +692,67 @@ struct StructureView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.vertical, 14)
+                .padding(.vertical, 10)
+                .background {
+                    GeometryReader { geometry in
+                        Path { path in
+                            let centerY = geometry.size.height / 2
+                            if index > 0 {
+                                path.move(to: CGPoint(x: 29, y: 0))
+                                path.addLine(to: CGPoint(x: 29, y: centerY - 21))
+                            }
+                            if index < totalCount - 1 {
+                                path.move(to: CGPoint(x: 29, y: centerY + 21))
+                                path.addLine(to: CGPoint(x: 29, y: geometry.size.height))
+                            }
+                        }
+                        .stroke(UfuqTheme.action.opacity(0.35), lineWidth: 1)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(index + 1). \(stageDef.structureTitle), \(stageSubtitle(for: stageDef))\(isHighlighted ? ", modified in draft" : "")")
             .accessibilityHint(isEditable ? "Opens stage guidance editor" : "Opens read-only stage details")
-
-            if isEditable {
-                stageReorderMenu(index: index, totalCount: totalCount, stageDef: stageDef)
+            .contextMenu {
+                if isEditable {
+                    Button("Move earlier", systemImage: "arrow.up") {
+                        moveDraftStage(from: index, to: index - 1)
+                    }
+                    .disabled(index == 0)
+                    Button("Move later", systemImage: "arrow.down") {
+                        moveDraftStage(from: index, to: index + 1)
+                    }
+                    .disabled(index == totalCount - 1)
+                    if let baseline = publishedBaselineByStage[stageDef.stage],
+                       !stageDef.hasSameContent(as: baseline) {
+                        Button("Restore published stage", systemImage: "arrow.counterclockwise") {
+                            draftStages[index] = baseline
+                            recomputeHasLocalEdits()
+                            saveStatusMessage = nil
+                        }
+                    }
+                    if totalCount > 1 {
+                        Button("Remove stage", systemImage: "minus.circle", role: .destructive) {
+                            stagePendingDeletion = stageDef
+                        }
+                    }
+                }
             }
+
         }
     }
 
-    private func stageNumberBadge(number: Int, isHighlighted: Bool) -> some View {
-        let color = stageColor(number: number)
-        return Text("\(number)")
-            .font(.caption.weight(isHighlighted ? .bold : .semibold))
-            .foregroundStyle(color)
-            .frame(width: 30, height: 30)
-            .background {
-                Circle()
-                    .fill(color.opacity(colorScheme == .dark ? 0.22 : 0.14))
-            }
-            .overlay {
-                Circle()
-                    .strokeBorder(color.opacity(0.55), lineWidth: 1)
-            }
-            .accessibilityHidden(true)
+    private func structurePlanetAsset(_ stage: JourneyStage, index: Int) -> String {
+        let palette = JourneyStage.defaults
+        let planet = palette.contains(stage) ? stage : palette[index % palette.count]
+        return "Journey" + planet.rawValue.prefix(1).uppercased() + planet.rawValue.dropFirst()
     }
 
     private func stageColor(number: Int) -> Color {
-        switch (number - 1) % 7 + 1 {
-        case 1: return UfuqTheme.action
-        case 2: return Color(red: 0.48, green: 0.62, blue: 1.0)
-        case 3: return Color(red: 0.35, green: 0.67, blue: 1.0)
-        case 4: return Color(red: 0.28, green: 0.82, blue: 0.86)
-        case 5: return Color(red: 0.35, green: 0.86, blue: 0.55)
-        case 6: return UfuqTheme.gold
-        default: return Color(red: 0.95, green: 0.42, blue: 0.58)
-        }
-    }
-
-    private func stageReorderMenu(
-        index: Int,
-        totalCount: Int,
-        stageDef: JourneyStageDefinition
-    ) -> some View {
-        Menu {
-            Button {
-                openStageSheet(index: index, totalCount: totalCount, stageDef: stageDef, isEditable: true)
-            } label: {
-                Label("Edit stage guidance", systemImage: "pencil")
-            }
-
-            if index > 0 {
-                Button {
-                    moveDraftStage(from: index, to: index - 1)
-                } label: {
-                    Label("Move earlier", systemImage: "arrow.up")
-                }
-            }
-
-            if index < totalCount - 1 {
-                Button {
-                    moveDraftStage(from: index, to: index + 1)
-                } label: {
-                    Label("Move later", systemImage: "arrow.down")
-                }
-            }
-
-            if totalCount > 1 {
-                Divider()
-                Button(role: .destructive) {
-                    draftStages.remove(at: index)
-                    recomputeHasLocalEdits()
-                } label: {
-                    Label("Remove stage", systemImage: "minus.circle")
-                }
-            }
-
-            if let baseline = publishedBaselineByStage[stageDef.stage],
-               !stageDef.hasSameContent(as: baseline) {
-                Divider()
-                Button {
-                    draftStages[index] = baseline
-                    recomputeHasLocalEdits()
-                    saveStatusMessage = nil
-                } label: {
-                    Label("Restore published stage", systemImage: "arrow.counterclockwise")
-                }
-            }
-        } label: {
-            Image(systemName: "circle.grid.2x3.fill")
-                .font(.caption)
-                .rotationEffect(.degrees(90))
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Stage options and ordering for \(stageDef.structureTitle)")
+        UfuqTheme.action
     }
 
     private var addStageSheet: some View {
@@ -753,11 +761,21 @@ struct StructureView: View {
                 Section("Custom stage") {
                     TextField("Stage title", text: $customTitle)
                     TextField("What to do", text: $customInstructions, axis: .vertical)
+                    TextField("Submission requirement", text: $customRequirementTitle)
+                    Picker("Submission type", selection: $customSubmissionType) {
+                        Text("Text").tag(StageSubmissionType.text)
+                        Text("PDF").tag(StageSubmissionType.pdf)
+                    }
+                    .pickerStyle(.segmented)
                     Button {
+                        let requirement = StageSubmissionRequirement(
+                            title: customRequirementTitle.trimmingCharacters(in: .whitespacesAndNewlines),
+                            type: customSubmissionType)
                         draftStages.append(JourneyStageDefinition(
                             stage: JourneyStage(rawValue: "custom-" + UUID().uuidString),
-                            instructions: customInstructions, requiredEvidence: [],
-                            daysAfterStart: 0, reviewerRole: .supervisor, title: customTitle
+                            instructions: customInstructions, requiredEvidence: [requirement.title],
+                            daysAfterStart: 0, reviewerRole: .supervisor, title: customTitle,
+                            submissionRequirements: [requirement]
                         ).normalizedCopy())
                         recomputeHasLocalEdits()
                         showingAddStageSheet = false
@@ -765,7 +783,8 @@ struct StructureView: View {
                         Label("Add custom stage", systemImage: "plus.circle.fill")
                     }
                     .disabled(customTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                              customInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                              customInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                              customRequirementTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 ForEach(JourneyStage.defaults.filter { stage in
                     !draftStages.contains(where: { $0.stage == stage })
@@ -776,7 +795,10 @@ struct StructureView: View {
                             instructions: stage.baselineInstructions,
                             requiredEvidence: stage.baselineRequiredEvidence,
                             daysAfterStart: stage.defaultDaysAfterStart,
-                            reviewerRole: .supervisor
+                            reviewerRole: .supervisor,
+                            submissionRequirements: stage.baselineRequiredEvidence.map {
+                                StageSubmissionRequirement(title: $0, type: customSubmissionType)
+                            }
                         )
                         draftStages.append(definition)
                         recomputeHasLocalEdits()
@@ -786,6 +808,8 @@ struct StructureView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { WorkspaceBackground() }
             .navigationTitle("Add stage")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -797,27 +821,47 @@ struct StructureView: View {
     }
 
     private func stageSubtitle(for stageDef: JourneyStageDefinition) -> String {
-        let base = stageDef.stage.structureStageName
         if let dueDate = stageDef.dueDate {
-            return "\(base) · Due \(dueDate.formatted(.dateTime.day().month(.abbreviated).year()))"
+            return "Due \(dueDate.formatted(.dateTime.day().month(.abbreviated).year()))"
         }
         if let dueAt = snapshot?.stageDueDates[stageDef.stage] {
-            return "\(base) · Due \(dueAt.formatted(.dateTime.day().month(.abbreviated).year()))"
+            return "Due \(dueAt.formatted(.dateTime.day().month(.abbreviated).year()))"
         }
-        return "\(base) · Date not set"
+        return "Date not set"
     }
 
     // MARK: - Supporting State Cards
 
     private var loadingCard: some View {
-        UfuqCard {
-            HStack(spacing: UfuqTheme.contentSpacing) {
-                ProgressView()
-                Text("Loading CLP structure…")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+        VStack(spacing: UfuqTheme.spacing) {
+            skeletonBlock(height: 78)
+            skeletonBlock(height: 52)
+            HStack(spacing: 8) {
+                ForEach(0..<3, id: \.self) { _ in skeletonBlock(height: 66) }
+            }
+            ForEach(0..<5, id: \.self) { _ in
+                HStack(spacing: 16) {
+                    Circle().fill(UfuqTheme.ink.opacity(0.09)).frame(width: 58, height: 58)
+                    VStack(alignment: .leading, spacing: 10) {
+                        skeletonBlock(height: 18)
+                        skeletonBlock(height: 12).frame(maxWidth: 130)
+                        skeletonBlock(height: 12).frame(maxWidth: 180)
+                    }
+                    Spacer(minLength: 16)
+                }
+                .frame(minHeight: 94)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading CLP structure")
+        .allowsHitTesting(false)
+    }
+
+    private func skeletonBlock(height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: min(16, height / 3))
+            .fill(UfuqTheme.ink.opacity(0.09))
+            .frame(height: height)
+            .frame(maxWidth: .infinity)
     }
 
     private func errorCard(_ message: String) -> some View {
@@ -928,7 +972,7 @@ struct StructureView: View {
             savedStart = semesterStartDate
             savedStages = draftStages
             lastSavedAt = savedDate
-            showingDraftSavedOverlay = true
+            // Save status stays beside the draft heading.
         } catch {
             saveStatusMessage = error.localizedDescription
         }
@@ -980,6 +1024,9 @@ struct StructureView: View {
             let preferred = selectedCohortID ?? UserDefaults.standard.string(forKey: "ufuq.structure.selectedCohort.\(uid)")
             let loaded = try await CoordinatorStructureService().fetchSnapshot(uid: uid, cohortID: preferred)
             guard token == loadID, authentication.account?.id == uid, !Task.isCancelled else { return }
+            if requiresSelectedScope, let selectedCohortID, loaded.primaryCohortID != selectedCohortID {
+                throw FirebaseAcademicAccessService.ServiceError.notAuthorized
+            }
             let changedScope = snapshot?.primaryCohortID != loaded.primaryCohortID
             snapshot = loaded
             selectedCohortID = loaded.primaryCohortID
@@ -995,6 +1042,68 @@ struct StructureView: View {
         } catch {
             guard token == loadID else { return }
             errorMessage = error.localizedDescription
+        }
+    }
+}
+
+/// ScrollView rows need their own horizontal reveal; native swipeActions only attach to List rows.
+private struct StructureStageSwipeRow<Content: View>: View {
+    let canDelete: Bool
+    let onDelete: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var offset: CGFloat = 0
+    @State private var gestureStart: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if canDelete && offset < 0 {
+                Button(role: .destructive) {
+                    close()
+                    onDelete()
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                        .labelStyle(.iconOnly)
+                        .font(.title3)
+                        .foregroundStyle(.white)
+                        .frame(width: 72)
+                        .frame(height: 56)
+                        .background(UfuqTheme.destructive, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Delete stage")
+            }
+            content()
+                .offset(x: offset)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 20)
+                        .onChanged { value in
+                            guard canDelete, abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
+                            offset = min(0, max(-80, gestureStart + value.translation.width))
+                        }
+                        .onEnded { value in
+                            guard canDelete else { return }
+                            let reveal = abs(value.translation.width) > abs(value.translation.height) * 1.5 && offset < -36
+                            withAnimation(reduceMotion ? nil : .snappy) {
+                                offset = reveal ? -80 : 0
+                                gestureStart = offset
+                            }
+                        }
+                )
+        }
+        .clipped()
+        .accessibilityActions {
+            if canDelete {
+                Button("Delete stage", action: onDelete)
+            }
+        }
+        .onChange(of: canDelete) { _, _ in close() }
+    }
+
+    private func close() {
+        withAnimation(reduceMotion ? nil : .snappy) {
+            offset = 0
+            gestureStart = 0
         }
     }
 }

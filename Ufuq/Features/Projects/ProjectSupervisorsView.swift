@@ -8,7 +8,7 @@ struct ProjectSupervisorsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
             if project.supervisorIDs.isEmpty {
-                Text("No supervisor assigned yet").font(.subheadline).foregroundStyle(.secondary)
+                Text("Supervisor access pending").font(.subheadline).foregroundStyle(.secondary)
             } else {
                 ForEach(Array(Set(project.supervisorIDs)).sorted(), id: \.self) { uid in
                     VStack(alignment: .leading, spacing: 4) {

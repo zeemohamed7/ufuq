@@ -25,6 +25,7 @@ public struct JourneyTimeline: Sendable {
     }
 
     public let templateUnavailable: Bool
+    public let hasPublishedTemplate: Bool
     public let nodes: [Node]
     public let milestones: [Milestone]
     public let current: Milestone?
@@ -35,12 +36,17 @@ public struct JourneyTimeline: Sendable {
     }
     public var hasUnassignedStages: Bool { nodes.count > milestones.count }
 
+    public var isComplete: Bool {
+        hasPublishedTemplate && !templateUnavailable && applicableCount > 0 && approvedCount == applicableCount
+    }
+
     public func title(for stage: JourneyStage) -> String? {
         nodes.first { $0.stage == stage }?.title
     }
 
     public init(milestones records: [Milestone], template: JourneyTemplate? = nil, templateUnavailable: Bool = false) {
         self.templateUnavailable = templateUnavailable
+        self.hasPublishedTemplate = template?.publishedAt != nil
         let ordered = records.sorted {
             let left = JourneyStage.defaults.firstIndex(of: $0.stage) ?? .max
             let right = JourneyStage.defaults.firstIndex(of: $1.stage) ?? .max
@@ -68,5 +74,18 @@ public struct JourneyTimeline: Sendable {
         current = milestones.first {
             $0.status == .inProgress || $0.status == .pendingReview || $0.status == .changesRequested
         } ?? milestones.first { $0.status == .upcoming }
+    }
+}
+
+extension JourneyTimeline {
+    /// Only deadlines the student can act on should prompt the team.
+    public func urgentCheckpoint(at now: Date, calendar: Calendar = .current) -> (node: Node, days: Int)? {
+        guard let current, current.status != .pendingReview,
+              let node = nodes.first(where: { $0.milestone?.id == current.id }),
+              let due = node.dueDate,
+              let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
+                                                 to: calendar.startOfDay(for: due)).day,
+              days <= 3 else { return nil }
+        return (node, days)
     }
 }

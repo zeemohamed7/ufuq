@@ -4,16 +4,32 @@ import UfuqModels
 struct AcademicDirectoryView: View {
     let role: UserRole
 
+    enum StatusFilter: String, CaseIterable {
+        case all = "All"
+        case active = "Active"
+        case inactive = "Inactive"
+    }
+
+    init(role: UserRole, initialStatus: StatusFilter = .all, initialCohort: Cohort? = nil) {
+        self.role = role
+        _selectedStatus = State(initialValue: initialStatus)
+        _selectedProgrammeID = State(initialValue: initialCohort?.programmeID)
+        _selectedCohortID = State(initialValue: initialCohort?.id)
+    }
+
+    @State private var showingOnboarding = false
     @State private var catalogue: AcademicAccessCatalogue?
     @State private var selectedProgrammeID: String?
     @State private var selectedCohortID: String?
-    @State private var activeIDs = Set<String>()
-    @State private var entries = [AcademicDirectoryEntry]()
+    @State private var selectedStatus: StatusFilter
+    @State private var accounts = [AcademicDirectoryAccount]()
     @State private var searchText = ""
     @State private var catalogueError: String?
     @State private var directoryError: String?
     @State private var loadingCatalogue = true
     @State private var loadingEntries = false
+    @State private var directoryRequestID = UUID()
+    @State private var visibleCount = 5
 
     private let service = FirebaseAcademicAccessService()
 
@@ -37,20 +53,23 @@ struct AcademicDirectoryView: View {
         return cohorts.filter { $0.programmeID == selectedProgrammeID }
     }
 
-    private var filteredEntries: [AcademicDirectoryEntry] {
+    private var filteredAccounts: [AcademicDirectoryAccount] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return entries }
-        return entries.filter {
-            $0.displayName.localizedCaseInsensitiveContains(query) ||
-            $0.email.localizedCaseInsensitiveContains(query)
+        return accounts.filter { account in
+            let matchesStatus = selectedStatus == .all ||
+                (selectedStatus == .active ? account.isActive : !account.isActive)
+            let matchesSearch = query.isEmpty ||
+                account.entry.displayName.localizedCaseInsensitiveContains(query) ||
+                account.entry.email.localizedCaseInsensitiveContains(query)
+            return matchesStatus && matchesSearch
         }
     }
 
     var body: some View {
         WorkspacePage(title: title) {
-            WorkspaceSection(title: role == .student ? "Students" : "Academic supervisors") {
+            VStack(alignment: .leading, spacing: 14) {
                 if loadingCatalogue {
-                    ProgressView("Loading assigned cohorts…")
+                    UfuqLoadingView("Loading assigned cohorts…")
                 } else if let catalogueError {
                     unavailable("Unable to Load Cohorts", message: catalogueError) {
                         Task { await loadCatalogue() }
@@ -62,95 +81,61 @@ struct AcademicDirectoryView: View {
                         description: Text("An authorized cohort is required to view academic accounts.")
                     )
                 } else {
-                    if !programmes.isEmpty {
-                        HStack(spacing: 8) {
-                            Image(systemName: "graduationcap")
-                                .foregroundStyle(UfuqTheme.action)
-                            Picker("Programme", selection: $selectedProgrammeID) {
-                                Text("All programmes").tag(String?.none)
-                                ForEach(programmes) { programme in
-                                    Text(programme.name).tag(Optional(programme.id))
-                                }
-                            }
-                            .labelsHidden()
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityLabel("Select programme")
+                    if !loadingEntries && directoryError == nil {
+                        DirectoryAccountMetrics(total: accounts.count, active: accounts.filter(\.isActive).count)
                     }
 
-                    HStack(spacing: 8) {
-                        Image(systemName: "person.3")
-                            .foregroundStyle(UfuqTheme.action)
-                        Picker("Cohort", selection: $selectedCohortID) {
-                            Text("Select a cohort").tag(String?.none)
-                            ForEach(filteredCohorts) { cohort in
-                                Text("\(cohort.name)\(cohort.isActive ? "" : " · Inactive")")
-                                    .tag(Optional(cohort.id))
+                    Text("Directory").font(.title3.bold())
+                    UfuqSearchField(title: role == .student ? "Search students" : "Search supervisors",
+                                    text: $searchText)
+
+                    AcademicFilterRow(programmes: programmes, programmeID: $selectedProgrammeID,
+                                      cohorts: filteredCohorts, cohortID: $selectedCohortID)
+
+                    UfuqFilterBar(
+                        label: "Account status", selection: $selectedStatus, options: StatusFilter.allCases,
+                        title: { $0.rawValue }, symbol: { status in
+                            switch status {
+                            case .all: "person.2"
+                            case .active: "checkmark.circle"
+                            case .inactive: "pause.circle"
                             }
                         }
-                        .labelsHidden()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel("Select cohort")
-
-                    if selectedCohortID != nil {
-                        TextField(role == .student ? "Search students" : "Search supervisors", text: $searchText)
-                            .textFieldStyle(.roundedBorder)
-                            .accessibilityLabel("Search directory")
-
-                        HStack(spacing: UfuqTheme.compactSpacing) {
-                            directoryStat(title: role == .student ? "Students" : "Supervisors", value: entries.count)
-                            directoryStat(title: "Active", value: entries.filter { $0.accountStatus == .active && activeIDs.contains($0.id) }.count)
-                        }
-                    }
+                    )
 
                     if let directoryError {
                         unavailable("Unable to Load Directory", message: directoryError) {
                             Task { await loadEntries() }
                         }
                     } else if loadingEntries {
-                        ProgressView("Loading academic accounts…")
-                    } else if selectedCohortID != nil && entries.isEmpty {
+                        UfuqLoadingView("Loading academic accounts…")
+                    } else if filteredAccounts.isEmpty {
                         ContentUnavailableView(
-                            role == .student ? "No Students Yet" : "No Supervisors Yet",
+                            role == .student ? "No Students Found" : "No Supervisors Found",
                             systemImage: "person.2",
-                            description: Text("Accounts appear after they are onboarded to this cohort.")
+                            description: Text("No accounts match the current filters.")
                         )
                     } else {
-                        HStack {
-                            Text("Directory")
-                                .font(.title3.bold())
-                            Spacer()
-                            Text("Showing \(filteredEntries.count) of \(entries.count)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        ForEach(filteredEntries) { entry in
+                        ForEach(Array(filteredAccounts.prefix(visibleCount))) { account in
                             NavigationLink {
                                 AcademicDirectoryDetailView(
-                                    entry: entry,
-                                    cohort: cohorts.first { $0.id == entry.cohortID },
-                                    programmeName: catalogue?.programmes.first {
-                                        $0.id == entry.programmeID
-                                    }?.name ?? entry.programmeID
+                                    account: account,
+                                    cohorts: cohorts,
+                                    programmes: programmes
                                 )
                             } label: {
-                                directoryRow(entry)
+                                directoryRow(account)
                             }
                             .buttonStyle(.plain)
                         }
+                        UfuqPaginationControl(visibleCount: $visibleCount, total: filteredAccounts.count, pageSize: 5)
                     }
                 }
             }
 
             WorkspaceSection(title: "Onboarding") {
-                NavigationLink {
-                    AcademicAccountOnboardingView(
-                        role: role == .student ? .student : .academicSupervisor
-                    )
+                Button {
+                    showingOnboarding = true
                 } label: {
                     directoryAction(
                         role == .student ? "Bulk Student Onboarding" : "Bulk Supervisor Onboarding",
@@ -168,14 +153,23 @@ struct AcademicDirectoryView: View {
                 }
             }
         }
-        .task { await loadCatalogue() }
-        .task(id: "\(selectedCohortID ?? "")-\(CoordinatorRefreshCenter.shared.revision)") {
+        .sheet(isPresented: $showingOnboarding) {
+            AcademicAccountOnboardingView(
+                role: role == .student ? .student : .academicSupervisor,
+                initialCohort: cohorts.first { $0.id == selectedCohortID && $0.isActive }
+            )
+        }
+        .task(id: CoordinatorRefreshCenter.shared.revision) { await loadCatalogue() }
+        .task(id: "\(selectedCohortID ?? "")-\(filteredCohorts.map(\.id).joined(separator: ","))-\(CoordinatorRefreshCenter.shared.revision)") {
             await loadEntries()
         }
         .onChange(of: selectedProgrammeID) { _, _ in
             selectedCohortID = nil
-            entries = []
+            visibleCount = 5
         }
+        .onChange(of: selectedCohortID) { _, _ in visibleCount = 5 }
+        .onChange(of: selectedStatus) { _, _ in visibleCount = 5 }
+        .onChange(of: searchText) { _, _ in visibleCount = 5 }
         .refreshable {
             await loadCatalogue()
             await loadEntries()
@@ -183,100 +177,32 @@ struct AcademicDirectoryView: View {
     }
 
     private func directoryAction(_ title: String, icon: String) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: UfuqTheme.contentSpacing) {
             Image(systemName: icon)
-                .foregroundStyle(.white)
+                .foregroundStyle(UfuqTheme.action)
                 .frame(width: 36, height: 36)
-                .background(Color.indigo.opacity(0.65), in: RoundedRectangle(cornerRadius: 10))
+                .background(UfuqTheme.action.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
             Text(title)
-                .font(.subheadline.weight(.bold))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(UfuqTheme.ink)
+                .multilineTextAlignment(.leading)
             Spacer()
             Image(systemName: "chevron.right")
-                .foregroundStyle(.white.opacity(0.75))
-        }
-        .foregroundStyle(.white)
-        .padding(12)
-        .background(
-            LinearGradient(colors: [Color.indigo.opacity(0.85), Color.blue.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
-    }
-
-    private func directoryStat(title: String, value: Int) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.86))
-                Spacer()
-                Image(systemName: title == "Active" ? "checkmark.circle" : "chart.bar")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(title == "Active" ? .green : UfuqTheme.action)
-            }
-            Text("\(value)")
-                .font(.system(size: 28, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(title == "Active" ? Color.green : Color(red: 0.72, green: 0.60, blue: 1))
-            Text(title == "Active" ? "Signed in" : "In this cohort")
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.65))
-        }
-        .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
-        .padding(12)
-        .background(
-            LinearGradient(
-                colors: title == "Active"
-                    ? [Color(red: 0.05, green: 0.16, blue: 0.16), Color(red: 0.04, green: 0.10, blue: 0.15)]
-                    : [Color(red: 0.16, green: 0.10, blue: 0.42), Color(red: 0.08, green: 0.12, blue: 0.28)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ), in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(UfuqTheme.border, lineWidth: 1)
-        }
-    }
-
-    private func directoryRow(_ entry: AcademicDirectoryEntry) -> some View {
-        HStack(spacing: 12) {
-            Text(initials(for: entry.displayName))
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.white)
-                .frame(width: 40, height: 40)
-                .background(Color.indigo.opacity(0.55), in: Circle())
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(entry.displayName)
-                    .font(.subheadline.weight(.bold))
-                    .lineLimit(1)
-                Text(entry.email)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 4)
-            Label(activeIDs.contains(entry.id) ? entry.accountStatus.rawValue.capitalized : "Inactive", systemImage: "circle.fill")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(entry.accountStatus == .active && activeIDs.contains(entry.id) ? .green : .orange)
-                .labelStyle(.titleOnly)
-            Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.action.opacity(0.8))
+                .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .padding(.vertical, 8)
-        .overlay(alignment: .bottom) { Divider() }
+        .padding(UfuqTheme.contentSpacing)
+        .contentShape(Rectangle())
+        .ufuqGlass(radius: 16, tint: UfuqTheme.accent.opacity(0.12), interactive: true)
     }
 
-    private func initials(for name: String) -> String {
-        name.split(separator: " ")
-            .prefix(2)
-            .compactMap { $0.first }
-            .map(String.init)
-            .joined()
-            .uppercased()
+    private func directoryRow(_ account: AcademicDirectoryAccount) -> some View {
+        let entry = account.entry
+        return UfuqAccountDirectoryRow(name: entry.displayName, email: entry.email,
+                                       status: account.isActive ? "Active" : "Inactive",
+                                       isActive: account.isActive)
     }
 
     private func unavailable(_ title: String, message: String, retry: @escaping () -> Void) -> some View {
@@ -293,9 +219,6 @@ struct AcademicDirectoryView: View {
         do {
             let loaded = try await service.catalogue(includeInactiveCohorts: true)
             catalogue = loaded
-            if selectedCohortID == nil {
-                selectedCohortID = cohorts.first?.id
-            }
         } catch {
             catalogueError = error.localizedDescription
         }
@@ -304,120 +227,169 @@ struct AcademicDirectoryView: View {
 
     @MainActor
     private func loadEntries() async {
-        entries = []
-        activeIDs = []
-        guard let selectedCohortID else {
+        let requestID = UUID()
+        directoryRequestID = requestID
+        accounts = []
+        let selected = selectedCohortID
+        let cohortIDs = selected.map { [$0] } ?? filteredCohorts.map(\.id)
+        guard !cohortIDs.isEmpty else {
             directoryError = nil
+            loadingEntries = false
             return
         }
         loadingEntries = true
         directoryError = nil
+        defer { if directoryRequestID == requestID { loadingEntries = false } }
         do {
-            let directory = try await service.academicDirectory(cohortID: selectedCohortID, role: role)
-            let members = try await service.activeMemberIDs(cohortID: selectedCohortID, role: role)
-            guard !Task.isCancelled, self.selectedCohortID == selectedCohortID else { return }
-            activeIDs = members
-            entries = directory
+            let loaded = try await service.academicAccounts(cohortIDs: cohortIDs, role: role)
+            guard !Task.isCancelled, directoryRequestID == requestID,
+                  self.selectedCohortID == selected else { return }
+            accounts = loaded
         } catch {
-            guard !Task.isCancelled, self.selectedCohortID == selectedCohortID else { return }
+            guard !Task.isCancelled, directoryRequestID == requestID,
+                  self.selectedCohortID == selected else { return }
             directoryError = error.localizedDescription
         }
-        loadingEntries = false
+    }
+}
+
+/// Resolve a progress record to the same directory account used by Student Management.
+struct StudentDirectoryDestination: View {
+    let studentID: String
+    let cohortID: String?
+    @Environment(AuthenticatedSession.self) private var session
+    @State private var catalogue: AcademicAccessCatalogue?
+    @State private var account: AcademicDirectoryAccount?
+    @State private var failed = false
+    @State private var retry = 0
+
+    var body: some View {
+        Group {
+            if let account, let catalogue {
+                AcademicDirectoryDetailView(account: account, cohorts: catalogue.cohorts,
+                                            programmes: catalogue.programmes)
+            } else {
+                WorkspacePage(title: "Student Details") {
+                    if failed {
+                        ContentUnavailableView("Student details unavailable", systemImage: "person.crop.circle.badge.exclamationmark")
+                        Button("Try again") { retry += 1 }.buttonStyle(UfuqPrimaryButtonStyle())
+                    } else {
+                        UfuqLoadingView("Loading student…").frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+        .task(id: "\(session.account?.id ?? "")/\(session.role?.rawValue ?? "")/\(studentID)/\(cohortID ?? "")/\(retry)") {
+            account = nil
+            failed = false
+            guard session.role == .coordinator else { failed = true; return }
+            let service = FirebaseAcademicAccessService()
+            do {
+                let scope = try await service.catalogue(includeInactiveCohorts: true)
+                let ids = scope.cohorts.map(\.id).filter { cohortID == nil || $0 == cohortID }
+                guard !ids.isEmpty else { failed = true; return }
+                let accounts = try await service.academicAccounts(cohortIDs: ids, role: .student)
+                guard !Task.isCancelled else { return }
+                catalogue = scope
+                account = accounts.first { $0.id == studentID }
+                failed = account == nil
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
+        }
     }
 }
 
 private struct AcademicDirectoryDetailView: View {
-    let entry: AcademicDirectoryEntry
-    let cohort: Cohort?
-    let programmeName: String
+    @Environment(\.openURL) private var openURL
+    @State private var mailUnavailable = false
+    let account: AcademicDirectoryAccount
+    let cohorts: [Cohort]
+    let programmes: [Programme]
+
+    private var entry: AcademicDirectoryEntry { account.entry }
+
+    private var emailURL: URL? {
+        let address = entry.email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = address.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts.allSatisfy({ !$0.isEmpty }),
+              !address.contains(where: { $0.isWhitespace || ",;".contains($0) }) else { return nil }
+        var components = URLComponents()
+        components.scheme = "mailto"
+        components.path = address
+        return components.url
+    }
+
     var body: some View {
         WorkspacePage(title: entry.role == .student ? "Student Details" : "Supervisor Details") {
-            if entry.role == .supervisor || entry.role == .student {
-                VStack(spacing: 8) {
-                    Text(initials)
-                        .font(.title2.bold())
-                        .foregroundStyle(.white)
-                        .frame(width: 68, height: 68)
-                        .background(Color.indigo.opacity(0.5), in: Circle())
-                    Text(entry.displayName)
-                        .font(.title2.bold())
-                    Text(entry.role == .student ? "\(programmeName)" : "Academic Supervisor")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Label("Account " + entry.accountStatus.rawValue, systemImage: "circle.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(entry.accountStatus == .active ? .green : .orange)
-                    if entry.role == .supervisor,
-                       let url = URL(string: "mailto:\(entry.email)") {
-                        Link(destination: url) {
-                            Label("Email supervisor", systemImage: "envelope")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.black)
-                                .padding(.horizontal, 18)
-                                .frame(minHeight: 44)
-                                .background(Color(red: 0.70, green: 0.55, blue: 1), in: Capsule())
+            DirectoryAccountSummary(name: entry.displayName, status: entry.accountStatus) {
+                if entry.role == .student {
+                    DirectoryDetailRow("Student ID", entry.universityStudentNumber ?? "Not recorded", symbol: "person.text.rectangle")
+                    Divider()
+                }
+                DirectoryDetailRow("University email", entry.email, symbol: "envelope")
+                if account.cohortEntries.count == 1, let membership = account.cohortEntries.first {
+                    Divider()
+                    DirectoryDetailRow("Programme", programmeName(membership), symbol: "graduationcap")
+                    Divider()
+                    DirectoryDetailRow("Cohort", cohortName(membership), symbol: "person.3")
+                }
+            }
+            if entry.role == .supervisor {
+                SupervisorWorkloadSection(account: account, cohorts: cohorts)
+            }
+            if let url = emailURL {
+                Button {
+                    openURL(url) { opened in
+                        if !opened { mailUnavailable = true }
+                    }
+                } label: {
+                    Label(entry.role == .student ? "Email student" : "Email supervisor", systemImage: "envelope")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(UfuqTheme.action)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .contentShape(Rectangle())
+                        .ufuqGlass(radius: 16, tint: UfuqTheme.accent.opacity(0.12), interactive: true)
+                }
+                .buttonStyle(.plain)
+                .alert("Couldn’t open an email app", isPresented: $mailUnavailable) {
+                    Button("Copy email address") { UIPasteboard.general.string = entry.email }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(entry.email)
+                }
+            }
+
+            ForEach(account.cohortEntries, id: \.cohortID) { cohortEntry in
+                let cohort = cohorts.first { $0.id == cohortEntry.cohortID }
+                VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                    if account.cohortEntries.count > 1 {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(cohortName(cohortEntry)).font(.headline).accessibilityAddTraits(.isHeader)
+                            Text(programmeName(cohortEntry)).font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 20)
-                .background(
-                    LinearGradient(
-                        colors: entry.role == .student
-                            ? [Color(red: 0.06, green: 0.09, blue: 0.17), Color(red: 0.07, green: 0.10, blue: 0.20)]
-                            : [Color.indigo.opacity(0.7), Color.purple.opacity(0.25)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ), in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-                )
-            }
-            WorkspaceSection(title: entry.displayName) {
-                UfuqCard {
-                    if entry.role == .student {
-                        detailRow("Student ID", entry.universityStudentNumber ?? "Not recorded", symbol: "person.text.rectangle", tint: .indigo)
-                        Divider()
+                    if entry.role == .student, let cohort {
+                        NavigationLink {
+                            CohortsView(initialSearchText: entry.displayName, presentation: .pushed, initialCohort: cohort)
+                        } label: {
+                            DirectoryActionRow(title: "View cohort progress", symbol: "chart.bar")
+                        }
+                        .buttonStyle(.plain)
                     }
-                    detailRow("University email", entry.email, symbol: "envelope", tint: .teal)
-                    Divider()
-                    detailRow("Programme", programmeName, symbol: "graduationcap", tint: .purple)
-                    Divider()
-                    detailRow("Cohort", cohort?.name ?? entry.cohortID, symbol: "person.3", tint: .indigo)
-                    Divider()
-                    detailRow("Account status", entry.accountStatus.rawValue.capitalized, symbol: "checkmark.circle", tint: entry.accountStatus == .active ? .green : .orange)
-                }
-            }
-
-            CohortAccessCard(uid: entry.id, cohortID: entry.cohortID, role: entry.role,
-                             displayName: entry.displayName, cohortName: cohort?.name ?? "Cohort \(entry.cohortID)")
-
-            if entry.role == .student {
-                UfuqCard {
-                    Text("Project progress")
-                        .font(.headline)
-                    Text("Open the Cohort page to review this student’s project, supervisor and milestone progress.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    CohortAccessCard(uid: cohortEntry.id, cohortID: cohortEntry.cohortID, role: cohortEntry.role,
+                                     displayName: cohortEntry.displayName, cohortName: cohortName(cohortEntry))
                 }
             }
         }
     }
 
-    private func detailRow(_ label: String, _ text: String, symbol: String, tint: Color) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .foregroundStyle(tint)
-                .frame(width: 32, height: 32)
-                .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(label).font(.caption).foregroundStyle(.secondary)
-                Text(text).font(.body.weight(.medium)).textSelection(.enabled)
-            }
-            Spacer(minLength: 0)
-        }
+    private func cohortName(_ membership: AcademicDirectoryEntry) -> String {
+        cohorts.first { $0.id == membership.cohortID }?.name ?? membership.cohortID
     }
 
-    private var initials: String {
-        entry.displayName.split(separator: " ").prefix(2).compactMap { $0.first }.map(String.init).joined().uppercased()
+    private func programmeName(_ membership: AcademicDirectoryEntry) -> String {
+        programmes.first { $0.id == membership.programmeID }?.name ?? membership.programmeID
     }
 }
 
@@ -435,22 +407,14 @@ struct CohortAccessCard: View {
     var body: some View {
         VStack(spacing: 8) {
             if let active = membershipActive {
-                let action = active ? "Revoke cohort access" : "Restore cohort access"
-                let progress = active ? "Revoking…" : "Restoring…"
-                Button {
-                    confirmingChange = true
-                } label: {
-                    Label(saving ? progress : action,
-                          systemImage: active ? "exclamationmark.triangle.fill" : "arrow.counterclockwise")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(active ? Color.white : Color.black)
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(active ? Color(red: 0.77, green: 0.12, blue: 0.18) : Color(red: 0.70, green: 0.61, blue: 1),
-                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                if active && role == .student {
+                    AcademicSupervisorRow(studentID: uid, cohortID: cohortID, coordinatorStudentName: displayName)
+                    CoordinatorStudentProfile(studentID: uid, cohortID: cohortID)
                 }
-                .buttonStyle(.plain)
-                .disabled(saving)
+                let action = active ? "Revoke cohort access" : "Restore cohort access"
+                DirectoryAccessButton(active: active, saving: saving, title: action) {
+                    confirmingChange = true
+                }
                 .alert(action + "?", isPresented: $confirmingChange) {
                     Button("Cancel", role: .cancel) {}
                     Button(active ? "Revoke access" : "Restore access", role: active ? .destructive : nil) {
@@ -459,8 +423,9 @@ struct CohortAccessCard: View {
                         Task {
                             defer { saving = false }
                             do {
-                                try await FirebaseAcademicAccessService().setMembershipActive(!active, uid: uid, cohortID: cohortID, role: role)
+                                let refreshed = try await FirebaseAcademicAccessService().setMembershipActive(!active, uid: uid, cohortID: cohortID, role: role)
                                 membershipActive = !active
+                                if !refreshed { accessError = "Access updated. Refresh Cohort to retry academic assignments." }
                                 CoordinatorRefreshCenter.shared.notifyDataDidChange()
                             } catch {
                                 accessError = active ? "Could not revoke access. Please refresh and try again."
@@ -473,7 +438,7 @@ struct CohortAccessCard: View {
                          ? "\(displayName) will lose access to \(cohortName) and its projects immediately. Their account and assignment history will be kept."
                          : "\(displayName) will regain access to \(cohortName), including any projects still assigned to them.")
                 }
-            } else if accessError == nil { ProgressView() }
+            } else if accessError == nil { UfuqLoadingView() }
             if let accessError { Text(accessError).foregroundStyle(.secondary) }
         }
         .task(id: "\(uid)_\(cohortID)") {
@@ -482,5 +447,63 @@ struct CohortAccessCard: View {
             do { membershipActive = try await FirebaseAcademicAccessService().hasActiveMembership(uid: uid, cohortID: cohortID, role: role) }
             catch { accessError = "Could not verify cohort access." }
         }
+    }
+}
+
+
+struct AcademicFilterRow: View {
+    let programmes: [Programme]
+    @Binding var programmeID: String?
+    var cohorts: [Cohort]? = nil
+    var cohortID: Binding<String?>? = nil
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                if !programmes.isEmpty {
+                    Menu {
+                        Picker("Programme", selection: $programmeID) {
+                            Text("All programmes").tag(String?.none)
+                            ForEach(programmes) { programme in
+                                Text(programme.name).tag(Optional(programme.id))
+                            }
+                        }
+                    } label: {
+                        chip("Programme", value: programmes.first { $0.id == programmeID }?.name,
+                             fallback: "All programmes")
+                    }
+                }
+                if let cohorts, let cohortID {
+                    Menu {
+                        Picker("Cohort", selection: cohortID) {
+                            Text("All cohorts").tag(String?.none)
+                            ForEach(cohorts) { cohort in
+                                Text("\(cohort.name) · \(cohort.academicYear)\(cohort.isActive ? "" : " · Inactive")")
+                                    .tag(Optional(cohort.id))
+                            }
+                        }
+                    } label: {
+                        chip("Cohort", value: cohorts.first { $0.id == cohortID.wrappedValue }?.name,
+                             fallback: "All cohorts")
+                    }
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollClipDisabled()
+    }
+
+    private func chip(_ label: String, value: String?, fallback: String) -> some View {
+        HStack(spacing: 6) {
+            Text(value ?? fallback).lineLimit(1).frame(maxWidth: 210)
+            Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
+        }
+        .font(.subheadline)
+        .foregroundStyle(value == nil ? UfuqTheme.ink : UfuqTheme.action)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(minHeight: 44)
+        .glassControl(selected: value != nil)
+        .accessibilityLabel("\(label), \(value ?? fallback)")
     }
 }

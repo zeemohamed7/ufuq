@@ -29,7 +29,7 @@ struct LiveStudentView: View {
 
     private var exploreList: some View {
         List {
-            if store.busy { ProgressView("Loading…") }
+            if store.busy { UfuqLoadingView("Loading…") }
             if let error = store.error {
                 Section {
                     Label("Unable to Load Opportunities", systemImage: "exclamationmark.triangle").font(.headline)
@@ -52,7 +52,7 @@ struct LiveStudentView: View {
             }
         }
         .navigationTitle("Explore")
-        .scrollContentBackground(.hidden).background(UfuqTheme.background)
+        .scrollContentBackground(.hidden).background { WorkspaceBackground() }
         .refreshable { await store.load() }
     }
 }
@@ -138,31 +138,52 @@ struct LiveApplicationForm: View {
         } message: { Text(message ?? "") }
     }
 
+    @FocusState private var focusedApplicationField: String?
+
     private var editor: some View {
         ScrollViewReader { scroll in
-            WorkspacePage(title: reviewing ? "Review Application" : "Apply") {
-                opportunitySummary.id("application-top")
-                applicantSummary
-                if reviewing {
-                    reviewDetails
-                    Toggle("I agree to share this application, my profile and selected CV with \(opportunity.organizationName).",
-                           isOn: $sharingConsent)
-                        .font(.subheadline).tint(UfuqTheme.action)
-                } else {
-                    motivationField
-                    VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                        Text("Relevant experience (optional)")
-                        TextField("Describe relevant projects or skills", text: $experience, axis: .vertical)
-                            .lineLimit(3...6)
-                            .padding(UfuqTheme.contentSpacing)
-                            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                            .accessibilityLabel("Relevant experience, optional")
-                    }.font(.subheadline)
-                    eligibilityConfirmation
+            ScrollView {
+                VStack(alignment: .leading, spacing: 32) {
+                    opportunitySummary.id("application-top")
+                    VStack(alignment: .leading, spacing: 22) {
+                        formHeading("Your profile & CV", tint: UfuqTheme.action)
+                        applicantSummary
+                    }
+                    if reviewing {
+                        VStack(alignment: .leading, spacing: 22) {
+                            formHeading("Your application", tint: UfuqTheme.action)
+                            reviewDetails
+                        }
+                        Toggle("I agree to share this application, my profile and selected CV with \(opportunity.organizationName).",
+                               isOn: $sharingConsent)
+                            .font(.subheadline).tint(UfuqTheme.action)
+                    } else {
+                        VStack(alignment: .leading, spacing: 22) {
+                            formHeading("Application statement", tint: UfuqTheme.action)
+                            motivationField
+                            experienceField
+                        }
+                        VStack(alignment: .leading, spacing: 22) {
+                            formHeading("Eligibility", tint: UfuqTheme.action)
+                            eligibilityConfirmation
+                        }
+                    }
                 }
+                .padding(UfuqTheme.spacing)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 650, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .background { WorkspaceBackground() }
+            .foregroundStyle(UfuqTheme.ink)
+            .navigationTitle(reviewing ? "Review application" : "Apply")
+            .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 actions
-                if saving { ProgressView("Saving draft…").accessibilityLabel("Saving application draft") }
-                if submitting { ProgressView("Submitting application…") }
+                    .padding(.horizontal, UfuqTheme.spacing)
+                    .padding(.vertical, UfuqTheme.contentSpacing)
+                    .background(UfuqTheme.background)
+                    .overlay(alignment: .top) { Divider() }
             }
             .onChange(of: reviewing) { _, _ in
                 sharingConsent = false
@@ -171,42 +192,43 @@ struct LiveApplicationForm: View {
         }
     }
 
+    private func formHeading(_ title: String, tint: Color) -> some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 4, height: 26)
+                .accessibilityHidden(true)
+            Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        }
+        .padding(.top, 8)
+    }
+
     private var opportunitySummary: some View {
-        UfuqCard {
-            Text(reviewing ? "STEP 2 OF 2" : "STEP 1 OF 2")
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Text(opportunity.title).font(.headline)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(opportunity.title).font(.title2.bold())
             Text("\(opportunity.arrangement.rawValue.capitalized) · \(opportunity.location)")
                 .font(.subheadline).foregroundStyle(.secondary)
             if let deadline = opportunity.applicationDeadline {
-                Text("Apply by \(deadline.formatted(date: .abbreviated, time: .omitted))")
+                Label("Apply by \(deadline.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
+            HStack(spacing: 4) {
+                Capsule().fill(UfuqTheme.action).frame(height: 4)
+                Capsule().fill(reviewing ? UfuqTheme.action : UfuqTheme.border).frame(height: 4)
+            }
+            .accessibilityHidden(true)
+            Text(reviewing ? "Step 2 of 2 · Review & submit" : "Step 1 of 2 · Application details")
+                .font(.subheadline.weight(.medium)).foregroundStyle(UfuqTheme.action)
         }
     }
 
     private var applicantSummary: some View {
-        UfuqCard {
+        VStack(alignment: .leading, spacing: 12) {
             if let profile = store.profile {
                 Text("\(store.account.displayName) · \(profile.programme)").font(.subheadline)
                 if let name = cvFileName {
-                    HStack(alignment: .center, spacing: UfuqTheme.compactSpacing) {
-                        Label("\(name) · Attached", systemImage: "doc.text")
-                            .font(.subheadline)
-                        Spacer(minLength: 0)
-                        Button {
-                            if let cv = store.profile?.cv {
-                                cvPreview = CVPreviewSource(document: cv)
-                            }
-                        } label: {
-                            Image(systemName: "eye")
-                                .font(.body.weight(.medium))
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
+                    CVAttachmentRow(fileName: name) {
+                        if let cv = store.profile?.cv {
+                            cvPreview = CVPreviewSource(document: cv)
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(UfuqTheme.action)
-                        .accessibilityLabel("Preview CV, \(name)")
                     }
                 } else {
                     Label("Upload your CV to continue",
@@ -214,17 +236,16 @@ struct LiveApplicationForm: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 if !reviewing {
-                    if processingCV {
-                        ProgressView("Uploading CV…")
-                    } else {
-                        Button {
-                            showingCVPicker = true
-                        } label: {
-                            Label(cvFileName == nil ? "Upload CV" : "Replace CV",
-                                  systemImage: "square.and.arrow.up")
-                        }
-                        .buttonStyle(WorkspaceActionStyle())
+                    Button {
+                        showingCVPicker = true
+                    } label: {
+                        Label(processingCV ? "Uploading CV…" : (cvFileName == nil ? "Upload CV" : "Replace CV"),
+                              systemImage: "square.and.arrow.up")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .ufuqGlass(radius: UfuqTheme.controlRadius, interactive: true)
                     }
+                    .buttonStyle(.plain)
                     Text("PDF · Up to 10 MiB · Updates your profile CV")
                         .font(.caption).foregroundStyle(.secondary)
                     if let cvError {
@@ -248,25 +269,41 @@ struct LiveApplicationForm: View {
     }
 
     private var motivationField: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("Why are you interested? *").font(.subheadline).foregroundStyle(.secondary)
-            TextField("Tell the opportunity team why you would like to apply", text: $motivation, axis: .vertical)
-                .font(.body).lineLimit(5...8)
-                .padding(UfuqTheme.contentSpacing)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(UfuqTheme.background, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                .overlay {
-                    RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                        .strokeBorder(UfuqTheme.ink.opacity(0.3))
-                        .allowsHitTesting(false)
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Why are you interested?").font(.subheadline.weight(.semibold))
+            applicationField("Tell the opportunity team why you would like to apply",
+                             text: $motivation, focus: "motivation")
                 .accessibilityLabel("Motivation, required, maximum 250 words")
             Text("\(wordCount) / 250 words").font(.caption.weight(.semibold)).monospacedDigit()
-                .foregroundStyle(wordCount > 250 ? UfuqTheme.ink : UfuqTheme.ink.opacity(0.7))
+                .foregroundStyle(wordCount > 250 ? UfuqTheme.destructive : .secondary)
             if wordCount > 250 {
-                Text("Shorten your statement to 250 words to continue.").font(.caption)
+                Text("Shorten your statement to 250 words to continue.")
+                    .font(.caption).foregroundStyle(UfuqTheme.destructive)
             }
         }
+    }
+
+    private var experienceField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Relevant experience (optional)").font(.subheadline.weight(.semibold))
+            applicationField("Describe relevant projects or skills", text: $experience, focus: "experience")
+                .accessibilityLabel("Relevant experience, optional")
+        }
+    }
+
+    private func applicationField(_ prompt: String, text: Binding<String>, focus: String) -> some View {
+        TextField(prompt, text: text, axis: .vertical)
+            .font(.body).lineLimit(3...8)
+            .focused($focusedApplicationField, equals: focus)
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
+            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(focusedApplicationField == focus ? UfuqTheme.action : UfuqTheme.border,
+                                  lineWidth: focusedApplicationField == focus ? 2 : 1)
+                    .allowsHitTesting(false)
+            }
     }
 
     private var eligibilityConfirmation: some View {
@@ -293,7 +330,7 @@ struct LiveApplicationForm: View {
     }
 
     private var reviewDetails: some View {
-        UfuqCard {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Motivation").font(.headline)
             Text(motivation)
             if !experience.isEmpty {
@@ -308,17 +345,29 @@ struct LiveApplicationForm: View {
     private var actions: some View {
         VStack(spacing: UfuqTheme.contentSpacing) {
             if reviewing {
-                Button("Submit application") { submitApplication() }
+                Button(submitting ? "Submitting…" : "Submit application") {
+                    focusedApplicationField = nil
+                    submitApplication()
+                }
                     .buttonStyle(WorkspaceActionStyle(primary: true))
                     .disabled(!canReview || !sharingConsent)
-                Button("Save draft") { saveDraft() }
+                Button(saving ? "Saving…" : "Save draft") {
+                    focusedApplicationField = nil
+                    saveDraft()
+                }
                     .buttonStyle(WorkspaceActionStyle())
                 Button("Edit application") { reviewing = false }
                     .buttonStyle(WorkspaceActionStyle())
             } else {
-                Button("Review application") { reviewing = true }
+                Button("Review application") {
+                    focusedApplicationField = nil
+                    reviewing = true
+                }
                     .buttonStyle(WorkspaceActionStyle(primary: true)).disabled(!canReview)
-                Button("Save draft") { saveDraft() }
+                Button(saving ? "Saving…" : "Save draft") {
+                    focusedApplicationField = nil
+                    saveDraft()
+                }
                     .buttonStyle(WorkspaceActionStyle())
             }
         }

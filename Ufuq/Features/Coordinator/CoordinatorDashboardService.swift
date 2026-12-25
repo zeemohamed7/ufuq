@@ -38,6 +38,8 @@ struct CoordinatorStudentInfo: Identifiable, Hashable {
     let programme: String?
     let cohortID: String?
     let contactEmail: String?
+    var academicSupervisor: String? = nil
+    var needsAcademicSupervisor = false
 
     var displayIdentifier: String {
         if let studentNumber, !studentNumber.isEmpty, studentNumber != id {
@@ -117,6 +119,7 @@ struct CoordinatorCohortStudentRecord: Identifiable, Hashable {
     enum StatusKind: Hashable {
         case noSupervisor
         case checkpointOverdue
+        case awaitingReview
         case onTrack
         case noProject
         case statusUnavailable
@@ -141,7 +144,7 @@ struct CoordinatorCohortStudentRecord: Identifiable, Hashable {
     let progressDetailItem: CoordinatorOverdueCheckpointItem?
 
     var needsAction: Bool {
-        hasUnassignedProject || hasOverdueCheckpoint
+        student.needsAcademicSupervisor || hasUnassignedProject || hasOverdueCheckpoint
     }
 
     var actionPriorityRank: Int {
@@ -152,7 +155,7 @@ struct CoordinatorCohortStudentRecord: Identifiable, Hashable {
             return 1
         case .noProject, .statusUnavailable:
             return 2
-        case .onTrack:
+        case .awaitingReview, .onTrack:
             return 3
         }
     }
@@ -203,9 +206,9 @@ struct SupervisorAssignmentConfirmation: Identifiable, Equatable {
             let possessive = trimmedStudent.lowercased().hasSuffix("s")
                 ? "\(trimmedStudent)’"
                 : "\(trimmedStudent)’s"
-            message = "\(supervisorName) is assigned to \(possessive) project."
+            message = "\(supervisorName) now has access to \(possessive) project."
         } else {
-            message = "\(supervisorName) is assigned to \(projectTitle)."
+            message = "\(supervisorName) now has access to \(projectTitle)."
         }
         return SupervisorAssignmentConfirmation(
             supervisorName: supervisorName,
@@ -307,6 +310,7 @@ final class CoordinatorDashboardService {
     func fetchSnapshot(
         uid: String,
         cohortID: String? = nil,
+        programmeCohortIDs: Set<String>? = nil,
         publish: (CoordinatorOverviewSnapshot) -> Void = { _ in }
     ) async throws -> CoordinatorOverviewSnapshot {
         guard FirebaseBootstrap.status == .ready else {
@@ -314,9 +318,9 @@ final class CoordinatorDashboardService {
         }
 
         let availableCohorts = try await fetchGrantedCohorts(uid: uid)
-        let grantedCohorts = cohortID.map { selected in
-            availableCohorts.filter { $0 == selected }
-        } ?? availableCohorts
+        let grantedCohorts = availableCohorts.filter { id in
+            (cohortID == nil || cohortID == id) && (programmeCohortIDs?.contains(id) ?? true)
+        }
         var warnings: [String] = []
 
         var projectsByID: [String: Project] = [:]
@@ -330,14 +334,30 @@ final class CoordinatorDashboardService {
 
         let projects = projectsByID.values.sorted { $0.createdAt > $1.createdAt }
 
-        // 2. Load only student directory entries referenced by authorized projects.
+        // Cohort enrolment starts before placement. Keep existing project members visible too.
         var profilesByStudentID: [String: CoordinatorStudentInfo] = [:]
         for cohortID in grantedCohorts {
             try Task.checkCancellation()
             do {
-                let studentIDs = Set(projects.filter { $0.cohortID == cohortID }.flatMap(\.studentIDs))
-                let profiles = try await fetchDirectoryStudents(studentIDs: studentIDs, cohortID: cohortID)
-                for profile in profiles {
+                let projectStudentIDs = Set(projects.filter { $0.cohortID == cohortID }.flatMap(\.studentIDs))
+                let service = FirebaseAcademicAccessService()
+                let enrolledIDs: Set<String>
+                var names: [String: String]?
+                do {
+                    let plan = try await service.supervisionPlan(cohortID: cohortID)
+                    enrolledIDs = plan.enrolled
+                    names = plan.supervisors
+                } catch {
+                    try Task.checkCancellation()
+                    warnings.append("Academic supervision could not be refreshed for this cohort.")
+                    enrolledIDs = try await service.activeMemberIDs(cohortID: cohortID, role: .student)
+                }
+                let profiles = try await fetchDirectoryStudents(studentIDs: projectStudentIDs.union(enrolledIDs), cohortID: cohortID)
+                for var profile in profiles {
+                    if enrolledIDs.contains(profile.id), let names {
+                        profile.academicSupervisor = names[profile.id]
+                        profile.needsAcademicSupervisor = names[profile.id] == nil
+                    }
                     profilesByStudentID[profile.id] = profile
                 }
             } catch {
@@ -373,7 +393,20 @@ final class CoordinatorDashboardService {
 
             do {
                 let memberships = try await fetchProjectMemberships(projectID: project.id)
-                membershipStudentIDsByProject[project.id] = Set(memberships.map(\.studentID))
+                let studentIDs = Set(memberships.map(\.studentID))
+                membershipStudentIDsByProject[project.id] = studentIDs
+                let missingIDs = studentIDs.subtracting(profilesByStudentID.keys)
+                if !missingIDs.isEmpty {
+                    do {
+                        let profiles = try await fetchDirectoryStudents(studentIDs: missingIDs, cohortID: project.cohortID)
+                        for profile in profiles {
+                            profilesByStudentID[profile.id] = profile
+                        }
+                    } catch {
+                        try Task.checkCancellation()
+                        warnings.append("\(project.title): some student names could not be loaded.")
+                    }
+                }
             } catch {
                 try Task.checkCancellation()
                 warnings.append("\(project.title): project memberships could not be verified.")
@@ -593,16 +626,11 @@ final class CoordinatorDashboardService {
         )
         let unplacedCohortStudents = allStudentIDs.subtracting(projectStudentIDs)
 
-        // Unapproved, applicable milestones whose deadline has passed.
-        let overdueMilestones = monitoredMilestones
-            .filter { milestone in
-                guard milestone.status != .approved,
-                      milestone.status != .notApplicable,
-                      let dueAt = milestone.dueAt else {
-                    return false
-                }
-                return dueAt < now
-            }
+        // Only the current stage can require action; submitted stages await review.
+        let overdueMilestones = Dictionary(grouping: monitoredMilestones) {
+            "\($0.projectID)#\($0.studentID)"
+        }.values.compactMap { JourneyTimeline(milestones: $0).current }
+            .filter { $0.isSubmissionOverdue(at: now) }
             .sorted { lhs, rhs in
                 let lhsDue = lhs.dueAt ?? .distantFuture
                 let rhsDue = rhs.dueAt ?? .distantFuture
@@ -638,11 +666,11 @@ final class CoordinatorDashboardService {
             let description: String
             switch studentInfos.count {
             case 0:
-                description = "Assign an academic supervisor to unblock the project"
+                description = "Grant project access to a supervisor"
             case 1:
-                description = "1 assigned student is waiting for an academic supervisor"
+                description = "1 student is waiting for supervisor access"
             default:
-                description = "\(studentInfos.count)-student team is waiting for an academic supervisor"
+                description = "\(studentInfos.count)-student team is waiting for supervisor access"
             }
 
             let item = CoordinatorUnassignedProjectItem(
@@ -786,10 +814,9 @@ final class CoordinatorDashboardService {
             for project in studentProjects {
                 let key = "\(project.id)#\(studentID)"
                 let ms = milestonesByProjectAndStudent[key] ?? []
-                for milestone in ms where milestone.status != .approved && milestone.status != .notApplicable {
-                    if let dueAt = milestone.dueAt, dueAt < now {
-                        allOverdueForStudent.append((project, milestone))
-                    }
+                if let milestone = JourneyTimeline(milestones: ms).current,
+                   milestone.isSubmissionOverdue(at: now) {
+                    allOverdueForStudent.append((project, milestone))
                 }
             }
             allOverdueForStudent.sort {
@@ -819,8 +846,12 @@ final class CoordinatorDashboardService {
 
             if hasUnassignedProject {
                 statusKind = .noSupervisor
-                statusHeaderText = "NO SUPERVISOR"
+                statusHeaderText = "ACCESS PENDING"
                 statusTone = .attention
+            } else if focusMilestone?.status == .pendingReview {
+                statusKind = .awaitingReview
+                statusHeaderText = "AWAITING REVIEW"
+                statusTone = .review
             } else if hasOverdueCheckpoint {
                 statusKind = .checkpointOverdue
                 statusHeaderText = "CHECKPOINT OVERDUE"
@@ -895,18 +926,9 @@ final class CoordinatorDashboardService {
     }
 
     private func selectCurrentMilestone(from milestones: [Milestone], now: Date) -> Milestone? {
-        if let overdue = milestones.first(where: {
-            $0.status != .approved && $0.status != .notApplicable && ($0.dueAt ?? .distantFuture) < now
-        }) {
-            return overdue
-        }
-        if let pending = milestones.first(where: { $0.status == .pendingReview || $0.status == .changesRequested }) {
-            return pending
-        }
-        if let active = milestones.first(where: { $0.status == .inProgress || $0.status == .upcoming }) {
-            return active
-        }
-        return milestones.last(where: { $0.status == .approved }) ?? milestones.first
+        JourneyTimeline(milestones: milestones).current
+            ?? milestones.last(where: { $0.status == .approved })
+            ?? milestones.first
     }
 
     private func makeProgressDetailItem(
@@ -1220,7 +1242,7 @@ extension CoordinatorOverviewSnapshot {
             cohortID: "CLP cohort",
             projectStatusTitle: "Active",
             createdAt: createdDate,
-            supportingDescription: "Assign an academic supervisor to unblock the project",
+            supportingDescription: "Grant project access to a supervisor",
             students: [dana],
             totalMilestonesCount: 7
         )
@@ -1232,7 +1254,7 @@ extension CoordinatorOverviewSnapshot {
             cohortID: "CLP cohort",
             projectStatusTitle: "Active",
             createdAt: createdDate,
-            supportingDescription: "Student team is waiting for an academic supervisor",
+            supportingDescription: "Student team is waiting for supervisor access",
             students: [ali],
             totalMilestonesCount: 7
         )
@@ -1275,7 +1297,7 @@ extension CoordinatorOverviewSnapshot {
                 id: dana.id,
                 student: dana,
                 statusKind: .noSupervisor,
-                statusHeaderText: "NO SUPERVISOR",
+                statusHeaderText: "ACCESS PENDING",
                 statusTone: .attention,
                 projectID: unassignedItem1.projectID,
                 projectTitle: unassignedItem1.projectTitle,
@@ -1313,7 +1335,7 @@ extension CoordinatorOverviewSnapshot {
                 id: ali.id,
                 student: ali,
                 statusKind: .noSupervisor,
-                statusHeaderText: "NO SUPERVISOR",
+                statusHeaderText: "ACCESS PENDING",
                 statusTone: .attention,
                 projectID: unassignedItem2.projectID,
                 projectTitle: unassignedItem2.projectTitle,

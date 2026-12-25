@@ -32,12 +32,21 @@ struct PublishingView: View {
                     readOnly = false; editing = nil; editorID = UUID(); showEditor = true
                 } label: { Label("Create opportunity", systemImage: "plus") }
                     .buttonStyle(UfuqPrimaryButtonStyle()).disabled(busy)
-                Picker("Listing status", selection: $filter) {
-                    Text("All \(listings.count)").tag(Optional<OpportunityStatus>.none)
-                    Text("Draft \(listings.filter { $0.status == .draft }.count)").tag(Optional(OpportunityStatus.draft))
-                    Text("Published \(listings.filter { $0.status == .published }.count)").tag(Optional(OpportunityStatus.published))
-                    Text("Closed \(listings.filter { $0.status == .closed }.count)").tag(Optional(OpportunityStatus.closed))
-                }.pickerStyle(.segmented)
+                UfuqFilterBar(
+                    label: "Listing status", selection: $filter, options: [nil, .draft, .published, .closed],
+                    title: { status in
+                        guard let status else { return "All \(listings.count)" }
+                        let count = listings.filter { $0.status == status }.count
+                        return "\(status.rawValue.capitalized) \(count)"
+                    }, symbol: { status in
+                        switch status {
+                        case nil: "tray"
+                        case .draft: "square.and.pencil"
+                        case .published: "megaphone"
+                        case .closed: "lock"
+                        }
+                    }
+                )
                 if let notice { Text(notice).font(.subheadline).foregroundStyle(UfuqTheme.action) }
                 if let error {
                     UfuqCard {
@@ -46,14 +55,14 @@ struct PublishingView: View {
                         Button("Refresh listings") { Task { await load() } }.disabled(busy)
                     }
                 }
-                if loading { ProgressView("Loading your opportunities…").frame(maxWidth: .infinity) }
+                if loading { UfuqLoadingView("Loading your opportunities…").frame(maxWidth: .infinity) }
                 else if visible.isEmpty && error == nil {
                     ContentUnavailableView("No \((filter?.rawValue ?? "saved").capitalized) Opportunities", systemImage: "doc.text",
                                            description: Text("Create a draft to start a new listing."))
                 } else {
                     ForEach(visible) { listing in listingCard(listing) }
                 }
-                if busy { ProgressView("Updating opportunity…").frame(maxWidth: .infinity) }
+                if busy { UfuqLoadingView("Updating opportunity…").frame(maxWidth: .infinity) }
                 Color.clear.frame(height: 40).accessibilityHidden(true)
             } else {
                 ContentUnavailableView("Publisher Access Required", systemImage: "lock",

@@ -24,6 +24,7 @@ struct PublisherApplicationsView: View {
     @State private var filter: ApplicantFilter = .all
     @State private var opportunityID = ""
     @State private var search = ""
+    @State private var visibleCount = 10
 
     private let listing: Opportunity?
 
@@ -58,7 +59,7 @@ struct PublisherApplicationsView: View {
                 Text("\(records.count) \(records.count == 1 ? "application" : "applications")")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
-            if store.loading { ProgressView("Loading applications…") }
+            if store.loading { UfuqLoadingView("Loading applications…") }
             if let error = store.errorMessage {
                 UfuqCard {
                     Label("Unable to Refresh Applicants", systemImage: "exclamationmark.triangle").font(.headline)
@@ -71,7 +72,7 @@ struct PublisherApplicationsView: View {
                         ? "Submitted applications for your opportunities will appear here."
                         : "Try another status, opportunity or search."))
             }
-            ForEach(records) { application in
+            ForEach(Array(records.prefix(visibleCount))) { application in
                 NavigationLink {
                     PublisherApplicationDetailView(store: store, applicationID: application.id)
                 } label: {
@@ -98,8 +99,12 @@ struct PublisherApplicationsView: View {
                     }
                 }.buttonStyle(.plain)
             }
+            UfuqPaginationControl(visibleCount: $visibleCount, total: records.count, pageSize: 10)
         }
         .searchable(text: $search, prompt: "Search applicants or opportunities")
+        .onChange(of: filter) { _, _ in visibleCount = 10 }
+        .onChange(of: opportunityID) { _, _ in visibleCount = 10 }
+        .onChange(of: search) { _, _ in visibleCount = 10 }
         .task { await store.load() }
         .refreshable { await store.load() }
     }
