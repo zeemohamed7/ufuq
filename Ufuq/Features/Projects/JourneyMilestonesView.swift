@@ -385,13 +385,7 @@ struct JourneyMilestonesView: View {
             ProjectProgressRow(title: "Journey", subtitle: "\(timeline.approvedCount) of \(timeline.applicableCount) approved",
                                icon: "list.bullet", tint: UfuqTheme.action, chevron: expanded ? "chevron.up" : "chevron.down")
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 3) {
-                    ForEach(timeline.nodes) { node in
-                        let current = node.milestone != nil && node.milestone?.id == timeline.current?.id
-                        Capsule().fill(node.milestone?.status == .approved ? UfuqTheme.action :
-                            current ? tint : UfuqTheme.border).frame(height: 6)
-                    }
-                }.accessibilityHidden(true)
+                JourneyProgressSegments(timeline: timeline, tint: tint)
                 if let current = timeline.current {
                     HStack(spacing: 5) {
                         Circle().fill(tint).frame(width: 8, height: 8)
@@ -667,5 +661,20 @@ extension JourneyStage {
 
     var isBiweeklyReflection: Bool {
         [.orbit, .firstContact, .checkpoint, .alignment].contains(self)
+    }
+}
+
+struct JourneyProgressSegments: View {
+    let timeline: JourneyTimeline
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(timeline.nodes) { node in
+                let current = node.milestone != nil && node.milestone?.id == timeline.current?.id
+                Capsule().fill(node.milestone?.status == .approved ? UfuqTheme.action :
+                    current ? tint : UfuqTheme.border).frame(height: 6)
+            }
+        }.accessibilityHidden(true)
     }
 }
