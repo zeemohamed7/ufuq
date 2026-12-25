@@ -173,14 +173,10 @@ struct SupervisorOverviewView: View {
         meetingCountError = false
         guard !isDemo, let uid = authentication.account?.id, authentication.role == .supervisor else { return }
         do {
-            let inbox = try await FirebaseMeetingService().load(uid: uid, role: .supervisor, resolveNames: false)
-            let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid)
+            let count = try await FirebaseMeetingService().confirmedCount(uid: uid, role: .supervisor)
             guard !Task.isCancelled, meetingRequestID == request,
                   authentication.account?.id == uid, authentication.role == .supervisor else { return }
-            let now = Date()
-            let states = inbox.requests.map { $0.listState(uid: uid, role: .supervisor, active: inbox.active($0), at: now) } +
-                team.map { $0.listState(uid: uid, active: inbox.project($0.projectID)?.status == .active, at: now) }
-            meetingCount = states.filter { $0 == .confirmed }.count
+            meetingCount = count
         } catch {
             guard !Task.isCancelled, meetingRequestID == request,
                   authentication.account?.id == uid, authentication.role == .supervisor else { return }
@@ -210,30 +206,17 @@ struct SupervisorOverviewView: View {
 
     private var actionQueueSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            HStack {
-                Text("Action queue")
-                    .font(.title2.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                NavigationLink {
-                    ScrollView {
-                        actionQueueContent(full: true)
-                            .padding(UfuqTheme.spacing)
-                            .foregroundStyle(UfuqTheme.ink)
-                    }
-                    .background { WorkspaceBackground().ignoresSafeArea() }
-                    .workspaceScreenTitle("Action queue", presentation: .pushed)
-                    .refreshable { await load() }
-                    .sheet(item: $fullQueueSelectedItem) { item in
-                        studentDetails(item)
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("View all")
-                        Image(systemName: "chevron.right").accessibilityHidden(true)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
+            UfuqActionQueueHeader {
+                ScrollView {
+                    actionQueueContent(full: true)
+                        .padding(UfuqTheme.spacing)
+                        .foregroundStyle(UfuqTheme.ink)
+                }
+                .background { WorkspaceBackground().ignoresSafeArea() }
+                .workspaceScreenTitle("Action queue", presentation: .pushed)
+                .refreshable { await load() }
+                .sheet(item: $fullQueueSelectedItem) { item in
+                    studentDetails(item)
                 }
             }
             actionQueueContent(full: false)
@@ -266,15 +249,9 @@ struct SupervisorOverviewView: View {
                     .buttonStyle(UfuqPrimaryButtonStyle())
                 }
             } else if filteredItems.isEmpty {
-                ContentUnavailableView(
-                    "No pending actions",
-                    systemImage: "checkmark.circle",
-                    description: Text(
-                        queueItems.isEmpty
-                            ? "No submissions or checkpoints need your attention."
-                            : "There are no items in this category."
-                    )
-                )
+                UfuqEmptyActionQueue(message: queueItems.isEmpty
+                    ? "No submissions or checkpoints need your attention."
+                    : "There are no items in this category.")
             } else {
                 let items = full ? filteredItems : Array(filteredItems.prefix(3))
                 UfuqGlassCard {
@@ -544,9 +521,7 @@ struct SupervisorOverviewView: View {
             }
 
             UfuqManagementList(title: "MANAGEMENT") {
-                NavigationLink { ProjectsView() } label: {
-                    UfuqManagementRow(title: "Projects", symbol: "folder", color: UfuqTheme.action)
-                }
+                ProjectWorkspacesLink()
                 UfuqManagementDivider()
                 NavigationLink {
                     ReviewsView(isDemo: isDemo, initialFilter: .awaitingReview)

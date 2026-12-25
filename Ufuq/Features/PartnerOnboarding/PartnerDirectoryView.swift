@@ -280,6 +280,7 @@ private struct PartnerAccountDetailView: View {
                 Divider()
                 DirectoryDetailRow("Joined", account.createdAt.formatted(date: .abbreviated, time: .omitted), symbol: "calendar")
             }
+            DirectoryEmailButton(address: account.email, title: "Email partner")
             if profileFailed {
                 Button("Partner profile unavailable. Retry") { Task { await loadProfile() } }
             }

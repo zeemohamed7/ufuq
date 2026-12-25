@@ -41,16 +41,44 @@ struct DirectoryAccountSummary<Details: View>: View {
     }
 
     var body: some View {
+        DirectoryPersonSummary(name: name) {
+            DirectoryStatusBadge(title: "Account \(status.rawValue)", tone: tone)
+        } details: {
+            details()
+        }
+    }
+}
+
+struct DirectoryPersonSummary<Badge: View, Details: View>: View {
+    let name: String
+    var avatarURL: URL? = nil
+    @ViewBuilder let badge: () -> Badge
+    @ViewBuilder let details: () -> Details
+
+    var body: some View {
         HStack(spacing: UfuqTheme.contentSpacing) {
-            Text(String(name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)).uppercased())
-                .font(.headline.bold())
-                .foregroundStyle(UfuqTheme.action)
-                .frame(width: 52, height: 52)
-                .background(UfuqTheme.action.opacity(0.15), in: Circle())
-                .accessibilityHidden(true)
+            AsyncImage(url: avatarURL?.scheme == "https" ? avatarURL : nil) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    let initials = String(name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first))
+                    ZStack {
+                        Circle().fill(UfuqTheme.action.opacity(0.15))
+                        if initials.isEmpty {
+                            Image(systemName: "person.fill")
+                        } else {
+                            Text(initials.uppercased()).font(.headline.bold())
+                        }
+                    }
+                    .foregroundStyle(UfuqTheme.action)
+                }
+            }
+            .frame(width: 52, height: 52)
+            .clipShape(Circle())
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 Text(name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                DirectoryStatusBadge(title: "Account \(status.rawValue)", tone: tone)
+                badge()
             }
         }
         UfuqGlassCard { details() }
@@ -116,43 +144,117 @@ struct DirectoryAccessButton: View {
     }
 }
 
-struct DirectoryEmailButton: View {
-    let entry: AcademicDirectoryEntry
-    @Environment(\.openURL) private var openURL
-    @State private var mailUnavailable = false
+struct DirectoryGlassButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
 
-    private var emailURL: URL? {
-        let address = entry.email.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parts = address.split(separator: "@", omittingEmptySubsequences: false)
-        guard parts.count == 2, parts.allSatisfy({ !$0.isEmpty }),
-              !address.contains(where: { $0.isWhitespace || ",;".contains($0) }) else { return nil }
-        var components = URLComponents()
-        components.scheme = "mailto"
-        components.path = address
-        return components.url
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(UfuqTheme.action)
+            .padding(.horizontal, UfuqTheme.contentSpacing)
+            .padding(.vertical, UfuqTheme.compactSpacing)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .contentShape(Rectangle())
+            .ufuqGlass(radius: 16, tint: UfuqTheme.accent.opacity(0.12), interactive: enabled)
+            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.5)
+    }
+}
+
+struct DirectoryEmailButton: View {
+    let address: String
+    let title: String
+
+    init(entry: AcademicDirectoryEntry) {
+        self.init(address: entry.email, title: entry.role == .student ? "Email student" : "Email supervisor")
     }
 
+    init(address: String, title: String) {
+        self.address = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.title = title
+    }
+
+    @Environment(\.openURL) private var openURL
+    @State private var choosing = false
+    @State private var mailUnavailable = false
+    @State private var clients: [EmailRecipient.Client] = []
+
     var body: some View {
-        if let url = emailURL {
+        if let recipient = EmailRecipient(address) {
             Button {
-                openURL(url) { opened in
-                    if !opened { mailUnavailable = true }
+                clients = EmailRecipient.Client.allCases.filter { client in
+                    guard let url = recipient.composeURL(for: client) else { return false }
+                    return UIApplication.shared.canOpenURL(url)
+                }
+                if clients.isEmpty {
+                    UIPasteboard.general.string = recipient.address
+                    mailUnavailable = true
+                } else {
+                    choosing = true
                 }
             } label: {
-                Label(entry.role == .student ? "Email student" : "Email supervisor", systemImage: "envelope")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(UfuqTheme.action)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .contentShape(Rectangle())
-                    .ufuqGlass(radius: 16, tint: UfuqTheme.accent.opacity(0.12), interactive: true)
+                Label(title, systemImage: "envelope")
             }
-            .buttonStyle(.plain)
-            .alert("Couldn’t open an email app", isPresented: $mailUnavailable) {
-                Button("Copy email address") { UIPasteboard.general.string = entry.email }
+            .buttonStyle(DirectoryGlassButtonStyle())
+            .confirmationDialog("Choose an email app", isPresented: $choosing, titleVisibility: .visible) {
+                ForEach(clients, id: \.self) { client in
+                    Button(client.rawValue) {
+                        UIPasteboard.general.string = recipient.address
+                        guard let url = recipient.composeURL(for: client) else { mailUnavailable = true; return }
+                        openURL(url) { opened in
+                            if !opened { mailUnavailable = true }
+                        }
+                    }
+                }
+                Button("Copy email address only") { UIPasteboard.general.string = recipient.address }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(entry.email)
+                Text("The address will also be copied to your clipboard.")
             }
+            .alert("Email address copied", isPresented: $mailUnavailable) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Couldn’t open an email app. Paste the address into a new message.")
+            }
+        }
+    }
+}
+
+struct DirectoryStudentProfileRows<Attachment: View>: View {
+    let profile: StudentProfile
+    @ViewBuilder let attachment: () -> Attachment
+
+    var body: some View {
+        if !profile.introduction.isEmpty {
+            DirectoryDetailRow("About", profile.introduction, symbol: "person")
+            Divider()
+        }
+        if !profile.skills.isEmpty {
+            DirectoryDetailRow("Skills", profile.skills.map(\.applicationTitle).joined(separator: ", "), symbol: "star")
+            Divider()
+        }
+        if !profile.interests.isEmpty {
+            DirectoryDetailRow("Interests", profile.interests.joined(separator: ", "), symbol: "heart")
+            Divider()
+        }
+        if let goal = profile.developmentGoal {
+            DirectoryDetailRow("Development goal", goal.applicationTitle, symbol: "target")
+            Divider()
+        }
+        profileLink("LinkedIn", profile.linkedInURL, .linkedIn)
+        Divider()
+        profileLink("GitHub", profile.githubURL, .github)
+        Divider()
+        attachment()
+    }
+
+    @ViewBuilder private func profileLink(_ label: String, _ raw: String?, _ kind: ProfileLinkKind) -> some View {
+        if let clean = ProfileLink.normalized(raw ?? "", kind: kind), let url = URL(string: clean) {
+            Link(destination: url) {
+                Label(label, systemImage: "arrow.up.right.square").frame(minHeight: 44)
+            }
+        } else {
+            DirectoryDetailRow(label, "Not added", symbol: "link")
         }
     }
 }

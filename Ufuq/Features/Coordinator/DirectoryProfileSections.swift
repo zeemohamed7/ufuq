@@ -13,30 +13,12 @@ struct CoordinatorStudentProfile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
             if let profile {
-                if !profile.introduction.isEmpty {
-                    DirectoryDetailRow("About", profile.introduction, symbol: "person")
-                    Divider()
-                }
-                if !profile.skills.isEmpty {
-                    DirectoryDetailRow("Skills", profile.skills.map(\.applicationTitle).joined(separator: ", "), symbol: "star")
-                    Divider()
-                }
-                if !profile.interests.isEmpty {
-                    DirectoryDetailRow("Interests", profile.interests.joined(separator: ", "), symbol: "heart")
-                    Divider()
-                }
-                if let goal = profile.developmentGoal {
-                    DirectoryDetailRow("Development goal", goal.applicationTitle, symbol: "target")
-                    Divider()
-                }
-                profileLink("LinkedIn", profile.linkedInURL, .linkedIn)
-                Divider()
-                profileLink("GitHub", profile.githubURL, .github)
-                Divider()
-                if let cv = profile.cv, cv.uploadedBy == studentID, cv.downloadURL != nil {
-                    CVAttachmentRow(fileName: cv.fileName) { preview = CVPreviewSource(document: cv) }
-                } else {
-                    DirectoryDetailRow("CV", profile.cv == nil ? "Not added" : "Private file", symbol: "doc.text")
+                DirectoryStudentProfileRows(profile: profile) {
+                    if let cv = profile.cv, cv.uploadedBy == studentID, cv.downloadURL != nil {
+                        CVAttachmentRow(fileName: cv.fileName) { preview = CVPreviewSource(document: cv) }
+                    } else {
+                        DirectoryDetailRow("CV", profile.cv == nil ? "Not added" : "Private file", symbol: "doc.text")
+                    }
                 }
             } else if failed {
                 Button("Profile unavailable. Retry") { Task { await load() } }
@@ -45,16 +27,6 @@ struct CoordinatorStudentProfile: View {
         .task(id: "\(session.account?.id ?? "")_\(session.role?.rawValue ?? "")_\(studentID)") { await load() }
         .sheet(item: $preview) { source in
             if let uid = session.account?.id { CVPreviewSheet(source: source, uid: uid) }
-        }
-    }
-
-    @ViewBuilder private func profileLink(_ label: String, _ raw: String?, _ kind: ProfileLinkKind) -> some View {
-        if let clean = ProfileLink.normalized(raw ?? "", kind: kind), let url = URL(string: clean) {
-            Link(destination: url) {
-                Label(label, systemImage: "arrow.up.right.square").frame(minHeight: 44)
-            }
-        } else {
-            DirectoryDetailRow(label, "Not added", symbol: "link")
         }
     }
 
