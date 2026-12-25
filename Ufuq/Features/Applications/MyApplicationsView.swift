@@ -7,17 +7,26 @@ struct MyApplicationsView: View {
     @State private var section: ApplicationSection = .active
     @State private var showingWithdrawalSuccess = false
 
-    private var records: [Application] {
-        store.applications.filter { $0.status.section == section }
-            .sorted { $0.updatedAt > $1.updatedAt }
-    }
+    @State private var search = ""
+    @State private var visibleCount = 10
 
     var body: some View {
-        WorkspacePage(title: "My Applications") {
+        let listings = Dictionary(store.opportunities.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = store.applications.filter { application in
+            guard !query.isEmpty else { return true }
+            guard let listing = listings[application.opportunityID] else { return false }
+            return listing.title.localizedStandardContains(query) ||
+                listing.organizationName.localizedStandardContains(query)
+        }
+        let records = matches.filter { $0.status.section == section }.sorted { $0.updatedAt > $1.updatedAt }
+        WorkspacePage(title: "My applications") {
+            UfuqSearchField(title: "Search title or organisation", text: $search)
             UfuqFilterBar(
                 label: "Application section", selection: $section, options: ApplicationSection.allCases,
                 title: { section in
-                    let count = store.applications.filter { $0.status.section == section }.count
+                    guard !store.busy, store.error == nil else { return section.title }
+                    let count = matches.filter { $0.status.section == section }.count
                     return "\(section.title) \(count)"
                 }, symbol: { section in
                     switch section {
@@ -34,25 +43,34 @@ struct MyApplicationsView: View {
                     .padding(.vertical, UfuqTheme.spacing)
             }
             if let error = store.error {
-                UfuqCard {
+                UfuqGlassCard {
                     Label("Unable to Load Applications", systemImage: "exclamationmark.triangle").font(.headline)
                     Text(error).font(.subheadline).foregroundStyle(.secondary)
                     Button("Retry") { Task { await store.load() } }
-                        .buttonStyle(WorkspaceActionStyle())
+                        .buttonStyle(DirectoryGlassButtonStyle())
                 }
             } else if !store.busy && records.isEmpty {
                 ContentUnavailableView {
-                    Label(emptyTitle, systemImage: emptySymbol)
+                    Label(query.isEmpty ? emptyTitle : "No matching applications",
+                          systemImage: query.isEmpty ? emptySymbol : "magnifyingglass")
                 } description: {
-                    Text(emptyMessage)
+                    Text(query.isEmpty ? emptyMessage : "Try a different search or section.")
+                } actions: {
+                    if !query.isEmpty { Button("Clear search") { search = "" } }
                 }
             }
-            ForEach(records) { application in
-                applicationCard(application)
+            LazyVStack(spacing: UfuqTheme.contentSpacing) {
+                ForEach(records.prefix(visibleCount)) { application in
+                    applicationCard(application, opportunity: listings[application.opportunityID])
+                }
+                if records.count > 10 {
+                    UfuqPaginationControl(visibleCount: $visibleCount, total: records.count, pageSize: 10)
+                }
             }
-
-
         }
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: section) { visibleCount = 10 }
+        .onChange(of: search) { visibleCount = 10 }
         // Keep the destination alive when acceptance moves the row to History.
         .navigationDestination(item: $selectedApplicationID) { id in
             ApplicationStatusView(store: store, applicationID: id)
@@ -65,76 +83,68 @@ struct MyApplicationsView: View {
         }
     }
 
-    private func applicationCard(_ application: Application) -> some View {
-        let opportunity = store.opportunities.first { $0.id == application.opportunityID }
+    private func applicationCard(_ application: Application, opportunity: Opportunity?) -> some View {
+        let draft = application.status == .draft
         let coverURL = opportunity?.coverImage.flatMap { $0.secureURL.scheme == "https" ? $0.secureURL : nil }
-        return UfuqCard {
-            ApplicationStatusBadge(status: application.status)
-
-            HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
-                ApplicationOpportunityThumbnail(url: coverURL)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(opportunity?.title ?? "Opportunity unavailable")
-                        .font(.headline)
-                        .foregroundStyle(UfuqTheme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let opportunity {
-                        Text(opportunity.organizationName)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                        let meta = [opportunity.arrangement.rawValue.capitalized, opportunity.location]
-                            .filter { !$0.isEmpty }.joined(separator: " · ")
-                        if !meta.isEmpty {
-                            Text(meta)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+        return UfuqGlassCard {
+            Button {
+                selectedApplicationID = application.id
+            } label: {
+                VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                    HStack(spacing: UfuqTheme.contentSpacing) {
+                        ApplicationOpportunityThumbnail(url: coverURL)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(opportunity?.title ?? "Opportunity unavailable").font(.headline)
+                            if let opportunity {
+                                Text(opportunity.organizationName).font(.subheadline)
+                                let meta = [opportunity.arrangement.rawValue.capitalized, opportunity.location]
+                                    .filter { !$0.isEmpty }.joined(separator: " · ")
+                                if !meta.isEmpty { Text(meta).font(.footnote).foregroundStyle(.secondary) }
+                            } else {
+                                Text("This listing may have closed or been removed.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
                         }
-                    } else {
-                        Text("This listing may have closed or is no longer available.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                            .foregroundStyle(.secondary).accessibilityHidden(true)
+                    }
+                    ApplicationStatusLine(status: application.status, title: application.status.applicationTitle) {
+                        ApplicationDates(application: application, compact: true)
+                    }
+                    if application.status == .offered, let offer = application.offer {
+                        TimelineView(.periodic(from: .now, by: 60)) { context in
+                            let open = offer.responseDeadline > context.date
+                            Label(open ? "Respond by \(offer.responseDeadline.formatted(date: .abbreviated, time: .shortened))"
+                                       : "Response deadline passed", systemImage: "clock")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(open ? UfuqTheme.action : UfuqTheme.destructive)
+                        }
                     }
                 }
+                .multilineTextAlignment(.leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityHint(draft ? "View saved draft" : application.status.nextActionTitle)
 
-            ApplicationDates(application: application, compact: true)
-
-            if application.status == .offered, let offer = application.offer {
-                Text(offer.responseDeadline > Date()
-                     ? "Respond by \(offer.responseDeadline.formatted(date: .abbreviated, time: .shortened))"
-                     : "Response deadline passed")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(offer.responseDeadline > Date() ? UfuqTheme.action : UfuqTheme.destructive)
+            if draft {
+                if let reason = store.placementRestriction {
+                    Label(reason, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary)
+                } else if let opportunity, opportunity.status == .published {
+                    NavigationLink {
+                        LiveApplicationForm(store: store, opportunity: opportunity)
+                    } label: {
+                        Label(application.status.nextActionTitle, systemImage: "square.and.pencil")
+                    }
+                    .buttonStyle(DirectoryGlassButtonStyle())
+                } else {
+                    Label("This opportunity is no longer accepting applications.", systemImage: "clock.badge.xmark")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
-
-            if application.status == .draft, let reason = store.placementRestriction {
-                Label(reason, systemImage: "info.circle")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else if application.status == .draft, let opportunity {
-                NavigationLink {
-                    LiveApplicationForm(store: store, opportunity: opportunity)
-                } label: {
-                    Text(application.status.nextActionTitle)
-                }
-                .buttonStyle(WorkspaceActionStyle(primary: true))
-            } else if application.status == .draft {
-                Label("This opportunity is no longer accepting applications.", systemImage: "clock.badge.xmark")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Button("View saved draft") {
-                    selectedApplicationID = application.id
-                }
-                .buttonStyle(WorkspaceActionStyle())
-            } else {
-                Button(application.status.nextActionTitle) {
-                    selectedApplicationID = application.id
-                }
-                .buttonStyle(WorkspaceActionStyle(primary: application.status == .offered))
-            }
-
             if application.status.canWithdraw {
+                Divider()
                 WithdrawApplicationButton(store: store, application: application, compact: true) {
                     showingWithdrawalSuccess = true
                 }
@@ -152,9 +162,9 @@ struct MyApplicationsView: View {
 
     private var emptyTitle: String {
         switch section {
-        case .active: "No Active Applications"
-        case .drafts: "No Saved Drafts"
-        case .history: "No Application History"
+        case .active: "No active applications"
+        case .drafts: "No saved drafts"
+        case .history: "No application history"
         }
     }
 
@@ -192,13 +202,13 @@ struct ApplicationStatusView: View {
                         Text("The offer terms aren’t available. Refresh to try again.")
                             .font(.subheadline).foregroundStyle(.secondary)
                         Button("Retry") { Task { await store.load() } }
-                            .buttonStyle(WorkspaceActionStyle())
+                            .buttonStyle(DirectoryGlassButtonStyle())
                     }
                 }
             } else if let application {
                 let opportunity = store.opportunities.first { $0.id == application.opportunityID }
                 UfuqGlassCard {
-                    ApplicationStatusBadge(status: application.status)
+                    SupervisionStatusBadge(text: application.status.applicationTitle, color: application.status.indicatorColor)
                     Text(opportunity?.title ?? "Opportunity unavailable")
                         .font(.title2.bold())
                         .fixedSize(horizontal: false, vertical: true)
@@ -277,28 +287,6 @@ struct ApplicationStatusView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
-    }
-}
-
-private struct ApplicationStatusBadge: View {
-    let status: ApplicationStatus
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(status.indicatorColor)
-                .frame(width: 8, height: 8)
-                .accessibilityHidden(true)
-            Text(status.applicationTitle)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(UfuqTheme.ink)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(
-            (status.indicatorColor == .secondary ? Color.secondary : status.indicatorColor).opacity(0.16),
-            in: Capsule()
-        )
     }
 }
 

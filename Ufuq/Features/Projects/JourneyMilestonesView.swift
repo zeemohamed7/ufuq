@@ -263,8 +263,10 @@ struct JourneyMilestonesView: View {
             }
             if authentication.role == .student || authentication.role == .supervisor {
                 separator
-                NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
-                    let canReport = authentication.role == .student && project.status == .active
+                let canReport = authentication.role == .student && project.status == .active
+                NavigationLink {
+                    ProjectBlockersView(projectID: project.id, startReporting: canReport)
+                } label: {
                     ProjectProgressRow(title: canReport ? "Report a blocker" : "Blockers",
                                        subtitle: canReport ? "Flag an issue to your supervisor" : "View reports",
                                        icon: "flag", tint: UfuqTheme.destructive)

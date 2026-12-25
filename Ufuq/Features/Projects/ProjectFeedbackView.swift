@@ -15,12 +15,44 @@ struct ProjectFeedbackView: View {
     @State private var failed = false
     @State private var visibleCount = 10
 
+    @State private var search = ""
+    @State private var filter = Filter.all
+
+    private enum Filter: String, CaseIterable {
+        case all = "All", pending = "Pending", changes = "Changes", approved = "Approved"
+
+        var symbol: String {
+            switch self {
+            case .all: "tray"
+            case .pending: "clock"
+            case .changes: "arrow.counterclockwise"
+            case .approved: "checkmark.circle"
+            }
+        }
+    }
+
     private struct Update: Identifiable {
         let id: String
         let title: String
         let submittedAt: Date
         let version: Int
         let review: SubmissionReview?
+
+        var status: Filter {
+            switch review?.decision {
+            case .approved: .approved
+            case .changesRequested: .changes
+            case nil: .pending
+            }
+        }
+
+        func matches(_ query: String) -> Bool {
+            if query.isEmpty || title.localizedStandardContains(query) { return true }
+            guard let review else { return false }
+            return review.feedback.localizedStandardContains(query) ||
+                review.requestedChanges.contains { $0.localizedStandardContains(query) } ||
+                review.verifiedSkills.contains { $0.displayName.localizedStandardContains(query) }
+        }
     }
 
     private var identity: String {
@@ -30,59 +62,141 @@ struct ProjectFeedbackView: View {
     var body: some View {
         WorkspacePage(title: "Updates & feedback") {
             VStack(alignment: .leading, spacing: 4) {
-                Text(project.title).font(.headline)
-                if let studentName { Text(studentName).font(.subheadline).foregroundStyle(.secondary) }
+                Text(project.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                if session.role == .supervisor, let studentName {
+                    Text(studentName).font(.subheadline).foregroundStyle(.secondary)
+                }
             }
             if loading {
-                ProgressView("Loading updates…").frame(maxWidth: .infinity)
+                UfuqLoadingView("Loading updates…").frame(maxWidth: .infinity)
             } else if failed {
-                ContentUnavailableView("Couldn’t load updates", systemImage: "exclamationmark.triangle",
-                                       description: Text("Check your connection and project access."))
-                Button("Try again") { Task { await load() } }.buttonStyle(UfuqPrimaryButtonStyle())
+                UfuqGlassCard {
+                    Label("Couldn’t load updates", systemImage: "exclamationmark.triangle").font(.headline)
+                    Text("Check your connection and project access.").font(.subheadline).foregroundStyle(.secondary)
+                    Button("Try again") { Task { await load() } }.buttonStyle(DirectoryGlassButtonStyle())
+                }
             } else if updates.isEmpty {
                 ContentUnavailableView("No updates yet", systemImage: "text.bubble",
                                        description: Text("Submitted milestones and supervisor feedback will appear here."))
             } else {
-                UfuqGlassCard {
-                    ForEach(updates.prefix(visibleCount)) { update in
-                        if update.id != updates.first?.id { Divider() }
-                        row(update)
-                    }
-                }
-                if updates.count > 10 {
-                    UfuqPaginationControl(visibleCount: $visibleCount, total: updates.count, pageSize: 10)
-                }
+                history
             }
         }
-        .task(id: identity) { await load() }
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: search) { visibleCount = 10 }
+        .onChange(of: filter) { visibleCount = 10 }
+        .task(id: identity) {
+            search = ""
+            filter = .all
+            visibleCount = 10
+            await load()
+        }
         .refreshable { await load() }
     }
 
-    private func row(_ update: Update) -> some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("\(update.title) · v\(update.version)").font(.headline)
-            Text("Submitted \(update.submittedAt.formatted(date: .abbreviated, time: .shortened))")
-                .font(.caption).foregroundStyle(.secondary)
-            if let review = update.review {
-                let approved = review.decision == .approved
-                Label(approved ? "Approved" : "Changes requested",
-                      systemImage: approved ? "checkmark.circle" : "arrow.counterclockwise")
-                    .font(.subheadline.bold())
-                    .foregroundStyle(SupervisionToneStyle.color(for: approved ? .approved : .revision, colorScheme: scheme))
-                Text(review.createdAt.formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption).foregroundStyle(.secondary)
-                if !review.feedback.isEmpty { Text(review.feedback).textSelection(.enabled) }
-                ForEach(review.requestedChanges.indices, id: \.self) { index in
-                    Text("• \(review.requestedChanges[index])")
-                }
-                if !review.verifiedSkills.isEmpty {
-                    Text("Verified skills · \(review.verifiedSkills.map(\.displayName).joined(separator: ", "))")
-                        .font(.subheadline)
+    private var history: some View {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = updates.filter { $0.matches(query) }
+        let counts = Dictionary(grouping: matches, by: \.status).mapValues(\.count)
+        let results = matches.filter { filter == .all || $0.status == filter }
+        return VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            UfuqSearchField(title: "Search milestones or feedback", text: $search)
+            UfuqFilterBar(label: "Review status", selection: $filter, options: Filter.allCases,
+                          title: { option in
+                let count = option == .all ? matches.count : counts[option, default: 0]
+                return "\(option.rawValue) \(count)"
+            }, symbol: { $0.symbol })
+
+            if results.isEmpty {
+                ContentUnavailableView {
+                    Label("No matching updates", systemImage: "magnifyingglass")
+                } actions: {
+                    Button("Clear filters") {
+                        search = ""
+                        filter = .all
+                    }
                 }
             } else {
-                Label("Awaiting review", systemImage: "clock").font(.subheadline)
+                LazyVStack(spacing: UfuqTheme.contentSpacing) {
+                    ForEach(results.prefix(visibleCount)) { update in
+                        updateCard(update)
+                    }
+                }
+                if results.count > 10 {
+                    UfuqPaginationControl(visibleCount: $visibleCount, total: results.count, pageSize: 10)
+                }
             }
         }
+    }
+
+    private func updateCard(_ update: Update) -> some View {
+        UfuqGlassCard {
+            HStack(alignment: .firstTextBaseline) {
+                Text(update.title).font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text("Version \(update.version)").font(.caption).foregroundStyle(.secondary)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    badge(update).fixedSize()
+                    Spacer()
+                    submittedDate(update).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    badge(update)
+                    submittedDate(update)
+                }
+            }
+            if let review = update.review {
+                Divider()
+                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                    Text("Reviewed \(review.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if !review.feedback.isEmpty {
+                        Text(review.feedback).textSelection(.enabled)
+                    }
+                }
+                if !review.requestedChanges.isEmpty {
+                    VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                        Text("Requested changes").font(.subheadline.bold())
+                        ForEach(review.requestedChanges.indices, id: \.self) { index in
+                            HStack(alignment: .firstTextBaseline) {
+                                Text("\(index + 1).").foregroundStyle(UfuqTheme.action)
+                                Text(review.requestedChanges[index]).textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+                if !review.verifiedSkills.isEmpty {
+                    Label("Verified skills", systemImage: "checkmark.seal")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(SupervisionToneStyle.color(for: .approved, colorScheme: scheme))
+                    Text(review.verifiedSkills.map(\.displayName).joined(separator: ", ")).font(.subheadline)
+                }
+            }
+        }
+    }
+
+    private func submittedDate(_ update: Update) -> some View {
+        Text("Submitted \(update.submittedAt.formatted(date: .abbreviated, time: .shortened))")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+
+    private func badge(_ update: Update) -> some View {
+        let title: String
+        let tone: SupervisionTone
+        switch update.review?.decision {
+        case .approved:
+            title = "Approved"
+            tone = .approved
+        case .changesRequested:
+            title = "Changes requested"
+            tone = .revision
+        case nil:
+            title = "Awaiting review"
+            tone = .review
+        }
+        return SupervisionStatusBadge(text: title, color: SupervisionToneStyle.color(for: tone, colorScheme: scheme))
     }
 
     @MainActor private func load() async {
