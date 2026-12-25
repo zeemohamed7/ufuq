@@ -35,13 +35,7 @@ struct ReviewsView: View {
     @State private var selectedStudentSummary: AssignedStudentRecord?
     @State private var visibleCount = 5
 
-    // MARK: - Filters
-
     // MARK: - Derived State
-
-    private var supervisorName: String {
-        SupervisorDashboardService.displayName(for: authentication, isDemo: isDemo)
-    }
 
     private var reviewItems: [SupervisorQueueItem] {
         snapshot?.queueItems ?? []
@@ -69,10 +63,13 @@ struct ReviewsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                headerSection
+                if isDemo {
+                    Label("Preview data", systemImage: "eye")
+                        .font(.caption)
+                        .foregroundStyle(UfuqTheme.action)
+                }
                 if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
                 reviewQueueSection
-                upcomingCheckInsCard
             }
             .padding(UfuqTheme.spacing)
             .foregroundStyle(UfuqTheme.ink)
@@ -93,32 +90,6 @@ struct ReviewsView: View {
         .onChange(of: selectedFilter) { _, _ in visibleCount = 5 }
         .sheet(item: $selectedStudentSummary) { student in
             studentSummarySheet(student)
-        }
-    }
-
-    // MARK: - Header
-
-    private var headerSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            if selectedFilter != .overdue {
-                Text(selectedFilter == .followUp ? "Follow-ups" : "Submission Reviews")
-                    .font(.title2.bold())
-                    .accessibilityAddTraits(.isHeader)
-            }
-
-            Text(selectedFilter == .overdue
-                 ? "\(supervisorName) · Checkpoints past their due date"
-                 : selectedFilter == .followUp
-                 ? "\(supervisorName) · Checkpoints requiring follow-up"
-                 : "\(supervisorName) · Coursework awaiting review")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            if isDemo {
-                Label("Preview data", systemImage: "eye")
-                    .font(.caption)
-                    .foregroundStyle(UfuqTheme.action)
-            }
         }
     }
 
@@ -372,12 +343,6 @@ struct ReviewsView: View {
         )
         .font(.caption.weight(.semibold))
         .foregroundStyle(colorScheme == .dark ? UfuqTheme.ink : .secondary)
-    }
-
-    private var upcomingCheckInsCard: some View {
-        NavigationLink { MeetingsView() } label: {
-            WorkspaceRow(title: "Meetings", subtitle: "View requests and upcoming check-ins", symbol: "calendar")
-        }.buttonStyle(.plain)
     }
 
     // MARK: - Student Summary Sheet

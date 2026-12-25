@@ -1151,7 +1151,15 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /academicDirectory/{cohortID}/accounts/{uid} {
-      allow get: if cohort(cohortID) || owner(uid);
+      function assignedStudentContact() {
+        let enrollment = get(/databases/$(database)/documents/studentEnrollments/$(uid + '_' + cohortID)).data;
+        let student = get(/databases/$(database)/documents/users/$(uid)).data;
+        return resource.data.id == uid && resource.data.cohortID == cohortID &&
+          resource.data.role == 'student' && resource.data.accountStatus == 'active' &&
+          enrollment.studentID == uid && enrollment.cohortID == cohortID &&
+          academicRosterReader(enrollment) && student.status == 'active' && 'student' in student.roles;
+      }
+      allow get: if cohort(cohortID) || owner(uid) || (role('supervisor') && assignedStudentContact());
       allow list: if cohort(cohortID) ||
         (request.auth != null && resource.data.id == request.auth.uid && owner(resource.data.id));
       allow create: if validAcademicDirectory(cohortID, uid, request.resource.data);
@@ -1231,6 +1239,40 @@ service cloud.firestore {
          (before.status == 'inactive' && after.status == 'active' &&
           canRestoreMembership(before, before[member], expectedRole)));
     }
+    // A separate history per enrollment and academic supervisor. No project grant.
+    match /studentEnrollments/{enrollmentID}/supervisorChats/{sid} {
+      function assignedPair() {
+        let e = get(/databases/$(database)/documents/studentEnrollments/$(enrollmentID)).data;
+        let student = get(/databases/$(database)/documents/users/$(e.studentID)).data;
+        let supervisor = get(/databases/$(database)/documents/users/$(sid)).data;
+        let member = get(/databases/$(database)/documents/supervisorParticipations/$(sid + '_' + e.cohortID)).data;
+        return request.auth.uid in [sid, e.studentID] && sid != e.studentID &&
+          enrollmentID == e.studentID + '_' + e.cohortID && e.status == 'active' &&
+          e.academicSupervisorID == sid && member.supervisorID == sid &&
+          member.cohortID == e.cohortID && member.status == 'active' &&
+          student.status == 'active' && 'student' in student.roles &&
+          supervisor.status == 'active' && 'supervisor' in supervisor.roles;
+      }
+      match /messages/{mid} {
+        allow read: if request.auth != null && assignedPair();
+        allow create: if request.auth != null && assignedPair() &&
+          request.resource.data.keys().hasOnly(['id','senderID','text','createdAt']) &&
+          request.resource.data.id == mid && request.resource.data.senderID == request.auth.uid &&
+          request.resource.data.createdAt == request.time && request.resource.data.text is string &&
+          request.resource.data.text.size() <= 2000 && request.resource.data.text.trim().size() > 0;
+      }
+      match /readStates/{uid} {
+        function validMarker(d) {
+          let message = get(/databases/$(database)/documents/studentEnrollments/$(enrollmentID)/supervisorChats/$(sid)/messages/$(d.messageID)).data;
+          return d.keys().hasOnly(['messageID','createdAt']) && d.messageID is string &&
+            !d.messageID.matches('.*/.*') && message.id == d.messageID && message.createdAt == d.createdAt;
+        }
+        allow get: if request.auth != null && request.auth.uid == uid && assignedPair();
+        allow create, update: if request.auth != null && request.auth.uid == uid &&
+          assignedPair() && validMarker(request.resource.data);
+      }
+    }
+
     match /studentEnrollments/{id} {
       allow list: if (role('student') && resource.data.studentID == request.auth.uid) ||
         cohort(resource.data.cohortID);

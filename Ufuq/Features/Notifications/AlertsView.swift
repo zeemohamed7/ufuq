@@ -301,6 +301,7 @@ private struct RoleNotificationsView: View {
         }
         .navigationDestination(item: $selectedChat) { id in
             switch id {
+            case .academic(let chat): AcademicConversationView(chat: chat)
             case .project(let projectID): ProjectDiscussionView(projectID: projectID)
             case .room(let projectID, let room): ProjectDiscussionView(projectID: projectID, room: room)
             case .blocker: EmptyView()

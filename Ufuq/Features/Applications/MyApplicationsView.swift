@@ -22,7 +22,13 @@ struct MyApplicationsView: View {
                 title: { section in
                     let count = store.applications.filter { $0.status.section == section }.count
                     return "\(section.title) \(count)"
-                }, symbol: nil
+                }, symbol: { section in
+                    switch section {
+                    case .active: "paperplane"
+                    case .drafts: "square.and.pencil"
+                    case .history: "clock"
+                    }
+                }
             )
 
             if store.busy {

@@ -109,6 +109,15 @@ final class ChatInboxStore {
         }
     }
 
+    func academicMessages(_ chat: AcademicChat, accountID: String) -> [ProjectMessage]? {
+        guard uid == accountID else { return nil }
+        return feeds[.academic(chat)]?.messages
+    }
+
+    func academicTitle(_ chat: AcademicChat) -> String {
+        feeds[.academic(chat)]?.conversation.title ?? "Academic supervision"
+    }
+
     var chatAlerts: [ChatInboxRow] {
         rows.filter { row in
             if case .blocker = row.id { return false }
@@ -204,6 +213,12 @@ final class ChatInboxStore {
         -> (conversations: [Conversation], hadErrors: Bool) {
         var result: [Conversation] = []
         var hadErrors = false
+        do {
+            for (chat, peer) in try await AcademicChat.contacts(uid: uid, role: role) {
+                result.append(Conversation(id: .academic(chat), cohort: chat.cohort, title: peer.name,
+                                           projectTitle: "Academic supervision", isPrivate: true))
+            }
+        } catch { hadErrors = true }
         for project in projects {
             try Task.checkCancellation()
             if role != .coordinator {
@@ -329,6 +344,21 @@ final class ChatInboxStore {
             }
         }
         var registrations = [messageListener, markerListener]
+        if case .academic(let chat) = conversation.id {
+            registrations.append(chat.enrollment.addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, _ in
+                Task { @MainActor in
+                    guard let self, self.feeds[conversation.id]?.token == feedToken,
+                          snapshot?.metadata.isFromCache != true else { return }
+                    guard snapshot?.get("academicSupervisorID") as? String == chat.supervisorID,
+                          snapshot?.get("studentID") as? String == chat.studentID,
+                          snapshot?.get("status") as? String == "active" else {
+                        self.removeFeed(conversation.id)
+                        self.updateRows(uid: uid)
+                        return
+                    }
+                }
+            })
+        }
         if let role, let access = observeChatGrant(uid: uid, role: role, cohort: conversation.cohort, revoked: { [weak self] in
             guard let self, self.feeds[conversation.id]?.token == feedToken else { return }
             self.remove(conversation.id, uid: uid)
