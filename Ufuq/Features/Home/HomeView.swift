@@ -18,6 +18,7 @@ struct HomeView: View {
     @State private var loadID = UUID()
     @State private var profile: StudentProfile?
     @State private var profileChecked = false
+    @State private var horizonSnapshot: HorizonProgressSnapshot?
 
     private var studentName: String { authentication.account?.displayName ?? "" }
     private let supportingText = Color(red: 0.76, green: 0.79, blue: 0.86)
@@ -264,11 +265,13 @@ struct HomeView: View {
     }
     private var horizon: some View {
         UfuqCard {
-            NavigationLink { AchievementsView() } label: {
+            NavigationLink {
+                AchievementsView(initialProfile: profile, initialSnapshot: horizonSnapshot)
+            } label: {
                 VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                     Label("Horizon Competencies", systemImage: "sparkles")
                         .font(.title3.weight(.semibold))
-                    Text("No validated skills to show yet")
+                    Text(horizonSnapshot?.homeSummaryText ?? "No validated skills to show yet")
                         .font(.subheadline.weight(.medium)).foregroundStyle(UfuqTheme.action)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -406,6 +409,7 @@ struct HomeView: View {
         project = nil
         activeProjectCount = 0
         timeline = JourneyTimeline(milestones: [])
+        horizonSnapshot = nil
         projectError = nil
         milestoneError = nil
         defer { if loadID == requestID { loading = false } }
@@ -423,19 +427,27 @@ struct HomeView: View {
             // The service sorts newest first; keep the dashboard focused on the latest active assignment.
             let active = records.filter { $0.status == .active }
             activeProjectCount = active.count
-            guard let currentProject = active.first else {
+            if let currentProject = active.first {
+                project = currentProject
+                do {
+                    let journeyTimeline = try await service.journey(project: currentProject, uid: account.id, role: .student)
+                    guard isCurrentRequest() else { return }
+                    timeline = journeyTimeline
+                    ProgressWidgetBridge.syncStudentProject(currentProject, timeline: journeyTimeline)
+                } catch {
+                    guard isCurrentRequest() else { return }
+                    milestoneError = error.localizedDescription
+                }
+            } else {
                 ProgressWidgetBridge.syncNoActiveProject()
-                return
             }
-            project = currentProject
-            do {
-                let records = try await service.journey(project: currentProject, uid: account.id, role: .student)
-                guard isCurrentRequest() else { return }
-                timeline = records
-                ProgressWidgetBridge.syncStudentProject(currentProject, timeline: records)
-            } catch {
-                guard isCurrentRequest() else { return }
-                milestoneError = error.localizedDescription
+            // Horizon includes historical evidence even when there is no active placement.
+            if let loadedHorizon = try? await FirebaseHorizonService().load(
+                uid: account.id,
+                preloadedProjects: records,
+                preloadedProfile: profile
+            ), isCurrentRequest() {
+                horizonSnapshot = loadedHorizon
             }
         } catch {
             guard isCurrentRequest() else { return }
