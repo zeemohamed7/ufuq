@@ -84,7 +84,7 @@ struct ProjectNotificationDestination: View {
                     .font(.title3.bold())
                 Text("Status: \(project.status.rawValue.capitalized) · Started \(project.createdAt.formatted(date: .abbreviated, time: .omitted))")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                 ProjectSupervisorsView(project: project)
             }
 
@@ -101,13 +101,13 @@ struct ProjectNotificationDestination: View {
                 UfuqCard {
                     Text(errorMessage)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
             } else if timeline.milestones.isEmpty {
                 UfuqCard {
                     Text("No milestones assigned yet.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
             } else {
                 WorkspaceSection(title: "Milestones") {
@@ -154,7 +154,7 @@ struct ProjectNotificationDestination: View {
             if let dueAt = milestone.dueAt {
                 Text("Due \(dueAt.formatted(date: .abbreviated, time: .omitted))")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
             Text(actionText)
                 .font(.subheadline.weight(.semibold))
@@ -274,13 +274,13 @@ struct MilestoneNotificationDestination: View {
                 if let dueAt = milestone.dueAt {
                     Text("Due \(dueAt.formatted(date: .abbreviated, time: .omitted))")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
                 if !milestone.instructions.isEmpty {
                     Divider()
                     Text(milestone.instructions)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
 
@@ -300,12 +300,12 @@ struct MilestoneNotificationDestination: View {
                     } else {
                         Text("No additional written feedback was included.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     }
 
                     Text("Reviewed \(latestReview.createdAt.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
 
@@ -514,12 +514,12 @@ struct CLPStructureNotificationDestination: View {
                 if let publishedAt = template.publishedAt {
                     Text("Published \(publishedAt.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
                 if let start = template.semesterStartDate {
                     Text("Semester start: \(start.formatted(date: .abbreviated, time: .omitted))")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
                 if let summaryText, !summaryText.isEmpty {
                     Divider()
@@ -532,7 +532,7 @@ struct CLPStructureNotificationDestination: View {
                      ? "Applies to new journeys in this cohort. Existing active journeys keep their assigned template version."
                      : "Applies to new journeys only. Existing active journeys keep their assigned template version.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
 
             WorkspaceSection(title: "Stages (\(template.stages.count))") {
@@ -550,17 +550,17 @@ struct CLPStructureNotificationDestination: View {
                         if let dueDate = stage.dueDate {
                             Text("Due \(dueDate.formatted(date: .abbreviated, time: .omitted))")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                         if !stage.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             Text(stage.instructions)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                         if !stage.requiredEvidence.isEmpty {
                             Text("Required evidence: \(stage.requiredEvidence.joined(separator: ", "))")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                 }

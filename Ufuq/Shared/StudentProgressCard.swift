@@ -60,14 +60,14 @@ struct StudentProgressCard<Actions: View>: View {
             }
 
             if compact && milestone.isEmpty {
-                Text(project).font(.subheadline).foregroundStyle(.secondary)
+                Text(project).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             } else if compact {
-                Text("\(Text(project).fontWeight(.semibold))\(Text(" · \(milestone)").foregroundStyle(.secondary))")
+                Text("\(Text(project).fontWeight(.semibold))\(Text(" · \(milestone)").foregroundStyle(UfuqTheme.secondaryText))")
                     .font(.subheadline)
             } else {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(project).font(.subheadline.weight(.semibold))
-                    Text(milestone).font(.subheadline).foregroundStyle(.secondary)
+                    Text(milestone).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
 
@@ -88,16 +88,16 @@ struct StudentProgressCard<Actions: View>: View {
                         if let dueAt {
                             Text("Due \(dueAt.formatted(.dateTime.day().month(.abbreviated)))")
                                 .fontWeight(.semibold)
-                                .foregroundStyle(overdue ? UfuqTheme.destructive : Color.secondary)
+                                .foregroundStyle(overdue ? UfuqTheme.destructive : UfuqTheme.secondaryText)
                         }
                     }
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
 
             if let supervisor {
-                Text(supervisor).font(.subheadline).foregroundStyle(.secondary)
+                Text(supervisor).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
 
             let actionLayout = dynamicTypeSize.isAccessibilitySize
@@ -143,7 +143,7 @@ struct StudentProgressCard<Actions: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.headline.bold()).multilineTextAlignment(.leading)
                 if let identifier, !identifier.isEmpty {
-                    Text(identifier).font(.caption).foregroundStyle(.secondary)
+                    Text(identifier).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
         }

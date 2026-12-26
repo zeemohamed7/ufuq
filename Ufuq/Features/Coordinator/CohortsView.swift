@@ -260,7 +260,7 @@ struct CohortsView: View {
             ForEach(warnings, id: \.self) { warning in
                 Text(warning)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -300,7 +300,7 @@ struct CohortsView: View {
 
                 Text(errorMessage)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 Button("Try again") {
                     Task { await load() }

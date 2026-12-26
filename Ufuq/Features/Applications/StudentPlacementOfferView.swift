@@ -40,7 +40,7 @@ struct StudentPlacementOfferView: View {
                             Label(reason, systemImage: "info.circle").font(.subheadline)
                         } else if store.applications.contains(where: { $0.id != application.id && $0.status == .accepted }) {
                             Text("You’ve already accepted a placement offer.")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                         } else {
                             Button(responding == .accepted ? "Accepting…" : "Accept offer") { pending = .accepted }
                                 .buttonStyle(WorkspaceActionStyle(primary: true))
@@ -52,7 +52,7 @@ struct StudentPlacementOfferView: View {
                         .buttonStyle(UfuqDestructiveButtonStyle())
                         .disabled(responding != nil)
                     } else {
-                        Text("Response deadline passed").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Response deadline passed").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
             }
@@ -139,7 +139,7 @@ private struct PlacementOfferPassport: View {
                 }
                 if application.status == .offered {
                     Label("Respond by \(offer.responseDeadline.formatted(date: .abbreviated, time: .shortened))", systemImage: "clock")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
         }
@@ -200,7 +200,7 @@ private struct PlacementOfferPassport: View {
         Label(application.status.applicationTitle,
               systemImage: application.status == .accepted ? "checkmark.circle.fill" : "envelope.open")
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(application.status == .accepted ? Color.green : UfuqTheme.action)
+            .foregroundStyle(application.status == .accepted ? UfuqTheme.success : UfuqTheme.action)
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(application.status.indicatorColor.opacity(0.12), in: Capsule())
             .fixedSize(horizontal: false, vertical: true)
@@ -263,7 +263,7 @@ private struct PlacementOfferPassport: View {
 
     private func dateEndpoint(_ title: String, date: Date) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(title).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             Label(date.formatted(date: .abbreviated, time: .omitted), systemImage: "calendar")
                 .font(.subheadline.weight(.medium))
         }

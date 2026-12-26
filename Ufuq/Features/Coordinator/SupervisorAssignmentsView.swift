@@ -43,7 +43,7 @@ struct SupervisorAssignmentsView: View {
                 if !cohort.isActive {
                     Label("This cohort is inactive. You can remove existing access. New access is paused.",
                           systemImage: "pause.circle")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 WorkspaceSection(title: "Projects") {
                     if loadingProjects {

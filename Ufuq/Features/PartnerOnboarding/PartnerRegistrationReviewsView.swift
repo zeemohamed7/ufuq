@@ -181,7 +181,7 @@ struct PartnerRegistrationReviewView: View {
     private var statusColor: Color {
         switch request.status {
         case .pending: UfuqTheme.gold
-        case .approved: .green
+        case .approved: UfuqTheme.success
         case .rejected: UfuqTheme.destructive
         }
     }
@@ -231,7 +231,7 @@ struct PartnerRegistrationReviewView: View {
         Text(title)
             .font(.caption.weight(.bold))
             .tracking(0.8)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(UfuqTheme.secondaryText)
     }
 
     private func review(approve: Bool, reason: String) async {
@@ -281,17 +281,17 @@ private struct RegistrationListRow: View {
                     .lineLimit(1)
                 Text("\(request.contactName) · \(request.email)")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
             Text(request.createdAt.formatted(.relative(presentation: .named)))
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .lineLimit(1)
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 4)
@@ -356,7 +356,7 @@ private struct RegistrationInfoRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                 Text(value)
                     .font(.subheadline)
                     .textSelection(.enabled)
@@ -369,7 +369,7 @@ private struct RegistrationInfoRow: View {
                 } label: {
                     Image(systemName: "doc.on.doc")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }

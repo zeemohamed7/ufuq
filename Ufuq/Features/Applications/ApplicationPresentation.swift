@@ -93,9 +93,9 @@ extension ApplicationStatus {
         switch self {
         case .draft, .declined, .withdrawn: .secondary
         case .submitted: .blue
-        case .reviewing: .orange
+        case .reviewing: UfuqTheme.gold
         case .shortlisted: UfuqTheme.action
-        case .offered, .accepted: .green
+        case .offered, .accepted: UfuqTheme.success
         case .rejected: UfuqTheme.destructive
         }
     }

@@ -241,7 +241,7 @@ struct SupervisorOverviewView: View {
 
                     Text(errorMessage)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
 
                     Button("Try again") {
                         Task { await load() }
@@ -314,7 +314,7 @@ struct SupervisorOverviewView: View {
                 Text(status.title).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
                 Text(item.studentLabel).font(.headline)
                 Text("\(item.projectTitle) · \(item.milestoneTitle)")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 Group {
                     switch item.kind {
                     case .needsReview:
@@ -333,7 +333,7 @@ struct SupervisorOverviewView: View {
                         }
                     }
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 Button(action) {
                     if full { fullQueueSelectedItem = item } else { selectedItem = item }
                 }
@@ -365,7 +365,7 @@ struct SupervisorOverviewView: View {
 
             Text(item.detailsText)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 
@@ -383,7 +383,7 @@ struct SupervisorOverviewView: View {
                             .font(.title2.bold())
 
                         Text("\(item.projectTitle) · \(item.stageName)")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
 
                         Text(item.milestoneTitle)
                             .font(.subheadline.weight(.semibold))
@@ -395,11 +395,11 @@ struct SupervisorOverviewView: View {
                         if item.applicableMilestonesCount > 0 {
                             Text("\(item.approvedMilestonesCount) of \(item.applicableMilestonesCount) milestones approved")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         } else {
                             Text("No applicable stages")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
 
@@ -409,7 +409,7 @@ struct SupervisorOverviewView: View {
                                 .font(.headline)
                             Text(item.instructions)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
 
@@ -420,7 +420,7 @@ struct SupervisorOverviewView: View {
 
                             Text("Submitted \(submission.submittedAt.formatted(date: .abbreviated, time: .shortened))")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
 
                             if !submission.completedWork.isEmpty {
                                 Text(submission.completedWork)
@@ -430,7 +430,7 @@ struct SupervisorOverviewView: View {
                             if !submission.individualContribution.isEmpty {
                                 Text("Individual contribution: \(submission.individualContribution)")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(UfuqTheme.secondaryText)
                             }
 
                             if !submission.evidenceFiles.isEmpty {
@@ -470,7 +470,7 @@ struct SupervisorOverviewView: View {
                                     .font(.headline)
                                 Text("No external Moodle URL is configured on this milestone record yet.")
                                     .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(UfuqTheme.secondaryText)
                             }
                         }
                     }
@@ -481,7 +481,7 @@ struct SupervisorOverviewView: View {
                                 .font(.headline)
                             Text("Approving milestones or requesting changes requires trusted backend actions and cannot be performed directly from the client.")
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                 }
@@ -543,7 +543,7 @@ struct SupervisorOverviewView: View {
                 HStack {
                     Label("Some counts unavailable", systemImage: "exclamationmark.triangle")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                     Spacer()
                     Button("Retry") {
                         Task {

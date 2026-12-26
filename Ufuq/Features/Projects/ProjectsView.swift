@@ -218,7 +218,7 @@ private struct StaffProjectWorkspaceView: View {
                         .font(.headline).foregroundStyle(UfuqTheme.action)
                     Text(project.status.rawValue.capitalized).font(.subheadline)
                     Text("Discuss the project, arrange meetings and share files with your team.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             } else {
                 UfuqGlassCard {
@@ -226,10 +226,10 @@ private struct StaffProjectWorkspaceView: View {
                         UfuqLoadingView("Loading milestones…")
                     } else if let error {
                         Text("Unable to load milestones").font(.subheadline.weight(.semibold))
-                        Text(error).font(.footnote).foregroundStyle(.secondary)
+                        Text(error).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                         Button("Try again") { Task { await loadWorkspace() } }
                     } else if timeline.nodes.isEmpty {
-                        Text("No milestones assigned yet.").foregroundStyle(.secondary)
+                        Text("No milestones assigned yet.").foregroundStyle(UfuqTheme.secondaryText)
                     } else {
                         if let current {
                             Text("CURRENT · \((timeline.title(for: current.stage) ?? current.stage.workspaceName).uppercased())")
@@ -266,10 +266,10 @@ private struct StaffProjectWorkspaceView: View {
                         UfuqLoadingView("Loading team…")
                     } else if let teamError {
                         Text("Unable to load team").font(.headline)
-                        Text(teamError).font(.footnote).foregroundStyle(.secondary)
+                        Text(teamError).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                         Button("Try again") { Task { await loadWorkspace() } }
                     } else if members.isEmpty {
-                        Text("No team members assigned.").foregroundStyle(.secondary)
+                        Text("No team members assigned.").foregroundStyle(UfuqTheme.secondaryText)
                     } else {
                         ForEach(members) { member in
                             if member.id != members.first?.id { Divider() }
@@ -280,7 +280,7 @@ private struct StaffProjectWorkspaceView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(member.name == member.role ? "Name unavailable" : member.name)
                                         .font(.subheadline.weight(.semibold))
-                                    Text(member.role).font(.caption).foregroundStyle(.secondary)
+                                    Text(member.role).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -294,7 +294,7 @@ private struct StaffProjectWorkspaceView: View {
                     }
                     if authentication.role == .industryPartner {
                         NavigationLink { MeetingsView(projectID: project.id) } label: {
-                            WorkspaceActionTile(title: "Meetings", icon: "calendar", tint: .mint)
+                            WorkspaceActionTile(title: "Meetings", icon: "calendar", tint: UfuqTheme.success)
                         }
                         NavigationLink { ProjectDiscussionView(projectID: project.id) } label: {
                             WorkspaceActionTile(title: "Project discussion", icon: "bubble.left", tint: UfuqTheme.action)

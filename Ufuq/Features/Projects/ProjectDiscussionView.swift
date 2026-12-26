@@ -48,7 +48,7 @@ struct ProjectDiscussionView: View {
                         }
                     if !query.isEmpty && entries.isEmpty {
                         Text(viewModel.canLoadMore ? "Searching earlier messages…" : "No matches")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
                 if room == nil && !searching && viewModel.project?.status == .active, !viewModel.accessRevoked {
@@ -71,12 +71,11 @@ struct ProjectDiscussionView: View {
                 if !searching && (viewModel.canSend || viewModel.sendError != nil) {
                     composer
                 } else if let project = viewModel.project, project.status != .active {
-                    Text("Discussion closed").font(.footnote).foregroundStyle(.secondary).padding()
+                    Text("Discussion closed").font(.footnote).foregroundStyle(UfuqTheme.secondaryText).padding()
                 }
             }
             .background { WorkspaceBackground() }
             .foregroundStyle(UfuqTheme.ink)
-            .preferredColorScheme(.dark)
             .toolbar(.hidden, for: .tabBar)
         }
     }
@@ -260,7 +259,7 @@ struct ProjectDiscussionView: View {
                 .accessibilityAddTraits(.isHeader)
             Text("Start a conversation with your project team.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .multilineTextAlignment(.center)
         }
         .padding(UfuqTheme.spacing)
@@ -428,7 +427,7 @@ struct ProjectDiscussionView: View {
                     }
                     Text(message.createdAt?.formatted(date: .omitted, time: .shortened) ?? "Sending…")
                 }
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(.caption2).foregroundStyle(UfuqTheme.secondaryText)
             }
         }
         .padding(.top, first ? 8 : 0)
@@ -440,7 +439,7 @@ struct ProjectDiscussionView: View {
     private func dateSeparator(_ title: String) -> some View {
         Text(title)
             .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(UfuqTheme.secondaryText)
             .padding(.horizontal, UfuqTheme.contentSpacing)
             .padding(.vertical, 6)
             .background(UfuqTheme.surface.opacity(0.82), in: Capsule())
@@ -535,17 +534,17 @@ struct ProjectDiscussionView: View {
         NavigationStack {
             WorkspacePage(title: room?.isDirect == true ? "Chat info" : "Group info") {
                 Text(chatTitle).font(.title2.bold())
-                if room != nil { Text(viewModel.project?.title ?? "").foregroundStyle(.secondary) }
+                if room != nil { Text(viewModel.project?.title ?? "").foregroundStyle(UfuqTheme.secondaryText) }
                 ForEach(viewModel.members) { person in
                     HStack {
                         Image(systemName: "person.crop.circle").font(.title).foregroundStyle(UfuqTheme.action)
                         VStack(alignment: .leading) {
                             Text(person.name + (person.id == authentication.account?.id ? " · You" : "")).bold()
-                            Text(person.role).font(.subheadline).foregroundStyle(.secondary)
+                            Text(person.role).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                 }
-                Text("Participants can see who has read their messages.").font(.footnote).foregroundStyle(.secondary)
+                Text("Participants can see who has read their messages.").font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
             .toolbar { Button("Done") { showingInfo = false } }
         }.presentationDetents([.medium, .large])

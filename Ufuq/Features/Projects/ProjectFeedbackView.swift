@@ -31,7 +31,7 @@ struct ProjectFeedbackView: View {
         WorkspacePage(title: "Updates & feedback") {
             VStack(alignment: .leading, spacing: 4) {
                 Text(project.title).font(.headline)
-                if let studentName { Text(studentName).font(.subheadline).foregroundStyle(.secondary) }
+                if let studentName { Text(studentName).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText) }
             }
             if loading {
                 ProgressView("Loading updates…").frame(maxWidth: .infinity)
@@ -62,7 +62,7 @@ struct ProjectFeedbackView: View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
             Text("\(update.title) · v\(update.version)").font(.headline)
             Text("Submitted \(update.submittedAt.formatted(date: .abbreviated, time: .shortened))")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             if let review = update.review {
                 let approved = review.decision == .approved
                 Label(approved ? "Approved" : "Changes requested",
@@ -70,7 +70,7 @@ struct ProjectFeedbackView: View {
                     .font(.subheadline.bold())
                     .foregroundStyle(SupervisionToneStyle.color(for: approved ? .approved : .revision, colorScheme: scheme))
                 Text(review.createdAt.formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 if !review.feedback.isEmpty { Text(review.feedback).textSelection(.enabled) }
                 ForEach(review.requestedChanges.indices, id: \.self) { index in
                     Text("• \(review.requestedChanges[index])")

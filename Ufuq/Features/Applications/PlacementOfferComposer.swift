@@ -10,7 +10,7 @@ struct PlacementOfferTermsView: View {
             Text(offer.terms)
             Label("Respond by \(offer.responseDeadline.formatted(date: .abbreviated, time: .shortened))",
                   systemImage: "calendar")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 }

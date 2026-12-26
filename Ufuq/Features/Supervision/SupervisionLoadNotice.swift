@@ -12,8 +12,8 @@ struct SupervisionLoadNotice: View {
                     Label("Some Details Are Unavailable", systemImage: "exclamationmark.triangle")
                         .font(.headline)
                     Text("Students remain listed. Progress totals and action queues may be incomplete. Pull to refresh to retry.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    ForEach(snapshot.warnings, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                    ForEach(snapshot.warnings, id: \.self) { Text($0).font(.caption).foregroundStyle(UfuqTheme.secondaryText) }
                 }
             }
         }

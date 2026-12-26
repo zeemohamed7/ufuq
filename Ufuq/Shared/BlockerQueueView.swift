@@ -38,17 +38,17 @@ struct BlockerActionRow: View {
                     .font(.subheadline.weight(.semibold)).foregroundStyle(tint)
                 Text(item.project.title).font(.headline)
                 Text(item.studentName)
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 if presentation != .reported, let escalator = item.report.escalatedBy, escalator != item.report.studentID {
                     Text("Escalated by \(item.escalatorName ?? "name unavailable")")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 let date = presentation == .reported ? item.report.createdAt : item.report.escalatedAt ?? item.report.createdAt
                 Text(date.formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 if presentation != .dashboard {
                     if !metadata.isEmpty {
-                        Text(metadata).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        Text(metadata).font(.caption.weight(.medium)).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     Text(item.report.text).font(.subheadline).lineLimit(2)
                 }
@@ -98,7 +98,7 @@ struct BlockerQueueView: View {
                 } else {
                     if namesUnavailable {
                         Label("Some student names are unavailable.", systemImage: "exclamationmark.triangle")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     BlockerQueueList(kind: kind, items: items) { selected = $0 }
                 }

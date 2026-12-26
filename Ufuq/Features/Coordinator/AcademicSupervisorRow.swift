@@ -14,7 +14,7 @@ struct AcademicSupervisorRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("Supervisor").font(.caption).foregroundStyle(.secondary)
+            Text("Supervisor").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             if failed {
                 Button("Couldn’t load assignment. Retry") { Task { await load() } }
             } else if let supervisor {

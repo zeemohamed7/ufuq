@@ -79,7 +79,7 @@ struct EditProfileView: View {
         let done = sectionDone
         return VStack(alignment: .leading, spacing: 12) {
             Text("\(done.filter { $0 }.count) of \(done.count) sections complete")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             HStack(spacing: 4) {
                 ForEach(done.indices, id: \.self) { index in
                     Capsule()
@@ -131,7 +131,7 @@ struct EditProfileView: View {
     private var studentSummary: some View {
         Text("\(viewModel.profile?.studentNumber ?? "—") · \(viewModel.profile?.programme ?? "—")")
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(UfuqTheme.secondaryText)
     }
 
     private var contactSection: some View {
@@ -156,7 +156,7 @@ struct EditProfileView: View {
                       text: $viewModel.draftIntroduction, multiline: true)
                 Text("\(viewModel.draftIntroduction.count) / \(ProfileViewModel.introductionLimit) characters")
                     .font(.footnote)
-                    .foregroundStyle(introTooLong ? UfuqTheme.destructive : Color.secondary)
+                    .foregroundStyle(introTooLong ? UfuqTheme.destructive : UfuqTheme.secondaryText)
             }
             field("Interests (separated by commas)", prompt: "Mobile apps, Accessibility",
                   text: $viewModel.draftInterests)

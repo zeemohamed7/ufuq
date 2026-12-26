@@ -56,7 +56,7 @@ struct CVPreviewSheet: View {
                     Spacer(minLength: 0)
                     if let document {
                         Text("\(document.pageCount) \(document.pageCount == 1 ? "page" : "pages")")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
                 .padding(UfuqTheme.contentSpacing)

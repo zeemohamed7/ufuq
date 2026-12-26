@@ -92,7 +92,7 @@ struct PlacementOnboardingView: View {
                 UfuqLoadingView("Checking your placement…")
                     .foregroundStyle(UfuqTheme.ink)
             }
-            .preferredColorScheme(.dark)
+
         }
 
         @MainActor private func load() async {
@@ -156,7 +156,6 @@ struct PlacementOnboardingView: View {
             }
         }
         .foregroundStyle(UfuqTheme.ink)
-        .preferredColorScheme(.dark)
         .toolbar(.hidden, for: .tabBar)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: "\(project.id)/\(project.journeyTemplateID)/\(authentication.account?.id ?? "")") {
@@ -361,7 +360,7 @@ struct PlacementOnboardingView: View {
             if let saveError {
                 Text(saveError)
                     .font(.footnote)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(UfuqTheme.destructive)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Retry acknowledgement") { Task { await startJourney() } }
                     .font(.subheadline.weight(.semibold))

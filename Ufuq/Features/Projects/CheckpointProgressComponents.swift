@@ -24,9 +24,9 @@ struct CheckpointApprovalProgress: View {
                     .tint(UfuqTheme.action)
                     .accessibilityLabel("Approved milestones")
                 Text("\(approved) of \(applicable) milestones approved")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             } else {
-                Text("No applicable stages").font(.footnote).foregroundStyle(.secondary)
+                Text("No applicable stages").font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -43,12 +43,12 @@ struct CheckpointProgressSummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            Text("Current checkpoint").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text("Current checkpoint").font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.secondaryText)
             Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
             CheckpointStatusLabel(title: status, tint: tint)
             if let due {
                 Label("Due \(due.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
             CheckpointApprovalProgress(approved: approved, applicable: applicable)
             if let onReview {

@@ -293,7 +293,7 @@ private struct PartnerAccountDetailView: View {
                 .buttonStyle(.plain)
             } else if registrationUnavailable {
                 Text("Registration details are unavailable. Return and retry.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
             if canChangeAccess {
                 DirectoryAccessButton(active: account.status == .active, saving: saving,
@@ -306,7 +306,7 @@ private struct PartnerAccountDetailView: View {
                         ? "A trusted administrator must manage access for accounts with multiple roles."
                         : "Pending accounts cannot be changed here."
                 )
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
             if let error {
                 Text(error).font(.footnote).foregroundStyle(UfuqTheme.destructive)

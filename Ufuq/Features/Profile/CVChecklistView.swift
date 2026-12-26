@@ -40,11 +40,11 @@ struct CVChecklistView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("My CV").font(.subheadline.weight(.semibold))
                         Text(viewModel.profile?.cv?.fileName ?? "Upload your CV")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     Spacer()
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.secondaryText)
                         .accessibilityHidden(true)
                 }
                 .padding(UfuqTheme.contentSpacing)

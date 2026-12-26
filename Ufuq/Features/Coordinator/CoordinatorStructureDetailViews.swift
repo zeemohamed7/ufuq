@@ -156,7 +156,7 @@ struct StructureStageEditorSheet: View {
                                 .font(.subheadline.weight(.semibold))
                             Text(validationMessage)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                 }
@@ -219,7 +219,7 @@ struct StructureStageEditorSheet: View {
                     }
                     Text(scheduleSummaryLine)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 JourneyPlanetArtwork(asset: planetAsset, phase: Double(payload.index), showsOrbit: true)
@@ -270,7 +270,7 @@ struct StructureStageEditorSheet: View {
             if evidenceItems.isEmpty {
                 Text("No specific evidence items listed yet.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             } else {
                 ForEach(Array(evidenceItems.enumerated()), id: \.offset) { index, item in
                     if index > 0 {
@@ -358,7 +358,7 @@ struct StructureStageEditorSheet: View {
 
             Text(payload.stageDefinition.instructions)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
 
             if !payload.stageDefinition.requiredEvidence.isEmpty {
                 Divider()
@@ -369,7 +369,7 @@ struct StructureStageEditorSheet: View {
                 ForEach(Array(payload.stageDefinition.resolvedSubmissionRequirements.enumerated()), id: \.offset) { _, requirement in
                     Label("\(requirement.title) · \(requirement.type == .pdf ? "PDF" : "Text")", systemImage: requirement.type == .pdf ? "doc" : "text.alignleft")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
         }
@@ -441,7 +441,7 @@ struct StructurePublishReviewView: View {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 Text(diff.versionTransitionLabel)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 updateSummaryCard
 
@@ -454,7 +454,7 @@ struct StructurePublishReviewView: View {
 
                         Text(publishErrorMessage)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
 
@@ -507,7 +507,7 @@ struct StructurePublishReviewView: View {
 
                 Text(!diff.hasChanges && hasPublishableChanges ? "Semester start changed." : diff.reviewWhatChangesSummary)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
             .padding(.top, 4)
 
@@ -517,11 +517,11 @@ struct StructurePublishReviewView: View {
 
                 Text(diff.applyToHeadline)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 Text(diff.applyToDescription)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
             .padding(.top, 4)
 
@@ -531,7 +531,7 @@ struct StructurePublishReviewView: View {
 
                 Text(diff.impactDescription)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
             .padding(.top, 4)
         }
@@ -551,7 +551,7 @@ struct StructurePublishReviewView: View {
 
                 Text("I reviewed the affected cohort and publication scope.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -612,7 +612,7 @@ struct DraftSavedConfirmationOverlay: View {
 
                 Text("Your work is saved and has not been submitted or published.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button(action: onContinueEditing) {
@@ -661,7 +661,7 @@ struct StructurePublishedConfirmationOverlay: View {
 
                 Text("The updated milestone structure is published and affected cohort members have been notified.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button(action: onDone) {

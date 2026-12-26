@@ -38,11 +38,11 @@ struct JourneyMilestonesView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(project.title).font(.title.bold()).accessibilityAddTraits(.isHeader)
                         HStack(spacing: 6) {
-                            Circle().fill(project.status == .active ? Color.green : .secondary).frame(width: 8, height: 8)
+                            Circle().fill(project.status == .active ? UfuqTheme.success : .secondary).frame(width: 8, height: 8)
                             Text(project.status.rawValue.capitalized).bold()
-                                .foregroundStyle(project.status == .active ? Color.green : UfuqTheme.ink)
+                                .foregroundStyle(project.status == .active ? UfuqTheme.success : UfuqTheme.ink)
                             Text("· Started \(project.createdAt.formatted(.dateTime.day().month(.abbreviated).year()))")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }.font(.subheadline)
                     }
                     if progressStudentID != nil && project.studentIDs.count > 1 { progressPicker }
@@ -135,7 +135,7 @@ struct JourneyMilestonesView: View {
     }
 
     private func heading(_ title: String) -> some View {
-        Text(title).textCase(.uppercase).font(.footnote.bold()).foregroundStyle(.secondary)
+        Text(title).textCase(.uppercase).font(.footnote.bold()).foregroundStyle(UfuqTheme.secondaryText)
             .padding(.leading, 4).accessibilityAddTraits(.isHeader)
     }
 
@@ -259,7 +259,7 @@ struct JourneyMilestonesView: View {
             ProjectDiscussionCard(projectID: project.id)
             separator
             NavigationLink { MeetingsView(projectID: project.id) } label: {
-                ProjectProgressRow(title: "Next meeting", subtitle: meetingSummary, icon: "calendar", tint: .mint)
+                ProjectProgressRow(title: "Next meeting", subtitle: meetingSummary, icon: "calendar", tint: UfuqTheme.success)
             }
             if authentication.role == .student || authentication.role == .supervisor {
                 separator
@@ -324,7 +324,7 @@ struct JourneyMilestonesView: View {
                 let s = project.studentIDs.count
                 let t = project.supervisorIDs.count
                 Text("\(s) \(s == 1 ? "student" : "students") · \(t) \(t == 1 ? "supervisor" : "supervisors")")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             }
             if authentication.role == .industryPartner, let uid = authentication.account?.id,
                project.industryPartnerIDs.contains(uid) {
@@ -346,14 +346,14 @@ struct JourneyMilestonesView: View {
         let own = id != nil && authentication.account?.id == id
         let value = (own ? authentication.account?.displayName : name) ?? role
         let label = value.isEmpty || value.contains("@") ? role : value
-        let tint: Color = role == "Student" ? .mint : UfuqTheme.action
+        let tint: Color = role == "Student" ? UfuqTheme.success : UfuqTheme.action
         return HStack(spacing: 12) {
             Text(String(label.split(separator: " ").prefix(2).compactMap(\.first)).uppercased())
                 .font(.subheadline.bold()).foregroundStyle(tint)
                 .frame(width: 40, height: 40).background(tint.opacity(0.15), in: Circle())
             VStack(alignment: .leading, spacing: 2) {
                 Text(own ? "\(label) · You" : label).font(.subheadline.bold())
-                Text(role).font(.caption).foregroundStyle(.secondary)
+                Text(role).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             }
         }.accessibilityElement(children: .combine)
     }

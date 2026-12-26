@@ -219,10 +219,10 @@ struct SupervisorProfileView: View {
                 .font(.headline)
             Text(error)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
             Text("Try the action again. Contact your coordinator if the problem continues.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 
@@ -238,19 +238,19 @@ struct SupervisorProfileView: View {
             HStack(spacing: UfuqTheme.contentSpacing) {
                 Image(systemName: symbol)
                     .font(.body)
-                    .foregroundStyle(isDestructive ? Color.red : UfuqTheme.ink)
+                    .foregroundStyle(isDestructive ? UfuqTheme.destructive : UfuqTheme.ink)
                     .frame(width: 24)
                     .accessibilityHidden(true)
 
                 Text(title)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(isDestructive ? Color.red : UfuqTheme.ink)
+                    .foregroundStyle(isDestructive ? UfuqTheme.destructive : UfuqTheme.ink)
 
                 Spacer(minLength: UfuqTheme.compactSpacing)
 
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -291,7 +291,7 @@ struct SupervisorProfileView: View {
                 Section {
                     Text("This setting changes appearance on the Supervisor Profile screen. Applying an appearance override across all tabs and roles requires shared integration in UfuqApp.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                         .listRowBackground(UfuqTheme.surface)
                 }
             }

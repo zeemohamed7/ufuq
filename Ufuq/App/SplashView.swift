@@ -25,7 +25,7 @@ struct SplashView: View {
                 Image("UfuqLogo").resizable().scaledToFit()
                     .frame(maxWidth: 240, maxHeight: 160).accessibilityHidden(true)
                 Text("UFUQ / أفق").font(.largeTitle.weight(.medium))
-                Text("Your next horizon.").font(.title3).foregroundStyle(.secondary)
+                Text("Your next horizon.").font(.title3).foregroundStyle(UfuqTheme.secondaryText)
                 Spacer()
                 Text("BAHRAIN POLYTECHNIC").font(.caption.weight(.medium)).tracking(3)
                 Group {

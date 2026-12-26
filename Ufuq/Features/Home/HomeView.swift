@@ -18,14 +18,11 @@ struct HomeView: View {
     @State private var profileChecked = false
 
     private var studentName: String { authentication.account?.displayName ?? "" }
-    private let supportingText = Color(red: 0.76, green: 0.79, blue: 0.86)
+    private let supportingText = UfuqTheme.secondaryText
 
     var body: some View {
         WorkspacePage(title: "") {
             greeting
-            if let profile, !profile.cohortID.isEmpty, profile.id == authentication.account?.id {
-                AcademicSupervisorRow(studentID: profile.id, cohortID: profile.cohortID)
-            }
             currentProject
             if showLaunchChecklist { launchChecklist }
             if project?.status == .active {
@@ -121,7 +118,6 @@ struct HomeView: View {
                     Text("Open journey")
                 }
                 .buttonStyle(HomeActionButtonStyle(emphasis: .primary))
-                advisorLabel(project)
             } else {
                 cardHeading("Current Project", symbol: "folder")
                 Text("No Active Project Yet").font(.headline)
@@ -168,17 +164,6 @@ struct HomeView: View {
         return " · Milestone \(index + 1) of \(applicable.count)"
     }
 
-    @ViewBuilder private func advisorLabel(_ project: Project) -> some View {
-        let names = Array(Set(project.supervisorIDs)).sorted().compactMap { project.supervisorDisplayName(for: $0) }
-        if !names.isEmpty {
-            Text("Supervisor: " + names.joined(separator: ", "))
-                .font(.subheadline).foregroundStyle(supportingText)
-        } else if project.supervisorIDs.isEmpty {
-            Text("No supervisor assigned")
-                .font(.subheadline).foregroundStyle(supportingText)
-        }
-    }
-
     @ViewBuilder private func tilePair<Left: View, Right: View>(
         @ViewBuilder left: () -> Left, @ViewBuilder right: () -> Right
     ) -> some View {
@@ -201,8 +186,8 @@ struct HomeView: View {
     private var supportCards: some View {
         tilePair {
             UfuqGlassCard {
-                dashboardIcon("video", tint: .cyan)
-                Text("Meetings").font(.subheadline.weight(.semibold)).foregroundStyle(.cyan)
+                dashboardIcon("video", tint: UfuqTheme.info)
+                Text("Meetings").font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.info)
 
                 Spacer(minLength: 0)
                 NavigationLink { MeetingsView() } label: {

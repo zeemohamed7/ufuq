@@ -7,16 +7,16 @@ struct UfuqSearchField: View {
     var body: some View {
         HStack(spacing: UfuqTheme.compactSpacing) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
-            TextField(title, text: $text)
+            TextField(title, text: $text, prompt: Text(title).foregroundStyle(UfuqTheme.secondaryText))
                 .textFieldStyle(.plain)
                 .submitLabel(.search)
                 .accessibilityLabel(title)
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }

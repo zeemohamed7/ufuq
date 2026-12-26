@@ -155,7 +155,7 @@ struct PublishingView: View {
                                                color: OpportunityPalette.status(listing.status))
                     }
                     Text(listing.organizationName.isEmpty ? "Organisation not set" : listing.organizationName)
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     Text("\(listing.location.isEmpty ? "Location not set" : listing.location) · \(listing.arrangement == .onsite ? "On-site" : listing.arrangement.rawValue.capitalized)")
                         .font(.subheadline)
                     if listing.status == .draft {

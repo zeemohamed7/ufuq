@@ -97,7 +97,6 @@ struct AppTabs: View {
             UfuqLoadingView("Checking your placement…")
                 .foregroundStyle(UfuqTheme.ink)
         }
-        .preferredColorScheme(.dark)
     }
 
     private func launchFailure(_ message: String) -> some View {
@@ -117,7 +116,6 @@ struct AppTabs: View {
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { WorkspaceBackground() }
-        .preferredColorScheme(.dark)
     }
 
     private var tabs: some View {

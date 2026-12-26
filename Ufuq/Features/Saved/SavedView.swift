@@ -78,7 +78,7 @@ private struct SavedContent: View {
                 if isLoading { UfuqLoadingView("Loading saved opportunities…") }
 
                 if let errorText {
-                    Text(errorText).font(.footnote).foregroundStyle(.secondary)
+                    Text(errorText).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                     Button("Retry") { Task { await reload() } }
                         .frame(minHeight: 44)
                 }
@@ -93,7 +93,7 @@ private struct SavedContent: View {
                 VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                     Text("Sort by")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                     Menu {
                         Picker("Sort by", selection: $sort) {
                             ForEach(SortOption.allCases) { option in
@@ -108,7 +108,7 @@ private struct SavedContent: View {
                             Spacer()
                             Image(systemName: "chevron.down")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                         .padding(.horizontal, UfuqTheme.contentSpacing)
                         .frame(minHeight: 48)
@@ -124,7 +124,7 @@ private struct SavedContent: View {
 
                 Text(summaryText)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 if savedOpportunities.isEmpty && !isLoading && errorText == nil {
                     ContentUnavailableView {
@@ -150,7 +150,7 @@ private struct SavedContent: View {
                         .foregroundStyle(UfuqTheme.ink)
                     Text("Saving does not submit an application. Open an opportunity and choose Apply when you're ready.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
                 .padding(UfuqTheme.spacing)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -212,7 +212,7 @@ private struct SavedOpportunityCard: View {
             HStack {
                 Text("OPPORTUNITY")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                 Spacer()
                 Image(systemName: "bookmark.fill")
                     .foregroundStyle(UfuqTheme.action)
@@ -233,12 +233,12 @@ private struct SavedOpportunityCard: View {
                 if let savedText { Text(savedText) }
             }
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(UfuqTheme.secondaryText)
 
             HStack {
                 Text(closesText)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                 Spacer()
                 NavigationLink {
                     OpportunityDetailView(opportunity: opportunity, savedStore: savedStore)

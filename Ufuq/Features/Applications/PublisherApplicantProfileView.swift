@@ -32,7 +32,7 @@ struct PublisherApplicantProfileView: View {
                             } else {
                                 DirectoryDetailRow("CV", cv.fileName, symbol: "doc.text")
                                 Text("This older private CV is not available for partner preview.")
-                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                             }
                         } else {
                             DirectoryDetailRow("CV", "Not added", symbol: "doc.text")

@@ -61,7 +61,7 @@ struct SupervisorWorkloadSection: View {
                     DirectoryDetailRow("Action queue", String(counts.queue), symbol: "checklist")
                 }
                 Text("The queue includes reviews, requested revisions and overdue checkpoints.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             } else if failed {
                 Button("Workload unavailable. Retry") { Task { await load() } }
             } else { UfuqLoadingView() }

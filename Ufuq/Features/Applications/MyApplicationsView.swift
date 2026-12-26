@@ -36,7 +36,7 @@ struct MyApplicationsView: View {
             if let error = store.error {
                 UfuqCard {
                     Label("Unable to Load Applications", systemImage: "exclamationmark.triangle").font(.headline)
-                    Text(error).font(.subheadline).foregroundStyle(.secondary)
+                    Text(error).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     Button("Retry") { Task { await store.load() } }
                         .buttonStyle(WorkspaceActionStyle())
                 }
@@ -82,18 +82,18 @@ struct MyApplicationsView: View {
                     if let opportunity {
                         Text(opportunity.organizationName)
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                         let meta = [opportunity.arrangement.rawValue.capitalized, opportunity.location]
                             .filter { !$0.isEmpty }.joined(separator: " · ")
                         if !meta.isEmpty {
                             Text(meta)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     } else {
                         Text("This listing may have closed or is no longer available.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
             }
@@ -111,7 +111,7 @@ struct MyApplicationsView: View {
             if application.status == .draft, let reason = store.placementRestriction {
                 Label(reason, systemImage: "info.circle")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             } else if application.status == .draft, let opportunity {
                 NavigationLink {
                     LiveApplicationForm(store: store, opportunity: opportunity)
@@ -122,7 +122,7 @@ struct MyApplicationsView: View {
             } else if application.status == .draft {
                 Label("This opportunity is no longer accepting applications.", systemImage: "clock.badge.xmark")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                 Button("View saved draft") {
                     selectedApplicationID = application.id
                 }
@@ -190,7 +190,7 @@ struct ApplicationStatusView: View {
                         Label("Offer unavailable", systemImage: "doc.text")
                             .font(.headline)
                         Text("The offer terms aren’t available. Refresh to try again.")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                         Button("Retry") { Task { await store.load() } }
                             .buttonStyle(WorkspaceActionStyle())
                     }
@@ -212,14 +212,14 @@ struct ApplicationStatusView: View {
                                 .filter { !$0.isEmpty }.joined(separator: " · "), systemImage: "location")
                         }
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                     } else {
                         Text("This listing may have closed or is no longer available.")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     if application.status != .accepted {
                         Text(application.status.studentGuidance)
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     Divider()
                     ApplicationDates(application: application, compact: false)
@@ -243,7 +243,7 @@ struct ApplicationStatusView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Programme")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                             Text(snapshot.programme).font(.subheadline)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -296,7 +296,7 @@ private struct ApplicationStatusBadge: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(
-            (status.indicatorColor == .secondary ? Color.secondary : status.indicatorColor).opacity(0.16),
+            (status.indicatorColor == .secondary ? UfuqTheme.secondaryText : status.indicatorColor).opacity(0.16),
             in: Capsule()
         )
     }
@@ -357,7 +357,7 @@ private struct ApplicationDates: View {
                     Text("Updated \(application.updatedAt.formatted(date: .abbreviated, time: .omitted))")
                 }
             }
-        }.font(.caption).foregroundStyle(.secondary)
+        }.font(.caption).foregroundStyle(UfuqTheme.secondaryText)
     }
 }
 

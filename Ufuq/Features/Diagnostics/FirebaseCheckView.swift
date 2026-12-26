@@ -19,7 +19,7 @@ struct FirebaseCheckView: View {
                     Label(configurationMessage,
                           systemImage: FirebaseBootstrap.status == .ready ? "checkmark.circle" : "exclamationmark.triangle")
                     Text("Configured means the local file loaded. Run the account check below to test the live connection.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 Section("Development Account") {
                     TextField("Email", text: $email)
@@ -48,7 +48,7 @@ struct FirebaseCheckView: View {
                 }
                 Section {
                     Text("This checks Firebase Authentication and reads only your users/{UID} account document. It does not create records, deploy rules, or enter the app. It signs out afterwards and clears the password.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
             .scrollContentBackground(.hidden)

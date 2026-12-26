@@ -158,7 +158,7 @@ struct ChatInboxView: View {
             if !room.isDirect {
                 Button { pending = PendingAction(row: row, action: .leave) } label: {
                     Label("Leave group", systemImage: "rectangle.portrait.and.arrow.right")
-                }.tint(.orange)
+                }.tint(UfuqTheme.gold)
             }
         }
     }
@@ -206,7 +206,7 @@ struct ChatInboxView: View {
                     if row.mentioned { Text("@You").foregroundStyle(UfuqTheme.action) }
                     Text(row.title == row.projectTitle ? "Project discussion" : row.projectTitle).lineLimit(2)
                 }
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 HStack {
                     Text(row.message?.text ?? "Start the conversation")
                         .font(.subheadline)
@@ -242,7 +242,7 @@ struct ChatInboxView: View {
                     Text(date, style: .date)
                 }
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 }
@@ -307,19 +307,19 @@ private struct NewMessageView: View {
                     Text("Group name").font(.headline)
                     TextField("Enter a group name", text: $title)
                         .padding(14).glassControl()
-                    Text("\(title.count) / 60").font(.caption).foregroundStyle(.secondary)
+                    Text("\(title.count) / 60").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     Text("Participants · \(selected.count)").font(.headline)
                     ForEach(selected) { contact in contactLabel(contact) }
                 } else {
                     UfuqSearchField(title: "Search name, role or project", text: $search)
                     if mode == .group {
                         Text("Choose 2–19 people from one project · \(selected.count) selected")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                         if !selected.isEmpty { selectedPeople }
                     }
                     let results = matches
                     if results.isEmpty {
-                        Text("No matching contacts").foregroundStyle(.secondary)
+                        Text("No matching contacts").foregroundStyle(UfuqTheme.secondaryText)
                     }
                     ForEach(results) { contact in
                         let checked = selected.contains { $0.id == contact.id }
@@ -407,7 +407,7 @@ private struct NewMessageView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(contact.member.name).font(.headline)
-                Text("\(contact.member.role) · \(contact.projectTitle)").font(.caption).foregroundStyle(.secondary)
+                Text("\(contact.member.role) · \(contact.projectTitle)").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             }
         }.multilineTextAlignment(.leading)
     }
@@ -479,7 +479,7 @@ struct AcademicConversationView: View {
         VStack {
             if let messages {
                 Label("Private · Academic supervision", systemImage: "lock")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 if messages.isEmpty {
                     ContentUnavailableView("No messages yet", systemImage: "bubble.left",
                                            description: Text("Send a message to start the conversation."))

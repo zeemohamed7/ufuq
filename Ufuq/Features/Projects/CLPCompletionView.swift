@@ -14,7 +14,7 @@ struct CLPCompletionView: View {
             Text(projectTitle)
                 .font(.title3.weight(.semibold))
             Text("All \(timeline.approvedCount) required milestones approved.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
 
             VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                 Text("Milestones")
@@ -29,7 +29,7 @@ struct CLPCompletionView: View {
                                 .font(.subheadline.weight(.semibold))
                             Text(milestone.status.workspaceTitle)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                         .accessibilityElement(children: .combine)
                     }

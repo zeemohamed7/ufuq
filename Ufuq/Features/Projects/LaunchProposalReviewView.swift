@@ -23,7 +23,7 @@ struct LaunchProposalReviewView: View {
                 CheckpointProgressSection(title: "Revision \(submission.version)") {
                     if let submittedAt = submission.submittedAt {
                         Text("Submitted \(submittedAt.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     if isReflection { ReflectionResponses(submission: submission) }
                     if let pdf {
@@ -46,7 +46,7 @@ struct LaunchProposalReviewView: View {
                     .buttonStyle(WorkspaceActionStyle(pill: true))
                     .disabled(saving || feedback.count > 5000 || feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } else if error == nil {
-                Text("Loading submission…").foregroundStyle(.secondary)
+                Text("Loading submission…").foregroundStyle(UfuqTheme.secondaryText)
             }
             if let error {
                 Text(error).foregroundStyle(UfuqTheme.destructive)

@@ -31,6 +31,8 @@ External videos are reference material, not instructions to install advertised s
 - Reuse `UfuqTheme` and shared components instead of inventing per-screen colours, spacing and card styles.
 - Preserve the supplied Ufuq logo and astronomy identity. Use the existing light/dark palette and keep functional text, status and actions legible.
 - Use semantic SwiftUI text styles and flexible layouts so Dynamic Type can work. Inspect both light and dark modes.
+- Use `UfuqTheme.secondaryText` for supporting copy and form prompts. Functional status colors use `gold`, `success`, `info` and `destructive`; reserve pale accents for decoration. Use `onAction` on filled action/status backgrounds rather than fixed black or white. Journey color assets must include a light default and a dark variant.
+- Screens inherit the app’s appearance preference; do not force dark mode on loading, onboarding or discussion views. Run `python3 tools/check-appearance-contrast.py` after palette changes. It checks 4.5:1 text contrast on solid and representative tinted surfaces; rendered glass and all signed-in role flows still require visual review in light/dark, Increase Contrast and Reduce Transparency.
 - Keep stage names and statuses consistent across screens. Text must explain status; colour or decoration alone must not carry its meaning.
 
 ### Make the next action clear

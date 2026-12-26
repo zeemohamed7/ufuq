@@ -63,7 +63,7 @@ struct ProfileIdentityHeader: View {
 
                 }
                 ForEach(details.filter { !$0.isEmpty }, id: \.self) { detail in
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    Text(detail).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                         .textSelection(.enabled)
                 }
             }

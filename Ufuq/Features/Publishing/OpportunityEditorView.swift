@@ -55,7 +55,7 @@ struct OpportunityEditorView: View {
                     field("Organization name", text: $editor.draft.organizationName, limit: 200)
                     if organizationLoadFailed {
                         Text("Couldn’t load your organization name. You can enter it above.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     field("Summary", text: $editor.draft.description, multiline: true, limit: 20000)
                     field("Objectives (optional)", text: $editor.draft.objectives, multiline: true, limit: 5000)
@@ -242,7 +242,7 @@ struct OpportunityEditorView: View {
     private func field(_ title: String, text: Binding<String>, multiline: Bool = false, limit: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.subheadline.weight(.semibold))
-            TextField(title, text: text, axis: multiline ? .vertical : .horizontal)
+            TextField(title, text: text, prompt: Text(title).foregroundStyle(UfuqTheme.secondaryText), axis: multiline ? .vertical : .horizontal)
                 .lineLimit(multiline ? 3...Int.max : 1...1)
                 .focused($focused, equals: title)
                 .padding(14).frame(minHeight: 48)

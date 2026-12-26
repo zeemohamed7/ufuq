@@ -90,7 +90,7 @@ struct CoordinatorAssignSupervisorView: View {
                         supervisorSelection
                     } else {
                         Label("This cohort is inactive. New assignments are paused.", systemImage: "pause.circle")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
 
                     if let assignmentErrorMessage {
@@ -99,7 +99,7 @@ struct CoordinatorAssignSupervisorView: View {
                                 .font(.headline)
                             Text(assignmentErrorMessage)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
 
@@ -195,7 +195,7 @@ struct CoordinatorAssignSupervisorView: View {
                     .accessibilityHidden(true)
                 Text("\(studentNames) · \(cohortName ?? (cohortNameUnavailable ? "Cohort name unavailable" : "Loading cohort…"))")
             }
-            .font(.subheadline).foregroundStyle(.secondary)
+            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 
@@ -205,7 +205,7 @@ struct CoordinatorAssignSupervisorView: View {
                 Text("Supervisors").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if !loadingSupervisors && supervisorLoadError == nil {
-                    Text("\(eligible.count)").font(.subheadline).foregroundStyle(.secondary)
+                    Text("\(eligible.count)").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                         .accessibilityLabel("\(eligible.count) available supervisors")
                 }
             }
@@ -217,7 +217,7 @@ struct CoordinatorAssignSupervisorView: View {
             } else if eligible.isEmpty {
                 Text("No other assigned supervisors are available. Check Student Details for pending assignments.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             } else {
                 UfuqGlassCard {
                     ForEach(Array(eligible.enumerated()), id: \.element.id) { index, candidate in
@@ -230,7 +230,7 @@ struct CoordinatorAssignSupervisorView: View {
                                 supervisorAvatar(candidate)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(candidate.displayName).font(.subheadline.weight(.semibold))
-                                    Text(workload(candidate)).font(.caption).foregroundStyle(.secondary)
+                                    Text(workload(candidate)).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                                 }
                                 Spacer(minLength: UfuqTheme.compactSpacing)
                                 Image(systemName: selectedSupervisorID == candidate.id ? "checkmark.circle.fill" : "circle")
@@ -368,7 +368,7 @@ struct SupervisorAssignmentConfirmationOverlay: View {
 
                 Text(confirmation.message)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button(action: onDone) {

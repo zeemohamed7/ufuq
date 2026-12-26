@@ -137,14 +137,14 @@ struct ProjectProgressRow: View {
                     if let time {
                         Text("· \(time.formatted(date: .omitted, time: .shortened))").fixedSize()
                     }
-                }.font(.footnote).foregroundStyle(.secondary)
+                }.font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }.frame(maxWidth: .infinity, alignment: .leading)
             if badge > 0 {
-                Text("\(badge)").font(.caption.bold()).foregroundStyle(.black)
+                Text("\(badge)").font(.caption.bold()).foregroundStyle(UfuqTheme.onAction)
                     .padding(.horizontal, 7).padding(.vertical, 2).background(UfuqTheme.gold, in: Capsule())
                     .accessibilityLabel("\(badge) unread")
             }
-            if let chevron { Image(systemName: chevron).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true) }
+            if let chevron { Image(systemName: chevron).font(.caption).foregroundStyle(UfuqTheme.secondaryText).accessibilityHidden(true) }
         }
         .multilineTextAlignment(.leading)
         .padding(.vertical, typeSize.isAccessibilitySize ? 12 : 0)

@@ -84,7 +84,7 @@ struct PublisherApplicationsView: View {
                     UfuqPaginationControl(visibleCount: $visibleCount, total: results.count, pageSize: 10)
                 } else if !results.isEmpty {
                     Text("\(results.count) \(results.count == 1 ? "application" : "applications")")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -154,10 +154,10 @@ struct PublisherApplicationsView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary).accessibilityHidden(true)
+                    .foregroundStyle(UfuqTheme.secondaryText).accessibilityHidden(true)
             }
             if let programme = snapshot?.programme, !programme.isEmpty {
-                Text(programme).font(.footnote).foregroundStyle(.secondary)
+                Text(programme).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
             ViewThatFits(in: .horizontal) {
                 HStack {
@@ -184,7 +184,7 @@ struct PublisherApplicationsView: View {
     @ViewBuilder private func submittedDate(_ application: Application) -> some View {
         if let date = application.submittedAt {
             Text(date, format: .dateTime.day().month(.abbreviated).year())
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityLabel("Submitted \(date.formatted(date: .abbreviated, time: .omitted))")
         }
     }

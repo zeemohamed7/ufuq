@@ -57,7 +57,7 @@ struct LaunchMilestoneView: View {
                     if let prerequisite = milestone.stage.submissionPrerequisite, reviewedPrerequisite == nil {
                         Label("Available after supervisor feedback on \(prerequisite.workspaceName).", systemImage: "lock")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     } else if isReflection {
                         reflectionForm
                     } else {
@@ -108,7 +108,7 @@ struct LaunchMilestoneView: View {
                     formHeading("What to submit")
                     ForEach(milestone.requiredEvidence, id: \.self) { evidence in
                         Label(evidence, systemImage: "doc.text")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
             }
@@ -117,10 +117,10 @@ struct LaunchMilestoneView: View {
                 Text(evidenceTitle).font(.subheadline.weight(.semibold))
                 if milestone.stage == .finalOrbit {
                     Text("Include the thesis and employability skills reflection in one PDF.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 } else if milestone.stage == .landing {
                     Text("Combine the exported presentation slides, poster, and viva readiness checklist in one PDF.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 evidenceUpload
             }
@@ -155,7 +155,7 @@ struct LaunchMilestoneView: View {
                     .ufuqGlass(radius: UfuqTheme.controlRadius, interactive: true)
             }
             .buttonStyle(.plain).disabled(submitting)
-            Text("PDF up to 7 MiB").font(.caption).foregroundStyle(.secondary)
+            Text("PDF up to 7 MiB").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 
@@ -180,7 +180,7 @@ struct LaunchMilestoneView: View {
                         title: displayedMilestone.status == .pendingReview ? "Awaiting review" : displayedMilestone.stageStatusTitle(dueDate: node?.dueDate),
                         tint: displayedMilestone.isLaunchOverdue(dueDate: node?.dueDate) || displayedMilestone.status == .changesRequested
                             ? UfuqTheme.destructive
-                            : (displayedMilestone.status == .approved ? .green : UfuqTheme.action)
+                            : (displayedMilestone.status == .approved ? UfuqTheme.success : UfuqTheme.action)
                     )
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -191,11 +191,11 @@ struct LaunchMilestoneView: View {
             }
             if let due = milestone.dueAt ?? node?.dueDate {
                 Label("Due \(due.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
             if openForSubmission && !milestone.instructions.isEmpty {
                 Text(milestone.instructions.replacingOccurrences(of: " in Moodle.", with: " in Ufuq."))
-                    .font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText).textSelection(.enabled)
             }
         }
         .padding(.bottom, UfuqTheme.contentSpacing)
@@ -215,7 +215,7 @@ struct LaunchMilestoneView: View {
                 if !milestone.requiredEvidence.isEmpty {
                     ForEach(milestone.requiredEvidence, id: \.self) { evidence in
                         Label(evidence, systemImage: "doc.text")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
                 evidenceUpload
@@ -269,7 +269,7 @@ struct LaunchMilestoneView: View {
     @ViewBuilder
     private var submissionHistory: some View {
         if historyFailed {
-            Text("Couldn’t load submissions.").foregroundStyle(.secondary)
+            Text("Couldn’t load submissions.").foregroundStyle(UfuqTheme.secondaryText)
             Button("Try again") { Task { await loadHistory() } }.frame(minHeight: 44)
         } else if let history {
             if let latest = history.first {
@@ -279,14 +279,14 @@ struct LaunchMilestoneView: View {
                         if let date = latest.submission.submittedAt {
                             Divider().frame(height: 16)
                             Text(date.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Revision \(latest.submission.version)").font(.subheadline.weight(.semibold))
                         if let date = latest.submission.submittedAt {
                             Text(date.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                 }
@@ -303,7 +303,7 @@ struct LaunchMilestoneView: View {
                                 .font(.subheadline.weight(.semibold))
                             if let date = revision.submission.submittedAt {
                                 Text(date.formatted(date: .abbreviated, time: .shortened))
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                             }
                             if revision.id != latest.id {
                                 revisionDetails(revision, showsRevision: false, showsTimestamp: false)
@@ -322,7 +322,7 @@ struct LaunchMilestoneView: View {
                 .ufuqGlass(radius: UfuqTheme.controlRadius)
             } else {
                 Label("No submissions yet", systemImage: "clock")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
         } else {
             VStack(alignment: .leading, spacing: 16) {
@@ -352,7 +352,7 @@ struct LaunchMilestoneView: View {
             }
             if showsTimestamp, let submittedAt = revision.submission.submittedAt {
                 Text(submittedAt.formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             }
             if isReflection {
                 ReflectionResponses(submission: revision.submission, showsCards: showsCards)
@@ -542,7 +542,7 @@ struct ReflectionResponses: View {
 
     private func response(_ title: String, text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.secondaryText)
             Text(text).font(.body).lineSpacing(3).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

@@ -175,7 +175,7 @@ struct SupervisionView: View {
 
                 Text(errorMessage)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 Button("Try again") {
                     Task { await load() }
@@ -361,7 +361,7 @@ private struct SupervisorContactView: View {
                 Text(name).font(.title2.bold())
                 UfuqGlassCard { placement }
                 Text("Contact details unavailable. Check your connection and assignment.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 if !cohortIDs.isEmpty {
                     Button("Try again") { Task { await load() } }
                 }

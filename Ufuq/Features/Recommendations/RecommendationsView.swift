@@ -27,7 +27,7 @@ struct RecommendationsView: View {
         UfuqCard {
             Label("Ufuq Advisor", systemImage: "sparkles").font(.headline)
             Text("Suggestions based on the interests, skills and goal saved in your profile.")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: UfuqTheme.compactSpacing) {
                     chip(profile?.interests.first.map(RecommendationMatcher.displayInterest) ?? "No interests yet")
@@ -36,7 +36,7 @@ struct RecommendationsView: View {
                 }
             }
             Text("Matching is rule-based and runs on your device. Nothing is sent to an AI service.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 
@@ -67,7 +67,7 @@ struct RecommendationsView: View {
                 UfuqCard {
                     Label("Unable to load recommendations", systemImage: "exclamationmark.triangle")
                         .font(.headline)
-                    Text(message).font(.subheadline).foregroundStyle(.secondary)
+                    Text(message).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     Button("Retry") { Task { await model.load(profile: profile) } }
                         .buttonStyle(WorkspaceActionStyle())
                 }
@@ -123,15 +123,15 @@ struct RecommendationsView: View {
         UfuqCard {
             Text(opportunity.title).font(.headline)
             Text("\(opportunity.organizationName) · \(opportunity.location)")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             Text("Why your profile stands out")
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.secondaryText)
             ForEach(match.reasons, id: \.self) { reason in
                 Label(reason, systemImage: "checkmark.circle").font(.subheadline)
             }
             if let deadline = opportunity.applicationDeadline {
                 Text("Apply by \(deadline.formatted(date: .abbreviated, time: .omitted))")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -151,10 +151,10 @@ struct RecommendationsView: View {
             Text("Skill gaps for \(opportunity.title)").font(.headline)
             if gaps.isEmpty {
                 Text("Your saved skills already cover every skill area this opportunity lists.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             } else {
                 Text("This opportunity lists skill areas that are not in your profile: \(gaps.map(\.displayName).joined(separator: ", ")). Only add them if you have real evidence for them.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -165,7 +165,7 @@ struct RecommendationsView: View {
             Text("It scored \(top.score) points, the highest of your matches.")
                 .font(.subheadline)
             Text("Each matching skill area adds \(RecommendationMatcher.skillPoints) points, your development goal adds \(RecommendationMatcher.goalPoints), and each matching interest adds \(RecommendationMatcher.interestPoints) (up to \(RecommendationMatcher.maximumInterestMatches) interests). The reasons are listed below.")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
     
@@ -173,7 +173,7 @@ struct RecommendationsView: View {
     private func infoCard(_ title: String, symbol: String, text: String) -> some View {
         UfuqCard {
             Label(title, systemImage: symbol).font(.headline)
-            Text(text).font(.subheadline).foregroundStyle(.secondary)
+            Text(text).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 }

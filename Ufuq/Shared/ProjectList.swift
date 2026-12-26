@@ -75,7 +75,7 @@ private struct ProjectListRow: View {
 
     var body: some View {
         let unassigned = role == .coordinator && project.status == .active && project.supervisorIDs.isEmpty
-        let tint = unassigned ? Color.orange : UfuqTheme.action
+        let tint = unassigned ? UfuqTheme.gold : UfuqTheme.action
         return HStack(spacing: UfuqTheme.contentSpacing) {
             Image(systemName: unassigned ? "person.badge.plus" : "folder")
                 .foregroundStyle(tint)
@@ -86,10 +86,10 @@ private struct ProjectListRow: View {
                 Text(project.title).font(.subheadline.weight(.semibold))
                 Text(subtitle)
                     .font(.footnote)
-                    .foregroundStyle(unassigned ? tint : Color.secondary)
+                    .foregroundStyle(unassigned ? tint : UfuqTheme.secondaryText)
             }
             Spacer()
-            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
         }
         .padding(.vertical, UfuqTheme.contentSpacing)

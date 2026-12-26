@@ -353,7 +353,7 @@ private struct AcademicDirectoryDetailView: View {
                     if account.cohortEntries.count > 1 {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(cohortName(cohortEntry)).font(.headline).accessibilityAddTraits(.isHeader)
-                            Text(programmeName(cohortEntry)).font(.subheadline).foregroundStyle(.secondary)
+                            Text(programmeName(cohortEntry)).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                     if entry.role == .student, let cohort {
@@ -423,7 +423,7 @@ struct CohortAccessCard: View {
                          : "\(displayName) will regain access to \(cohortName), including any projects still assigned to them.")
                 }
             } else if accessError == nil { UfuqLoadingView() }
-            if let accessError { Text(accessError).foregroundStyle(.secondary) }
+            if let accessError { Text(accessError).foregroundStyle(UfuqTheme.secondaryText) }
         }
         .task(id: "\(uid)_\(cohortID)") {
             membershipActive = nil

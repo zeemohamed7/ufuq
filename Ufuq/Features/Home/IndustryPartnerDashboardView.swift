@@ -75,7 +75,7 @@ struct IndustryPartnerDashboardView: View {
                 if let error {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Couldn’t refresh your overview.").font(.subheadline.bold())
-                        Text(error).font(.footnote).foregroundStyle(.secondary)
+                        Text(error).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                         Button("Try again") { Task { await load() } }.buttonStyle(.bordered)
                     }
                 }
@@ -107,7 +107,7 @@ struct IndustryPartnerDashboardView: View {
                     if current.deadlines.isEmpty {
                         UfuqManagementList(title: "UPCOMING DEADLINES") {
                             Text("No upcoming posting deadlines.")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                                 .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                         }
                     } else {
@@ -184,7 +184,7 @@ struct IndustryPartnerDashboardView: View {
                 .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
                 .padding(.vertical, 4)
             Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -257,13 +257,13 @@ struct IndustryPartnerDashboardView: View {
             }
             UfuqManagementDivider()
             NavigationLink { applicants(.openOffers) } label: {
-                UfuqManagementRow(title: "Open offers", symbol: "envelope.open", color: .green,
+                UfuqManagementRow(title: "Open offers", symbol: "envelope.open", color: UfuqTheme.success,
                                   count: current?.count(.openOffers))
             }
         }
         if meetingError {
             HStack {
-                Text("Meeting count unavailable.").font(.footnote).foregroundStyle(.secondary)
+                Text("Meeting count unavailable.").font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 Spacer()
                 Button("Retry") { Task { await load() } }
             }
@@ -294,7 +294,7 @@ struct IndustryPartnerDashboardView: View {
                 metric("To review", snapshot?.count(.toReview) ?? 0, symbol: "doc.text.magnifyingglass", tint: deadlineTint)
             }
             NavigationLink { applicants(.openOffers) } label: {
-                metric("Open offers", snapshot?.count(.openOffers) ?? 0, symbol: "envelope.open", tint: .green)
+                metric("Open offers", snapshot?.count(.openOffers) ?? 0, symbol: "envelope.open", tint: UfuqTheme.success)
             }
         }
         .buttonStyle(.plain)

@@ -14,7 +14,7 @@ struct WorkspaceMilestonesPreview: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                     if showsProgress || milestones.count != 1 {
-                        Text(project.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        Text(project.title).font(.subheadline.weight(.medium)).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     if showsProgress {
                         CheckpointApprovalProgress(approved: timeline.approvedCount, applicable: timeline.applicableCount)
@@ -60,9 +60,9 @@ struct MilestoneDetails: View {
     private var statusColor: Color {
         if milestone.isLaunchOverdue(dueDate: node?.dueDate) { return UfuqTheme.destructive }
         return switch milestone.status {
-        case .approved: .green
+        case .approved: UfuqTheme.success
         case .changesRequested: UfuqTheme.destructive
-        case .pendingReview: .orange
+        case .pendingReview: UfuqTheme.gold
         case .inProgress: UfuqTheme.gold
         case .upcoming, .notApplicable: UfuqTheme.action
         }
@@ -83,7 +83,7 @@ struct MilestoneDetails: View {
             Divider().padding(.vertical, 2)
             sectionTitle("What to submit", icon: "doc.on.doc", tint: UfuqTheme.action)
             if milestone.requiredEvidence.isEmpty {
-                Text("No evidence listed.").foregroundStyle(.secondary)
+                Text("No evidence listed.").foregroundStyle(UfuqTheme.secondaryText)
             }
             ForEach(Array(milestone.requiredEvidence.enumerated()), id: \.offset) { index, item in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -96,7 +96,7 @@ struct MilestoneDetails: View {
             if awaitingPriorReview, milestone.status == .upcoming {
                 Label("Available after supervisor feedback on the previous stages.", systemImage: "lock")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             } else if showsMoodleLink, !submitsInApp, !awaitingPriorReview, let url = milestone.moodleURL, url.scheme == "https" {
                 Link(destination: url) { Label("Open Moodle", systemImage: "arrow.up.right.square") }
                     .buttonStyle(UfuqPrimaryButtonStyle())

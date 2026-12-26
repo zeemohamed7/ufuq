@@ -14,7 +14,11 @@ enum UfuqTheme {
     static let compactSpacing: CGFloat = 8
     static let contentSpacing: CGFloat = 12
     static let controlRadius: CGFloat = 12
-    static let gold = Color(red: 243/255, green: 201/255, blue: 105/255)
+    // Functional colors must remain readable on both solid and glass surfaces.
+    static let secondaryText = adaptive(light: 0x526077, dark: 0xBCC5D9)
+    static let gold = adaptive(light: 0x795000, dark: 0xF3C969)
+    static let success = adaptive(light: 0x17633F, dark: 0x83D9AA)
+    static let info = adaptive(light: 0x00637D, dark: 0x75D5FF)
     static let spacing: CGFloat = 20
     static let radius: CGFloat = 24
 
@@ -104,11 +108,11 @@ struct WorkspaceRow: View {
                 .frame(width: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                 Text(title).font(.headline).foregroundStyle(UfuqTheme.ink)
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                Text(subtitle).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

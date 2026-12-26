@@ -28,7 +28,7 @@ struct CoordinatorCheckpointProgressView: View {
     }
 
     private var statusTint: Color {
-        if latestReview?.decision == .approved { return .green }
+        if latestReview?.decision == .approved { return UfuqTheme.success }
         if latestReview?.decision == .changesRequested || status == "Overdue" { return UfuqTheme.destructive }
         return UfuqTheme.action
     }
@@ -59,7 +59,7 @@ struct CoordinatorCheckpointProgressView: View {
                 Divider()
                 if let due = item.dueAt {
                     Label("Due \(due.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 CheckpointApprovalProgress(approved: item.approvedMilestonesCount, applicable: item.applicableMilestonesCount)
             }
@@ -85,7 +85,7 @@ struct CoordinatorCheckpointProgressView: View {
                         Text(latestReview.feedback).font(.subheadline).textSelection(.enabled)
                     }
                 } else if error == nil {
-                    Text("Nothing submitted yet.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Nothing submitted yet.").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 if let error {
                     Text(error).font(.subheadline).foregroundStyle(UfuqTheme.destructive)
@@ -101,7 +101,7 @@ struct CoordinatorCheckpointProgressView: View {
                     historyRow("Supervisor feedback", detail: "Review date", icon: "text.bubble")
                         .redacted(reason: .placeholder).accessibilityHidden(true)
                 } else if submissions.isEmpty && error == nil {
-                    Text("No progress history yet.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("No progress history yet.").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 } else {
                     ForEach(submissions) { submission in
                         historyRow("Revision \(submission.version) submitted",
@@ -151,9 +151,9 @@ struct CoordinatorCheckpointProgressView: View {
                 .background(UfuqTheme.action.opacity(0.15), in: Circle()).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.student.label).font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                Text(item.projectTitle).font(.subheadline).foregroundStyle(.secondary)
+                Text(item.projectTitle).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 Label(item.supervisorSummary, systemImage: "person.crop.circle")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -164,7 +164,7 @@ struct CoordinatorCheckpointProgressView: View {
             Image(systemName: "doc.text").font(.title2).foregroundStyle(UfuqTheme.action).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.subheadline.weight(.semibold))
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                Text(subtitle).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             }
             Spacer(minLength: 0)
             Image(systemName: "eye").font(.title3).foregroundStyle(UfuqTheme.action).accessibilityHidden(true)
@@ -179,7 +179,7 @@ struct CoordinatorCheckpointProgressView: View {
                 .frame(width: 36, height: 36).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.subheadline.weight(.semibold))
-                if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(UfuqTheme.secondaryText) }
             }
         }
         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)

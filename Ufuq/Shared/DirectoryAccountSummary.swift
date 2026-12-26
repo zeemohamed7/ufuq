@@ -10,7 +10,7 @@ struct DirectoryAccountMetrics: View {
             UfuqDashboardKPICard(title: "Total", symbol: "person.3",
                                  value: String(total), color: UfuqTheme.action)
             UfuqDashboardKPICard(title: "Active", symbol: "checkmark.circle",
-                                 value: String(active), color: .green)
+                                 value: String(active), color: UfuqTheme.success)
             UfuqDashboardKPICard(title: "Inactive", symbol: "pause.circle",
                                  value: String(total - active), color: .gray)
         }
@@ -103,7 +103,7 @@ struct DirectoryDetailRow: View {
                 .frame(width: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(label).font(.caption).foregroundStyle(.secondary)
+                Text(label).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 Text(text).font(.subheadline.weight(.medium)).textSelection(.enabled)
             }
         }

@@ -103,7 +103,7 @@ private struct LiveDiscoveryContent: View {
         Text(filteredOpportunities.count == 1 ? "1 opportunity" : "\(filteredOpportunities.count) opportunities")
             .font(.subheadline)
             .monospacedDigit()
-            .foregroundStyle(.secondary)
+            .foregroundStyle(UfuqTheme.secondaryText)
     }
 
     private var savedLinkButton: some View {
@@ -146,7 +146,7 @@ private struct LiveDiscoveryContent: View {
             VStack(spacing: UfuqTheme.spacing) {
                 if store.busy { UfuqLoadingView("Loading opportunities…") }
                 if let error = store.error {
-                    Text(error).font(.footnote).foregroundStyle(.secondary)
+                    Text(error).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                     Button("Retry") { Task { await store.load() } }
                 }
                 // 1. AI Orbit Radar Card
@@ -155,7 +155,7 @@ private struct LiveDiscoveryContent: View {
                 // 2. Search Bar
                 HStack(spacing: UfuqTheme.compactSpacing) {
                     Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                     TextField("Search title, organisation or skill...", text: $searchText)
                         .textFieldStyle(.plain)
                         .font(.body)
@@ -164,7 +164,7 @@ private struct LiveDiscoveryContent: View {
                             searchText = ""
                         } label: {
                             Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                         .accessibilityLabel("Clear search")
                     }
@@ -239,6 +239,8 @@ private struct LiveDiscoveryContent: View {
                     }
                     .fixedSize(horizontal: true, vertical: false)
                 }
+                .scrollIndicators(.hidden)
+                .scrollClipDisabled()
 
                 // 5. Results Counter and Saved Link
                 ViewThatFits(in: .horizontal) {
@@ -346,7 +348,7 @@ struct AIOrbitRadarCard: View {
                 Spacer()
                 Text("No recommendations yet")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
 
             ZStack {
@@ -360,13 +362,11 @@ struct AIOrbitRadarCard: View {
                     Circle()
                         .fill(UfuqTheme.gold)
                         .frame(width: 12, height: 12)
-                        .shadow(color: UfuqTheme.gold.opacity(0.6), radius: 6)
                         .position(x: w * 0.36, y: h * 0.42)
 
                     Circle()
                         .fill(UfuqTheme.accent)
                         .frame(width: 12, height: 12)
-                        .shadow(color: UfuqTheme.accent.opacity(0.6), radius: 6)
                         .position(x: w * 0.64, y: h * 0.50)
                 }
             }
@@ -391,7 +391,7 @@ struct AIOrbitRadarCard: View {
 
             Text("Based on your skills and interests · See matches →")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
         }
         .padding(UfuqTheme.spacing)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -455,7 +455,7 @@ struct FigmaOpportunityCard: View {
             HStack {
                 Text(opportunity.cardCategoryLabel)
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .textCase(.uppercase)
 
                 Spacer()
@@ -485,7 +485,7 @@ struct FigmaOpportunityCard: View {
 
                 Text(skillsText)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
 
             Text(opportunity.title)
@@ -498,22 +498,22 @@ struct FigmaOpportunityCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(opportunity.organizationName)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 Text(opportunity.durationAndModeText)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 Text(requirementsText)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
             .padding(.top, 2)
 
             HStack {
                 Text(opportunity.closingDateShortText)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 Spacer()
 
@@ -665,15 +665,15 @@ struct OpportunityDetailContent: View {
                              ? "Bahrain Polytechnic"
                              : "\(draft.organizationName) · Bahrain Polytechnic")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
 
                         Text(durationAndModeText)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
 
                         Text([draft.capacityText.isEmpty ? nil : "\(draft.capacityText) places", closingDateText].compactMap { $0 }.joined(separator: " · "))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     }
                     .padding(.top, 2)
                 }
@@ -695,11 +695,11 @@ struct OpportunityDetailContent: View {
 
                 Text(draft.description)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 if !draft.objectives.isEmpty {
                     Text("Objectives").font(.caption.bold()).foregroundStyle(UfuqTheme.action)
-                    Text(draft.objectives).font(.subheadline).foregroundStyle(.secondary)
+                    Text(draft.objectives).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
 
                 Text("Focus Areas")
@@ -711,7 +711,7 @@ struct OpportunityDetailContent: View {
                     ForEach(focusAreas, id: \.self) { area in
                         Text("• \(area)")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
             }
@@ -733,7 +733,7 @@ struct OpportunityDetailContent: View {
 
                 Text("Credit and workload are confirmed by Bahrain Polytechnic.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 Text("Key Deliverables")
                     .font(.caption.weight(.bold))
@@ -744,7 +744,7 @@ struct OpportunityDetailContent: View {
                     ForEach(keyDeliverables, id: \.self) { deliverable in
                         Text(deliverable)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
             }
