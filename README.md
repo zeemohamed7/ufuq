@@ -16,6 +16,12 @@ Industry partner signup and coordinator review are implemented on `feature/ip-on
 
 ## Known limitations
 
+### University sign-in and password recovery
+
+All four roles use Firebase Authentication for email and password sign-in. Students, supervisors and coordinators use their university email addresses, but their Ufuq passwords are managed separately. Changing a university password does not change the Ufuq password.
+
+Users in any role can select **Forgot password?** on the sign-in screen to request a reset link at their registered email address. The link resets only the Ufuq password. University single sign-on (SSO) is planned as a future enhancement for academic users.
+
 ### Opportunity closure notifications
 
 When an industry partner closes an opportunity, the notification feature alerts **up to 16 eligible applicants**. It prioritises applications in this order — offered, shortlisted, under review, then submitted. Within each status, the most recent applications come first. Any remaining applicants receive no closure alert. Their application status stays unchanged.
