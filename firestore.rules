@@ -742,6 +742,33 @@ service cloud.firestore {
           ? 'Your ' + milestoneStageLabel(mBefore.stage) + ' submission for ' + projectTitle + ' was approved.'
           : 'Your supervisor requested changes on ' + milestoneStageLabel(mBefore.stage) + ' for ' + projectTitle + '.');
     }
+    function validProgressUpdateRequestNotification(recipientID, id) {
+      let note = request.resource.data;
+      let m = get(/databases/$(database)/documents/milestones/$(note.recordID)).data;
+      let p = get(/databases/$(database)/documents/projects/$(m.projectID)).data;
+      let tracker = getAfter(/databases/$(database)/documents/projects/$(m.projectID)/progressUpdateRequests/$(note.recordID)).data;
+      let titleValue = p.get('title', '');
+      let projectTitle = titleValue is string && titleValue.size() > 0 ? titleValue : 'your project';
+      return role('supervisor') &&
+        note.keys().hasOnly(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+        note.recordID is string && note.recordID.size() > 0 && !note.recordID.matches('.*/.*') &&
+        m.id == note.recordID && m.studentID == recipientID &&
+        m.status in ['inProgress','upcoming','changesRequested'] &&
+        p.status == 'active' && p.studentIDs is list && recipientID in p.studentIDs &&
+        p.supervisorIDs is list && request.auth.uid in p.supervisorIDs &&
+        activeSupervisorCohort(p.cohortID) &&
+        tracker.id == note.recordID && tracker.projectID == m.projectID &&
+        tracker.milestoneID == note.recordID && tracker.studentID == recipientID &&
+        tracker.requestedBy == request.auth.uid &&
+        tracker.lastRequestedAt == request.time &&
+        tracker.lastNotificationID == id &&
+        tracker.requestCount is int && tracker.requestCount >= 1 && tracker.requestCount <= 5 &&
+        id == note.recordID + '_reminder_' + string(tracker.requestCount) &&
+        note.id == id && note.recipientID == recipientID &&
+        note.destination == 'milestone' && note.createdAt == request.time && note.readAt == null &&
+        note.title == 'Progress update requested' &&
+        note.message == 'Your supervisor requested a progress update on ' + milestoneStageLabel(m.stage) + ' for ' + projectTitle + '.';
+    }
     function validSupervisorAssignmentNotification(recipientID, id) {
       let note = request.resource.data;
       let projectID = note.recordID;
@@ -1021,6 +1048,8 @@ service cloud.firestore {
           ? validBlockerMessageNotification(uid, id)
           : request.resource.data.get('destination', '') == 'meeting'
           ? validMeetingNotification(uid, id)
+          : request.resource.data.get('destination', '') == 'milestone'
+          ? validProgressUpdateRequestNotification(uid, id)
           : request.resource.data.get('destination', '') == 'submission'
           ? (id.matches('.*_submitted') ? validMilestoneSubmissionNotification(uid, id)
              : validMilestoneReviewNotification(uid, id))
@@ -1829,6 +1858,45 @@ service cloud.firestore {
         allow create: if fileManager(projectData()) && validFile(request.resource.data);
         allow delete: if fileManager(projectData()) && resource.data.uploadedBy == request.auth.uid;
       }
+      match /progressUpdateRequests/{milestoneID} {
+        function projectData() {
+          return get(/databases/$(database)/documents/projects/$(id)).data;
+        }
+        function assignedSupervisor(p) {
+          return role('supervisor') && p.supervisorIDs is list &&
+            request.auth.uid in p.supervisorIDs && activeSupervisorCohort(p.cohortID);
+        }
+        function validRequestCore(d, expectedCount) {
+          let p = projectData();
+          let m = get(/databases/$(database)/documents/milestones/$(milestoneID)).data;
+          let expectedNotificationID = milestoneID + '_reminder_' + string(expectedCount);
+          let note = getAfter(/databases/$(database)/documents/users/$(m.studentID)/notifications/$(expectedNotificationID)).data;
+          return assignedSupervisor(p) && p.status == 'active' &&
+            milestoneID.size() > 0 && milestoneID.size() <= 128 && !milestoneID.matches('.*/.*') &&
+            m.id == milestoneID && m.projectID == id &&
+            p.studentIDs is list && m.studentID in p.studentIDs &&
+            m.status in ['inProgress','upcoming','changesRequested'] &&
+            d.keys().hasOnly(['id','projectID','milestoneID','studentID','requestedBy',
+              'requestCount','lastRequestedAt','lastNotificationID','createdAt']) &&
+            d.id == milestoneID && d.projectID == id && d.milestoneID == milestoneID &&
+            d.studentID == m.studentID && d.requestedBy == request.auth.uid &&
+            d.requestCount == expectedCount && d.lastRequestedAt == request.time &&
+            d.lastNotificationID == expectedNotificationID &&
+            !exists(/databases/$(database)/documents/users/$(m.studentID)/notifications/$(expectedNotificationID)) &&
+            note.id == expectedNotificationID && note.destination == 'milestone' &&
+            note.recordID == milestoneID && note.createdAt == request.time;
+        }
+        allow get, list: if assignedSupervisor(projectData());
+        allow create: if validRequestCore(request.resource.data, 1) &&
+          request.resource.data.createdAt == request.time;
+        allow update: if resource.data.requestCount is int &&
+          resource.data.requestCount >= 1 && resource.data.requestCount < 5 &&
+          resource.data.lastRequestedAt is timestamp &&
+          request.time >= resource.data.lastRequestedAt + duration.value(24, 'h') &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          validRequestCore(request.resource.data, resource.data.requestCount + 1);
+        allow delete: if false;
+      }
       match /meetingRequests/{meetingID} {
         function projectData() {
           return get(/databases/$(database)/documents/projects/$(id)).data;
@@ -2078,10 +2146,35 @@ service cloud.firestore {
             changed.hasOnly(['escalated','escalatedAt','escalatedBy']) &&
             d.escalated == true && d.escalatedAt == request.time && d.escalatedBy == request.auth.uid;
         }
+        function validSupervisorEscalation(p, d) {
+          let hasMilestone = 'milestoneID' in d;
+          let m = hasMilestone ? get(/databases/$(database)/documents/milestones/$(d.milestoneID)).data : null;
+          return reviewer(p) && p.status == 'active' &&
+            d.keys().hasOnly(['id','studentID','reportedBy','milestoneID','text','createdAt',
+              'status','category','urgency','escalated','escalatedAt','escalatedBy']) &&
+            d.keys().hasAll(['id','studentID','reportedBy','text','createdAt',
+              'status','category','urgency','escalated','escalatedAt','escalatedBy']) &&
+            d.id == reportID &&
+            d.studentID is string && d.studentID in p.studentIDs &&
+            d.reportedBy == request.auth.uid && d.reportedBy != d.studentID &&
+            d.status == 'open' && d.createdAt == request.time &&
+            d.escalated == true && d.escalatedAt == request.time && d.escalatedBy == request.auth.uid &&
+            d.category in ['technicalIssue','supervisorRelatedIssue','workplaceIssue',
+              'teamConflict','timeManagement','other'] &&
+            d.urgency in ['low','medium','high'] &&
+            d.text is string && d.text == d.text.trim() && d.text.size() > 0 && d.text.size() <= 2000 &&
+            (!hasMilestone
+              ? reportID == 'sup_' + d.studentID
+              : (d.milestoneID is string && d.milestoneID.size() > 0 && d.milestoneID.size() <= 120 &&
+                 !d.milestoneID.matches('.*/.*') &&
+                 reportID == 'sup_' + d.milestoneID &&
+                 m.id == d.milestoneID && m.projectID == id && m.studentID == d.studentID));
+        }
         allow read: if reviewer(projectData()) ||
           (cohort(projectData().cohortID) && resource.data.get('escalated', false) == true) ||
           (reporter(projectData()) && resource.data.studentID == request.auth.uid);
-        allow create: if validReport(projectData(), request.resource.data);
+        allow create: if validReport(projectData(), request.resource.data) ||
+          validSupervisorEscalation(projectData(), request.resource.data);
         allow update: if resolveReport(projectData(), request.resource.data) ||
           escalateReport(projectData(), request.resource.data);
         allow delete: if false;
@@ -2371,8 +2464,31 @@ service cloud.firestore {
         (sub.evidence == [] || validStagePDF(sid, sub.evidence[0]));
     }
     function launchReviewer(project, milestone) {
+      let assignedReviewer = milestone.get('reviewerID', '');
       return request.auth.uid in project.supervisorIDs && activeSupervisorCohort(project.cohortID) &&
-        (milestone.get('reviewerID', '') == '' || milestone.reviewerID == request.auth.uid);
+        (assignedReviewer == null || assignedReviewer == '' || assignedReviewer == request.auth.uid);
+    }
+    function validRequestedChangeItem(values, index) {
+      let item = values[index];
+      return item is string && item.size() <= 300 && item.trim().size() > 0;
+    }
+    function validRequestedChangeChunk(values, start) {
+      return (values.size() <= start || validRequestedChangeItem(values, start)) &&
+        (values.size() <= start + 1 || validRequestedChangeItem(values, start + 1)) &&
+        (values.size() <= start + 2 || validRequestedChangeItem(values, start + 2)) &&
+        (values.size() <= start + 3 || validRequestedChangeItem(values, start + 3)) &&
+        (values.size() <= start + 4 || validRequestedChangeItem(values, start + 4));
+    }
+    function validRequestedChanges(values) {
+      return values is list && values.size() <= 10 &&
+        values.toSet().size() == values.size() &&
+        (values.size() == 0 || (
+          validRequestedChangeChunk(values, 0) &&
+          (values.size() <= 5 || validRequestedChangeChunk(values, 5))
+        ));
+    }
+    function validVerifiedSkills(values) {
+      return skills(values) && values.toSet().size() == values.size();
     }
     function launchDecision(before, next, project) {
       let sid = before.currentSubmissionID;
@@ -2383,19 +2499,22 @@ service cloud.firestore {
         review.keys().hasOnly(['id','submissionID','reviewerID','decision','feedback',
           'requestedChanges','verifiedSkills','createdAt']) &&
         review.id == sid && review.submissionID == sid && review.reviewerID == request.auth.uid &&
-        review.createdAt == request.time && review.requestedChanges == [] && review.verifiedSkills == [] &&
+        review.createdAt == request.time &&
         review.feedback is string && review.feedback.size() <= 5000 &&
-        ((review.decision == 'approved' && next.status == 'approved' && next.approvedAt == request.time) ||
+        ((review.decision == 'approved' && next.status == 'approved' && next.approvedAt == request.time &&
+          review.requestedChanges == [] && validVerifiedSkills(review.verifiedSkills)) ||
          (review.decision == 'changesRequested' && next.status == 'changesRequested' &&
           review.feedback.matches('(?s).*[^[:space:]].*') &&
+          validRequestedChanges(review.requestedChanges) && review.verifiedSkills == [] &&
           next.get('approvedAt', null) == before.get('approvedAt', null)));
     }
     function launchUpdate(id, before, next) {
       let project = get(/databases/$(database)/documents/projects/$(before.projectID)).data;
       return (before.stage == 'launch' || reflectionStage(before.stage) || finalDeliverableStage(before.stage)) && project.status == 'active' &&
         before.studentID in project.studentIDs &&
-        ((projectReader(project) && stageSubmission(id, before, next)) ||
-         launchDecision(before, next, project));
+        (next.status == 'pendingReview'
+          ? (projectReader(project) && stageSubmission(id, before, next))
+          : launchDecision(before, next, project));
     }
     function launchChild(id, submission, expectedStatus) {
       let path = /databases/$(database)/documents/milestones/$(submission.milestoneID);
