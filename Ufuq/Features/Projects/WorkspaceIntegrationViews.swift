@@ -85,7 +85,7 @@ struct MilestoneDetails: View {
             if milestone.requiredEvidence.isEmpty {
                 Text("No evidence listed.").foregroundStyle(UfuqTheme.secondaryText)
             }
-            ForEach(Array(milestone.requiredEvidence.enumerated()), id: \.offset) { index, item in
+            ForEach(Array((node?.submissionRequirements?.map { $0.title + ($0.optional ? " · Optional" : " · Required") } ?? milestone.requiredEvidence).enumerated()), id: \.offset) { index, item in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("\(index + 1)").font(.caption.bold()).foregroundStyle(UfuqTheme.action)
                         .frame(width: 20, height: 20)

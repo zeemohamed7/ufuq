@@ -198,6 +198,10 @@ struct SupervisorStudentProgressView: View {
                     Text(node.milestone?.stageStatusTitle(dueDate: node.dueDate) ?? "Awaiting assignment")
                     if let date = node.dueDate { Text("Due \(date.formatted(date: .abbreviated, time: .omitted))") }
                     if let date = node.milestone?.approvedAt { Text("Approved \(date.formatted(date: .abbreviated, time: .omitted))") }
+                    if let milestone = node.milestone,
+                       milestone.stage == .launch || milestone.stage == .landing {
+                        PartnerMilestoneDecisionStatus(milestoneID: milestone.id)
+                    }
                 }.font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
             }
         } else if failed {
@@ -230,6 +234,15 @@ struct SupervisorSubmissionCard: View {
                 .font(.caption)
                 .foregroundStyle(UfuqTheme.secondaryText)
 
+            if let fields = submission.fieldResponses {
+                ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
+                    if field.type == .text {
+                        Text(field.title).font(.subheadline.weight(.semibold))
+                        Text(field.text.isEmpty ? "Not provided" : field.text)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                    }
+                }
+            } else {
             if !submission.completedWork.isEmpty {
                 Text(submission.completedWork)
                     .font(.subheadline)
@@ -245,6 +258,8 @@ struct SupervisorSubmissionCard: View {
                 Text("Next action: \(submission.nextAction)")
                     .font(.caption)
                     .foregroundStyle(UfuqTheme.secondaryText)
+            }
+
             }
 
             if !submission.evidenceFiles.isEmpty {

@@ -15,7 +15,7 @@ enum LaunchProposalService {
     }
 
     static func submit(file: CVFile?, milestone: Milestone, reflection: Reflection? = nil,
-                       prerequisiteID: String? = nil) async throws {
+                       prerequisiteID: String? = nil, fieldResponses: [StageFieldResponse]? = nil) async throws {
         guard (file?.data.count ?? 0) <= maximumSize else { throw Failure("Choose a PDF of 7 MiB or smaller.") }
         let db = Firestore.firestore()
         let milestoneRef = db.collection("milestones").document(milestone.id)
@@ -43,14 +43,26 @@ enum LaunchProposalService {
         let timestamp = FieldValue.serverTimestamp()
         let selectedAt = Timestamp(date: Date())
         _ = try await db.runTransaction { @Sendable transaction, error in
+            let db = Firestore.firestore()
             do {
                 let snapshot = try transaction.getDocument(milestoneRef)
                 let projectSnapshot = try transaction.getDocument(projectRef)
                 let state = snapshot.data() ?? [:]
                 let status = state["status"] as? String
-                guard status == "inProgress" || status == "changesRequested" ||
+                guard status == "inProgress" || status == "changesRequested" || status == "pendingReview" ||
                       ((reflection != nil || prerequisiteID != nil) && status == "upcoming") else {
                     throw Failure("This stage is no longer open for submission.")
+                }
+                if let currentID = state["currentSubmissionID"] as? String {
+                    let approval = try transaction.getDocument(db.collection("partnerProjectDecisions").document(currentID))
+                    guard !approval.exists else { throw Failure("This submission is locked because the industry partner has approved it.") }
+                }
+                var feedbackRecorded = status == "changesRequested" || state["feedbackRecorded"] as? Bool == true
+                if !feedbackRecorded, let currentID = state["currentSubmissionID"] as? String {
+                    let current = try transaction.getDocument(db.collection("progressSubmissions").document(currentID))
+                    if let previousID = current.get("previousSubmissionID") as? String {
+                        feedbackRecorded = try transaction.getDocument(db.collection("submissionReviews").document(previousID)).exists
+                    }
                 }
                 let version = (state["currentVersion"] as? Int ?? 0) + 1
                 var record: [String: Any] = [
@@ -61,6 +73,13 @@ enum LaunchProposalService {
                     "individualContribution": reflection?.individualContribution ?? "",
                     "images": [], "evidence": [], "createdAt": timestamp, "submittedAt": timestamp
                 ]
+                if let fieldResponses {
+                    record["fieldResponses"] = fieldResponses.map { ["title": $0.title, "type": $0.type.rawValue, "text": $0.text] }
+                    let text = fieldResponses.filter { $0.type == .text }.map(\.text)
+                    record["completedWork"] = text.first ?? ""
+                    record["individualContribution"] = text.count > 1 ? text[1] : ""
+                    record["nextAction"] = text.count > 2 ? text[2] : ""
+                }
                 if let reflection { record["launchMilestoneID"] = reflection.launchID }
                 if let prerequisiteID { record["prerequisiteMilestoneID"] = prerequisiteID }
                 if let previous = state["currentSubmissionID"] as? String {
@@ -75,7 +94,7 @@ enum LaunchProposalService {
                     transaction.setData(["encryptedURL": asset.url.absoluteString, "key": asset.key], forDocument: pdf)
                 }
                 transaction.setData(record, forDocument: submission)
-                transaction.updateData(["status": "pendingReview", "currentSubmissionID": sid, "currentVersion": version],
+                transaction.updateData(["status": "pendingReview", "currentSubmissionID": sid, "currentVersion": version, "feedbackRecorded": feedbackRecorded],
                                        forDocument: milestoneRef)
 
                 let projectData = projectSnapshot.data() ?? [:]
@@ -160,7 +179,7 @@ enum LaunchProposalService {
                       state["currentSubmissionID"] as? String == submission.id else {
                     throw Failure("This revision has already been reviewed or replaced.")
                 }
-                var update: [String: Any] = ["status": decision.rawValue]
+                var update: [String: Any] = ["status": decision.rawValue, "feedbackRecorded": true]
                 if decision == .approved { update["approvedAt"] = timestamp }
                 transaction.updateData(update, forDocument: milestone)
                 transaction.setData([

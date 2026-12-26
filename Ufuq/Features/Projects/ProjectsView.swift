@@ -293,6 +293,9 @@ private struct StaffProjectWorkspaceView: View {
                         WorkspaceActionTile(title: "Microsoft Teams", icon: "person.3.fill", tint: UfuqTheme.action)
                     }
                     if authentication.role == .industryPartner {
+                        NavigationLink { PartnerProjectApprovalsView(project: project) } label: {
+                            WorkspaceActionTile(title: "Partner approvals", icon: "checkmark.seal", tint: UfuqTheme.action)
+                        }
                         NavigationLink { MeetingsView(projectID: project.id) } label: {
                             WorkspaceActionTile(title: "Meetings", icon: "calendar", tint: UfuqTheme.success)
                         }

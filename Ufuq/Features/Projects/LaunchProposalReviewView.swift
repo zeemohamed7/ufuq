@@ -13,27 +13,24 @@ struct LaunchProposalReviewView: View {
     @State private var error: String?
     @State private var saving = false
     @State private var decision: ReviewDecision?
+    @State private var showingReviewConfirmation = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         WorkspacePage(title: title) {
-            if let decision {
-                Label(decision == .approved ? "Submission approved" : "Revision requested", systemImage: "checkmark.circle")
-                    .font(.headline)
-            } else if let submission {
+            if let submission {
                 CheckpointProgressSection(title: "Revision \(submission.version)") {
                     if let submittedAt = submission.submittedAt {
                         Text("Submitted \(submittedAt.formatted(date: .abbreviated, time: .shortened))")
                             .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     }
-                    if isReflection { ReflectionResponses(submission: submission) }
+                    if isReflection || submission.fieldResponses != nil { ReflectionResponses(submission: submission) }
                     if let pdf {
-                        Label(submission.evidence.first?.fileName ?? "Supporting evidence", systemImage: "doc.text")
-                            .font(.subheadline.weight(.semibold))
-                        CVPDFView(document: pdf)
-                            .frame(minHeight: 380)
-                            .clipShape(RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                        ExpandablePDFPreview(document: pdf,
+                            fileName: submission.evidence.first?.fileName ?? "Supporting evidence")
                     }
                 }
+                PartnerMilestoneDecisionStatus(milestoneID: milestoneID)
                 CheckpointProgressSection(title: "Supervisor feedback") {
                     TextField("Feedback", text: $feedback, axis: .vertical)
                         .lineLimit(3...6)
@@ -41,10 +38,10 @@ struct LaunchProposalReviewView: View {
                 }
                 Button("Approve submission") { Task { await save(.approved, submission: submission) } }
                     .buttonStyle(UfuqPrimaryButtonStyle())
-                    .disabled(saving || feedback.count > 5000)
+                    .disabled(saving || decision != nil || feedback.count > 5000)
                 Button("Request revision") { Task { await save(.changesRequested, submission: submission) } }
                     .buttonStyle(WorkspaceActionStyle(pill: true))
-                    .disabled(saving || feedback.count > 5000 || feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(saving || decision != nil || feedback.count > 5000 || feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } else if error == nil {
                 Text("Loading submission…").foregroundStyle(UfuqTheme.secondaryText)
             }
@@ -54,6 +51,15 @@ struct LaunchProposalReviewView: View {
             }
         }
         .task(id: milestoneID) { await load() }
+        .alert(decision == .approved ? "Submission approved" : "Revision requested",
+               isPresented: $showingReviewConfirmation) {
+            Button("OK") {
+                dismiss()
+                Task { await onReviewed() }
+            }
+        } message: {
+            Text(decision == .approved ? "Your approval has been recorded." : "Your revision request has been recorded.")
+        }
     }
 
     private func load() async {
@@ -74,14 +80,14 @@ struct LaunchProposalReviewView: View {
     }
 
     private func save(_ decision: ReviewDecision, submission: ProgressSubmission) async {
-        guard !saving else { return }
+        guard !saving, self.decision == nil else { return }
         saving = true
         error = nil
         defer { saving = false }
         do {
             try await LaunchProposalService.review(submission, decision: decision, feedback: feedback)
             self.decision = decision
-            await onReviewed()
+            showingReviewConfirmation = true
         } catch {
             self.error = error.localizedDescription
         }

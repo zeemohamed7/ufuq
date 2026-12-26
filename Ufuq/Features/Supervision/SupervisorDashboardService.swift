@@ -117,6 +117,7 @@ struct AssignedStudentRecord: Identifiable, Hashable {
 }
 
 struct ProgressSubmissionSummary: Hashable {
+    var fieldResponses: [StageFieldResponse]? = nil
     let version: Int
     let completedWork: String
     let nextAction: String
@@ -639,6 +640,7 @@ final class SupervisorDashboardService {
     private static func makeSubmissionSummary(_ submission: ProgressSubmission?) -> ProgressSubmissionSummary? {
         guard let submission, let submittedAt = submission.submittedAt else { return nil }
         return ProgressSubmissionSummary(
+            fieldResponses: submission.fieldResponses,
             version: submission.version,
             completedWork: submission.completedWork,
             nextAction: submission.nextAction,

@@ -133,7 +133,7 @@ struct StructureStageEditorSheet: View {
             reviewerRole: payload.stageDefinition.reviewerRole,
             dueDate: dueDate,
             title: stageTitle == payload.stageDefinition.stage.structureTitle ? nil : stageTitle,
-            submissionRequirements: evidenceItems
+            submissionRequirements: evidenceItems.map { StageSubmissionRequirement(title: $0.title, type: $0.type, isRequired: $0.isRequired ?? true) }
         ).normalizedCopy()
     }
 
@@ -285,6 +285,8 @@ struct StructureStageEditorSheet: View {
                                 Text("PDF").tag(StageSubmissionType.pdf)
                             }
                             .pickerStyle(.segmented)
+                            Toggle("Optional field", isOn: $evidenceItems[index].optional)
+                                .font(.subheadline)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -332,9 +334,11 @@ struct StructureStageEditorSheet: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(UfuqTheme.action)
                 .frame(minWidth: 48, minHeight: 44)
-                .disabled(newEvidenceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(newEvidenceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || evidenceItems.count >= 8)
             }
             .padding(.top, 4)
+            Text("Up to 8 fields. PDF requirements are supplied together in one PDF.")
+                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 
@@ -363,11 +367,11 @@ struct StructureStageEditorSheet: View {
             if !payload.stageDefinition.requiredEvidence.isEmpty {
                 Divider()
 
-                Text("Required evidence")
+                Text("Submission fields")
                     .font(.subheadline.weight(.semibold))
 
                 ForEach(Array(payload.stageDefinition.resolvedSubmissionRequirements.enumerated()), id: \.offset) { _, requirement in
-                    Label("\(requirement.title) · \(requirement.type == .pdf ? "PDF" : "Text")", systemImage: requirement.type == .pdf ? "doc" : "text.alignleft")
+                    Label("\(requirement.title) · \(requirement.type == .pdf ? "PDF" : "Text") · \(requirement.optional ? "Optional" : "Required")", systemImage: requirement.type == .pdf ? "doc" : "text.alignleft")
                         .font(.subheadline)
                         .foregroundStyle(UfuqTheme.secondaryText)
                 }
@@ -377,7 +381,7 @@ struct StructureStageEditorSheet: View {
 
     private func appendEvidenceItem() {
         let trimmed = newEvidenceText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, evidenceItems.count < 8 else { return }
         evidenceItems.append(StageSubmissionRequirement(title: trimmed, type: newEvidenceType))
         newEvidenceText = ""
     }
@@ -385,6 +389,10 @@ struct StructureStageEditorSheet: View {
     private func applyChanges() {
         appendEvidenceItem()
         let cleaned = workingDefinition
+        guard cleaned.resolvedSubmissionRequirements.count <= 8 else {
+            validationMessage = "Use at most 8 submission fields."
+            return
+        }
         guard !stageTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             validationMessage = "Enter a stage title."
             return

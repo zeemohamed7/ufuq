@@ -11,6 +11,11 @@ struct LaunchMilestoneView: View {
     @State private var completedWork = ""
     @State private var nextAction = ""
     @State private var individualContribution = ""
+    @State private var configuredAnswers: [Int: String] = [:]
+    @State private var editingExisting = false
+    @State private var preparingEdit = false
+    @State private var approvalChecked = false
+    @State private var partnerLocked = false
     @State private var showingPicker = false
     @State private var selectedFile: CVFile?
     @State private var submitting = false
@@ -32,16 +37,29 @@ struct LaunchMilestoneView: View {
     private var isReflection: Bool { milestone.stage.isBiweeklyReflection }
     private var reviewedPrerequisite: Milestone? {
         timeline.milestones.first {
-            $0.stage == milestone.stage.submissionPrerequisite && ($0.status == .approved || $0.status == .changesRequested ||
-                                    ($0.currentVersion ?? 0) > 1 || (!isReflection && $0.status == .notApplicable))
+            $0.stage == milestone.stage.submissionPrerequisite && ($0.hasSupervisorFeedback || (!isReflection && $0.status == .notApplicable))
         }
     }
+    private var configuredRequirements: [StageSubmissionRequirement]? {
+        timeline.nodes.first { $0.milestone?.id == milestone.id }?.submissionRequirements
+    }
+    private var configuredResponses: [StageFieldResponse] {
+        (configuredRequirements ?? []).enumerated().map { index, field in
+            StageFieldResponse(title: field.title, type: field.type, text: field.type == .text ? configuredAnswers[index] ?? "" : "")
+        }
+    }
+    private var configuredValid: Bool {
+        guard let configuredRequirements else { return false }
+        return StageFieldPolicy.isValid(requirements: configuredRequirements, responses: configuredResponses, hasPDF: selectedFile != nil)
+    }
     private var evidenceRequired: Bool {
-        !isReflection || milestone.stage == .firstContact || milestone.stage == .checkpoint
+        if let configuredRequirements { return configuredRequirements.contains { $0.type == .pdf && !$0.optional } }
+        return !isReflection || milestone.stage == .firstContact || milestone.stage == .checkpoint
     }
     private var openForSubmission: Bool {
-        !submitted && (milestone.status == .inProgress || milestone.status == .changesRequested ||
-                       (milestone.stage != .launch && milestone.status == .upcoming))
+        approvalChecked && !partnerLocked && !submitted && (editingExisting || (history?.isEmpty == true &&
+            (milestone.status == .inProgress || milestone.status == .changesRequested ||
+             (milestone.stage != .launch && milestone.status == .upcoming))))
     }
     private var validReflection: Bool {
         [completedWork, nextAction, individualContribution].allSatisfy {
@@ -53,11 +71,36 @@ struct LaunchMilestoneView: View {
         NavigationStack {
             WorkspacePage(title: "Stage details") {
                 stageHeader
+                if milestone.stage == .launch || milestone.stage == .landing {
+                    Label(milestone.stage == .launch
+                          ? "Your project’s industry partner can view this proposal and record their approval."
+                          : "Your project’s industry partner can view this delivery and record final sign-off.",
+                          systemImage: "building.2")
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+                }
+                if approvalChecked && !partnerLocked && !editingExisting,
+                   displayedMilestone.status == .pendingReview || displayedMilestone.status == .changesRequested,
+                   let latest = history?.first, !latest.reviews.contains(where: { $0.decision == .approved }) {
+                    Button(preparingEdit ? "Loading submission…" : "Edit submission") { Task { await beginEditing() } }
+                        .buttonStyle(WorkspaceActionStyle()).disabled(preparingEdit || submitting)
+                }
+                if partnerLocked {
+                    Label("Editing is locked after industry partner approval.", systemImage: "lock")
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                }
+                if editingExisting {
+                    Text("Saving creates a new revision and keeps the previous submission in history.")
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+                    Button("Cancel editing") { editingExisting = false; selectedFile = nil }
+                        .disabled(submitting)
+                }
                 if openForSubmission {
                     if let prerequisite = milestone.stage.submissionPrerequisite, reviewedPrerequisite == nil {
                         Label("Available after supervisor feedback on \(prerequisite.workspaceName).", systemImage: "lock")
                             .font(.subheadline)
                             .foregroundStyle(UfuqTheme.secondaryText)
+                    } else if configuredRequirements != nil {
+                        configuredForm
                     } else if isReflection {
                         reflectionForm
                     } else {
@@ -65,7 +108,15 @@ struct LaunchMilestoneView: View {
                     }
                 }
 
+                if !openForSubmission, let submissionError {
+                    Text(submissionError).font(.subheadline).foregroundStyle(UfuqTheme.destructive)
+                }
                 submissionHistory
+                if milestone.stage == .launch || milestone.stage == .landing,
+                   let latest = history?.first {
+                    PartnerDecisionReceipt(submissionID: latest.id,
+                                           kind: milestone.stage == .launch ? .proposalApproval : .finalSignOff)
+                }
             }
             .background { WorkspaceBackground().ignoresSafeArea() }
             .toolbar {
@@ -160,12 +211,12 @@ struct LaunchMilestoneView: View {
     }
 
     private var submitButton: some View {
-        Button(submitting ? "Submitting…" : milestone.stage.submissionAction) {
+        Button(submitting ? "Submitting…" : editingExisting ? "Save changes" : milestone.stage.submissionAction) {
             focusedReflectionField = nil
             Task { await submit() }
         }
         .buttonStyle(UfuqPrimaryButtonStyle())
-        .disabled(submitting || (evidenceRequired && selectedFile == nil) || (isReflection && !validReflection))
+        .disabled(submitting || (evidenceRequired && selectedFile == nil) || (configuredRequirements != nil ? !configuredValid : (isReflection && !validReflection)))
     }
 
     private var stageHeader: some View {
@@ -177,7 +228,9 @@ struct LaunchMilestoneView: View {
                         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     Text(milestone.stage.workspaceName).font(.subheadline).foregroundStyle(UfuqTheme.action)
                     CheckpointStatusLabel(
-                        title: displayedMilestone.status == .pendingReview ? "Awaiting review" : displayedMilestone.stageStatusTitle(dueDate: node?.dueDate),
+                        title: displayedMilestone.status == .approved ? "Approved by supervisor"
+                            : displayedMilestone.status == .pendingReview ? "Awaiting review"
+                            : displayedMilestone.stageStatusTitle(dueDate: node?.dueDate),
                         tint: displayedMilestone.isLaunchOverdue(dueDate: node?.dueDate) || displayedMilestone.status == .changesRequested
                             ? UfuqTheme.destructive
                             : (displayedMilestone.status == .approved ? UfuqTheme.success : UfuqTheme.action)
@@ -199,6 +252,33 @@ struct LaunchMilestoneView: View {
             }
         }
         .padding(.bottom, UfuqTheme.contentSpacing)
+    }
+
+    private var configuredForm: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            formHeading("Your submission")
+            ForEach(Array((configuredRequirements ?? []).enumerated()), id: \.offset) { index, field in
+                if field.type == .text {
+                    reflectionField(field.title + (field.optional ? " (optional)" : ""),
+                                    text: Binding(get: { configuredAnswers[index] ?? "" }, set: { configuredAnswers[index] = $0 }))
+                }
+            }
+            if let fields = configuredRequirements, fields.contains(where: { $0.type == .pdf }) {
+                UfuqGlassCard {
+                    ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
+                        if field.type == .pdf {
+                            Label(field.title + (field.optional ? " · Optional" : " · Required"), systemImage: "doc.text")
+                                .font(.subheadline)
+                        }
+                    }
+                    Text("Combine the document requirements in one PDF.")
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+                    evidenceUpload
+                }
+            }
+            submitButton
+            if let submissionError { Text(submissionError).foregroundStyle(UfuqTheme.destructive) }
+        }
     }
 
     private var reflectionForm: some View {
@@ -354,7 +434,7 @@ struct LaunchMilestoneView: View {
                 Text(submittedAt.formatted(date: .abbreviated, time: .shortened))
                     .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             }
-            if isReflection {
+            if isReflection || revision.submission.fieldResponses != nil {
                 ReflectionResponses(submission: revision.submission, showsCards: showsCards)
             }
             if let file = revision.submission.evidence.first {
@@ -379,8 +459,9 @@ struct LaunchMilestoneView: View {
             }
             ForEach(revision.reviews) { review in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(review.decision == .approved ? "Approved" : "Changes requested")
-                        .font(.subheadline.bold())
+                    if review.decision != .approved {
+                        Text("Changes requested").font(.subheadline.bold())
+                    }
                     if !review.feedback.isEmpty { Text(review.feedback).textSelection(.enabled) }
                     ForEach(Array(review.requestedChanges.enumerated()), id: \.offset) { _, change in
                         Label(change, systemImage: "circle")
@@ -391,11 +472,44 @@ struct LaunchMilestoneView: View {
         .padding(.vertical, 6)
     }
 
+    private func beginEditing() async {
+        guard !preparingEdit, !submitting else { return }
+        preparingEdit = true; submissionError = nil
+        defer { preparingEdit = false }
+        do {
+            let db = Firestore.firestore()
+            let current = try await db.collection("milestones").document(milestone.id).getDocument(source: .server)
+            guard ["pendingReview", "changesRequested"].contains(current.get("status") as? String ?? ""),
+                  let sid = current.get("currentSubmissionID") as? String else {
+                throw LaunchProposalService.Failure("This submission is no longer open for editing.")
+            }
+            guard try await PartnerProjectApprovalService.decision(submissionID: sid) == nil else {
+                partnerLocked = true
+                throw LaunchProposalService.Failure("Editing is locked after industry partner approval.")
+            }
+            let existing = try await db.collection("progressSubmissions").document(sid)
+                .getDocument(source: .server).data(as: ProgressSubmission.self)
+            var file: CVFile?
+            if let evidence = existing.evidence.first {
+                let data = try await LaunchProposalService.pdf(existing)
+                file = try CVFile.validate(data: data, name: evidence.fileName)
+            }
+            try Task.checkCancellation()
+            completedWork = existing.completedWork
+            individualContribution = existing.individualContribution
+            nextAction = existing.nextAction
+            configuredAnswers = Dictionary(uniqueKeysWithValues: (existing.fieldResponses ?? []).enumerated().map { ($0.offset, $0.element.text) })
+            selectedFile = file
+            submitted = false
+            editingExisting = true
+        } catch { if !Task.isCancelled { submissionError = error.localizedDescription } }
+    }
+
     private func submit() async {
         guard !submitting, !evidenceRequired || selectedFile != nil else { return }
         var reflection: LaunchProposalService.Reflection?
         if isReflection {
-            guard let reviewedPrerequisite, validReflection else { return }
+            guard let reviewedPrerequisite, configuredRequirements != nil ? configuredValid : validReflection else { return }
             reflection = .init(launchID: reviewedPrerequisite.id, completedWork: completedWork,
                                nextAction: nextAction, individualContribution: individualContribution)
         }
@@ -405,8 +519,12 @@ struct LaunchMilestoneView: View {
         submissionError = nil
         defer { submitting = false }
         do {
-            try await LaunchProposalService.submit(file: selectedFile, milestone: milestone, reflection: reflection, prerequisiteID: prerequisiteID)
+            if configuredRequirements != nil, !configuredValid { return }
+            try await LaunchProposalService.submit(file: selectedFile, milestone: milestone, reflection: reflection,
+                                                   prerequisiteID: prerequisiteID,
+                                                   fieldResponses: configuredRequirements == nil ? nil : configuredResponses)
             submitted = true
+            editingExisting = false
             selectedFile = nil
             await loadHistory()
             await onSubmitted()
@@ -417,6 +535,7 @@ struct LaunchMilestoneView: View {
 
     private func loadHistory() async {
         historyFailed = false
+        approvalChecked = false
         let db = Firestore.firestore()
         do {
             let snapshot = try await db.collection("progressSubmissions")
@@ -439,6 +558,12 @@ struct LaunchMilestoneView: View {
             }
             guard !Task.isCancelled else { return }
             history = revisions.sorted { $0.submission.version > $1.submission.version }
+            partnerLocked = false
+            if let latest = history?.first,
+               milestone.stage == .launch || milestone.stage == .landing {
+                partnerLocked = try await PartnerProjectApprovalService.decision(submissionID: latest.id) != nil
+            }
+            approvalChecked = true
         } catch {
             guard !Task.isCancelled else { return }
             historyFailed = true
@@ -503,7 +628,15 @@ struct ReflectionResponses: View {
     var showsCards = false
 
     var body: some View {
-        if showsCards {
+        if let fields = submission.fieldResponses {
+            VStack(alignment: .leading, spacing: 16) {
+                ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
+                    if field.type == .text {
+                        responseCard(field.title, text: field.text.isEmpty ? "Not provided" : field.text, icon: "text.alignleft")
+                    }
+                }
+            }
+        } else if showsCards {
             VStack(spacing: 16) {
                 responseCard("Work completed", text: submission.completedWork, icon: "checkmark.circle")
                 responseCard("Your contribution", text: submission.individualContribution, icon: "person.2")

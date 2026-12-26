@@ -263,13 +263,13 @@ struct MilestoneNotificationDestination: View {
 
     private func detailPage(milestone: Milestone, project: Project) -> some View {
         WorkspacePage(title: stageTitle) {
-            UfuqCard {
+            UfuqGlassCard {
                 Text(project.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(UfuqTheme.action)
                 Text(stageTitle)
                     .font(.title3.bold())
-                Text("Status: \(milestone.status.workspaceTitle)")
+                Text("Status: \(milestone.status == .approved ? "Approved by supervisor" : milestone.status.workspaceTitle)")
                     .font(.subheadline.weight(.medium))
                 if let dueAt = milestone.dueAt {
                     Text("Due \(dueAt.formatted(date: .abbreviated, time: .omitted))")
@@ -285,9 +285,9 @@ struct MilestoneNotificationDestination: View {
             }
 
             if let latestReview {
-                UfuqCard {
+                UfuqGlassCard {
                     Label(
-                        latestReview.decision == .approved ? "Submission Approved" : "Changes Requested",
+                        latestReview.decision == .approved ? "Approved by supervisor" : "Changes Requested",
                         systemImage: latestReview.decision == .approved ? "checkmark.circle.fill" : "exclamationmark.circle"
                     )
                     .font(.headline)
@@ -309,6 +309,10 @@ struct MilestoneNotificationDestination: View {
                 }
             }
 
+            if milestone.stage == .launch || milestone.stage == .landing {
+                PartnerMilestoneDecisionStatus(milestoneID: milestone.id)
+            }
+
             if canSubmitInApp(milestone) {
                 Button(milestone.status == .changesRequested ? "Revise submission" : "Submit work") {
                     showingSubmissionSheet = true
@@ -321,15 +325,21 @@ struct MilestoneNotificationDestination: View {
                     JourneyMilestonesView(project: project, presentation: .pushed)
                 } label: {
                     Text("Open CLP Journey")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .glassControl()
                 }
-                .buttonStyle(WorkspaceActionStyle())
+                .buttonStyle(.plain)
             } else {
                 NavigationLink {
                     ProjectNotificationDestination(account: account, role: role, projectID: project.id)
                 } label: {
                     Text("Open project milestones")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .glassControl()
                 }
-                .buttonStyle(WorkspaceActionStyle())
+                .buttonStyle(.plain)
             }
         }
         .refreshable { await load() }
