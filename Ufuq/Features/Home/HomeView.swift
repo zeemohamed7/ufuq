@@ -120,7 +120,7 @@ private struct StudentDashboard: View {
 
     private func currentProject(_ project: Project, at now: Date) -> some View {
         UfuqGlassCard {
-            CheckpointStatusLabel(title: "Active project", tint: .green)
+            SupervisionStatusBadge(text: "Active", color: .green)
             Text(project.title).font(.title3.bold())
             if let timeline {
                 JourneyPlanetarySummary(timeline: timeline, onSelect: { selectedStage = $0 })

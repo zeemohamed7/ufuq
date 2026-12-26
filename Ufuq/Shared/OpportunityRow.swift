@@ -131,7 +131,10 @@ struct OpportunityGrid: View {
     var body: some View {
         LazyVGrid(columns: columns, spacing: UfuqTheme.contentSpacing) {
             ForEach(opportunities.prefix(visibleCount)) { opportunity in
-                card(opportunity)
+                OpportunityListingCard(opportunity: opportunity, savedStore: savedStore,
+                                       selectedID: $selectedID, showRequirements: showRequirements) {
+                    EmptyView()
+                }
             }
         }
         if opportunities.count > 10 {
@@ -141,8 +144,16 @@ struct OpportunityGrid: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
+}
 
-    private func card(_ opportunity: Opportunity) -> some View {
+struct OpportunityListingCard<Details: View>: View {
+    let opportunity: Opportunity
+    let savedStore: SavedOpportunitiesStore
+    @Binding var selectedID: String?
+    var showRequirements = false
+    @ViewBuilder let details: () -> Details
+
+    var body: some View {
         UfuqGlassCard {
             Button {
                 selectedID = opportunity.id
@@ -170,6 +181,7 @@ struct OpportunityGrid: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens opportunity details")
+            details()
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     if opportunity.status == .closed {

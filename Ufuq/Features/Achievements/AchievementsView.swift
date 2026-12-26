@@ -81,7 +81,7 @@ private struct HorizonView: View {
                         let timeline = record.timeline
                         let completed = record.project.status == .completed
                         SupervisionStatusBadge(text: completed ? "Completed" : "Active",
-                                               color: completed ? .green : UfuqTheme.action)
+                                               color: .green)
                         Text(record.project.title).font(.headline)
                         if !timeline.nodes.isEmpty {
                             JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
