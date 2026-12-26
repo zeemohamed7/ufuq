@@ -16,13 +16,23 @@ struct ProjectsView: View {
     let presentation: WorkspacePresentation
     let activeOnly: Bool
     let cohortID: String?
+    let initialSubmissionRoute: WidgetRoute?
+    let onConsumedSubmissionRoute: () -> Void
 
-    init(initialProjectID: String? = nil, presentation: WorkspacePresentation = .pushed, activeOnly: Bool = false,
-         cohortID: String? = nil) {
+    init(
+        initialProjectID: String? = nil,
+        presentation: WorkspacePresentation = .pushed,
+        activeOnly: Bool = false,
+        cohortID: String? = nil,
+        initialSubmissionRoute: WidgetRoute? = nil,
+        onConsumedSubmissionRoute: @escaping () -> Void = {}
+    ) {
         self.initialProjectID = initialProjectID
         self.presentation = presentation
         self.activeOnly = activeOnly
         self.cohortID = cohortID
+        self.initialSubmissionRoute = initialSubmissionRoute
+        self.onConsumedSubmissionRoute = onConsumedSubmissionRoute
     }
 
     @Environment(AuthenticatedSession.self) private var authentication
@@ -48,7 +58,12 @@ struct ProjectsView: View {
     var body: some View {
         Group {
             if let project = studentProject {
-                JourneyMilestonesView(project: project, presentation: presentation)
+                JourneyMilestonesView(
+                    project: project,
+                    presentation: presentation,
+                    initialSubmissionRoute: initialSubmissionRoute,
+                    onConsumedSubmissionRoute: onConsumedSubmissionRoute
+                )
             } else {
                 if presentation == .root {
                     projectList.workspaceScreenTitle("Journey", presentation: .root)
@@ -77,11 +92,29 @@ struct ProjectsView: View {
         }
         .navigationDestination(isPresented: $openProjectLink) {
             if let projectToOpen {
-                JourneyMilestonesView(project: projectToOpen, presentation: .pushed)
+                JourneyMilestonesView(
+                    project: projectToOpen,
+                    presentation: .pushed,
+                    initialSubmissionRoute: initialSubmissionRoute,
+                    onConsumedSubmissionRoute: onConsumedSubmissionRoute
+                )
             }
         }
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")/\(initialProjectID ?? "")") {
             await load()
+        }
+        .onChange(of: initialSubmissionRoute) { _, route in
+            guard let route,
+                  authentication.role == .student,
+                  !loading,
+                  studentProject == nil else { return }
+            let targetID = route.projectID ?? initialProjectID
+            if let targetID,
+               let project = projects.first(where: { $0.id == targetID && $0.status == .active }),
+               !showsJourneyAsRoot(for: project) {
+                projectToOpen = project
+                openProjectLink = true
+            }
         }
         .refreshable { await load() }
         .fullScreenCover(item: $onboardingProject, onDismiss: {
@@ -163,6 +196,12 @@ struct ProjectsView: View {
                 acknowledgedProjectIDs = try await FirebasePlacementOnboardingService()
                     .acknowledgedProjectIDs(uid: account.id)
                 guard authentication.account?.id == account.id, authentication.role == role else { return }
+                if !result.contains(where: { $0.status == .active }) {
+                    ProgressWidgetBridge.syncNoActiveProject()
+                    if initialSubmissionRoute != nil {
+                        onConsumedSubmissionRoute()
+                    }
+                }
             }
             if let initialProjectID,
                let project = result.first(where: { $0.id == initialProjectID && $0.status == .active }),
