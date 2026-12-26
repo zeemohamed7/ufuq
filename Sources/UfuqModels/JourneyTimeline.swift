@@ -16,6 +16,7 @@ public struct JourneyTimeline: Sendable {
         public let title: String?
         public let dueDate: Date?
         public let milestone: Milestone?
+        public let submissionRequirements: [StageSubmissionRequirement]?
 
         public var planetAsset: String {
             let palette = JourneyStage.defaults
@@ -60,12 +61,13 @@ public struct JourneyTimeline: Sendable {
                 let title = definition.title?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let milestone = byStage[definition.stage]?.first
                 return Node(stage: definition.stage, id: definition.stage.rawValue, index: index, title: title == "" ? nil : title,
-                            dueDate: milestone?.dueAt ?? definition.dueDate, milestone: milestone)
+                            dueDate: milestone?.dueAt ?? definition.dueDate, milestone: milestone,
+                            submissionRequirements: definition.submissionRequirements?.first?.isRequired != nil ? definition.submissionRequirements : nil)
             }
         } else {
             // Legacy projects with no readable template retain their assigned records.
             nodes = ordered.enumerated().map { index, record in
-                Node(stage: record.stage, id: record.id, index: index, title: nil, dueDate: record.dueAt, milestone: record)
+                Node(stage: record.stage, id: record.id, index: index, title: nil, dueDate: record.dueAt, milestone: record, submissionRequirements: nil)
             }
         }
         milestones = nodes.compactMap(\.milestone)

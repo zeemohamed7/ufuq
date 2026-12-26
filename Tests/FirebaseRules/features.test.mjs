@@ -12,8 +12,9 @@ const edit=(uid,path,data)=>updateDoc(doc(db(uid),path),data);
 const seed=records=>env.withSecurityRulesDisabled(async ctx=>{for(const [path,data] of Object.entries(records)) await setDoc(doc(ctx.firestore(),path),data)});
 before(async()=>{
  const [host,port]=(process.env.FIRESTORE_EMULATOR_HOST||'').split(':');
+ const [storageHost,storagePort]=(process.env.FIREBASE_STORAGE_EMULATOR_HOST||'127.0.0.1:9199').split(':');
  assert.ok(['127.0.0.1','localhost'].includes(host));
- env=await initializeTestEnvironment({projectId:'demo-ufuq',firestore:{host,port:Number(port),rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules','utf8')},storage:{host:'127.0.0.1',port:9199,rules:await readFile('../../storage.rules','utf8')}});
+ env=await initializeTestEnvironment({projectId:'demo-ufuq',firestore:{host,port:Number(port),rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules','utf8')},storage:{host:storageHost,port:Number(storagePort),rules:await readFile('../../storage.rules','utf8')}});
  await seed({
   'users/s':{status:'active',roles:['student']},'users/other':{status:'active',roles:['student']},
   'users/t':{status:'active',roles:['supervisor']},'users/ip':{status:'active',roles:['industryPartner']},
@@ -107,7 +108,7 @@ test('coordinators require trusted cohort grants',async()=>{
  await no(read('c','projects/p'));
  await no(setDoc(doc(db('c'),'coordinatorAccess/c'),{cohortIDs:['cohort1']}));
  await seed({'coordinatorAccess/c':{cohortIDs:['cohort1']}});
- await ok(read('c','projects/p'));await no(read('c','projects/private'));await no(read('c','studentProfiles/s'));
+ await ok(read('c','projects/p'));await no(read('c','projects/private'));await ok(read('c','studentProfiles/s'));
  await ok(getDocs(query(collection(db('c'),'projects'),where('cohortID','==','cohort1'))));
 });
 test('programme catalogue and cohort records are readable only within the intended scope',async()=>{
@@ -496,13 +497,13 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
  await no(submit('s','launch-r1',1,null,true,{encryptedURL:'https://example.test/proposal.pdf'}));
  await no(submit('s','launch-r1',1,null,true,{key:Bytes.fromUint8Array(new Uint8Array(16))}));
  await ok(submit('s','launch-r1',1));
- await no(submit('s','launch-r2',2,'launch-r1'));
+ await no(submit('s','launch-r2',2,null));
  await no(reflect('orbit','reflection-r1'));
  await no(reflect('orbit','reflection-r1','other-launch'));
  await ok(read('s','launchProposalPDFs/launch-r1'));
  await ok(read('t','launchProposalPDFs/launch-r1'));
  await no(read('other','launchProposalPDFs/launch-r1'));
- await no(read('ip','launchProposalPDFs/launch-r1'));
+ await ok(read('ip','launchProposalPDFs/launch-r1'));
  await no(decide('s','launch-r1','approved'));
  await no(decide('ip','launch-r1','approved'));
  await no(decide('t','launch-r1','changesRequested'));
@@ -529,7 +530,8 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
  await ok(decide('t','thesis-r1','changesRequested','Add a conclusion.','milestones/finalOrbit'));
  await ok(deliver('landing','demo-r1','finalOrbit'));
  await ok(read('t','launchProposalPDFs/demo-r1'));
- await no(read('ip','launchProposalPDFs/demo-r1'));
+ await ok(read('ip','launchProposalPDFs/demo-r1'));
+ await no(read('ip','launchProposalPDFs/thesis-r1'));
  await ok(decide('t','demo-r1','approved','','milestones/landing'));
 
  await no(decide('t','launch-r1','approved'));

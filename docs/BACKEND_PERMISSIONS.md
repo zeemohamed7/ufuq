@@ -36,6 +36,7 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 | projectSupervisorAssignmentOperations | None | Immutable create only with a matching cohort-scoped project assignment change |
 | projectMemberships, milestones, progressSubmissions | Own student records in assigned project; assigned staff | None |
 | submissionReviews | Same access as referenced submission | None |
+| partnerProjectDecisions | Individual receipt gets by the student, assigned project staff and scoped coordinator; other students denied | Assigned partner creates an immutable decision for the current Launch/Landing revision only; cannot update academic status |
 | journeyTemplates | Published templates | None |
 | users/{uid}/savedOpportunities | Owner | Owner student create/delete |
 | users/{uid}/notifications | Owner | Matching atomic publisher-decision notification create; recipient readAt only |
@@ -191,3 +192,26 @@ All 16 owner-profile and opportunity-posting permission tests passed against
 the exact candidate. The fetched release source matched it after publication.
 This remains a scoped live patch; unrelated branch CLP notification changes
 were not deployed.
+
+
+### Partner proposal approval and final sign-off (26 December 2026)
+
+Assigned active industry partners may get only the current submitted Launch and
+Landing `progressSubmissions` and corresponding `launchProposalPDFs`. This is a
+narrow exception to the older submission access matrix above; submission listing,
+private reflections, Thesis evidence and academic `submissionReviews` stay denied.
+Target student membership and active enrollment are checked on evidence reads and
+decision writes. Decisions preserve the student, exact revision, signer and server
+time. Final sign-off additionally checks academic Landing approval and partner
+approval of the same student's current Launch revision. Decisions never write
+milestones, project completion or achievements. See `DATA_MODEL.md` for the fields.
+Local emulator validation does not deploy these rules or change live permissions.
+
+
+### Stage field validation and editing locks
+
+The immutable-submission create policy resolves configured requirements from the project's pinned template and immutable milestone `stageIndex`. Explicit required/optional flags apply per text/PDF field; clients cannot override them. Submitted labels, types, count and bounded text must match the template; required PDFs retain encrypted-file validation. Older templates without explicit flags retain legacy validation.
+
+Students can create a linked revision while awaiting review or after requested changes. Submitted records cannot be updated or deleted. A supervisor-approved milestone or a partner decision for its current submission blocks a further revision. Client transactions read both approval sources; server rules enforce the same lock. Approval of an obsolete revision is rejected. These rules require deployment before the new form/editing flows work live.
+
+Prerequisite checks use actual supervisor feedback, independently of revision count. A validated `feedbackRecorded` marker persists across new revisions; legacy pending revisions can use the prior submission’s review. Students cannot forge this marker or unlock later stages simply by editing an unreviewed submission.

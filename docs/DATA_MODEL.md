@@ -44,10 +44,11 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | offerSeatCounts | — | Occupied seats per opportunity, including open reservations and accepted offers |
 | activePlacements | Student placement lookup | ID = student UID. Contains only projectID. Created or replaced atomically during acceptance. |
 | projectMemberships | ProjectMembership | ID = applicationID; links accepted application to project/student |
-| journeyTemplates | JourneyTemplate | Versioned, ordered stage definitions by cohort. Each stage has a stable string key in `stage` and an optional editable `title`. Older templates use built-in titles. Optional `submissionRequirements` stores ordered `{title, type}` requirements (`text` or `pdf`); `requiredEvidence` retains the same labels for older clients. |
+| journeyTemplates | JourneyTemplate | Versioned, ordered stage definitions by cohort. Each stage has a stable string key in `stage` and an optional editable `title`. Older templates use built-in titles. Optional `submissionRequirements` stores ordered `{title, type, isRequired?}` requirements (`text` or `pdf`); `requiredEvidence` retains the same labels for older clients. |
 | milestones | Milestone | projectID + studentID + stage identifies one stage instance |
 | progressSubmissions | ProgressSubmission | milestoneID → milestones; immutable submitted revisions |
 | submissionReviews | SubmissionReview | submissionID → progressSubmissions; assigned reviewer only |
+| partnerProjectDecisions | PartnerProjectDecision | ID = submissionID; immutable partner proposal approval or final sign-off for one student and revision |
 | users/{uid}/placementOnboarding | — | ID = projectID; immutable student-owned acknowledgement of one active assigned placement |
 | users/{uid}/savedOpportunities | SavedOpportunity | ID = opportunityID; studentID must equal uid |
 | users/{uid}/notifications | AppNotification | recipientID must equal uid; recordID interpreted by destination. Meeting notifications use `destination: meeting`, `recordID: projectID`, and open that project's Meetings screen. |
@@ -294,7 +295,7 @@ unreferenced assets for administrative cleanup.
 After Cloudinary acknowledges the upload, one Firestore transaction creates both metadata documents and moves the student's Launch
 milestone to `pendingReview`. The milestone tracks `currentSubmissionID` and
 `currentVersion`, which link each revision to its predecessor. There is no
-persisted draft. Existing milestones without these fields start at revision 1.
+persisted draft. Existing milestones without these fields start at revision 1. `feedbackRecorded` is an optional persisted boolean tracking actual supervisor feedback, independently of revision count.
 
 An active academic supervisor assigned to the project can read the PDF and
 review the current revision. A specific milestone reviewer, when set, further
@@ -316,9 +317,7 @@ already used by Launch. Students submit directly without persisted drafts.
 Each reflection submission stores the student's Launch milestone ID as
 `launchMilestoneID`. Rules require it to belong to the same student and project
 and to have a supervisor decision. Approval or a request for revision unlocks
-all four reflections. A Launch revision awaiting review keeps the unlock because
-its existence requires a prior revision request. No earlier reflection decision
-is required to submit another reflection.
+all four reflections. A Launch revision awaiting review keeps the unlock only when supervisor feedback was actually recorded. New submission transactions persist `feedbackRecorded`; a pre-review edit does not count as feedback. Legacy pending revisions recover this fact from the prior revision’s immutable review. No earlier reflection decision is required to submit another reflection.
 
 Each submitted revision and decision uses the existing immutable records and
 atomic milestone transitions. Assigned academic supervisors review the current
@@ -373,3 +372,51 @@ After an offer is accepted, the student app withdraws the student's other open
 applications that existed at acceptance. Each withdrawal records an event and
 releases a pending offer's reserved seat in the same transaction. Firestore
 checks that the referenced accepted offer belongs to the same student.
+
+
+## Partner proposal approval and final sign-off
+
+Assigned active industry partners open Project workspace → Partner approvals.
+They can get the current submitted Launch and Landing revisions and their encrypted
+PDFs for current project students with active enrollment. This grants neither
+reflection/Thesis PDF access nor access to private academic `submissionReviews`.
+The student submission screen identifies the partner sharing of these two PDFs.
+Partner submission queries/listing remain denied; the UI uses milestone pointers
+and individual document gets.
+
+`partnerProjectDecisions/{submissionID}` stores `id`, `submissionID`, `milestoneID`,
+`projectID`, `studentID`, `partnerID`, the partner's account `partnerName`, `kind`
+(`proposalApproval` or `finalSignOff`), `feedback` (up to 2,000 characters),
+`proposalMilestoneID` and server `createdAt`. Records cannot be edited or deleted.
+A current partner other than the student may approve a submitted Launch revision
+on an active project. This is separate from academic approval. It does not change
+milestone state, awards, submission gates or project completion.
+
+Final sign-off requires the current Landing milestone to be academically approved
+and an existing partner approval for the current Launch revision of the same
+student and project. It may be recorded on active or completed projects. A new
+revision requires its own decision; an earlier proposal approval cannot authorize
+sign-off after the proposal is replaced. Transactions recheck the current revision,
+project assignment and prerequisites before creating the decision.
+
+The student, assigned supervisors, assigned partners and scoped coordinators can
+get decision receipts while their relevant project/cohort access remains valid.
+Other students in the shared project cannot read another student's receipt. The
+original academic submissions, reviews and completion logic are not modified.
+No migration or Cloud Function is required. Deploy the updated Firestore rules
+before live testing; this repository change does not deploy them automatically.
+
+Supervisors see the current partner decision in the submission review and under
+Launch/Landing in Student progress → Milestones. Pending partner decisions are
+shown separately from academic approval, with signer/date/note on recorded
+receipts. The student stage header labels academic approval “Approved by
+supervisor”; the separate partner card identifies partner approval or sign-off.
+
+
+### Configured stage fields and student editing
+
+Coordinator stage editors can mark each text/PDF field optional. Newly edited definitions store an explicit `isRequired` boolean; absent flags retain the legacy stage-specific form policy. The published template pinned to the project, indexed by the milestone's immutable `stageIndex`, determines the required fields. Existing placements keep their pinned version.
+
+Configured submissions store ordered `fieldResponses: [{title, type, text}]`, matching the pinned definition exactly (1–8 fields, text up to 5,000 characters). Optional text can be empty. PDF slots have empty text; all PDF requirements use the stage's single encrypted PDF attachment. Required PDF slots require that attachment, while an all-optional PDF set may be omitted. Labels and types are preserved with each revision for history and review. Legacy summary text fields remain present for compatibility.
+
+Students may edit a current submitted stage before approval, including while awaiting review or after changes are requested. Saving creates a new immutable revision linked by `previousSubmissionID`; earlier revisions and feedback remain visible. Either supervisor approval or an industry-partner approval of the current revision locks further editing. Submission transactions recheck the milestone and partner receipt, so an edit open during approval cannot save afterward. Review and partner decisions must still target the current revision.
