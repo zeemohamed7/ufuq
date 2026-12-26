@@ -4,6 +4,8 @@ import UfuqModels
 
 struct HomeView: View {
     @Binding var projectToOpenFromLaunch: String?
+    var openProjectsFromWidget: Binding<Bool> = .constant(false)
+    var widgetSubmissionRoute: Binding<WidgetRoute?> = .constant(nil)
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var programme = ""
@@ -23,6 +25,12 @@ struct HomeView: View {
     var body: some View {
         WorkspacePage(title: "") {
             greeting
+                .navigationDestination(isPresented: openProjectsFromWidget) {
+                    ProjectsView(
+                        initialSubmissionRoute: widgetSubmissionRoute.wrappedValue,
+                        onConsumedSubmissionRoute: { widgetSubmissionRoute.wrappedValue = nil }
+                    )
+                }
             if let profile, !profile.cohortID.isEmpty, profile.id == authentication.account?.id {
                 AcademicSupervisorRow(studentID: profile.id, cohortID: profile.cohortID)
             }
@@ -42,7 +50,11 @@ struct HomeView: View {
         .task(id: authentication.account?.id) { await loadProgramme() }
         .refreshable { await load(); await loadProgramme() }
         .navigationDestination(item: $projectToOpenFromLaunch) { projectID in
-            ProjectsView(initialProjectID: projectID)
+            ProjectsView(
+                initialProjectID: projectID,
+                initialSubmissionRoute: widgetSubmissionRoute.wrappedValue,
+                onConsumedSubmissionRoute: { widgetSubmissionRoute.wrappedValue = nil }
+            )
         }
     }
 
@@ -411,12 +423,16 @@ struct HomeView: View {
             // The service sorts newest first; keep the dashboard focused on the latest active assignment.
             let active = records.filter { $0.status == .active }
             activeProjectCount = active.count
-            guard let currentProject = active.first else { return }
+            guard let currentProject = active.first else {
+                ProgressWidgetBridge.syncNoActiveProject()
+                return
+            }
             project = currentProject
             do {
                 let records = try await service.journey(project: currentProject, uid: account.id, role: .student)
                 guard isCurrentRequest() else { return }
                 timeline = records
+                ProgressWidgetBridge.syncStudentProject(currentProject, timeline: records)
             } catch {
                 guard isCurrentRequest() else { return }
                 milestoneError = error.localizedDescription
