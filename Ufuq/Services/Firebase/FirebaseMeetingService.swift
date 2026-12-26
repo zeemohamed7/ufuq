@@ -24,6 +24,18 @@ struct FirebaseMeetingService {
         }
     }
 
+    func confirmedCount(uid: String, role: UserRole) async throws -> Int {
+        let inbox = try await load(uid: uid, role: role, resolveNames: false)
+        let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid, coordinator: role == .coordinator)
+        let now = Date()
+        let requests = inbox.requests.filter {
+            $0.listState(uid: uid, role: role, active: inbox.active($0), at: now) == .confirmed
+        }
+        return requests.count + team.filter {
+            $0.listState(uid: uid, active: inbox.project($0.projectID)?.status == .active, at: now) == .confirmed
+        }.count
+    }
+
     private func collection(_ id: String) -> CollectionReference {
         Firestore.firestore().collection("projects").document(id).collection("meetingRequests")
     }

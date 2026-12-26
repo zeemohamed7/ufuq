@@ -15,70 +15,75 @@ struct PublisherApplicationDetailView: View {
     private var application: Application? { store.applications.first { $0.id == applicationID } }
 
     var body: some View {
-        WorkspacePage(title: "Review Application") {
+        WorkspacePage(title: "Applicant Details") {
             if let application {
                 let listing = store.listings.first { $0.id == application.opportunityID }
-                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                    Text(application.snapshot?.displayName ?? "Applicant details unavailable")
-                        .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Text(listing?.title ?? "Opportunity unavailable").font(.subheadline).foregroundStyle(.secondary)
-                    HStack(spacing: UfuqTheme.compactSpacing) {
-                        Circle().fill(application.status.indicatorColor)
-                            .frame(width: 8, height: 8).accessibilityHidden(true)
-                        Text(application.status.publisherTitle).font(.subheadline.weight(.semibold))
+                let snapshot = application.snapshot
+                DirectoryPersonSummary(name: snapshot?.displayName ?? "Applicant details unavailable") {
+                    SupervisionStatusBadge(text: application.status.publisherTitle, color: application.status.indicatorColor)
+                } details: {
+                    DirectoryDetailRow("Opportunity", listing?.title ?? "Opportunity unavailable", symbol: "briefcase")
+                    if let date = application.submittedAt {
+                        Divider()
+                        DirectoryDetailRow("Submitted", date.formatted(date: .abbreviated, time: .shortened), symbol: "calendar")
                     }
-                    if authentication.role == .industryPartner,
-                              [.submitted, .reviewing, .shortlisted, .offered, .accepted, .rejected, .declined].contains(application.status) {
-                        NavigationLink {
-                            PublisherApplicantProfileView(store: store, applicationID: applicationID)
-                        } label: {
-                            HStack(spacing: UfuqTheme.compactSpacing) {
-                                Label("View applicant profile", systemImage: "person.crop.circle")
-                                Spacer(minLength: UfuqTheme.compactSpacing)
-                                Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                            }
-                            .font(.subheadline.weight(.medium))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                    if let snapshot {
+                        Divider()
+                        DirectoryDetailRow("Programme", snapshot.programme, symbol: "graduationcap")
+                        if !snapshot.skills.isEmpty {
+                            Divider()
+                            DirectoryDetailRow("Skills", snapshot.skills.map(\.applicationTitle).joined(separator: ", "), symbol: "star")
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(UfuqTheme.action)
+                    } else {
+                        Text("The submitted profile snapshot is unavailable. An offer requires a submitted CV.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Divider()
+                    DirectoryDetailRow("Motivation", application.motivation.isEmpty ? "No motivation recorded." : application.motivation,
+                                       symbol: "text.alignleft")
+                    if !application.relevantExperience.isEmpty {
+                        Divider()
+                        DirectoryDetailRow("Relevant experience", application.relevantExperience, symbol: "folder")
+                    }
+                    if application.eligibilityConfirmed == true {
+                        Divider()
+                        DirectoryDetailRow("Eligibility", "Confirmed by applicant", symbol: "checkmark.circle")
                     }
                 }
-                if application.snapshot == nil {
-                    Text("The submitted profile snapshot is unavailable. An offer requires a submitted CV.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                Divider()
-                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                    Text("Motivation").font(.headline).accessibilityAddTraits(.isHeader)
-                    Text(application.motivation.isEmpty ? "No motivation recorded." : application.motivation)
-                        .lineSpacing(3)
-                }
-                if !application.relevantExperience.isEmpty {
-                    VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                        Text("Relevant Experience").font(.headline).accessibilityAddTraits(.isHeader)
-                        Text(application.relevantExperience).lineSpacing(3)
+                let canReview = application.studentID != store.account.id && listing != nil && listing?.status != .draft
+                let canViewProfile = [.submitted, .reviewing, .shortlisted, .offered, .accepted, .rejected, .declined]
+                    .contains(application.status)
+                if authentication.role == .industryPartner && (canViewProfile || canReview) {
+                    VStack(spacing: 0) {
+                        if canViewProfile {
+                            NavigationLink {
+                                PublisherApplicantProfileView(store: store, applicationID: applicationID)
+                            } label: {
+                                UfuqManagementRow(title: "Profile and CV", symbol: "person.crop.circle", color: UfuqTheme.action)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if canReview {
+                            if canViewProfile { UfuqManagementDivider() }
+                            PrivateApplicationNoteView(applicationID: applicationID, reviewerID: store.account.id)
+                                .id(applicationID + ":" + store.account.id)
+                        }
                     }
-                }
-                if application.eligibilityConfirmed == true {
-                    Label("Applicant confirmed eligibility", systemImage: "checkmark.circle")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    .padding(.horizontal, UfuqTheme.contentSpacing)
+                    .padding(.vertical, 4)
+                    .ufuqGlass()
                 }
                 if let error = store.errorMessage {
                     Text("Refresh failed: \(error)").font(.footnote).foregroundStyle(.secondary)
                 }
                 if application.studentID == store.account.id {
                     Text("You cannot review your own application.").font(.subheadline).foregroundStyle(.secondary)
-                } else if let listing, listing.status != .draft {
-                    Divider()
-                    if authentication.role == .industryPartner {
-                        PrivateApplicationNoteView(applicationID: applicationID, reviewerID: store.account.id)
-                            .id(applicationID + ":" + store.account.id)
-                    }
+                } else if canReview {
                     decisionActions(application)
                 }
-                if let offer = application.offer { PlacementOfferTermsView(offer: offer) }
+                if let offer = application.offer {
+                    UfuqGlassCard { PlacementOfferTermsView(offer: offer) }
+                }
             } else {
                 ContentUnavailableView("Application Unavailable", systemImage: "doc.text",
                     description: Text("Return to Applicants and refresh your records."))
@@ -117,38 +122,58 @@ struct PublisherApplicationDetailView: View {
 
     @ViewBuilder
     private func decisionActions(_ application: Application) -> some View {
+        let row = dynamicTypeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(spacing: UfuqTheme.contentSpacing))
+            : AnyLayout(HStackLayout(spacing: UfuqTheme.contentSpacing))
         VStack(spacing: UfuqTheme.contentSpacing) {
-            if PublisherApplicationAction.startReview.canApply(to: application.status) {
-                Button(actionLabel(.startReview)) { Task { await apply(.startReview, to: application) } }
-                    .buttonStyle(WorkspaceActionStyle(pill: true))
-                    .disabled(store.loading || store.decidingIDs.contains(applicationID))
+            if PublisherApplicationAction.startReview.canApply(to: application.status) || PublisherApplicationAction.shortlist.canApply(to: application.status) {
+                row {
+                    if PublisherApplicationAction.startReview.canApply(to: application.status) {
+                        Button {
+                            Task { await apply(.startReview, to: application) }
+                        } label: {
+                            Label(actionLabel(.startReview), systemImage: "doc.text.magnifyingglass")
+                        }
+                        .buttonStyle(DirectoryGlassButtonStyle())
+                    }
+                    if PublisherApplicationAction.shortlist.canApply(to: application.status) {
+                        Button {
+                            Task { await apply(.shortlist, to: application) }
+                        } label: {
+                            Label(actionLabel(.shortlist), systemImage: "star")
+                        }
+                        .buttonStyle(DirectoryGlassButtonStyle())
+                    }
+                }
             }
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: UfuqTheme.contentSpacing))
-                : AnyLayout(HStackLayout(spacing: UfuqTheme.contentSpacing))
-            layout {
+            row {
                 if PublisherApplicationAction.offer.canApply(to: application.status) {
-                    Button(actionLabel(.offer)) { composingOffer = true }
-                        .buttonStyle(WorkspaceActionStyle(primary: true))
-                        .disabled(application.snapshot?.cv == nil || store.loading || store.decidingIDs.contains(applicationID))
+                    Button { composingOffer = true } label: {
+                        Label(actionLabel(.offer), systemImage: "envelope")
+                    }
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+                    .disabled(application.snapshot?.cv == nil)
                 }
-                if PublisherApplicationAction.shortlist.canApply(to: application.status) {
-                    Button(actionLabel(.shortlist)) { Task { await apply(.shortlist, to: application) } }
-                        .buttonStyle(WorkspaceActionStyle(pill: true))
-                        .disabled(store.loading || store.decidingIDs.contains(applicationID))
-                }
-            }
-            if PublisherApplicationAction.reject.canApply(to: application.status) {
-                Button(actionLabel(.reject), role: .destructive) { pendingAction = .reject }
+                if PublisherApplicationAction.reject.canApply(to: application.status) {
+                    Button(role: .destructive) { pendingAction = .reject } label: {
+                        Label(actionLabel(.reject), systemImage: "xmark.circle")
+                    }
                     .buttonStyle(UfuqDestructiveButtonStyle())
-                    .disabled(store.loading || store.decidingIDs.contains(applicationID))
-                    .padding(.top, UfuqTheme.spacing)
+                }
             }
         }
+        .disabled(store.loading || store.decidingIDs.contains(applicationID))
     }
 
     private func actionLabel(_ action: PublisherApplicationAction) -> String {
-        guard activeAction == action else { return action == .shortlist ? "Shortlist" : action.title }
+        guard activeAction == action else {
+            switch action {
+            case .startReview: return "Start review"
+            case .shortlist: return "Shortlist"
+            case .offer: return "Offer"
+            case .reject: return "Reject"
+            }
+        }
         switch action {
         case .startReview: return "Updating…"
         case .offer: return "Offering…"

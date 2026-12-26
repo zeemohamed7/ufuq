@@ -27,21 +27,28 @@ struct PrivateApplicationNoteView: View {
                     Button("Reload saved note") {
                         if store.hasChanges { confirmingReload = true }
                         else { Task { await store.load() } }
-                    }.frame(minHeight: 44).disabled(store.loading || store.saving)
+                    }
+                    .buttonStyle(DirectoryGlassButtonStyle())
+                    .disabled(store.loading || store.saving)
                 }
                 if store.hasChanges || store.saving {
                     Button(store.saving ? "Saving…" : "Save note") { Task { await store.save() } }
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minHeight: 44)
+                        .buttonStyle(UfuqPrimaryButtonStyle())
                         .disabled(!store.canSave)
                 }
             }
             .padding(.top, UfuqTheme.compactSpacing)
         } label: {
-            Label("Private Reviewer Note", systemImage: "lock")
-                .font(.headline)
-                .foregroundStyle(UfuqTheme.ink)
-                .frame(minHeight: 44, alignment: .leading)
+            HStack(spacing: UfuqTheme.contentSpacing) {
+                Image(systemName: "lock")
+                    .foregroundStyle(UfuqTheme.action)
+                    .frame(width: 32, height: 32)
+                    .background(UfuqTheme.action.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                    .accessibilityHidden(true)
+                Text("Private note").foregroundStyle(UfuqTheme.ink)
+            }
+            .font(.subheadline.weight(.semibold))
+            .frame(minHeight: 56, alignment: .leading)
         }
         .tint(UfuqTheme.action)
         .task { await store.load() }

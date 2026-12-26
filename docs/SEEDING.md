@@ -51,7 +51,7 @@ npm run demo
 | Name | Email | What to test |
 | --- | --- | --- |
 | Dr. Leena Abbas | leena@ufuq.test | Reply to Dana, resolve her blocker and respond to her meeting request. |
-| Noora Qassim | noora@ufuq.test | Check Zainab’s progress and meeting. Dana’s project discussion should be inaccessible. |
+| Noora Qassim | noora@ufuq.test | Open Students → Details to email or privately message Zainab. Jude is awaiting placement. Open Details → Message student, then sign in as Jude to check Chat → Private and reply. Check Zainab’s progress and meeting. Dana’s project discussion should be inaccessible. |
 | Dr. Sami Khalid | sami@ufuq.test | No assignments. Assign to Fatima Parker and compare before and after. |
 
 ### Industry partners

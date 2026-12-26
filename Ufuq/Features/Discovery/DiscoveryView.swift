@@ -544,12 +544,23 @@ struct FigmaOpportunityCard: View {
 }
 
 // MARK: - Shared Photo Banner
-struct OpportunityPhotoBanner: View {    let opportunity: Opportunity
+struct OpportunityPhotoBanner: View {
+    let coverImage: CloudinaryImage?
     let height: CGFloat
     let cornerRadius: CGFloat
 
+    init(opportunity: Opportunity, height: CGFloat, cornerRadius: CGFloat) {
+        self.init(coverImage: opportunity.coverImage, height: height, cornerRadius: cornerRadius)
+    }
+
+    init(coverImage: CloudinaryImage?, height: CGFloat, cornerRadius: CGFloat) {
+        self.coverImage = coverImage
+        self.height = height
+        self.cornerRadius = cornerRadius
+    }
+
     var body: some View {
-        if let url = opportunity.coverPhotoURL {
+        if let url = coverImage?.secureURL, url.scheme == "https" {
             AsyncImage(url: url) { phase in
                 switch phase {
                 case .success(let image):
@@ -615,6 +626,132 @@ struct OpportunityDetailView: View {
     }
 }
 
+// Read-only content shared by student details and the publisher's unsaved draft preview.
+struct OpportunityDetailContent: View {
+    let draft: OpportunityDraft
+
+    private var focusAreas: [String] { draft.skillClusters.map(\.rawValue) }
+    private var keyDeliverables: [String] {
+        [draft.deliverables.isEmpty ? "Deliverables will be confirmed with your supervisor." : draft.deliverables]
+    }
+    private var durationAndModeText: String {
+        var parts = [draft.arrangement.rawValue.capitalized, draft.location]
+        if let start = draft.startDate, let end = draft.endDate {
+            parts.append("\(start.formatted(date: .abbreviated, time: .omitted)) – \(end.formatted(date: .abbreviated, time: .omitted))")
+        }
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+    private var closingDateText: String {
+        draft.applicationDeadline.map { "Closes \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "No closing date set"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+            // Card 1: Hero Photo + Header Info
+            VStack(alignment: .leading, spacing: 0) {
+                OpportunityPhotoBanner(coverImage: draft.coverImage, height: 185, cornerRadius: 0)
+
+                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                    Text("INDUSTRY PLACEMENT")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(UfuqTheme.action)
+
+                    Text(draft.title.isEmpty ? "Untitled draft" : draft.title)
+                        .font(.title2.bold())
+                        .foregroundStyle(UfuqTheme.ink)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(draft.organizationName == "Bahrain Polytechnic"
+                             ? "Bahrain Polytechnic"
+                             : "\(draft.organizationName) · Bahrain Polytechnic")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Text(durationAndModeText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Text([draft.capacityText.isEmpty ? nil : "\(draft.capacityText) places", closingDateText].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 2)
+                }
+                .padding(UfuqTheme.spacing)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: UfuqTheme.radius))
+            .ufuqGlass()
+
+            // Card 2: Role overview + Focus areas
+            UfuqGlassCard {
+                Label {
+                    Text("Role Overview")
+                        .font(.headline)
+                        .foregroundStyle(UfuqTheme.ink)
+                } icon: {
+                    Image(systemName: "briefcase")
+                        .foregroundStyle(UfuqTheme.action)
+                }
+
+                Text(draft.description)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                if !draft.objectives.isEmpty {
+                    Text("Objectives").font(.caption.bold()).foregroundStyle(UfuqTheme.action)
+                    Text(draft.objectives).font(.subheadline).foregroundStyle(.secondary)
+                }
+
+                Text("Focus Areas")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(UfuqTheme.action)
+                    .padding(.top, 4)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(focusAreas, id: \.self) { area in
+                        Text("• \(area)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            // Card 3: Academic credit & supervision + Key deliverables
+            UfuqGlassCard {
+                Label {
+                    Text("Academic Credit & Supervision")
+                        .font(.headline)
+                        .foregroundStyle(UfuqTheme.ink)
+                } icon: {
+                    Image(systemName: "graduationcap")
+                        .foregroundStyle(UfuqTheme.action)
+                }
+
+                Text("Confirm supervision details with the placement provider.")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.ink)
+
+                Text("Credit and workload are confirmed by Bahrain Polytechnic.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                Text("Key Deliverables")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(UfuqTheme.action)
+                    .padding(.top, 4)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(keyDeliverables, id: \.self) { deliverable in
+                        Text(deliverable)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
 private struct LiveOpportunityDetail: View {
     @State private var store: LiveApplications
     @State private var loaded = false
@@ -631,14 +768,6 @@ private struct LiveOpportunityDetail: View {
 
     private var isSaved: Bool { savedStore?.isSaved(opportunity.id) ?? false }
 
-    private var roleSummaryText: String { opportunity.description }
-    private var focusAreas: [String] { opportunity.skillClusters.map(\.rawValue) }
-    private var keyDeliverables: [String] {
-        guard let text = opportunity.deliverables, !text.isEmpty else {
-            return ["Deliverables will be confirmed with your supervisor."]
-        }
-        return [text]
-    }
     private var applyButtonLabel: String {
         guard let application = store.application(for: opportunity.id) else { return "Apply for placement" }
         if application.offer != nil { return "View offer" }
@@ -648,113 +777,7 @@ private struct LiveOpportunityDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                
-                // Card 1: Hero Photo + Header Info
-                VStack(alignment: .leading, spacing: 0) {
-                    OpportunityPhotoBanner(opportunity: opportunity, height: 185, cornerRadius: 0)
-
-                    VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                        Text(opportunity.detailCategoryLabel)
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(UfuqTheme.action)
-
-                        Text(opportunity.title)
-                            .font(.title2.bold())
-                            .foregroundStyle(UfuqTheme.ink)
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(opportunity.organizationName == "Bahrain Polytechnic"
-                                 ? "Bahrain Polytechnic"
-                                 : "\(opportunity.organizationName) · Bahrain Polytechnic")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-
-                            Text(opportunity.durationAndModeText)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-
-                            Text([opportunity.capacity.map { "\($0) places" }, opportunity.closingDateFullText].compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.top, 2)
-                    }
-                    .padding(UfuqTheme.spacing)
-                }
-                .background(UfuqTheme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: UfuqTheme.radius))
-                .overlay {
-                    RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                        .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-
-                // Card 2: Role overview + Focus areas
-                UfuqCard {
-                    Label {
-                        Text("Role Overview")
-                            .font(.headline)
-                            .foregroundStyle(UfuqTheme.ink)
-                    } icon: {
-                        Image(systemName: "briefcase")
-                            .foregroundStyle(UfuqTheme.action)
-                    }
-
-                    Text(roleSummaryText)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    if let objectives = opportunity.objectives, !objectives.isEmpty {
-                        Text("Objectives").font(.caption.bold()).foregroundStyle(UfuqTheme.action)
-                        Text(objectives).font(.subheadline).foregroundStyle(.secondary)
-                    }
-
-                    Text("Focus Areas")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(UfuqTheme.action)
-                        .padding(.top, 4)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(focusAreas, id: \.self) { area in
-                            Text("• \(area)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-
-                // Card 3: Academic credit & supervision + Key deliverables
-                UfuqCard {
-                    Label {
-                        Text("Academic Credit & Supervision")
-                            .font(.headline)
-                            .foregroundStyle(UfuqTheme.ink)
-                    } icon: {
-                        Image(systemName: "graduationcap")
-                            .foregroundStyle(UfuqTheme.action)
-                    }
-
-                    Text("Confirm supervision details with the placement provider.")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(UfuqTheme.ink)
-
-                    Text("Credit and workload are confirmed by Bahrain Polytechnic.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    Text("Key Deliverables")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(UfuqTheme.action)
-                        .padding(.top, 4)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(keyDeliverables, id: \.self) { deliverable in
-                            Text(deliverable)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
+                OpportunityDetailContent(draft: OpportunityDraft(opportunity: opportunity))
             }
             .padding(UfuqTheme.spacing)
         }

@@ -15,7 +15,7 @@ struct JourneyMilestonesView: View {
     @State private var cohortError = false
     private var isCoordinator: Bool { authentication.role == .coordinator }
     private var progressStudentID: String? {
-        guard isCoordinator else { return nil }
+        guard isCoordinator || authentication.role == .supervisor || authentication.role == .industryPartner else { return nil }
         if let id = selectedStudentID ?? initialStudentID, project.studentIDs.contains(id) { return id }
         return project.studentIDs.first
     }
@@ -47,26 +47,25 @@ struct JourneyMilestonesView: View {
                                 .foregroundStyle(.secondary)
                         }.font(.subheadline)
                     }
-if isCoordinator {
-    if project.studentIDs.count > 1 { progressPicker }
-    group("Progress") { journey }
-    currentStage
-    coordinatorActions
-} else {
-    if authentication.role == .student && error == nil && timeline.isComplete {
-        NavigationLink {
-            CLPCompletionView(projectTitle: project.title, timeline: timeline)
-        } label: {
-            Label("View CLP completion", systemImage: "checkmark.seal")
-        }
-        .buttonStyle(WorkspaceActionStyle(primary: true))
-    } else {
-        currentStage
-    }
-    actions
-    projectSection
-}
-
+                    if progressStudentID != nil && project.studentIDs.count > 1 { progressPicker }
+                    if isCoordinator {
+                        group("Progress") { journey }
+                        currentStage
+                        coordinatorActions
+                    } else {
+                        if authentication.role == .student && error == nil && timeline.isComplete {
+                            NavigationLink {
+                                CLPCompletionView(projectTitle: project.title, timeline: timeline)
+                            } label: {
+                                Label("View CLP completion", systemImage: "checkmark.seal")
+                            }
+                            .buttonStyle(WorkspaceActionStyle(primary: true))
+                        } else {
+                            currentStage
+                        }
+                        actions
+                        projectSection
+                    }
                     expandedTimeline
                     team
                 }
@@ -214,7 +213,7 @@ if isCoordinator {
             }
             NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
                 ProjectProgressRow(title: "Escalated blockers", subtitle: "Review student reports",
-                                   icon: "flag", tint: UfuqTheme.gold)
+                                   icon: "flag", tint: UfuqTheme.destructive)
             }
         }
     }
@@ -222,7 +221,14 @@ if isCoordinator {
     private var progressPicker: some View {
         Menu {
             ForEach(Array(project.studentIDs.enumerated()), id: \.element) { index, id in
-                Button(names[id] ?? "Student \(index + 1)") { selectedStudentID = id }
+                Button(names[id] ?? "Student \(index + 1)") {
+                    guard progressStudentID != id else { return }
+                    selectedMilestone = nil
+                    expanded = false
+                    timeline = JourneyTimeline(milestones: [])
+                    loading = true
+                    selectedStudentID = id
+                }
             }
         } label: {
             let index = project.studentIDs.firstIndex(of: progressStudentID ?? "") ?? 0
@@ -260,13 +266,23 @@ if isCoordinator {
             NavigationLink { MeetingsView(projectID: project.id) } label: {
                 ProjectProgressRow(title: "Next meeting", subtitle: meetingSummary, icon: "calendar", tint: .mint)
             }
-            separator
-            NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
-                let canReport = authentication.role == .student && project.status == .active
-                ProjectProgressRow(title: canReport ? "Report a blocker" : "Blockers",
-                                   subtitle: canReport ? "Flag an issue to your supervisor" : "View reports",
-                                   icon: "flag", tint: UfuqTheme.gold)
+            if authentication.role == .student || authentication.role == .supervisor {
+                separator
+                NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
+                    let canReport = authentication.role == .student && project.status == .active
+                    ProjectProgressRow(title: canReport ? "Report a blocker" : "Blockers",
+                                       subtitle: canReport ? "Flag an issue to your supervisor" : "View reports",
+                                       icon: "flag", tint: UfuqTheme.destructive)
+                }
             }
+        }
+    }
+
+    private var feedbackStudentID: String? {
+        switch authentication.role {
+        case .student: authentication.account?.id
+        case .supervisor: progressStudentID
+        default: nil
         }
     }
 
@@ -277,12 +293,17 @@ if isCoordinator {
             } label: {
                 ProjectProgressRow(title: "Shared files", subtitle: "Project PDFs", icon: "doc", tint: .indigo)
             }
-            separator
-            NavigationLink {
-                FeaturePlaceholder(title: "Updates & feedback", symbol: "text.bubble",
-                                   message: "Project updates aren’t connected yet.")
-            } label: {
-                ProjectProgressRow(title: "Updates & feedback", subtitle: "No updates yet", icon: "text.bubble", tint: .indigo)
+            if let studentID = feedbackStudentID {
+                separator
+                NavigationLink {
+                    ProjectFeedbackView(project: project, studentID: studentID,
+                                        studentName: names[studentID], milestones: timeline.milestones)
+                        .id(studentID)
+                } label: {
+                    ProjectProgressRow(title: "Updates & feedback",
+                                       subtitle: names[studentID] ?? "Submissions and reviews",
+                                       icon: "text.bubble", tint: .indigo)
+                }
             }
             separator
             journey
@@ -310,7 +331,10 @@ if isCoordinator {
                 Text("\(s) \(s == 1 ? "student" : "students") · \(t) \(t == 1 ? "supervisor" : "supervisors")")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if let partnerName {
+            if authentication.role == .industryPartner, let uid = authentication.account?.id,
+               project.industryPartnerIDs.contains(uid) {
+                member(uid, partnerName, "Industry partner")
+            } else if let partnerName {
                 member(nil, partnerName, "Industry partner")
             }
             if project.supervisorIDs.isEmpty { Text("Awaiting supervisor assignment").font(.subheadline) }
@@ -420,13 +444,13 @@ if isCoordinator {
     @MainActor private func load() async {
         loading = true
         error = nil
-        defer { loading = false }
-        guard let account = authentication.account, let role = authentication.role,
-              role == .student || role == .supervisor || role == .coordinator else { error = "Project unavailable."; return }
+        let studentID = progressStudentID
+        defer { if studentID == progressStudentID && !Task.isCancelled { loading = false } }
+        guard let account = authentication.account, let role = authentication.role else { error = "Project unavailable."; return }
         do {
             let records = try await FirebaseProjectService().journey(project: project, uid: account.id, role: role,
-                                                                     studentID: progressStudentID)
-            guard !Task.isCancelled, authentication.account?.id == account.id, authentication.role == role else { return }
+                                                                     studentID: studentID)
+            guard !Task.isCancelled, studentID == progressStudentID, authentication.account?.id == account.id, authentication.role == role else { return }
             timeline = records
             if role == .student {
                 if project.status == .active {
@@ -435,7 +459,7 @@ if isCoordinator {
                 consumeSubmissionRouteIfReady(using: records)
             }
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, studentID == progressStudentID else { return }
             self.error = error.localizedDescription
         }
     }

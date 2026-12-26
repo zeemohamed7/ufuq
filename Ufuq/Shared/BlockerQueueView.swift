@@ -1,0 +1,173 @@
+import SwiftUI
+import UfuqModels
+
+struct BlockerQueueItem: Identifiable {
+    let project: Project
+    let report: ProjectBlocker
+    let studentName: String
+    var escalatorName: String? = nil
+    var id: String { "\(project.id)/\(report.id)" }
+}
+
+struct BlockerActionRow: View {
+    let item: BlockerQueueItem
+    let presentation: Presentation
+    enum Presentation { case dashboard, reported, escalated }
+    let open: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    private var resolved: Bool { item.report.status != .open }
+    private var tint: Color {
+        resolved ? SupervisionToneStyle.color(for: .approved, colorScheme: scheme) : UfuqTheme.destructive
+    }
+    private var metadata: String {
+        [item.report.urgency.map { "\($0.title) urgency" }, item.report.category?.title]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
+            Image(systemName: resolved ? "checkmark.circle" : "flag")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: 40, height: 40)
+                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                Text(resolved ? "Resolved" : presentation == .dashboard ? "Escalated blocker" : "Open")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(tint)
+                Text(item.project.title).font(.headline)
+                Text(item.studentName)
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if presentation != .reported, let escalator = item.report.escalatedBy, escalator != item.report.studentID {
+                    Text("Escalated by \(item.escalatorName ?? "name unavailable")")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                let date = presentation == .reported ? item.report.createdAt : item.report.escalatedAt ?? item.report.createdAt
+                Text(date.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption).foregroundStyle(.secondary)
+                if presentation != .dashboard {
+                    if !metadata.isEmpty {
+                        Text(metadata).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                    Text(item.report.text).font(.subheadline).lineLimit(2)
+                }
+                Button(resolved ? "View report" : "Review blocker", action: open)
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+                    .accessibilityLabel("\(resolved ? "View report" : "Review blocker") for \(item.studentName), \(item.project.title)")
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+struct BlockerQueueView: View {
+    enum Kind { case reported, escalated }
+
+    let kind: Kind
+    let items: [BlockerQueueItem]
+    let loading: Bool
+    let hasLoaded: Bool
+    let error: String?
+    let namesUnavailable: Bool
+    let reload: @MainActor () async -> Void
+
+    @Environment(AuthenticatedSession.self) private var session
+    @State private var selected: BlockerQueueItem?
+
+    private var title: String { kind == .reported ? "Reported blockers" : "Escalated blockers" }
+    private var requiredRole: UserRole { kind == .reported ? .supervisor : .coordinator }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+                if session.account == nil || session.role != requiredRole {
+                    ContentUnavailableView("Sign in to view blockers", systemImage: "person.crop.circle.badge.exclamationmark")
+                } else if loading || (!hasLoaded && error == nil) {
+                    UfuqLoadingView("Loading blockers…").frame(maxWidth: .infinity)
+                } else if let error {
+                    ContentUnavailableView("Couldn’t load \(title.lowercased())",
+                        systemImage: "exclamationmark.triangle",
+                        description: Text(error))
+                    Button("Try again") { Task { await reload() } }.buttonStyle(UfuqPrimaryButtonStyle())
+                } else if items.isEmpty {
+                    ContentUnavailableView("No \(title.lowercased())", systemImage: "checkmark.circle",
+                        description: Text(kind == .reported
+                            ? "Reports from your assigned projects will appear here."
+                            : "New escalations from your authorised cohorts will appear here."))
+                } else {
+                    if namesUnavailable {
+                        Label("Some student names are unavailable.", systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    BlockerQueueList(kind: kind, items: items) { selected = $0 }
+                }
+            }
+            .padding(UfuqTheme.spacing)
+            .frame(maxWidth: 650, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .background { WorkspaceBackground() }
+        .workspaceScreenTitle(title, presentation: .pushed)
+        .task(id: "\(session.account?.id ?? "")-\(session.role?.rawValue ?? "")") { await reload() }
+        .refreshable { await reload() }
+        .sheet(item: $selected, onDismiss: { Task { await reload() } }) { item in
+            ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
+        }
+    }
+}
+
+struct BlockerQueueList: View {
+    let kind: BlockerQueueView.Kind
+    let items: [BlockerQueueItem]
+    let open: (BlockerQueueItem) -> Void
+    @State private var visibleCount = 10
+    private enum Filter: CaseIterable { case all, open, resolved }
+    @State private var filter: Filter = .all
+
+    private var reports: [BlockerQueueItem] {
+        switch filter {
+        case .all: items
+        case .open: items.filter { $0.report.status == .open }
+        case .resolved: items.filter { $0.report.status != .open }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+            let filtered = reports
+            let openCount = items.filter { $0.report.status == .open }.count
+            UfuqFilterBar(
+                label: "Blocker status", selection: $filter, options: Filter.allCases,
+                title: { option in
+                    switch option {
+                    case .all: "All \(items.count)"
+                    case .open: "Open \(openCount)"
+                    case .resolved: "Resolved \(items.count - openCount)"
+                    }
+                }, symbol: { option in
+                    switch option {
+                    case .all: "tray"
+                    case .open: "flag"
+                    case .resolved: "checkmark.circle"
+                    }
+                }
+            )
+            .onChange(of: filter) { _, _ in visibleCount = 10 }
+            if filtered.isEmpty {
+                ContentUnavailableView(filter == .open ? "No open blockers" : "No resolved blockers",
+                                       systemImage: "checkmark.circle")
+            } else {
+                UfuqGlassCard {
+                    ForEach(Array(filtered.prefix(visibleCount))) { item in
+                        if item.id != filtered.first?.id { Divider() }
+                        BlockerActionRow(item: item, presentation: kind == .reported ? .reported : .escalated) { open(item) }
+                    }
+                }
+                if filtered.count > 10 {
+                    UfuqPaginationControl(visibleCount: $visibleCount, total: filtered.count, pageSize: 10)
+                }
+            }
+        }
+    }
+}

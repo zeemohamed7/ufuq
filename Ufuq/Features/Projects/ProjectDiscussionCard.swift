@@ -23,7 +23,7 @@ struct ProjectDiscussionCard: View {
 
     var body: some View {
         if let id = authentication.account?.id, let role = authentication.role,
-           role == .supervisor || role == .student {
+           role == .supervisor || role == .student || role == .industryPartner {
             DiscussionPreview(projectID: projectID, accountID: id, role: role, studentID: studentID)
                 .id(DiscussionReadState.key(projectID: projectID, accountID: id))
         }
