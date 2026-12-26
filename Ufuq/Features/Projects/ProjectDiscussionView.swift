@@ -4,6 +4,14 @@ import UfuqModels
 struct ProjectDiscussionView: View {
     let projectID: String
     var studentID: String?
+    var room: ProjectRoom?
+    @State private var showingInfo = false
+    @State private var searching = false
+    @State private var query = ""
+    @State private var editing: ProjectMessage?
+    @State private var deleting: ProjectMessage?
+    @State private var savedDraft = ""
+    @State private var showingReaders: ProjectMessage?
     @State private var timeline = JourneyTimeline(milestones: [])
     @State private var showingProgress = false
     @Environment(\.scenePhase) private var scenePhase
@@ -26,16 +34,24 @@ struct ProjectDiscussionView: View {
         ProjectMessage.validatedText(draft)
     }
 
-    var body: some View {
+    private var chatContent: some View {
         ScrollViewReader { proxy in
             VStack(spacing: 0) {
-                Label("Visible to assigned students, supervisors and industry partners.", systemImage: "person.3")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, UfuqTheme.spacing)
-                    .padding(.vertical, UfuqTheme.compactSpacing)
-                if viewModel.project?.status == .active, !viewModel.accessRevoked {
+                if searching {
+                    UfuqSearchField(title: "Search messages", text: $query).padding(.horizontal)
+                        .task(id: query.isEmpty) {
+                            guard !query.isEmpty else { return }
+                            while !Task.isCancelled && viewModel.canLoadMore && !viewModel.isLoadingOlder {
+                                await viewModel.loadOlder()
+                                if viewModel.olderError != nil { break }
+                            }
+                        }
+                    if !query.isEmpty && entries.isEmpty {
+                        Text(viewModel.canLoadMore ? "Searching earlier messages…" : "No matches")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if room == nil && !searching && viewModel.project?.status == .active, !viewModel.accessRevoked {
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         if let checkpoint = timeline.urgentCheckpoint(at: context.date) {
                             checkpointBanner(checkpoint.node, days: checkpoint.days)
@@ -46,13 +62,13 @@ struct ProjectDiscussionView: View {
                     inlineError(loadError, actionTitle: "Try again") {
                         Task { await retryLoading() }
                     }
-                    if let readError {
-                        inlineError(readError, actionTitle: "Retry") { markRead() }
-                    }
+                }
+                if let readError {
+                    inlineError(readError, actionTitle: "Retry") { markRead() }
                 }
                 conversation(proxy: proxy)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if viewModel.canSend || viewModel.sendError != nil {
+                if !searching && (viewModel.canSend || viewModel.sendError != nil) {
                     composer
                 } else if let project = viewModel.project, project.status != .active {
                     Text("Discussion closed").font(.footnote).foregroundStyle(.secondary).padding()
@@ -62,7 +78,37 @@ struct ProjectDiscussionView: View {
             .foregroundStyle(UfuqTheme.ink)
             .preferredColorScheme(.dark)
             .toolbar(.hidden, for: .tabBar)
-            .navigationTitle(viewModel.project?.title ?? "Project discussion")
+        }
+    }
+
+    private var chatWithDialogs: some View {
+        chatContent
+            .toolbar { chatToolbar }
+            .sheet(isPresented: $showingInfo) { participantSheet }
+            .sheet(item: $showingReaders) { message in
+                NavigationStack {
+                    WorkspacePage(title: "Read by") {
+                        ForEach(readers(message)) { person in
+                            Label(person.name, systemImage: "checkmark.circle")
+                        }
+                        if readers(message).isEmpty { Text("No read receipts yet.") }
+                    }
+                }.presentationDetents([.medium, .large])
+            }
+            .confirmationDialog("Delete this message for everyone?", isPresented: Binding(
+                get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+            ), titleVisibility: .visible, presenting: deleting) { message in
+                Button("Delete for everyone", role: .destructive) {
+                    Task { if await viewModel.change(message, text: nil), editing?.id == message.id { endEdit() } }
+                }
+            }
+            .alert("Message update failed", isPresented: Binding(
+                get: { viewModel.actionError != nil }, set: { _ in viewModel.actionError = nil }
+            )) { Button("OK") {} } message: { Text(viewModel.actionError ?? "") }
+    }
+
+    var body: some View {
+        chatWithDialogs
             .task(id: viewModel.project?.id) {
                 timeline = JourneyTimeline(milestones: [])
                 guard let project = viewModel.project, project.status == .active,
@@ -80,24 +126,30 @@ struct ProjectDiscussionView: View {
             .onChange(of: viewModel.messages.last) { markRead() }
             .onChange(of: scenePhase) { markRead() }
             .onChange(of: showingProgress) { markRead() }
+            .onChange(of: isNearBottom) { markRead() }
+            .onChange(of: showingInfo) { markRead() }
+            .onChange(of: searching) { markRead() }
+            .onChange(of: showingReaders) { markRead() }
             .navigationBarTitleDisplayMode(.inline)
             .task(id: sessionKey) {
                 isNearBottom = true
                 await viewModel.start(
                     projectID: projectID,
                     accountID: authentication.account?.id,
-                    role: authentication.role
+                    role: authentication.role, room: room, interactive: true
                 )
             }
-            .onChange(of: sessionKey) { draft = "" }
+            .onChange(of: sessionKey) { resetChat() }
+            .onChange(of: viewModel.accessRevoked) {
+                if viewModel.accessRevoked { resetChat() }
+            }
             .onDisappear { viewModel.stop() }
-        }
     }
 
     @ViewBuilder
     private func conversation(proxy: ScrollViewProxy) -> some View {
         if viewModel.isLoading && viewModel.messages.isEmpty {
-            ProgressView("Loading discussion…")
+            UfuqLoadingView("Loading discussion…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let error = viewModel.loadError, viewModel.messages.isEmpty {
             VStack(spacing: UfuqTheme.contentSpacing) {
@@ -119,7 +171,7 @@ struct ProjectDiscussionView: View {
                             Task { await viewModel.loadOlder() }
                         } label: {
                             if viewModel.isLoadingOlder {
-                                ProgressView("Loading earlier messages…")
+                                UfuqLoadingView("Loading earlier messages…")
                                     .frame(maxWidth: .infinity, minHeight: 44)
                             } else {
                                 Label("Load earlier messages", systemImage: "arrow.up")
@@ -181,7 +233,9 @@ struct ProjectDiscussionView: View {
     private var entries: [ProjectDiscussionEntry] {
         var result: [ProjectDiscussionEntry] = []
         var previousDate: Date?
-        let messages = viewModel.messages
+        let messages = query.isEmpty ? viewModel.messages : viewModel.messages.filter {
+            $0.deletedAt == nil && $0.text.localizedCaseInsensitiveContains(query)
+        }
         for (index, message) in messages.enumerated() {
             if let date = message.createdAt,
                previousDate.map({ !Calendar.current.isDate($0, inSameDayAs: date) }) ?? true {
@@ -198,9 +252,7 @@ struct ProjectDiscussionView: View {
 
     private var emptyState: some View {
         VStack(spacing: UfuqTheme.contentSpacing) {
-            Image("JourneyOrbit")
-                .resizable()
-                .scaledToFit()
+            JourneyPlanetArtwork(asset: "JourneyOrbit")
                 .frame(width: 82, height: 82)
                 .accessibilityHidden(true)
             Text("No messages yet")
@@ -217,7 +269,28 @@ struct ProjectDiscussionView: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            if let sendError = viewModel.sendError {
+            if editing != nil {
+                HStack {
+                    Label("Editing message", systemImage: "pencil")
+                    Spacer()
+                    Button("Cancel") { endEdit() }.disabled(viewModel.isSending)
+                }.font(.subheadline)
+            }
+            if let prefix = mentionPrefix {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(viewModel.members.filter {
+                            $0.id != authentication.account?.id && (prefix.isEmpty || $0.name.localizedCaseInsensitiveContains(prefix))
+                        }) { person in
+                            Button("@"+person.name) {
+                                draft = String(draft.dropLast(prefix.count)) + person.name + " "
+                                composerFocused = true
+                            }.buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
+            if editing == nil, let sendError = viewModel.sendError {
                 HStack(alignment: .firstTextBaseline, spacing: UfuqTheme.compactSpacing) {
                     Text(sendError)
                         .font(.footnote)
@@ -238,6 +311,7 @@ struct ProjectDiscussionView: View {
             }
             MessageComposerRow(sending: viewModel.isSending, canSend: canSubmit, send: sendDraft) {
                 TextField("Message", text: $draft, axis: .vertical)
+                    .disabled(editing != nil && viewModel.isSending)
                     .lineLimit(1...5)
                     .focused($composerFocused)
                     .font(.body)
@@ -261,20 +335,21 @@ struct ProjectDiscussionView: View {
     }
 
     private var canSubmit: Bool {
-        guard let validDraft else { return false }
+        guard let validDraft, validDraft != editing?.text else { return false }
         return validDraft.count <= ProjectMessage.maximumLength &&
             viewModel.canSend && !viewModel.isSending && !viewModel.isLoading
     }
 
     private func markRead() {
-        guard scenePhase == .active, !showingProgress, !viewModel.accessRevoked,
+        guard scenePhase == .active, isNearBottom, !showingInfo, !searching, showingReaders == nil, !showingProgress, !viewModel.accessRevoked,
               let account = authentication.account, viewModel.project?.id == projectID,
               let latest = viewModel.messages.last, let date = latest.createdAt else { return }
+        let conversation = viewModel.conversation
         Task {
             do {
-                try await FirebaseChatReadService().markRead(.project(projectID), uid: account.id, messageID: latest.id)
+                try await FirebaseChatReadService().markRead(conversation, uid: account.id, messageID: latest.id)
                 guard authentication.account?.id == account.id else { return }
-                DiscussionReadState.markRead(date, projectID: projectID, accountID: account.id)
+                if room == nil { DiscussionReadState.markRead(date, projectID: projectID, accountID: account.id) }
                 readError = nil
             } catch {
                 guard authentication.account?.id == account.id else { return }
@@ -308,15 +383,15 @@ struct ProjectDiscussionView: View {
         let own = message.senderID == authentication.account?.id
         let supervisor = viewModel.project?.supervisorIDs.contains(message.senderID) == true
         let partner = viewModel.project?.industryPartnerIDs.contains(message.senderID) == true
-        let role = supervisor ? "Supervisor" : viewModel.project?.studentIDs.contains(message.senderID) == true ? "Student" : partner ? "Industry partner" : "Former member"
-        let name = supervisor ? viewModel.project?.supervisorDisplayName(for: message.senderID) : viewModel.studentNames[message.senderID]
+        let role = message.senderID == room?.coordinatorID ? "Coordinator" : supervisor ? "Supervisor" : viewModel.project?.studentIDs.contains(message.senderID) == true ? "Student" : partner ? "Industry partner" : "Former member"
+        let name = viewModel.members.first(where: { $0.id == message.senderID })?.name ?? (supervisor ? viewModel.project?.supervisorDisplayName(for: message.senderID) : viewModel.studentNames[message.senderID])
         return VStack(alignment: own ? .trailing : .leading, spacing: 4) {
             if first && !own {
                 Text(name.map { "\($0) · \(role)" } ?? role)
                     .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
             }
             Text(message.text)
-                .textSelection(.enabled)
+                .italic(message.deletedAt != nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(own ? UfuqTheme.onAction : UfuqTheme.ink)
                 .padding(.horizontal, 14).padding(.vertical, 9)
@@ -325,8 +400,34 @@ struct ProjectDiscussionView: View {
                     bottomLeadingRadius: own ? 18 : 5,
                     bottomTrailingRadius: own ? 5 : 18,
                     topTrailingRadius: own && !first ? 5 : 18))
-            if last {
-                Text(message.createdAt?.formatted(date: .omitted, time: .shortened) ?? "Sending…")
+                .contextMenu {
+                    if own && viewModel.canSend && message.deletedAt == nil && message.createdAt != nil {
+                        Button("Edit", systemImage: "pencil") {
+                            if editing == nil { savedDraft = draft }
+                            searching = false
+                            query = ""
+                            editing = message
+                            draft = message.text
+                            composerFocused = true
+                        }
+                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = message }
+                    }
+                    if message.deletedAt == nil {
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+                        if own { Button("Read by", systemImage: "checkmark") { showingReaders = message } }
+                    }
+                }
+            if message.mentionIDs?.contains(authentication.account?.id ?? "") == true {
+                Text("Mentioned you").font(.caption2).foregroundStyle(UfuqTheme.action)
+            }
+            if last || message.editedAt != nil {
+                HStack(spacing: 4) {
+                    if message.deletedAt == nil && message.editedAt != nil { Text("Edited") }
+                    if own && message.deletedAt == nil && !readers(message).isEmpty {
+                        Button("Read by \(readers(message).count)") { showingReaders = message }
+                    }
+                    Text(message.createdAt?.formatted(date: .omitted, time: .shortened) ?? "Sending…")
+                }
                     .font(.caption2).foregroundStyle(.secondary)
             }
         }
@@ -368,8 +469,94 @@ struct ProjectDiscussionView: View {
         return date.formatted(date: .abbreviated, time: .omitted)
     }
 
+    private var mentionPrefix: String? {
+        guard let at = draft.lastIndex(of: "@"),
+              at == draft.startIndex || draft[draft.index(before: at)].isWhitespace else { return nil }
+        let prefix = String(draft[draft.index(after: at)...])
+        return prefix.contains(where: \.isWhitespace) ? nil : prefix
+    }
+
+    private func resetChat() {
+        editing = nil
+        deleting = nil
+        showingReaders = nil
+        showingInfo = false
+        searching = false
+        savedDraft = ""
+        draft = ""
+        query = ""
+    }
+
+    private func endEdit() {
+        draft = savedDraft
+        savedDraft = ""
+        editing = nil
+    }
+
+    private func readers(_ message: ProjectMessage) -> [DiscussionMember] {
+        viewModel.members.filter { person in
+            guard let position = viewModel.receipts[person.id] else { return false }
+            return message.wasRead(through: position)
+        }
+    }
+
+    private var chatTitle: String {
+        if let room {
+            if room.isDirect {
+                return viewModel.members.first { $0.id != authentication.account?.id }?.name ?? "Direct message"
+            }
+            return room.title
+        }
+        return viewModel.project?.title ?? "Project discussion"
+    }
+
+    @ToolbarContentBuilder private var chatToolbar: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            Button { composerFocused = false; showingInfo = true } label: {
+                VStack(spacing: 1) {
+                    Text(chatTitle).font(.headline).lineLimit(1).foregroundStyle(UfuqTheme.ink)
+                    Text("\(viewModel.members.count) participants ›").font(.caption)
+                }
+            }
+            .disabled(viewModel.project == nil)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                composerFocused = false
+                searching.toggle()
+                query = ""
+            } label: {
+                Label(searching ? "Close search" : "Search messages", systemImage: searching ? "xmark" : "magnifyingglass")
+            }
+        }
+    }
+
+    private var participantSheet: some View {
+        NavigationStack {
+            WorkspacePage(title: room?.isDirect == true ? "Chat info" : "Group info") {
+                Text(chatTitle).font(.title2.bold())
+                if room != nil { Text(viewModel.project?.title ?? "").foregroundStyle(.secondary) }
+                ForEach(viewModel.members) { person in
+                    HStack {
+                        Image(systemName: "person.crop.circle").font(.title).foregroundStyle(UfuqTheme.action)
+                        VStack(alignment: .leading) {
+                            Text(person.name + (person.id == authentication.account?.id ? " · You" : "")).bold()
+                            Text(person.role).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Text("Participants can see who has read their messages.").font(.footnote).foregroundStyle(.secondary)
+            }
+            .toolbar { Button("Done") { showingInfo = false } }
+        }.presentationDetents([.medium, .large])
+    }
+
     private func sendDraft() {
         Task {
+            if let editing, let validDraft {
+                if await viewModel.change(editing, text: validDraft) { endEdit() }
+                return
+            }
             let submitted = draft
             if await viewModel.sendDraft(submitted), draft == submitted {
                 draft = ""
@@ -382,7 +569,7 @@ struct ProjectDiscussionView: View {
         await viewModel.start(
             projectID: projectID,
             accountID: authentication.account?.id,
-            role: authentication.role
+            role: authentication.role, room: room, interactive: true
         )
     }
 }

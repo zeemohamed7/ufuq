@@ -11,6 +11,7 @@ public enum SkillCluster: String, Codable, CaseIterable, Sendable {
 public struct UserAccount: Codable, Identifiable, Sendable {
     public var id: String
     public var displayName: String
+    public var introduction: String?
     public var email: String
     public var roles: [UserRole]
     public var status: AccountStatus
@@ -21,7 +22,7 @@ public struct UserAccount: Codable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, displayName, email, roles, status, avatar, createdAt, updatedAt
-        case academicProvisioningOperationID
+        case academicProvisioningOperationID, introduction
     }
 
     public init(
@@ -33,8 +34,10 @@ public struct UserAccount: Codable, Identifiable, Sendable {
         avatar: CloudinaryImage?,
         createdAt: Date,
         updatedAt: Date,
-        academicProvisioningOperationID: String? = nil
+        academicProvisioningOperationID: String? = nil,
+        introduction: String? = nil
     ) {
+        self.introduction = introduction
         self.id = id
         let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.displayName = name.flatMap { $0.isEmpty ? nil : $0 } ?? email
@@ -49,6 +52,7 @@ public struct UserAccount: Codable, Identifiable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        introduction = try container.decodeIfPresent(String.self, forKey: .introduction)
         id = try container.decode(String.self, forKey: .id)
         email = try container.decode(String.self, forKey: .email)
         let savedName = try container.decodeIfPresent(String.self, forKey: .displayName)?
@@ -266,6 +270,9 @@ public struct StudentEnrollment: Codable, Identifiable, Sendable {
     public var programmeID: String
     public var cohortID: String
     public var status: StudentEnrollmentStatus
+    public var academicSupervisorID: String?
+    public var academicSupervisorName: String?
+    public var academicStudentName: String?
     public var createdBy: String
     public var updatedBy: String
     public var createdAt: Date
@@ -364,5 +371,27 @@ public struct DocumentReference: Codable, Sendable {
         self.byteCount = byteCount
         self.uploadedBy = uploadedBy
         self.uploadedAt = uploadedAt
+    }
+}
+
+/// Academic loads are independent of project membership and project workload.
+public struct AcademicSupervisorPool: Sendable {
+    private var loads: [String: Int]
+    private var assignments: [String: String]
+
+    public init(eligible: Set<String>, existing: [String: String]) {
+        loads = Dictionary(uniqueKeysWithValues: eligible.map { ($0, 0) })
+        assignments = existing.filter { $0.key != $0.value && eligible.contains($0.value) }
+        for id in assignments.values { loads[id, default: 0] += 1 }
+    }
+
+    public mutating func assign(studentID: String) -> String? {
+        if let current = assignments[studentID] { return current }
+        guard let next = loads.filter({ $0.key != studentID }).min(by: {
+            ($0.value, $0.key) < ($1.value, $1.key)
+        })?.key else { return nil }
+        assignments[studentID] = next
+        loads[next, default: 0] += 1
+        return next
     }
 }

@@ -55,6 +55,7 @@ struct PartnerRegistrationReviewView: View {
                         Divider().padding(.leading, 48)
                         RegistrationInfoRow(title: "Email", value: request.email, symbol: "envelope")
                     }
+                    DirectoryEmailButton(address: request.email, title: "Email contact")
                 }
 
                 VStack(alignment: .leading, spacing: 8) {

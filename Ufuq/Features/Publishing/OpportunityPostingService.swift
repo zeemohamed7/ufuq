@@ -14,6 +14,32 @@ final class OpportunityPostingService {
         guard Auth.auth().currentUser?.uid == uid else { throw failure("Sign in again to manage opportunities.") }
     }
 
+    func organizationName(uid: String) async throws -> String? {
+        try authorize(uid)
+        let db = Firestore.firestore()
+        func clean(_ value: String?) -> String? {
+            guard let value else { return nil }
+            let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return name.isEmpty ? nil : name
+        }
+        let profile = try await db.collection("industryPartnerProfiles")
+            .document(uid).getDocument(source: .server)
+        if let name = clean(profile.get("organizationName") as? String) { return name }
+
+        // Older approved accounts can have registration data without a profile projection.
+        let registration = try await db.collection("industryPartnerRegistrations")
+            .document(uid).getDocument(source: .server)
+        if registration.get("status") as? String == "approved",
+           let name = clean(registration.get("organizationName") as? String) { return name }
+
+        // Legacy provisioned partners may predate registration. Reuse their own
+        // posting data only when it identifies one unambiguous organization.
+        let names = try await listings(uid: uid).compactMap { clean($0.organizationName) }
+        guard let first = names.first,
+              names.allSatisfy({ $0.localizedCaseInsensitiveCompare(first) == .orderedSame }) else { return nil }
+        return first
+    }
+
     func listings(uid: String) async throws -> [Opportunity] {
         try authorize(uid)
         let result = try await Firestore.firestore().collection("opportunities")
@@ -104,6 +130,60 @@ final class OpportunityPostingService {
         try await Firestore.firestore().collection("opportunities").document(listing.id).delete()
     }
 
+    private struct CloseNotificationTarget: Sendable {
+        let applicationID: String
+        let studentID: String
+        let notificationID: String
+        let applicationRef: FirebaseFirestore.DocumentReference
+        let notificationRef: FirebaseFirestore.DocumentReference
+    }
+
+    private nonisolated static let notifiableCloseStatuses: Set<ApplicationStatus> = [
+        .submitted, .reviewing, .shortlisted, .offered
+    ]
+    // Keep atomic notification lookups within Firestore Security Rules' 20-lookup transaction cap.
+    private nonisolated static let maximumClosedNotifications = 16
+
+    private nonisolated static func closePriority(for status: ApplicationStatus) -> Int {
+        switch status {
+        case .offered: 0
+        case .shortlisted: 1
+        case .reviewing: 2
+        case .submitted: 3
+        default: 4
+        }
+    }
+
+    private nonisolated static func closeNotificationTargets(
+        for opportunityID: String,
+        in db: Firestore
+    ) async throws -> [CloseNotificationTarget] {
+        let snapshot = try await db.collection("applications")
+            .whereField("opportunityID", isEqualTo: opportunityID)
+            .whereField("status", isNotEqualTo: "draft")
+            .getDocuments(source: .server)
+        let activeApplications = try snapshot.documents.map { try $0.data(as: Application.self) }
+            .filter { notifiableCloseStatuses.contains($0.status) }
+            .sorted { lhs, rhs in
+                let leftPriority = closePriority(for: lhs.status)
+                let rightPriority = closePriority(for: rhs.status)
+                if leftPriority != rightPriority { return leftPriority < rightPriority }
+                return (lhs.submittedAt ?? lhs.createdAt) > (rhs.submittedAt ?? rhs.createdAt)
+            }
+            .prefix(maximumClosedNotifications)
+        return activeApplications.map { application in
+            let notificationID = "\(application.id)_closed"
+            return CloseNotificationTarget(
+                applicationID: application.id,
+                studentID: application.studentID,
+                notificationID: notificationID,
+                applicationRef: db.collection("applications").document(application.id),
+                notificationRef: db.collection("users").document(application.studentID)
+                    .collection("notifications").document(notificationID)
+            )
+        }
+    }
+
     nonisolated func transition(_ listing: Opportunity, action: String, uid: String) async throws {
         try await authorize(uid)
         guard action == "publish" || action == "close" else {
@@ -111,10 +191,14 @@ final class OpportunityPostingService {
         }
         let target: OpportunityStatus = action == "publish" ? .published : .closed
         let source: OpportunityStatus = action == "publish" ? .draft : .published
-        let ref = Firestore.firestore().collection("opportunities").document(listing.id)
+        let db = Firestore.firestore()
+        let ref = db.collection("opportunities").document(listing.id)
+        let closeTargets = action == "close"
+            ? try await Self.closeNotificationTargets(for: listing.id, in: db)
+            : []
         // The transaction prevents a stale screen from changing a newer listing.
         // Firestore rules independently enforce ownership, role and publication validity.
-        _ = try await Firestore.firestore().runTransaction { transaction, errorPointer in
+        _ = try await db.runTransaction { @Sendable transaction, errorPointer in
             do {
                 let current = try transaction.getDocument(ref).data(as: Opportunity.self)
                 guard current.id == listing.id, current.publisherID == uid else {
@@ -130,7 +214,35 @@ final class OpportunityPostingService {
                     throw NSError(domain: "OpportunityPosting", code: 400,
                                   userInfo: [NSLocalizedDescriptionKey: "Complete the required fields and use a future deadline before the start date."])
                 }
-                transaction.updateData(["status": target.rawValue, "updatedAt": FieldValue.serverTimestamp()], forDocument: ref)
+                var verifiedTargets: [CloseNotificationTarget] = []
+                for candidate in closeTargets {
+                    let appSnapshot = try transaction.getDocument(candidate.applicationRef)
+                    guard appSnapshot.exists,
+                          let liveApplication = try? appSnapshot.data(as: Application.self),
+                          liveApplication.id == candidate.applicationID,
+                          liveApplication.opportunityID == listing.id,
+                          liveApplication.studentID == candidate.studentID,
+                          Self.notifiableCloseStatuses.contains(liveApplication.status) else {
+                        continue
+                    }
+                    verifiedTargets.append(candidate)
+                }
+                let timestamp = FieldValue.serverTimestamp()
+                transaction.updateData(["status": target.rawValue, "updatedAt": timestamp], forDocument: ref)
+                let oppTitle = current.title.isEmpty ? "this opportunity" : current.title
+                let message = "Applications for \(oppTitle) have closed. Your existing application remains under consideration."
+                for candidate in verifiedTargets {
+                    transaction.setData([
+                        "id": candidate.notificationID,
+                        "recipientID": candidate.studentID,
+                        "title": "Opportunity closed",
+                        "message": message,
+                        "destination": NotificationDestination.application.rawValue,
+                        "recordID": candidate.applicationID,
+                        "createdAt": timestamp,
+                        "readAt": NSNull()
+                    ], forDocument: candidate.notificationRef)
+                }
                 return nil
             } catch { errorPointer?.pointee = error as NSError; return nil }
         }

@@ -9,7 +9,6 @@ struct SupervisorAssignmentsView: View {
     @State private var projectError: String?
     @State private var loadingCatalogue = true
     @State private var loadingProjects = false
-    @State private var visibleCount = 10
 
     @State private var selectedProject: Project?
     @State private var confirmation: SupervisorAssignmentConfirmation?
@@ -25,9 +24,9 @@ struct SupervisorAssignmentsView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: "Supervisor Assignments") {
+        WorkspacePage(title: "Supervisor access") {
             if loadingCatalogue {
-                ProgressView("Loading cohorts…")
+                UfuqLoadingView("Loading cohorts…")
             } else if let catalogueError {
                 unavailable(catalogueError) { Task { await loadCatalogue() } }
             } else if cohorts.isEmpty {
@@ -42,13 +41,13 @@ struct SupervisorAssignmentsView: View {
 
             if !loadingCatalogue, catalogueError == nil, let cohort = cohorts.first(where: { $0.id == selectedCohortID }) {
                 if !cohort.isActive {
-                    Label("This cohort is inactive. Existing assignments can be removed, but new supervisors cannot be assigned.",
+                    Label("This cohort is inactive. You can remove existing access. New access is paused.",
                           systemImage: "pause.circle")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 WorkspaceSection(title: "Projects") {
                     if loadingProjects {
-                        ProgressView("Loading cohort projects…")
+                        UfuqLoadingView("Loading cohort projects…")
                     } else if let projectError {
                         unavailable(projectError) { Task { await loadProjects() } }
                     } else if projects.isEmpty {
@@ -58,20 +57,8 @@ struct SupervisorAssignmentsView: View {
                             description: Text("Project assignments will appear here when projects are created.")
                         )
                     } else {
-                        VStack(spacing: 0) {
-                            ForEach(Array(projects.prefix(visibleCount))) { project in
-                                if project.id != projects.first?.id { UfuqManagementDivider() }
-                                Button { selectedProject = project } label: {
-                                    CoordinatorProjectRow(project: project)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, UfuqTheme.contentSpacing)
-                        .ufuqGlass()
-                        if projects.count > 10 {
-                            UfuqPaginationControl(visibleCount: $visibleCount, total: projects.count, pageSize: 10)
-                        }
+                        ProjectList(projects: projects, role: .coordinator) { selectedProject = $0 }
+                            .id(selectedCohortID)
                     }
                 }
             }
@@ -90,7 +77,6 @@ struct SupervisorAssignmentsView: View {
         }
         .task(id: CoordinatorRefreshCenter.shared.revision) { await loadCatalogue() }
         .onChange(of: selectedCohortID) { _, _ in
-            visibleCount = 10
             projects = []
             Task { await loadProjects() }
         }
@@ -145,41 +131,5 @@ struct SupervisorAssignmentsView: View {
             projectError = error.localizedDescription
         }
         loadingProjects = false
-    }
-}
-
-struct CoordinatorProjectRow: View {
-    let project: Project
-
-    var body: some View {
-        let unassigned = project.status == .active && project.supervisorIDs.isEmpty
-        let tint = unassigned ? Color.orange : UfuqTheme.action
-        return HStack(spacing: UfuqTheme.contentSpacing) {
-            Image(systemName: unassigned ? "person.badge.plus" : "folder")
-                .foregroundStyle(tint)
-                .frame(width: 32, height: 32)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(project.title).font(.subheadline.weight(.semibold))
-                Text(project.status == .active ? projectSupervisorSummary(project) : project.status.rawValue.capitalized)
-                    .font(.footnote)
-                    .foregroundStyle(unassigned ? tint : Color.secondary)
-            }
-            Spacer()
-            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-        }
-        .padding(.vertical, UfuqTheme.contentSpacing)
-        .frame(minHeight: 68)
-        .contentShape(Rectangle())
-    }
-
-    private func projectSupervisorSummary(_ project: Project) -> String {
-        let names = project.supervisorIDs.compactMap { project.supervisorDisplayName(for: $0) }
-        if !names.isEmpty && names.count == project.supervisorIDs.count { return names.joined(separator: ", ") }
-        return project.supervisorIDs.isEmpty
-            ? "No supervisor assigned"
-            : "\(project.supervisorIDs.count) assigned supervisor\(project.supervisorIDs.count == 1 ? "" : "s")"
     }
 }

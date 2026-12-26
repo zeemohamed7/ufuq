@@ -77,7 +77,7 @@ final class FirebaseProjectService {
     func journey(project: Project, uid: String, role: UserRole, studentID: String? = nil) async throws -> JourneyTimeline {
         let all = try await milestones(projectID: project.id, uid: uid, role: role)
         let staffJourney = role == .supervisor || role == .coordinator
-        let records = staffJourney && studentID != nil ? all.filter { $0.studentID == studentID } : all
+        let records = role != .student && studentID != nil ? all.filter { $0.studentID == studentID } : all
         guard role == .student || (staffJourney && Set(records.map(\.studentID)).count <= 1), !project.journeyTemplateID.isEmpty,
               !project.journeyTemplateID.contains("/") else { return JourneyTimeline(milestones: records) }
 
@@ -250,5 +250,52 @@ final class FirebaseProjectService {
     private nonisolated static func failure(_ error: ReadError) -> NSError {
         NSError(domain: "ProjectAssignment", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: error.localizedDescription])
+    }
+}
+
+struct SubmissionUpdate: Identifiable {
+    let id: String
+    let title: String
+    let submittedAt: Date
+    let version: Int
+    let review: SubmissionReview?
+}
+
+extension FirebaseProjectService {
+    func submissionUpdates(projectID: String, studentID: String, milestones: [Milestone]) async throws -> [SubmissionUpdate] {
+        let db = Firestore.firestore()
+        let submissions = try await db.collection("progressSubmissions")
+            .whereField("projectID", isEqualTo: projectID)
+            .whereField("studentID", isEqualTo: studentID)
+            .getDocuments(source: .server)
+        var result: [SubmissionUpdate] = []
+        for doc in submissions.documents {
+            try Task.checkCancellation()
+            guard let date = doc.get("submittedAt") as? Timestamp else { continue }
+            guard let milestoneID = doc.get("milestoneID") as? String,
+                  let version = doc.get("version") as? Int else { throw FirebaseProjectService.ReadError.invalidRecord }
+            let reviews = try await db.collection("submissionReviews")
+                .whereField("submissionID", isEqualTo: doc.documentID)
+                .getDocuments(source: .server)
+            let review = try reviews.documents.map { try $0.data(as: SubmissionReview.self) }
+                .max { $0.createdAt < $1.createdAt }
+            let stage = milestones.first { $0.id == milestoneID }?.stage
+            result.append(SubmissionUpdate(id: doc.documentID, title: stage?.workspaceTitle ?? "Submission",
+                                 submittedAt: date.dateValue(), version: version, review: review))
+        }
+        return result.sorted { ($0.review?.createdAt ?? $0.submittedAt) > ($1.review?.createdAt ?? $1.submittedAt) }
+    }
+}
+
+extension FirebaseProjectService {
+    func achievements(uid: String) async throws -> [EarnedAchievement] {
+        guard FirebaseBootstrap.status == .ready else { throw FirebaseAccountService.ServiceError.notConfigured }
+        let snapshot = try await Firestore.firestore().collection("users").document(uid)
+            .collection("achievements").getDocuments(source: .server)
+        return try snapshot.documents.map { document in
+            let award = try document.data(as: EarnedAchievement.self)
+            guard award.id == document.documentID, award.studentID == uid else { throw ReadError.invalidRecord }
+            return award
+        }.sorted { $0.awardedAt > $1.awardedAt }
     }
 }

@@ -99,7 +99,7 @@ import Testing
         updatedAt: nil, scheduledBySupervisor: true, teamsLink: nil, rescheduleStartsAt: nil,
         rescheduleProposedBy: nil, rescheduleResponses: nil, reschedulePendingCount: nil)
     #expect(direct.canProposeReschedule(uid: "supervisor", role: .supervisor, at: now))
-    #expect(!direct.canProposeReschedule(uid: "student", role: .student, at: now))
+    #expect(direct.canProposeReschedule(uid: "student", role: .student, at: now))
 }
 
 @Test func teamRescheduleWaitsForEveryAcceptedInviteeAndBlocksOversizedMeetings() {
@@ -122,6 +122,8 @@ import Testing
     let meeting = team()
     #expect(meeting.canProposeReschedule(uid: "organizer", at: now))
     #expect(!meeting.canProposeReschedule(uid: "invitee-0", at: now))
+    #expect(meeting.canProposeReschedule(uid: "invitee-0", at: now, studentIDs: ["invitee-0"]))
+    #expect(!meeting.canProposeReschedule(uid: "outside", at: now, studentIDs: ["outside"]))
     #expect(team(proposal: true).canRespondToReschedule(uid: "invitee-0", at: now))
     #expect(!team(proposal: true).canRespondToReschedule(uid: "organizer", at: now))
     #expect(!team(11).canProposeReschedule(uid: "organizer", at: now))

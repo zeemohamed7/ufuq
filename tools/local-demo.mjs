@@ -98,7 +98,9 @@ async function seed() {
       role, cohortID, programmeID, coordinatorID:coordinator, createdAt:day(-21)});
     const membership = {id:key, cohortID, status:'active', ...audit};
     if (student) {
-      create('studentEnrollments/'+key, {...membership, studentID:id, programmeID});
+      const supervisor = {dana:'leena', zainab:'noora', jude:'noora'}[id];
+      create('studentEnrollments/'+key, {...membership, studentID:id, programmeID,
+        ...(supervisor ? {academicSupervisorID:supervisor, academicSupervisorName:names[supervisor], academicStudentName:names[id]} : {})});
       create('studentProfiles/'+id, {id, ...number, programme, programmeID, cohortID, contactEmail:identity.email,
         introduction:'Computing student interested in accessible mobile experiences.', interests:['Mobile design'],
         skills, recommendationConsent:false, updatedAt:now});

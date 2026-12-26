@@ -1,29 +1,19 @@
 import SwiftUI
 
-extension EnvironmentValues {
-    @Entry var workspaceHomeAction: () -> Void = {}
-}
-
-/// Shared workspace header; the same tab-selection action is available to pushed destinations.
+/// Each signed-in tab owns one header. Pushed screens keep native back navigation.
 struct WorkspaceNavigation<Content: View>: View {
     var onHome: () -> Void
-    var showNotifications = true
-    var showBranding = true
     @ViewBuilder var content: Content
 
     var body: some View {
         NavigationStack {
-            content.toolbar {
-                if showBranding { WorkspaceToolbar(onHome: onHome, showNotifications: showNotifications) }
-            }
+            content.toolbar { WorkspaceToolbar(onHome: onHome) }
         }
-        .environment(\.workspaceHomeAction, onHome)
     }
 }
 
-struct WorkspaceToolbar: ToolbarContent {
+private struct WorkspaceToolbar: ToolbarContent {
     var onHome: () -> Void
-    var showNotifications = true
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
@@ -39,10 +29,8 @@ struct WorkspaceToolbar: ToolbarContent {
             .accessibilityLabel("Ufuq, Home")
         }
         .sharedBackgroundVisibility(.hidden)
-        if showNotifications {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                NotificationBellLink()
-            }
+        ToolbarItem(placement: .topBarTrailing) {
+            NotificationBellLink()
         }
     }
 }
@@ -51,25 +39,9 @@ enum WorkspacePresentation {
     case root, pushed
 }
 
-private struct WorkspaceScreenTitle: ViewModifier {
-    let title: String
-    let presentation: WorkspacePresentation
-    @Environment(\.workspaceHomeAction) private var onHome
-
-    func body(content: Content) -> some View {
-        content
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(presentation == .root ? .large : .inline)
-            .toolbar {
-                if presentation == .root {
-                    WorkspaceToolbar(onHome: onHome)
-                }
-            }
-    }
-}
-
 extension View {
     func workspaceScreenTitle(_ title: String, presentation: WorkspacePresentation) -> some View {
-        modifier(WorkspaceScreenTitle(title: title, presentation: presentation))
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(presentation == .root ? .large : .inline)
     }
 }

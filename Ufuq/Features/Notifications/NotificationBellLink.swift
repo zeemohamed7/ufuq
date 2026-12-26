@@ -4,10 +4,6 @@ import UfuqModels
 
 /// Read-only listener for the signed-in user's unread notifications across all roles.
 struct NotificationBellLink: View {
-    var diameter: CGFloat = 44
-    var iconFont: Font = .title3
-    var showsOutline: Bool = false
-
     @Environment(AuthenticatedSession.self) private var authentication
     @AppStorage(NotificationPreferenceCategory.clpDeadlines.storageKey) private var clpDeadlines = true
     @AppStorage(NotificationPreferenceCategory.supervisorFeedback.storageKey) private var supervisorFeedback = true
@@ -38,7 +34,14 @@ struct NotificationBellLink: View {
         )
     }
 
+    @Environment(ChatInboxStore.self) private var chat: ChatInboxStore?
+
     private var unreadCount: Int? {
+        let conversations = chat?.chatAlerts.count ?? 0
+        return (personalCount ?? 0) + conversations
+    }
+
+    private var personalCount: Int? {
         guard let unreadNotifications else {
             guard authentication.role == .coordinator, preferenceFilter.allowsPartnerRegistrations else { return nil }
             let count = unseenRegistrationCount
@@ -59,15 +62,10 @@ struct NotificationBellLink: View {
     var body: some View {
         NavigationLink { AlertsView() } label: {
             Image(systemName: "bell")
-                .font(iconFont)
+                .font(.title3)
                 .foregroundStyle(UfuqTheme.ink)
-                .frame(width: diameter, height: diameter)
+                .frame(width: 44, height: 44)
                 .contentShape(Circle())
-                .overlay {
-                    if showsOutline {
-                        Circle().stroke(UfuqTheme.action.opacity(0.3), lineWidth: 1.5)
-                    }
-                }
                 .overlay(alignment: .topTrailing) {
                     if let unreadCount, unreadCount > 0 {
                         Text(unreadCount > 99 ? "99+" : String(unreadCount))

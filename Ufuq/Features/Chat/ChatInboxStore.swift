@@ -8,8 +8,10 @@ struct ChatInboxRow: Identifiable {
     let title: String
     let projectTitle: String
     let isPrivate: Bool
-    let message: ProjectMessage
+    let message: ProjectMessage?
     let unreadCount: Int
+    let mentioned: Bool
+    let archived: Bool
 }
 
 @MainActor
@@ -17,6 +19,7 @@ struct ChatInboxRow: Identifiable {
 final class ChatInboxStore {
     private struct Conversation {
         let id: ChatConversationID
+        let cohort: String
         let title: String
         let projectTitle: String
         let isPrivate: Bool
@@ -39,6 +42,88 @@ final class ChatInboxStore {
     private var uid: String?
     private var role: UserRole?
     private var refreshing = false
+    private struct Preference {
+        let archived: Bool
+        let hiddenAt: Date?
+    }
+    private var preferences: [String: Preference] = [:]
+    private var preferenceListener: ListenerRegistration?
+    private var preferencesReady = false
+    private(set) var updating: Set<String> = []
+    var actionError: String?
+
+    private func preferenceCollection(_ uid: String) -> CollectionReference {
+        Firestore.firestore().collection("users").document(uid).collection("chatPreferences")
+    }
+
+    private func watchPreferences(_ uid: String) {
+        let token = generation
+        preferenceListener = preferenceCollection(uid).addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, _ in
+            Task { @MainActor in
+                guard let self, self.generation == token else { return }
+                guard let snapshot else {
+                    self.preferenceListener?.remove()
+                    self.preferenceListener = nil
+                    self.actionError = "Couldn’t sync your archived and hidden chats. Pull down to retry."
+                    return
+                }
+                guard !snapshot.metadata.isFromCache, !snapshot.metadata.hasPendingWrites else { return }
+                self.preferences = Dictionary(uniqueKeysWithValues: snapshot.documents.map { document in
+                    (document.documentID, Preference(archived: document.get("archived") as? Bool == true,
+                                                      hiddenAt: (document.get("hiddenAt") as? Timestamp)?.dateValue()))
+                })
+                self.preferencesReady = true
+                self.updateRows(uid: uid)
+            }
+        }
+    }
+
+    enum InboxAction { case archive, restore, hide, leave }
+
+    func perform(_ action: InboxAction, on id: ChatConversationID) async {
+        let key = id.preferenceKey
+        guard let uid, feeds[id] != nil, updating.insert(key).inserted else { return }
+        let token = generation
+        defer { if token == generation { updating.remove(key) } }
+        do {
+            let preference = preferenceCollection(uid).document(key)
+            switch action {
+            case .archive, .restore:
+                try await preference.setData(["archived": action == .archive], merge: true)
+            case .hide:
+                guard case .room = id else { return }
+                try await preference.setData(["archived": false, "hiddenAt": FieldValue.serverTimestamp()])
+            case .leave:
+                guard case .room(let project, let room) = id, !room.isDirect else { return }
+                try await ProjectRoom.collection(project).document(room.id)
+                    .updateData(["memberIDs": FieldValue.arrayRemove([uid])])
+                guard token == generation else { return }
+                for current in Array(feeds.keys) where current.preferenceKey == key {
+                    removeFeed(current)
+                }
+                updateRows(uid: uid)
+            }
+        } catch {
+            guard token == generation else { return }
+            actionError = "Couldn’t update this conversation. Check your connection and try again."
+        }
+    }
+
+    func academicMessages(_ chat: AcademicChat, accountID: String) -> [ProjectMessage]? {
+        guard uid == accountID else { return nil }
+        return feeds[.academic(chat)]?.messages
+    }
+
+    func academicTitle(_ chat: AcademicChat) -> String {
+        feeds[.academic(chat)]?.conversation.title ?? "Academic supervision"
+    }
+
+    var chatAlerts: [ChatInboxRow] {
+        rows.filter { row in
+            if case .blocker = row.id { return false }
+            return row.unreadCount > 0
+        }
+    }
 
     var unreadCount: Int { rows.reduce(0) { $0 + $1.unreadCount } }
 
@@ -62,6 +147,12 @@ final class ChatInboxStore {
         task?.cancel()
         task = nil
         generation = UUID()
+        preferenceListener?.remove()
+        preferenceListener = nil
+        preferencesReady = false
+        preferences = [:]
+        updating = []
+        actionError = nil
         clearFeeds()
         uid = nil
         role = nil
@@ -73,6 +164,7 @@ final class ChatInboxStore {
     func refresh() async {
         guard let uid, let role, !refreshing else { return }
         let token = generation
+        if preferenceListener == nil { watchPreferences(uid) }
         refreshing = true
         loading = true
         error = nil
@@ -121,11 +213,32 @@ final class ChatInboxStore {
         -> (conversations: [Conversation], hadErrors: Bool) {
         var result: [Conversation] = []
         var hadErrors = false
+        do {
+            for (chat, peer) in try await AcademicChat.contacts(uid: uid, role: role) {
+                result.append(Conversation(id: .academic(chat), cohort: chat.cohort, title: peer.name,
+                                           projectTitle: "Academic supervision", isPrivate: true))
+            }
+        } catch { hadErrors = true }
         for project in projects {
             try Task.checkCancellation()
             if role != .coordinator {
-                result.append(Conversation(id: .project(project.id), title: project.title,
+                result.append(Conversation(id: .project(project.id), cohort: project.cohortID, title: project.title,
                                            projectTitle: project.title, isPrivate: false))
+            }
+            do {
+                let rooms = try await ProjectRoom.load(project: project.id, uid: uid)
+                let peers = rooms.filter(\.isDirect).flatMap(\.memberIDs).filter { $0 != uid }
+                let roster = await DiscussionMember.roster(project, ids: peers)
+                for room in rooms {
+                    let name = room.coordinatorID != nil && room.coordinatorID != uid
+                        ? room.coordinatorName : roster.first { room.memberIDs.contains($0.id) }?.name
+                    result.append(Conversation(id: .room(project.id, room),
+                        cohort: project.cohortID, title: room.isDirect ? (name ?? "Former member") : room.title,
+                        projectTitle: project.title, isPrivate: room.isDirect))
+                }
+            } catch {
+                try Task.checkCancellation()
+                hadErrors = true
             }
             guard role == .student || role == .coordinator else { continue }
             let reports: [ProjectBlocker]
@@ -144,7 +257,7 @@ final class ChatInboxStore {
                         for conversation in try await service.list() {
                             result.append(Conversation(
                                 id: .blocker(projectID: project.id, blockerID: report.id, coordinatorID: conversation.id),
-                                title: conversation.coordinatorName, projectTitle: project.title, isPrivate: true
+                                cohort: project.cohortID, title: conversation.coordinatorName, projectTitle: project.title, isPrivate: true
                             ))
                         }
                     } else {
@@ -160,7 +273,7 @@ final class ChatInboxStore {
                             .studentDisplayName(projectID: project.id, studentID: report.studentID)
                         result.append(Conversation(
                             id: .blocker(projectID: project.id, blockerID: report.id, coordinatorID: uid),
-                            title: name ?? "Student", projectTitle: project.title, isPrivate: true
+                            cohort: project.cohortID, title: name ?? "Student", projectTitle: project.title, isPrivate: true
                         ))
                     }
                 } catch {
@@ -230,7 +343,43 @@ final class ChatInboxStore {
                 }
             }
         }
-        listeners[conversation.id] = [messageListener, markerListener]
+        var registrations = [messageListener, markerListener]
+        if case .academic(let chat) = conversation.id {
+            registrations.append(chat.enrollment.addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, _ in
+                Task { @MainActor in
+                    guard let self, self.feeds[conversation.id]?.token == feedToken,
+                          snapshot?.metadata.isFromCache != true else { return }
+                    guard snapshot?.get("academicSupervisorID") as? String == chat.supervisorID,
+                          snapshot?.get("studentID") as? String == chat.studentID,
+                          snapshot?.get("status") as? String == "active" else {
+                        self.removeFeed(conversation.id)
+                        self.updateRows(uid: uid)
+                        return
+                    }
+                }
+            })
+        }
+        if let role, let access = observeChatGrant(uid: uid, role: role, cohort: conversation.cohort, revoked: { [weak self] in
+            guard let self, self.feeds[conversation.id]?.token == feedToken else { return }
+            self.remove(conversation.id, uid: uid)
+        }) { registrations.append(access) }
+        if case .room(let project, let room) = conversation.id, !room.isDirect {
+            let membership = ProjectRoom.collection(project).document(room.id)
+                .addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, _ in
+                    Task { @MainActor in
+                        guard let self, self.feeds[conversation.id]?.token == feedToken,
+                              snapshot?.metadata.isFromCache != true,
+                              snapshot?.metadata.hasPendingWrites != true else { return }
+                        guard let ids = snapshot?.get("memberIDs") as? [String], ids.contains(uid) else {
+                            self.removeFeed(conversation.id)
+                            self.updateRows(uid: uid)
+                            return
+                        }
+                    }
+                }
+            registrations.append(membership)
+        }
+        listeners[conversation.id] = registrations
     }
 
     private func decode(_ documents: [QueryDocumentSnapshot]) throws -> [ProjectMessage] {
@@ -249,6 +398,7 @@ final class ChatInboxStore {
 
     private func remove(_ conversation: ChatConversationID, uid: String) {
         removeFeed(conversation)
+        if updating.contains(conversation.preferenceKey) { updateRows(uid: uid); return }
         error = "Some conversations are unavailable. Check your access and try again."
         updateRows(uid: uid)
     }
@@ -266,18 +416,28 @@ final class ChatInboxStore {
     }
 
     private func updateRows(uid: String) {
+        guard preferencesReady else { return }
         rows = feeds.values.compactMap { feed in
-            guard let latest = feed.messages.last else { return nil }
+            let preference = preferences[feed.conversation.id.preferenceKey]
+            let latest = feed.messages.last
+            if let cutoff = preference?.hiddenAt, latest?.isNewer(thanDeletion: cutoff) != true { return nil }
+            if latest == nil {
+                guard case .room(_, let room) = feed.conversation.id, !room.isDirect else { return nil }
+            }
+            let unread = feed.messages.filter {
+                $0.isNewer(thanDeletion: preference?.hiddenAt) &&
+                    $0.isUnread(by: uid, after: feed.readPosition)
+            }
             return ChatInboxRow(id: feed.conversation.id, title: feed.conversation.title,
                                 projectTitle: feed.conversation.projectTitle,
                                 isPrivate: feed.conversation.isPrivate, message: latest,
-                                unreadCount: feed.messages.filter {
-                                    $0.isUnread(by: uid, after: feed.readPosition)
-                                }.count)
+                                unreadCount: unread.count,
+                                mentioned: unread.contains { $0.mentionIDs?.contains(uid) == true },
+                                archived: preference?.archived == true)
         }.sorted {
-            let left = $0.message.createdAt ?? .distantPast
-            let right = $1.message.createdAt ?? .distantPast
-            return left == right ? $0.message.id > $1.message.id : left > right
+            let left = $0.message?.createdAt ?? .distantPast
+            let right = $1.message?.createdAt ?? .distantPast
+            return left == right ? ($0.message?.id ?? $0.title) > ($1.message?.id ?? $1.title) : left > right
         }
     }
 }

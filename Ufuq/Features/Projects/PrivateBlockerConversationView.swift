@@ -13,7 +13,7 @@ struct PrivateBlockerConversationsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 if loading {
-                    ProgressView("Loading conversations…").frame(maxWidth: .infinity)
+                    UfuqLoadingView("Loading conversations…").frame(maxWidth: .infinity)
                 } else if let error {
                     ContentUnavailableView("Couldn’t load conversations", systemImage: "exclamationmark.triangle",
                                            description: Text(error))
@@ -107,7 +107,7 @@ struct PrivateBlockerConversationView: View {
                 .padding(.horizontal, UfuqTheme.spacing)
             }
             if loading {
-                ProgressView("Loading messages…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                UfuqLoadingView("Loading messages…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let loadError {
                 VStack {
                     ContentUnavailableView("Couldn’t load messages", systemImage: "exclamationmark.triangle",
@@ -120,32 +120,7 @@ struct PrivateBlockerConversationView: View {
                                        description: Text("Start a private conversation about this blocker."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(spacing: UfuqTheme.contentSpacing) {
-                            ForEach(messages) { message in
-                                let own = message.senderID == session.account?.id
-                                HStack {
-                                    if own { Spacer(minLength: 40) }
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(message.text).textSelection(.enabled)
-                                        if let date = message.createdAt {
-                                            Text(date.formatted(date: .abbreviated, time: .shortened))
-                                                .font(.caption).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    .padding(UfuqTheme.contentSpacing)
-                                    .background(own ? UfuqTheme.action.opacity(0.25) : UfuqTheme.surface,
-                                                in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                                    if !own { Spacer(minLength: 40) }
-                                }
-                            }
-                            Color.clear.frame(height: 1).id("bottom")
-                        }.padding(UfuqTheme.spacing)
-                    }
-                    .defaultScrollAnchor(.bottom)
-                    .onChange(of: messages.last?.id) { proxy.scrollTo("bottom", anchor: .bottom) }
-                }
+                PrivateMessageList(messages: messages, uid: session.account?.id)
             }
             if ready && project?.status == .active {
                 composer
@@ -255,6 +230,40 @@ struct PrivateBlockerConversationView: View {
                 guard session.account?.id == uid else { return }
                 readError = "Couldn’t update the read status."
             }
+        }
+    }
+}
+
+struct PrivateMessageList: View {
+    let messages: [ProjectMessage]
+    let uid: String?
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: UfuqTheme.contentSpacing) {
+                    ForEach(messages) { message in
+                        let own = message.senderID == uid
+                        HStack {
+                            if own { Spacer(minLength: 40) }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(message.text).textSelection(.enabled)
+                                if let date = message.createdAt {
+                                    Text(date.formatted(date: .abbreviated, time: .shortened))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(UfuqTheme.contentSpacing)
+                            .background(own ? UfuqTheme.action.opacity(0.25) : UfuqTheme.surface,
+                                        in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                            if !own { Spacer(minLength: 40) }
+                        }
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                }.padding(UfuqTheme.spacing)
+            }
+            .defaultScrollAnchor(.bottom)
+            .onChange(of: messages.last?.id) { proxy.scrollTo("bottom", anchor: .bottom) }
         }
     }
 }

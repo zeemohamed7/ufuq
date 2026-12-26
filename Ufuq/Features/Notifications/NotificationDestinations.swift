@@ -23,7 +23,7 @@ struct PublisherResponseDestination: View {
                     retry: { Task { await load() } }
                 )
             } else {
-                ProgressView("Loading application…")
+                UfuqLoadingView("Loading application…")
             }
         }
         .task { await load() }
@@ -49,7 +49,7 @@ struct ProjectNotificationDestination: View {
     var body: some View {
         Group {
             if loading && project == nil {
-                ProgressView("Loading project…")
+                UfuqLoadingView("Loading project…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage, project == nil {
                 NotificationDestinationErrorView(
@@ -232,7 +232,7 @@ struct MilestoneNotificationDestination: View {
     var body: some View {
         Group {
             if loading && milestone == nil {
-                ProgressView("Loading milestone…")
+                UfuqLoadingView("Loading milestone…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage, milestone == nil {
                 NotificationDestinationErrorView(
@@ -423,7 +423,7 @@ struct OpportunityNotificationDestination: View {
     var body: some View {
         Group {
             if loading && opportunity == nil {
-                ProgressView("Loading opportunity…")
+                UfuqLoadingView("Loading opportunity…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let opportunity {
                 OpportunityDetailView(opportunity: opportunity, savedStore: nil)
@@ -461,6 +461,153 @@ struct OpportunityNotificationDestination: View {
             }
             guard !Task.isCancelled else { return }
             opportunity = item
+        } catch {
+            guard !Task.isCancelled else { return }
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+struct CLPStructureNotificationDestination: View {
+    let account: UserAccount
+    let role: UserRole
+    let templateID: String
+
+    @State private var template: JourneyTemplate?
+    @State private var cohortLabel: String?
+    @State private var programmeName: String?
+    @State private var loading = true
+    @State private var errorMessage: String?
+
+    var body: some View {
+        Group {
+            if loading && template == nil {
+                UfuqLoadingView("Loading CLP structure…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let template {
+                structureBody(template)
+            } else {
+                NotificationDestinationErrorView(
+                    title: "CLP Structure Unavailable",
+                    message: errorMessage ?? "This CLP structure version could not be loaded.",
+                    retry: { Task { await load() } }
+                )
+            }
+        }
+        .task(id: "\(templateID):\(account.id):\(role.rawValue)") { await load() }
+    }
+
+    private func structureBody(_ template: JourneyTemplate) -> some View {
+        let headerTitle = [programmeName, cohortLabel].compactMap { $0 }.joined(separator: " · ")
+        let summaryText = role == .student
+            ? (template.studentChangeSummary ?? template.changeSummary)
+            : template.changeSummary
+
+        return WorkspacePage(title: "CLP Structure v\(template.version)") {
+            UfuqCard {
+                Text(headerTitle.isEmpty ? template.cohortID : headerTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.action)
+                Text("Version \(template.version)")
+                    .font(.title3.bold())
+                    .foregroundStyle(UfuqTheme.ink)
+                if let publishedAt = template.publishedAt {
+                    Text("Published \(publishedAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let start = template.semesterStartDate {
+                    Text("Semester start: \(start.formatted(date: .abbreviated, time: .omitted))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let summaryText, !summaryText.isEmpty {
+                    Divider()
+                    Text(summaryText)
+                        .font(.subheadline)
+                        .foregroundStyle(UfuqTheme.ink)
+                }
+                Divider()
+                Text(role == .coordinator
+                     ? "Applies to new journeys in this cohort. Existing active journeys keep their assigned template version."
+                     : "Applies to new journeys only. Existing active journeys keep their assigned template version.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            WorkspaceSection(title: "Stages (\(template.stages.count))") {
+                ForEach(Array(template.stages.enumerated()), id: \.offset) { index, stage in
+                    UfuqCard {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("\(index + 1). \(stage.structureTitle)")
+                                .font(.headline)
+                                .foregroundStyle(UfuqTheme.ink)
+                            Spacer(minLength: 8)
+                            Text(stage.structureScheduleLabel)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(UfuqTheme.action)
+                        }
+                        if let dueDate = stage.dueDate {
+                            Text("Due \(dueDate.formatted(date: .abbreviated, time: .omitted))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if !stage.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text(stage.instructions)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        if !stage.requiredEvidence.isEmpty {
+                            Text("Required evidence: \(stage.requiredEvidence.joined(separator: ", "))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .refreshable { await load() }
+    }
+
+    @MainActor
+    private func load() async {
+        loading = true
+        errorMessage = nil
+        defer { loading = false }
+        guard FirebaseBootstrap.status == .ready else {
+            errorMessage = "Firebase is not configured."
+            return
+        }
+        do {
+            let db = Firestore.firestore()
+            let doc = try await db.collection("journeyTemplates").document(templateID).getDocument(source: .server)
+            guard let data = doc.data() else {
+                errorMessage = "This CLP structure version could not be found."
+                return
+            }
+            let decoded = try FirebaseProjectService.decodeStructure(JourneyTemplate.self, data: data)
+            guard decoded.id == doc.documentID, decoded.publishedAt != nil else {
+                throw FirebaseProjectService.ReadError.invalidRecord
+            }
+            guard !Task.isCancelled else { return }
+            template = decoded
+
+            if let cohortDoc = try? await db.collection("cohorts").document(decoded.cohortID).getDocument(source: .server),
+               let cohortData = cohortDoc.data() {
+                let name = (cohortData["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let year = (cohortData["academicYear"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let label = [name.isEmpty ? decoded.cohortID : name, year.isEmpty ? nil : year]
+                    .compactMap { $0 }.joined(separator: " · ")
+                guard !Task.isCancelled else { return }
+                cohortLabel = label
+                if let programmeID = cohortData["programmeID"] as? String, !programmeID.isEmpty,
+                   let programmeDoc = try? await db.collection("programmes").document(programmeID).getDocument(source: .server),
+                   let programme = (programmeDoc.data()?["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !programme.isEmpty {
+                    guard !Task.isCancelled else { return }
+                    programmeName = programme
+                }
+            }
         } catch {
             guard !Task.isCancelled else { return }
             errorMessage = error.localizedDescription

@@ -46,7 +46,7 @@ Before deploying the revised rules to a project with existing academic data, mig
 - First inspect a dry run: `node functions/migrate-academic-university-registry.js --project PROJECT_ID`.
 - After reviewing the inventory and confirming the Auth UID/email mappings, apply it with `node functions/migrate-academic-university-registry.js --project PROJECT_ID --apply`. The one-time Admin SDK script migrates `academicAccountRegistry/{UID}` to the email-keyed registry and updates existing management projections; it does not create Auth accounts or delete the legacy documents.
 - Backfill cohort name reservations as described below before enabling cohort creation or editing.
-- Do not rewrite existing student profiles or CV metadata. Existing profiles are intentionally not readable by coordinators.
+- Do not rewrite existing student profiles or CV metadata. An active coordinator can read a single student profile when the student account and enrolment are active and the profile cohort is within scope. This includes all stored fields and CV metadata. Legacy private storage files retain owner-only access.
 
 These are hosted data migrations for an authorized operator to perform; the app, tests and build do not change hosted records or deploy rules. Do not deploy the revised rules until the migration and cohort reservations are reviewed.
 
@@ -105,9 +105,9 @@ Tests cover registry enumeration denial, scoped lookup and minimal account manag
 
 ### Project discussions
 
-The shared academic conversation is stored in `projects/{projectID}/messages/{messageID}`. Each immutable message has only `id`, `senderID`, `text` and `createdAt`; the app writes `createdAt` with a server timestamp. Firestore rules derive the sender from the authenticated UID and require current project membership plus active cohort access on every read/write. Students and assigned academic supervisors can participate; industry partners and coordinators cannot access these conversations through their other project permissions. Completed and cancelled projects retain readable history for still-authorized participants but reject new messages.
+Deploy the updated Firestore rules before using rooms, inbox preferences, group exits, message editing, deletion, mentions or shared read receipts on hosted Firebase. Existing project messages remain compatible. Assigned students, supervisors and industry partners can use project chat. Students and supervisors also need active cohort access. Coordinators retain their separate private blocker conversations.
 
-Sender names use project-scoped trusted data: supervisors are read from `projects.supervisorNames`, while a project participant may directly get a name-only `projects/{projectID}/studentDisplay/{studentID}` record only when the requester is an active assigned academic participant and that student is currently assigned to the same project. Collection listing and private profile/account reads remain denied. The message query orders by `createdAt` and loads 50 records at a time; it uses Firestore's automatic single-field index and requires no composite index or Cloud Function. The emulator suite includes live snapshot delivery and authorization/revocation cases. Review and deploy the local rules explicitly before enabling this feature in a hosted project; no rules are deployed by builds or tests.
+Room discovery uses a single-field array-contains query on `memberIDs`. Message history uses `createdAt`. The inbox supplies grouped in-app alerts and highlights mentions without copying message bodies into notification documents. There is no remote push delivery. The app listens to each academic participant’s own cohort grant because changes to a separate grant may not immediately invalidate an open message listener.
 
 To run the iOS app against the local emulators, keep the Firebase plist needed for app configuration and add `--use-firebase-emulators` to the Debug scheme's launch arguments. The Debug app then connects Auth, Firestore and Storage to localhost. `UFUQ_FIREBASE_EMULATOR_HOST` may override the host for a device on the same development network. Without that explicit launch argument, app connections are unchanged.
 
@@ -148,3 +148,9 @@ CVs now upload directly to Cloudinary REST with an unsigned PDF preset. Follow
 upgrade is required for this flow. Review and deploy the profile rules that allow
 downloadURL before live metadata saves. CV files are link-accessible; metadata
 records retain owner-only Firestore access.
+
+### Academic supervision and meeting time proposals
+
+Apply the updated Firestore rules before rolling out the client. On an emulator, open Coordinator Home and refresh Cohort to fill missing academic supervisors for existing active enrolments. This can write enrolment records. Check a student without a placement on Student Home and the assigned supervisor’s Students tab. Confirm the supervisor cannot open unrelated projects. A cohort without any eligible supervisors should show pending assignments until a supervisor joins.
+
+For an upcoming confirmed meeting, propose another time as an invited student. Verify that the organiser receives the proposal and the original time stays in place until all other participants accept. Repeat with a decline and check the original time remains.

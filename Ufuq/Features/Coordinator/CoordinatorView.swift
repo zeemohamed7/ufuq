@@ -17,7 +17,7 @@ struct CoordinatorView: View {
 
     private enum ActionFilter: String, CaseIterable {
         case all = "All"
-        case unassigned = "Unassigned"
+        case unassigned = "Access"
         case blockers = "Blockers"
     }
 
@@ -41,8 +41,8 @@ struct CoordinatorView: View {
     @State private var managementRefreshID = 0
     @State private var blockerStore = CoordinatorBlockerStore()
     @State private var selectedFilter: ActionFilter = .all
-    @State private var selectedBlocker: CoordinatorBlockerItem?
-    @State private var fullQueueBlocker: CoordinatorBlockerItem?
+    @State private var selectedBlocker: BlockerQueueItem?
+    @State private var fullQueueBlocker: BlockerQueueItem?
     @State private var fullQueueAssignment: CoordinatorUnassignedProjectItem?
     @State private var fullQueueConfirmation: SupervisorAssignmentConfirmation?
 
@@ -261,8 +261,8 @@ struct CoordinatorView: View {
 
     private func checkpointSummary(for snapshot: CoordinatorOverviewSnapshot) -> String {
         let unassignedLabel = snapshot.unassignedStudentsCount == 1
-            ? "1 unassigned student"
-            : "\(snapshot.unassignedStudentsCount) unassigned students"
+            ? "1 student awaiting supervisor access"
+            : "\(snapshot.unassignedStudentsCount) students awaiting supervisor access"
         if snapshot.unplacedStudentsCount > 0 {
             return "\(unassignedLabel) · \(snapshot.unplacedStudentsCount) awaiting project"
         }
@@ -288,47 +288,34 @@ struct CoordinatorView: View {
 
     private var actionQueueSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            HStack {
-                Text("Action queue")
-                    .font(.title2.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                NavigationLink {
-                    ScrollView {
-                        actionQueueContent(full: true)
-                            .padding(UfuqTheme.spacing)
-                            .foregroundStyle(UfuqTheme.ink)
-                    }
-                    .background { WorkspaceBackground().ignoresSafeArea() }
-                    .workspaceScreenTitle("Action queue", presentation: .pushed)
-                    .refreshable {
-                        await load()
-                        await loadBlockers()
-                    }
-                    .sheet(item: $fullQueueAssignment) { item in
-                        CoordinatorAssignSupervisorView(
-                            item: item, observedSupervisors: snapshot?.observedSupervisors ?? [],
-                            onAssigned: { fullQueueConfirmation = $0 }
+            UfuqActionQueueHeader {
+                ScrollView {
+                    actionQueueContent(full: true)
+                        .padding(UfuqTheme.spacing)
+                        .foregroundStyle(UfuqTheme.ink)
+                }
+                .background { WorkspaceBackground().ignoresSafeArea() }
+                .workspaceScreenTitle("Action queue", presentation: .pushed)
+                .refreshable {
+                    await load()
+                    await loadBlockers()
+                }
+                .sheet(item: $fullQueueAssignment) { item in
+                    CoordinatorAssignSupervisorView(
+                        item: item, observedSupervisors: snapshot?.observedSupervisors ?? [],
+                        onAssigned: { fullQueueConfirmation = $0 }
+                    )
+                }
+                .sheet(item: $fullQueueBlocker, onDismiss: { Task { await loadBlockers() } }) { item in
+                    ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
+                }
+                .overlay {
+                    if let fullQueueConfirmation {
+                        SupervisorAssignmentConfirmationOverlay(
+                            confirmation: fullQueueConfirmation,
+                            onDone: { self.fullQueueConfirmation = nil }
                         )
                     }
-                    .sheet(item: $fullQueueBlocker, onDismiss: { Task { await loadBlockers() } }) { item in
-                        ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
-                    }
-                    .overlay {
-                        if let fullQueueConfirmation {
-                            SupervisorAssignmentConfirmationOverlay(
-                                confirmation: fullQueueConfirmation,
-                                onDone: { self.fullQueueConfirmation = nil }
-                            )
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("View all")
-                        Image(systemName: "chevron.right").accessibilityHidden(true)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
                 }
             }
             actionQueueContent(full: false)
@@ -358,12 +345,11 @@ struct CoordinatorView: View {
                     case .unassigned: "person.crop.circle.badge.questionmark"
                     case .blockers: "flag"
                     }
-                },
-                usesAccentSelection: true
+                }
             )
 
             if assignmentsLoading || blockersLoading {
-                ProgressView("Loading actions…").font(.subheadline)
+                UfuqLoadingView("Loading actions…").font(.subheadline)
             }
             if assignmentsFailed {
                 VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
@@ -400,9 +386,12 @@ struct CoordinatorView: View {
                     }
                 }
             } else if !assignmentsLoading && !blockersLoading && !assignmentsFailed && !blockersFailed {
-                Label(selectedFilter == .all ? emptyQueueTitle : "No actions in this category", systemImage: "checkmark.circle")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                UfuqEmptyActionQueue(
+                    title: selectedFilter == .all ? emptyQueueTitle : "No pending actions",
+                    message: selectedFilter == .all
+                        ? "No assignments or escalated blockers need your attention."
+                        : "There are no items in this category."
+                )
             }
         }
     }
@@ -438,22 +427,22 @@ struct CoordinatorView: View {
         return HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
             actionIcon("person.badge.plus", color: assignmentColor)
             VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Text("Needs assignment").font(.subheadline.weight(.semibold)).foregroundStyle(assignmentColor)
+                Text("Supervisor access pending").font(.subheadline.weight(.semibold)).foregroundStyle(assignmentColor)
                 Text(studentNames).font(.headline)
                 Text("Project created \(item.createdAt.formatted(date: .abbreviated, time: .omitted))")
                     .font(.caption).foregroundStyle(.secondary)
-                Button("Assign supervisor") {
+                Button("Grant project access") {
                     if full { fullQueueAssignment = item } else { assigningSupervisor = item }
                 }
                     .buttonStyle(UfuqPrimaryButtonStyle())
-                    .accessibilityLabel("Assign supervisor for \(studentNames)")
+                    .accessibilityLabel("Grant project access for \(studentNames)")
             }
             Spacer(minLength: 0)
         }
     }
 
-    private func blockerAction(_ item: CoordinatorBlockerItem, full: Bool) -> some View {
-        CoordinatorBlockerActionRow(item: item) {
+    private func blockerAction(_ item: BlockerQueueItem, full: Bool) -> some View {
+        BlockerActionRow(item: item, presentation: .dashboard) {
             if full { fullQueueBlocker = item } else { selectedBlocker = item }
         }
     }
@@ -713,6 +702,7 @@ private struct CoordinatorManagementSection: View {
 
     @Environment(AuthenticatedSession.self) private var session
     @Environment(\.colorScheme) private var colorScheme
+    @State private var confirmedCount: Int?
     @State private var registrationCount: Int?
     @State private var countsUnavailable = false
     @State private var requestID = UUID()
@@ -727,7 +717,7 @@ private struct CoordinatorManagementSection: View {
                 NavigationLink {
                     MeetingsView()
                 } label: {
-                    UfuqManagementRow(title: "Meetings", symbol: "calendar", color: UfuqTheme.action)
+                    UfuqManagementRow(title: "Meetings", symbol: "calendar", color: UfuqTheme.action, count: confirmedCount)
                 }
                 UfuqManagementDivider()
                 NavigationLink {
@@ -804,6 +794,7 @@ private struct CoordinatorManagementSection: View {
         let currentRequest = UUID()
         requestID = currentRequest
         registrationCount = nil
+        confirmedCount = nil
         countsUnavailable = false
         guard !isPreview, let uid = session.account?.id, session.role == .coordinator else { return }
 
@@ -816,7 +807,18 @@ private struct CoordinatorManagementSection: View {
             let requests = try await FirebasePartnerRegistrationService().pendingRequests()
             guard isCurrent() else { return }
             registrationCount = requests.count
-            countsUnavailable = false
+        } catch {
+            guard isCurrent() else { return }
+            countsUnavailable = true
+        }
+
+        do {
+            let projects = try await FirebaseProjectService().projects(uid: uid, role: .coordinator)
+                .filter { $0.status == .active }
+            let meetings = try await FirebaseTeamMeetingService().load(projects: projects, uid: uid, coordinator: true)
+            guard isCurrent() else { return }
+            let now = Date()
+            confirmedCount = meetings.filter { $0.listState(uid: uid, active: true, at: now) == .confirmed }.count
         } catch {
             guard isCurrent() else { return }
             countsUnavailable = true

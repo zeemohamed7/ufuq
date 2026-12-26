@@ -155,3 +155,39 @@ passed 59 rules tests, including five applicant-profile access and revocation te
 Partner onboarding rules were deployed to `ufuq-afa76` on 12 December 2026; see [IP_ONBOARDING.md](IP_ONBOARDING.md).
 
 Two narrow role-provisioning exceptions are rules-validated and transaction-bound: approved industry-partner registration and developer-registry-backed academic access. All other client role writes remain denied. Academic onboarding and cohort management use Firestore transactions; no Cloud Function is used for these workflows.
+
+
+## Profile-photo deployment on 25 December 2026
+
+Deployed owner-only student/coordinator avatar updates to `ufuq-afa76` at
+00:34 Bahrain time. The baseline was the exact live release from 24 December
+17:38 (`e5b17f38-0db2-4fed-832f-d99911819311`). Existing review,
+opportunity-closure, account, application and project permissions were retained.
+A shared Cloudinary JPEG validator preserves the original cover checks while
+avoiding Firebase's compiled rules size limit.
+
+The tested and verified published ruleset is
+`28999b67-efe0-4357-87f8-59d2eff8f09b`, SHA-256
+`6dd298b3c2fb10566d965b621d7021fd47bb79d0dd7930e4d9364d9368674eca`.
+All 14 avatar and opportunity-posting permission tests passed against that exact
+candidate. The source fetched after release matched it exactly.
+
+This was a scoped patch to the live baseline, not a whole-branch rules deployment.
+Local CLP publication-notification changes were not included. Reconcile the
+current live rules again before deploying the full branch rules file.
+
+
+## Profile deletion and descriptions on 25 December 2026
+
+At 00:47 Bahrain time, deployed owner-only photo deletion and coordinator
+`introduction` updates to `ufuq-afa76`. The baseline was the existing live avatar
+release `28999b67-efe0-4357-87f8-59d2eff8f09b`. All other live permissions were
+preserved. Common image dimension checks and implicit map/string validation
+keep the equivalent image policy within Firebase's compiled-size limit.
+
+The published ruleset is `a1d52e82-4f89-448e-9d02-663cbb16151a`, SHA-256
+`4d40360ab2e592a4ea9c1ace903d44ba6e4424662f832fe6db7604ee1c38eaef`.
+All 16 owner-profile and opportunity-posting permission tests passed against
+the exact candidate. The fetched release source matched it after publication.
+This remains a scoped live patch; unrelated branch CLP notification changes
+were not deployed.

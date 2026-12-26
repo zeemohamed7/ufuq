@@ -5,13 +5,32 @@ enum AppTab: Hashable {
     case home, explore, journey, students, reviews, postings, applicants, cohort, structure, chat, profile
 }
 
+@MainActor
+@Observable
+final class AppTabController {
+    var selectedTab: AppTab = .home
+    let postingExit = OpportunityExitGuard()
+
+    func open(_ tab: AppTab) {
+        guard tab != selectedTab else { return }
+        postingExit.request { self.selectedTab = tab }
+    }
+}
+
 struct AppTabs: View {
     @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(WidgetNavigationRouter.self) private var widgetRouter
 
-    @State private var selectedTab: AppTab = .home
-    @State private var postingExit = OpportunityExitGuard()
+    @State private var tabController = AppTabController()
+    private var selectedTab: AppTab {
+        get { tabController.selectedTab }
+        nonmutating set { tabController.selectedTab = newValue }
+    }
+    private var postingExit: OpportunityExitGuard { tabController.postingExit }
     @State private var studentLaunchState: StudentLaunchState?
     @State private var projectToOpenFromLaunch: String?
+    @State private var submissionRouteToOpen: WidgetRoute?
+    @State private var openProjectsFromWidget = false
     @State private var chatStore = ChatInboxStore()
 
     private struct StudentLaunchState {
@@ -35,11 +54,27 @@ struct AppTabs: View {
             }
         }
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") {
+            if authentication.role != .student {
+                widgetRouter.clear()
+                submissionRouteToOpen = nil
+                openProjectsFromWidget = false
+                return
+            }
             await prepareStudentLaunch()
+            applyPendingWidgetRoute()
+        }
+        .onChange(of: widgetRouter.pendingRoute) { _, _ in
+            applyPendingWidgetRoute()
         }
         .onChange(of: authentication.role) { _, role in
             selectedTab = .home
-            if role == .student { studentLaunchState = nil }
+            if role == .student {
+                studentLaunchState = nil
+            } else {
+                widgetRouter.clear()
+                submissionRouteToOpen = nil
+                openProjectsFromWidget = false
+            }
         }
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") {
             guard let uid = authentication.account?.id, let role = authentication.role else {
@@ -48,6 +83,7 @@ struct AppTabs: View {
             }
             chatStore.start(uid: uid, role: role)
         }
+        .environment(chatStore)
         .onDisappear { chatStore.stop() }
     }
 
@@ -63,6 +99,7 @@ struct AppTabs: View {
                     projectToOpenFromLaunch = startedProject.id
                     selectedTab = .home
                     studentLaunchState = StudentLaunchState(accountID: accountID, outcome: .ready)
+                    applyPendingWidgetRoute()
                 }
             case .ready:
                 tabs
@@ -77,7 +114,7 @@ struct AppTabs: View {
     private var launchLoading: some View {
         ZStack {
             WorkspaceBackground()
-            ProgressView("Checking your placement…")
+            UfuqLoadingView("Checking your placement…")
                 .foregroundStyle(UfuqTheme.ink)
         }
         .preferredColorScheme(.dark)
@@ -92,6 +129,7 @@ struct AppTabs: View {
             Button("Continue to Home") {
                 guard let accountID = authentication.account?.id else { return }
                 studentLaunchState = StudentLaunchState(accountID: accountID, outcome: .ready)
+                applyPendingWidgetRoute()
             }
                 .font(.subheadline.weight(.semibold))
                 .frame(minHeight: 44)
@@ -103,6 +141,25 @@ struct AppTabs: View {
         .preferredColorScheme(.dark)
     }
 
+    @MainActor
+    private func applyPendingWidgetRoute() {
+        guard authentication.role == .student,
+              let state = studentLaunchState,
+              case .ready = state.outcome,
+              let route = widgetRouter.consume() else {
+            return
+        }
+        submissionRouteToOpen = route.action == .addUpdate ? route : nil
+        if let projectID = route.projectID {
+            openProjectsFromWidget = false
+            projectToOpenFromLaunch = projectID
+        } else {
+            projectToOpenFromLaunch = nil
+            openProjectsFromWidget = true
+        }
+        selectedTab = .home
+    }
+
     private var tabs: some View {
         TabView(selection: Binding(get: { selectedTab }, set: { tab in
             guard tab != selectedTab else { return }
@@ -110,7 +167,15 @@ struct AppTabs: View {
         })) {
             switch authentication.role {
             case .student:
-                Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { HomeView(projectToOpenFromLaunch: $projectToOpenFromLaunch) } }
+                Tab("Home", systemImage: "house", value: AppTab.home) {
+                    destination("Home") {
+                        HomeView(
+                            projectToOpenFromLaunch: $projectToOpenFromLaunch,
+                            openProjectsFromWidget: $openProjectsFromWidget,
+                            widgetSubmissionRoute: $submissionRouteToOpen
+                        )
+                    }
+                }
                 Tab("Explore", systemImage: "safari", value: AppTab.explore) { destination("Explore") { DiscoveryView() } }
             case .supervisor:
                 Tab("Home", systemImage: "house", value: AppTab.home) {
@@ -121,7 +186,7 @@ struct AppTabs: View {
                 Tab("Students", systemImage: "person.2", value: AppTab.students) { destination("Students") { SupervisionView(isDemo: false) } }
             case .industryPartner:
                 Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { IndustryPartnerDashboardView() } }
-                Tab("Postings", systemImage: "list.bullet.rectangle", value: AppTab.postings) { destination("Postings") { PublishingView() } }
+                Tab("Postings", systemImage: "list.bullet.rectangle", value: AppTab.postings) { destination("Postings") { PublishingView(presentation: .root) } }
             case .coordinator:
                 Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { CoordinatorView() } }
                 Tab("Cohort", systemImage: "person.3", value: AppTab.cohort) { destination("Cohort") { CohortsView() } }
@@ -137,6 +202,7 @@ struct AppTabs: View {
             }
         }
         .environment(postingExit)
+        .environment(tabController)
         .alert("Unsaved changes", isPresented: Binding(
             get: { postingExit.pending != nil }, set: { if !$0 { postingExit.pending = nil } })) {
             Button("Discard unsaved changes and leave", role: .destructive) { postingExit.leave() }
@@ -177,11 +243,7 @@ struct AppTabs: View {
 
     @ViewBuilder
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        WorkspaceNavigation(onHome: { postingExit.request { selectedTab = .home } },
-                            showNotifications: !(authentication.role == .student && title == "Home"),
-                            showBranding: title != "Chat" &&
-                                !(authentication.role == .supervisor && title == "Home") &&
-                                !(authentication.role == .coordinator && ["Home", "Cohort", "Structure"].contains(title))) {
+        WorkspaceNavigation(onHome: { postingExit.request { selectedTab = .home } }) {
             if (authentication.role == .supervisor && (title == "Home" || title == "Students" || title == "Reviews")) ||
                 (authentication.role == .coordinator && (title == "Home" || title == "Cohort" || title == "Structure")) {
                 content()

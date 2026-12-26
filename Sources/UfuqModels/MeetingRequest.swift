@@ -38,8 +38,8 @@ public struct MeetingRequest: Codable, Identifiable, Sendable {
 
     public func canProposeReschedule(uid: String, role: UserRole, at now: Date) -> Bool {
         status == .accepted && startsAt > now && rescheduleStartsAt == nil &&
-            uid == organizerID && ((role == .student && uid == studentID) ||
-                                   (role == .supervisor && uid == supervisorID))
+            ((role == .student && uid == studentID) ||
+                                   (role == .supervisor && uid == supervisorID && uid == organizerID))
     }
 
     public func canRespondToReschedule(uid: String, at now: Date) -> Bool {

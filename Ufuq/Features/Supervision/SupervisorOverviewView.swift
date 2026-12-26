@@ -19,7 +19,6 @@ struct SupervisorOverviewView: View {
     @State private var selectedItem: SupervisorQueueItem?
     @State private var fullQueueSelectedItem: SupervisorQueueItem?
     @State private var meetingCount: Int?
-    @State private var pendingCount: Int?
     @State private var meetingCountError = false
     @State private var meetingRequestID = UUID()
     @State private var blockerStore = SupervisorBlockerStore()
@@ -38,10 +37,6 @@ struct SupervisorOverviewView: View {
     }
 
     // MARK: - Derived State
-
-    private var supervisorName: String {
-        SupervisorDashboardService.displayName(for: authentication, isDemo: isDemo)
-    }
 
     private var queueItems: [SupervisorQueueItem] {
         snapshot?.queueItems ?? []
@@ -84,10 +79,13 @@ struct SupervisorOverviewView: View {
                 alignment: .leading,
                 spacing: UfuqTheme.spacing
             ) {
-                headerSection
-                if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
+                if isDemo {
+                    Label("Preview data", systemImage: "eye")
+                        .font(.caption)
+                        .foregroundStyle(UfuqTheme.action)
+                }
                 statisticsSection
-                checkpointCard
+                if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
                 actionQueueSection
                 projectToolsSection
             }
@@ -115,22 +113,6 @@ struct SupervisorOverviewView: View {
         }
     }
 
-    // MARK: - Header
-
-    private var headerSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("\(supervisorName) · Your students and priority reviews")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            if isDemo {
-                Label("Preview data", systemImage: "eye")
-                    .font(.caption)
-                    .foregroundStyle(UfuqTheme.action)
-            }
-        }
-    }
-
     // MARK: - Statistics
 
     private var statisticsSection: some View {
@@ -138,9 +120,9 @@ struct SupervisorOverviewView: View {
             UfuqDashboardKPIGrid {
                 Button(action: onShowStudents) {
                     UfuqDashboardKPICard(
-                        title: "Assigned",
+                        title: "Students",
                         symbol: "person.2",
-                        value: statValue { "\($0.assignedStudentCount)" },
+                        value: statValue { !isDemo && $0.roster == nil ? "—" : "\($0.assignedStudentCount)" },
                         color: UfuqTheme.ink
                     )
                     .accessibilityHint("Opens the Students tab")
@@ -152,7 +134,7 @@ struct SupervisorOverviewView: View {
                     ReviewsView(isDemo: isDemo, initialFilter: .awaitingReview)
                 } label: {
                     UfuqDashboardKPICard(
-                        title: "Review",
+                        title: "Reviews",
                         symbol: "doc.text.magnifyingglass",
                         value: statValue { "\($0.pendingReviewCount)" },
                         color: reviewColor
@@ -176,7 +158,7 @@ struct SupervisorOverviewView: View {
 
                 NavigationLink { MeetingsView() } label: {
                     UfuqDashboardKPICard(
-                        title: "Check-ins",
+                        title: "Meetings",
                         symbol: "calendar",
                         value: meetingCount.map { String($0) } ?? "—",
                         color: UfuqTheme.action
@@ -191,19 +173,13 @@ struct SupervisorOverviewView: View {
         let request = UUID()
         meetingRequestID = request
         meetingCount = nil
-        pendingCount = nil
         meetingCountError = false
         guard !isDemo, let uid = authentication.account?.id, authentication.role == .supervisor else { return }
         do {
-            let inbox = try await FirebaseMeetingService().load(uid: uid, role: .supervisor, resolveNames: false)
-            let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid)
+            let count = try await FirebaseMeetingService().confirmedCount(uid: uid, role: .supervisor)
             guard !Task.isCancelled, meetingRequestID == request,
                   authentication.account?.id == uid, authentication.role == .supervisor else { return }
-            let now = Date()
-            let states = inbox.requests.map { $0.listState(uid: uid, role: .supervisor, active: inbox.active($0), at: now) } +
-                team.map { $0.listState(uid: uid, active: inbox.project($0.projectID)?.status == .active, at: now) }
-            meetingCount = states.filter { $0 == .confirmed }.count
-            pendingCount = states.filter { $0 == .responseNeeded || $0 == .waiting }.count
+            meetingCount = count
         } catch {
             guard !Task.isCancelled, meetingRequestID == request,
                   authentication.account?.id == uid, authentication.role == .supervisor else { return }
@@ -229,117 +205,21 @@ struct SupervisorOverviewView: View {
         return "—"
     }
 
-    // MARK: - Checkpoint
-
-    private var checkpointCard: some View {
-        let isOverdueCheckpoint: Bool = {
-            guard let date = snapshot?.nextCheckpointDate else { return false }
-            return date < Date()
-        }()
-        return UfuqGlassCard {
-            HStack(
-                alignment: .center,
-                spacing: UfuqTheme.contentSpacing
-            ) {
-                Image(systemName: isOverdueCheckpoint ? "exclamationmark.circle.fill" : "calendar.badge.clock")
-                    .font(.title2)
-                    .foregroundStyle(
-                        isOverdueCheckpoint
-                            ? SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme)
-                            : UfuqTheme.action
-                    )
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    if isLoading && snapshot == nil {
-                        Text("Next Checkpoint")
-                            .font(.subheadline.weight(.semibold))
-                        Text("Checking assigned projects and milestones…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if let errorMessage, snapshot == nil {
-                        Text("Checkpoints Unavailable")
-                            .font(.subheadline.weight(.semibold))
-                        Text(errorMessage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if let snapshot {
-                        if let date = snapshot.nextCheckpointDate {
-                            Text(
-                                isOverdueCheckpoint
-                                    ? "Overdue Checkpoint · \(date.formatted(.dateTime.day().month(.abbreviated)))"
-                                    : "Next Checkpoint · \(date.formatted(.dateTime.day().month(.abbreviated)))"
-                            )
-                                .font(.subheadline.weight(.semibold))
-                        } else {
-                            Text("Next Checkpoint")
-                                .font(.subheadline.weight(.semibold))
-                        }
-
-                        Text(checkpointSubtitle(for: snapshot))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("Next Checkpoint")
-                            .font(.subheadline.weight(.semibold))
-                        Text("Sign in as an academic supervisor to load checkpoints.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Spacer(minLength: 0)
-            }
-        }
-    }
-
-    private func checkpointSubtitle(for snapshot: SupervisionSnapshot) -> String {
-        if snapshot.totalMilestonesCount == 0 {
-            return "No checkpoints scheduled across your assigned projects yet"
-        }
-        var parts: [String] = []
-        let reviewCount = snapshot.pendingReviewCount
-        if reviewCount > 0 {
-            parts.append(reviewCount == 1 ? "1 submission waiting for review" : "\(reviewCount) submissions waiting for review")
-        }
-        let missedCount = snapshot.missedUpdateCount
-        if missedCount > 0 {
-            parts.append(missedCount == 1 ? "1 missed update" : "\(missedCount) missed updates")
-        }
-        if parts.isEmpty {
-            return "No submissions waiting for your review"
-        }
-        return parts.joined(separator: " · ")
-    }
-
     // MARK: - Action Queue
 
     private var actionQueueSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            HStack {
-                Text("Action Queue")
-                    .font(.title2.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                NavigationLink {
-                    ScrollView {
-                        actionQueueContent(full: true)
-                            .padding(UfuqTheme.spacing)
-                            .foregroundStyle(UfuqTheme.ink)
-                    }
-                    .background { WorkspaceBackground().ignoresSafeArea() }
-                    .workspaceScreenTitle("Action queue", presentation: .pushed)
-                    .refreshable { await load() }
-                    .sheet(item: $fullQueueSelectedItem) { item in
-                        studentDetails(item)
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("View all")
-                        Image(systemName: "chevron.right").accessibilityHidden(true)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
+            UfuqActionQueueHeader {
+                ScrollView {
+                    actionQueueContent(full: true)
+                        .padding(UfuqTheme.spacing)
+                        .foregroundStyle(UfuqTheme.ink)
+                }
+                .background { WorkspaceBackground().ignoresSafeArea() }
+                .workspaceScreenTitle("Action queue", presentation: .pushed)
+                .refreshable { await load() }
+                .sheet(item: $fullQueueSelectedItem) { item in
+                    studentDetails(item)
                 }
             }
             actionQueueContent(full: false)
@@ -355,16 +235,11 @@ struct SupervisorOverviewView: View {
 
             if isLoading && snapshot == nil {
                 UfuqCard {
-                    HStack(spacing: UfuqTheme.contentSpacing) {
-                        ProgressView()
-                        Text("Loading supervision queue…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+                    UfuqLoadingView("Loading supervision queue…")
                 }
             } else if let errorMessage, snapshot == nil {
                 UfuqCard {
-                    Label("Unable to Load Supervision Queue", systemImage: "exclamationmark.triangle")
+                    Label("Unable to load supervision queue", systemImage: "exclamationmark.triangle")
                         .font(.headline)
 
                     Text(errorMessage)
@@ -377,18 +252,16 @@ struct SupervisorOverviewView: View {
                     .buttonStyle(UfuqPrimaryButtonStyle())
                 }
             } else if filteredItems.isEmpty {
-                ContentUnavailableView(
-                    "No Pending Actions",
-                    systemImage: "checkmark.circle",
-                    description: Text(
-                        queueItems.isEmpty
-                            ? "No assigned student milestones currently need review or revision."
-                            : "There are no items in this category."
-                    )
-                )
+                UfuqEmptyActionQueue(message: queueItems.isEmpty
+                    ? "No submissions or checkpoints need your attention."
+                    : "There are no items in this category.")
             } else {
-                ForEach(full ? filteredItems : Array(filteredItems.prefix(3))) { item in
-                    studentCard(item, full: full)
+                let items = full ? filteredItems : Array(filteredItems.prefix(3))
+                UfuqGlassCard {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 { Divider() }
+                        queueRow(item, full: full)
+                    }
                 }
             }
         }
@@ -428,48 +301,76 @@ struct SupervisorOverviewView: View {
         }
     }
 
-    // MARK: - Student Card
-
-    private func studentCard(_ item: SupervisorQueueItem, full: Bool) -> some View {
-        UfuqCard {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: UfuqTheme.contentSpacing) {
-                    studentInformation(item)
-
-                    Spacer(minLength: 0)
-
-                    studentStatus(item)
-
-                    studentAction(item, full: full)
+    private func queueRow(_ item: SupervisorQueueItem, full: Bool) -> some View {
+        let tint = SupervisionToneStyle.color(for: item.statusTone, colorScheme: colorScheme)
+        let status: (symbol: String, title: String) = switch item.kind {
+        case .needsReview: ("doc.text.magnifyingglass", "Submission awaiting review")
+        case .revision: ("clock.arrow.circlepath", "Revision requested")
+        case .overdue: ("calendar.badge.exclamationmark", "Overdue checkpoint")
+        }
+        let action = item.category == .review ? "Review submission" : "View progress"
+        return HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
+            Image(systemName: status.symbol)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: 40, height: 40)
+                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                Text(status.title).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
+                Text(item.studentLabel).font(.headline)
+                Text("\(item.projectTitle) · \(item.milestoneTitle)")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Group {
+                    switch item.kind {
+                    case .needsReview:
+                        if let submitted = item.submittedAt {
+                            Text("Submitted \(submitted.formatted(date: .abbreviated, time: .shortened))")
+                        } else {
+                            Text(item.detailsText)
+                        }
+                    case .revision:
+                        Text("Awaiting resubmission")
+                    case .overdue:
+                        if let due = item.dueAt {
+                            Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
+                        } else {
+                            Text(item.detailsText)
+                        }
+                    }
                 }
-
-                VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                    studentInformation(item)
-
-                    studentStatus(item)
-
-                    studentAction(item, full: full)
+                .font(.caption).foregroundStyle(.secondary)
+                if item.category == .followUp {
+                    NavigationLink {
+                        SupervisorStudentProgressView(
+                            student: item.asAssignedStudentRecord,
+                            isDemo: isDemo
+                        )
+                    } label: {
+                        Text(action)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+                    .accessibilityLabel("\(action) for \(item.studentLabel), \(item.milestoneTitle)")
+                } else {
+                    Button(action) {
+                        if full { fullQueueSelectedItem = item } else { selectedItem = item }
+                    }
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+                    .accessibilityLabel("\(action) for \(item.studentLabel), \(item.milestoneTitle)")
                 }
             }
         }
     }
 
-    private func studentInformation(
-        _ item: SupervisorQueueItem
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(item.studentLabel)
-                .font(.subheadline.weight(.semibold))
-
-            Text(item.projectTitle)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Text(item.milestoneTitle)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
-        }
+    private func inAppReviewStage(_ item: SupervisorQueueItem) -> JourneyStage? {
+        guard !isDemo, item.category == .review,
+              let stage = JourneyStage.defaults.first(where: { $0.workspaceName == item.stageName }),
+              stage.supportsInAppSubmission else { return nil }
+        return stage
     }
+
+    // MARK: - Student Details Sheet
 
     private func studentStatus(
         _ item: SupervisorQueueItem
@@ -487,85 +388,6 @@ struct SupervisorOverviewView: View {
                 .foregroundStyle(.secondary)
         }
     }
-
-    @ViewBuilder
-    private func studentAction(
-        _ item: SupervisorQueueItem,
-        full: Bool
-    ) -> some View {
-        if item.category == .followUp {
-            NavigationLink {
-                SupervisorStudentProgressView(
-                    student: item.asAssignedStudentRecord,
-                    isDemo: isDemo
-                )
-            } label: {
-                HStack(spacing: 4) {
-                    Text("Progress")
-                    Image(systemName: "arrow.right")
-                        .accessibilityHidden(true)
-                }
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 10)
-                .frame(minHeight: 44)
-                .foregroundStyle(UfuqTheme.ink)
-                .background(
-                    UfuqTheme.background.opacity(0.4),
-                    in: RoundedRectangle(
-                        cornerRadius: UfuqTheme.controlRadius
-                    )
-                )
-                .overlay {
-                    RoundedRectangle(
-                        cornerRadius: UfuqTheme.controlRadius
-                    )
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Progress details for \(item.studentLabel)")
-        } else {
-            Button {
-                if full { fullQueueSelectedItem = item } else { selectedItem = item }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(inAppReviewStage(item) == nil ? "Moodle" : "Review")
-
-                    Image(systemName: "arrow.up.right")
-                        .accessibilityHidden(true)
-                }
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 10)
-                .frame(minHeight: 44)
-                .foregroundStyle(UfuqTheme.ink)
-                .background(
-                    UfuqTheme.background.opacity(0.4),
-                    in: RoundedRectangle(
-                        cornerRadius: UfuqTheme.controlRadius
-                    )
-                )
-                .overlay {
-                    RoundedRectangle(
-                        cornerRadius: UfuqTheme.controlRadius
-                    )
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Submission details for \(item.studentLabel)")
-        }
-    }
-
-    private func inAppReviewStage(_ item: SupervisorQueueItem) -> JourneyStage? {
-        guard !isDemo, item.category == .review,
-              let stage = JourneyStage.defaults.first(where: { $0.workspaceName == item.stageName }),
-              stage.supportsInAppSubmission else { return nil }
-        return stage
-    }
-
-    // MARK: - Student Details Sheet
 
     private func studentDetails(
         _ item: SupervisorQueueItem
@@ -688,7 +510,7 @@ struct SupervisorOverviewView: View {
             .background { WorkspaceBackground() }
             .navigationTitle(
                 item.category == .review
-                    ? "Moodle"
+                    ? (inAppReviewStage(item) == nil ? "Moodle" : "Submission details")
                     : "Student progress"
             )
             .navigationBarTitleDisplayMode(.inline)
@@ -703,31 +525,29 @@ struct SupervisorOverviewView: View {
         }
     }
 
-    // MARK: - Existing Project Tools
+    // MARK: - Follow-up and management
 
     private var projectToolsSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-            UfuqManagementList(title: "PROJECT MANAGEMENT") {
-                NavigationLink { ProjectsView() } label: {
-                    UfuqManagementRow(title: "Project workspaces", symbol: "folder", color: UfuqTheme.action)
-                }
-                UfuqManagementDivider()
+            UfuqManagementList(title: "FOLLOW-UP") {
                 NavigationLink { MeetingsView() } label: {
-                    UfuqManagementRow(title: "Meetings", symbol: "calendar", color: .blue, count: pendingCount)
-                }
-            }
-
-            UfuqManagementList(title: "REVIEWS & FOLLOW-UPS") {
-                NavigationLink {
-                    ReviewsView(isDemo: isDemo, initialFilter: .awaitingReview)
-                } label: {
-                    UfuqManagementRow(title: "Submission reviews", symbol: "doc.text.magnifyingglass",
-                                      color: reviewColor, count: verifiedSnapshot?.pendingReviewCount)
+                    UfuqManagementRow(title: "Meetings", symbol: "calendar", color: UfuqTheme.action, count: meetingCount)
                 }
                 UfuqManagementDivider()
                 NavigationLink { SupervisorBlockerQueueView(store: blockerStore) } label: {
                     UfuqManagementRow(title: "Reported blockers", symbol: "flag",
                                       color: UfuqTheme.destructive, count: blockerStore.openCount)
+                }
+            }
+
+            UfuqManagementList(title: "MANAGEMENT") {
+                ProjectWorkspacesLink()
+                UfuqManagementDivider()
+                NavigationLink {
+                    ReviewsView(isDemo: isDemo, initialFilter: .awaitingReview)
+                } label: {
+                    UfuqManagementRow(title: "Submission reviews", symbol: "doc.text.magnifyingglass",
+                                      color: reviewColor, count: verifiedSnapshot?.pendingReviewCount)
                 }
                 UfuqManagementDivider()
                 NavigationLink {

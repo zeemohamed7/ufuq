@@ -85,12 +85,19 @@ service cloud.firestore {
         c.fileName is string && c.fileName.size() <= 255 && c.contentType == 'application/pdf' &&
         c.byteCount is int && c.byteCount > 0 && c.byteCount <= 10 * 1024 * 1024 && c.uploadedAt is timestamp && c.uploadedAt <= request.time);
     }
+    function imageDimension(value, maxSide) {
+      return value is int && value > 0 && value <= maxSide;
+    }
+    function cloudinaryPublicJpeg(c, maxSide) {
+      // keys() requires a map; exact URL equality and path matching require strings.
+      return c.keys().hasOnly(['publicID','secureURL','version','width','height']) &&
+        c.version is int && c.version > 0 &&
+        imageDimension(c.width, maxSide) && imageDimension(c.height, maxSide) &&
+        c.secureURL == 'https://res.cloudinary.com/hkzrvbvf/image/upload/v' + string(c.version) + '/' + c.publicID + '.jpg';
+    }
     function opportunityCover(c) {
-      return c == null || (c is map && c.keys().hasOnly(['publicID','secureURL','version','width','height']) &&
-        c.publicID is string && c.publicID.matches('opportunity-covers/[A-Za-z0-9_-]{1,128}') &&
-        c.version is int && c.version > 0 && c.width is int && c.width > 0 && c.width <= 1600 &&
-        c.height is int && c.height > 0 && c.height <= 1600 && c.secureURL is string &&
-        c.secureURL == 'https://res.cloudinary.com/hkzrvbvf/image/upload/v' + string(c.version) + '/' + c.publicID + '.jpg');
+      return c == null || (cloudinaryPublicJpeg(c, 1600) &&
+        c.publicID.matches('opportunity-covers/[A-Za-z0-9_-]{1,128}'));
     }
     function validOpportunity(d) {
       return d.title is string && d.title.size() <= 200 && d.organizationName is string && d.organizationName.size() <= 200 &&
@@ -332,10 +339,40 @@ service cloud.firestore {
         programme.id == d.programmeID && programme.name == d.programme &&
         programme.isActive == true;
     }
+    // Academic supervision grants access only to the assigned active enrolment.
+    function validAcademicPair(d) {
+      let sid = d.academicSupervisorID;
+      let member = get(/databases/$(database)/documents/supervisorParticipations/$(sid + '_' + d.cohortID)).data;
+      let supervisor = get(/databases/$(database)/documents/users/$(sid)).data;
+      let entry = get(/databases/$(database)/documents/academicDirectory/$(d.cohortID)/accounts/$(sid)).data;
+      let student = getAfter(/databases/$(database)/documents/academicDirectory/$(d.cohortID)/accounts/$(d.studentID)).data;
+      return get(/databases/$(database)/documents/cohorts/$(d.cohortID)).data.isActive == true &&
+        sid != d.studentID && member.supervisorID == sid && member.cohortID == d.cohortID &&
+        member.status == 'active' && supervisor.status == 'active' && 'supervisor' in supervisor.roles &&
+        entry.role == 'supervisor' && entry.accountStatus == 'active' && entry.displayName == d.academicSupervisorName &&
+        student.role == 'student' && student.accountStatus == 'active' && student.displayName == d.academicStudentName;
+    }
+    function validAcademicFields(d) {
+      return !d.keys().hasAny(['academicSupervisorID','academicSupervisorName','academicStudentName']) ||
+        (d.keys().hasAll(['academicSupervisorID','academicSupervisorName','academicStudentName']) && validAcademicPair(d));
+    }
+    function changeAcademicSupervisor(id) {
+      let d = request.resource.data;
+      return cohort(d.cohortID) && id == d.studentID + '_' + d.cohortID && d.status == 'active' &&
+        d.updatedAt == request.time && d.updatedBy == request.auth.uid &&
+        d.diff(resource.data).affectedKeys().hasAny(['academicSupervisorID','academicSupervisorName','academicStudentName']) &&
+        d.diff(resource.data).affectedKeys().hasOnly(['academicSupervisorID','academicSupervisorName',
+          'academicStudentName','updatedBy','updatedAt']) && validAcademicFields(d);
+    }
+    function academicRosterReader(d) {
+      return role('supervisor') && d.status == 'active' && d.academicSupervisorID == request.auth.uid &&
+        activeSupervisorCohort(d.cohortID);
+    }
     function academicEnrollmentProvisioned(id, d) {
       let operation = getAfter(/databases/$(database)/documents/academicAccessGrantOperations/$(d.cohortID)/accounts/$(d.studentID)).data;
       return id == d.studentID + '_' + d.cohortID && d.id == id &&
-        d.keys().hasOnly(['id','studentID','programmeID','cohortID','status','createdBy','updatedBy','createdAt','updatedAt']) &&
+        d.keys().hasOnly(['id','studentID','programmeID','cohortID','status','createdBy','updatedBy','createdAt','updatedAt',
+          'academicSupervisorID','academicSupervisorName','academicStudentName']) && validAcademicFields(d) &&
         d.status == 'active' && d.createdBy == request.auth.uid && d.updatedBy == request.auth.uid &&
         d.createdAt == request.time && d.updatedAt == request.time &&
         operation.targetUID == d.studentID && operation.role == 'student' &&
@@ -400,10 +437,21 @@ service cloud.firestore {
         management.id == uid && management.displayName == displayName &&
         management.updatedAt == request.time;
     }
+    function validOwnerAvatarUpdate(uid) {
+      let d = request.resource.data;
+      let a = d.get('avatar', null);
+      return owner(uid) && resource.data.roles.hasAny(['student','coordinator']) &&
+        d.diff(resource.data).affectedKeys().hasOnly(['avatar','updatedAt']) &&
+        d.updatedAt == request.time && (a == null || (cloudinaryPublicJpeg(a, 512) &&
+        a.publicID.matches('avatars/' + uid + '/[A-Za-z0-9_-]{1,128}')));
+    }
     function validOwnerDisplayNameUpdate(uid) {
       let after = request.resource.data;
+      let changed = after.diff(resource.data).affectedKeys();
       return owner(uid) &&
-        after.diff(resource.data).affectedKeys().hasOnly(['displayName','updatedAt']) &&
+        changed.hasOnly(['displayName','introduction','updatedAt']) &&
+        (!changed.hasAny(['introduction']) ||
+         ('coordinator' in resource.data.roles && after.introduction is string && after.introduction.size() <= 1000)) &&
         after.displayName is string && after.displayName.size() > 0 &&
         after.displayName.size() <= 120 && after.updatedAt == request.time &&
         (!(resource.data.roles.hasAny(['student','supervisor'])) ||
@@ -608,6 +656,31 @@ service cloud.firestore {
         note.title == publisherNotificationTitle(after.status) &&
         note.message == publisherNotificationMessage(after.status, listing.title);
     }
+    function validOpportunityClosedNotification(recipientID, id) {
+      let note = request.resource.data;
+      let appID = note.recordID;
+      let app = get(/databases/$(database)/documents/applications/$(appID)).data;
+      let oppID = app.opportunityID;
+      let oppBefore = get(/databases/$(database)/documents/opportunities/$(oppID)).data;
+      let oppAfter = getAfter(/databases/$(database)/documents/opportunities/$(oppID)).data;
+      let titleValue = oppBefore.get('title', '');
+      let oppTitle = titleValue is string && titleValue.size() > 0 ? titleValue : 'this opportunity';
+      return request.auth != null &&
+        note.keys().hasOnly(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+        appID is string && appID.size() > 0 && !appID.matches('.*/.*') &&
+        oppID is string && oppID.size() > 0 && !oppID.matches('.*/.*') &&
+        note.id == id && id == appID + '_closed' &&
+        note.destination == 'application' &&
+        note.recipientID == recipientID && app.id == appID &&
+        app.studentID == recipientID &&
+        app.status in ['submitted','reviewing','shortlisted','offered'] &&
+        oppBefore.id == oppID && oppBefore.publisherID == request.auth.uid &&
+        oppBefore.status == 'published' &&
+        oppAfter.status == 'closed' && oppAfter.updatedAt == request.time &&
+        note.createdAt == request.time && note.readAt == null &&
+        note.title == 'Opportunity closed' &&
+        note.message == 'Applications for ' + oppTitle + ' have closed. Your existing application remains under consideration.';
+    }
     function milestoneStageLabel(stage) {
       return stage == 'launch' ? 'Project Proposal' :
         stage == 'orbit' ? 'Biweekly Reflection 1' :
@@ -720,6 +793,60 @@ service cloud.firestore {
           note.title == 'Supervisor assigned' &&
           note.message == 'An academic supervisor was assigned to ' + projectTitle + '.'));
     }
+    function activeCohortSupervisor(uid, cohortID) {
+      let p = get(/databases/$(database)/documents/supervisorParticipations/$(uid + '_' + cohortID)).data;
+      return p.supervisorID == uid && p.cohortID == cohortID && p.status == 'active';
+    }
+    function unplacedCohortStudent(uid, cohortID) {
+      let e = get(/databases/$(database)/documents/studentEnrollments/$(uid + '_' + cohortID)).data;
+      return e.studentID == uid && e.cohortID == cohortID && e.status == 'active' &&
+        !exists(/databases/$(database)/documents/activePlacements/$(uid));
+    }
+    function clpTextOr(value, fallback) {
+      return value is string && value.trim().size() > 0 ? value.trim() : fallback;
+    }
+    function validCLPStructureNotification(recipientID, id) {
+      let note = request.resource.data;
+      let templateID = note.recordID;
+      let template = getAfter(/databases/$(database)/documents/journeyTemplates/$(templateID)).data;
+      let cohortID = template.cohortID;
+      let cohortLabel = clpTextOr(get(/databases/$(database)/documents/cohorts/$(cohortID)).data.get('name', cohortID), cohortID);
+      let supSummary = clpTextOr(template.get('changeSummary', ''), '');
+      let stuSummary = clpTextOr(template.get('studentChangeSummary', ''), supSummary);
+      let supExpected = supSummary.size() > 0
+        ? supSummary
+        : 'CLP Structure Version ' + string(template.version) + ' was published for ' + cohortLabel + '.';
+      let stuExpected = stuSummary.size() > 0
+        ? stuSummary
+        : 'CLP Structure Version ' + string(template.version) + ' is ready for upcoming journeys in ' + cohortLabel + '.';
+      let recentPublish = template.publishedAt == request.time ||
+        (template.publishedAt <= request.time && request.time <= template.publishedAt + duration.value(60, 's'));
+      return note.keys().hasOnly(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+        templateID is string && templateID.size() > 0 && !templateID.matches('.*/.*') &&
+        cohortID is string && cohortID.size() > 0 && !cohortID.matches('.*/.*') &&
+        role('coordinator') && cohort(cohortID) &&
+        template.id == templateID && template.version is int && template.version >= 1 &&
+        template.publishedAt is timestamp &&
+        !exists(/databases/$(database)/documents/journeyTemplates/$(cohortID + '_v' + string(template.version + 1))) &&
+        note.id == id && note.recipientID == recipientID &&
+        note.destination == 'clpStructure' &&
+        note.createdAt == request.time && note.readAt == null &&
+        ((id == templateID + '_coordinator' &&
+          recipientID == request.auth.uid &&
+          template.publishedAt == request.time &&
+          note.title == 'CLP structure published' &&
+          note.message == 'CLP Structure Version ' + string(template.version) + ' published successfully.') ||
+         (id == templateID + '_supervisor' &&
+          recentPublish &&
+          activeCohortSupervisor(recipientID, cohortID) &&
+          note.title == 'CLP structure updated' &&
+          note.message == supExpected) ||
+         (id == templateID + '_student' &&
+          recentPublish &&
+          unplacedCohortStudent(recipientID, cohortID) &&
+          note.title == 'CLP structure updated' &&
+          note.message == stuExpected));
+    }
     function meetingNoteIs(note, title, message) {
       return note.title == title && note.message == message;
     }
@@ -759,7 +886,7 @@ service cloud.firestore {
             before.rescheduleResponses.get(request.auth.uid, '') == 'pending' &&
             after.rescheduleResponses.get(request.auth.uid, '') == 'accepted' &&
             after.reschedulePendingCount == before.reschedulePendingCount - 1 &&
-            recipientID == before.organizerID &&
+            recipientID == before.rescheduleProposedBy &&
             meetingNoteIs(note, 'Meeting time accepted', 'A participant accepted the proposed meeting time.')) ||
           ('rescheduleStartsAt' in before && before.reschedulePendingCount == 1 &&
             before.rescheduleResponses.get(request.auth.uid, '') == 'pending' &&
@@ -888,6 +1015,15 @@ service cloud.firestore {
          (request.resource.data.fromStatus == 'suspended' && request.resource.data.toStatus == 'active'));
       allow update, delete: if false;
     }
+    match /users/{uid}/chatPreferences/{key} {
+      allow read: if owner(uid);
+      allow create, update: if owner(uid) &&
+        request.resource.data.keys().hasOnly(['archived', 'hiddenAt']) &&
+        request.resource.data.archived is bool &&
+        (!('hiddenAt' in request.resource.data) ||
+          (key.matches('room_.*') && request.resource.data.hiddenAt is timestamp && (request.resource.data.hiddenAt == request.time ||
+            (resource != null && request.resource.data.hiddenAt == resource.data.get('hiddenAt', null)))));
+    }
     match /users/{uid} {
       // Existence probe for first provisioning only. Existing account documents stay private.
       allow get: if universityCoordinator() &&
@@ -898,7 +1034,7 @@ service cloud.firestore {
       // Avoid unrelated partner document reads during an atomic academic grant.
       allow create: if 'academicProvisioningOperationID' in request.resource.data
         ? validAcademicAccountCreate(uid) : approvedPartnerProvisioning(uid);
-      allow update: if validOwnerDisplayNameUpdate(uid) ||
+      allow update: if validOwnerDisplayNameUpdate(uid) || validOwnerAvatarUpdate(uid) ||
         validAcademicAccountUpdate(uid) ||
         ('partnerAccessOperationID' in request.resource.data && validPartnerAccessUpdate(uid));
       match /savedOpportunities/{id} {
@@ -919,7 +1055,11 @@ service cloud.firestore {
              : validMilestoneReviewNotification(uid, id))
           : request.resource.data.get('destination', '') == 'project'
             ? validSupervisorAssignmentNotification(uid, id)
-            : (validPublisherNotification(uid, id) || validOfferResponseNotification(uid, id));
+            : request.resource.data.get('destination', '') == 'clpStructure'
+              ? validCLPStructureNotification(uid, id)
+              : (id.matches('.*_closed')
+                ? validOpportunityClosedNotification(uid, id)
+                : (validPublisherNotification(uid, id) || validOfferResponseNotification(uid, id)));
         allow read: if owner(uid);
         allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) && request.resource.data.readAt == request.time;
       }
@@ -1027,6 +1167,14 @@ service cloud.firestore {
       allow get: if role('coordinator');
     }
     match /studentProfiles/{uid} {
+      function scopedStudentProfile(d) {
+        let enrollment = get(/databases/$(database)/documents/studentEnrollments/$(uid + '_' + d.cohortID)).data;
+        let student = get(/databases/$(database)/documents/users/$(uid)).data;
+        return d.id == uid && cohort(d.cohortID) && enrollment.studentID == uid &&
+          enrollment.cohortID == d.cohortID && enrollment.status == 'active' &&
+          student.status == 'active' && 'student' in student.roles;
+      }
+      allow get: if role('coordinator') && resource != null && scopedStudentProfile(resource.data);
       allow list: if false;
       allow get: if (role('coordinator') &&
          !exists(/databases/$(database)/documents/studentProfiles/$(uid)) &&
@@ -1133,7 +1281,15 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /academicDirectory/{cohortID}/accounts/{uid} {
-      allow get: if cohort(cohortID) || owner(uid);
+      function assignedStudentContact() {
+        let enrollment = get(/databases/$(database)/documents/studentEnrollments/$(uid + '_' + cohortID)).data;
+        let student = get(/databases/$(database)/documents/users/$(uid)).data;
+        return resource.data.id == uid && resource.data.cohortID == cohortID &&
+          resource.data.role == 'student' && resource.data.accountStatus == 'active' &&
+          enrollment.studentID == uid && enrollment.cohortID == cohortID &&
+          academicRosterReader(enrollment) && student.status == 'active' && 'student' in student.roles;
+      }
+      allow get: if cohort(cohortID) || owner(uid) || (role('supervisor') && assignedStudentContact());
       allow list: if cohort(cohortID) ||
         (request.auth != null && resource.data.id == request.auth.uid && owner(resource.data.id));
       allow create: if validAcademicDirectory(cohortID, uid, request.resource.data);
@@ -1213,13 +1369,48 @@ service cloud.firestore {
          (before.status == 'inactive' && after.status == 'active' &&
           canRestoreMembership(before, before[member], expectedRole)));
     }
+    // A separate history per enrollment and academic supervisor. No project grant.
+    match /studentEnrollments/{enrollmentID}/supervisorChats/{sid} {
+      function assignedPair() {
+        let e = get(/databases/$(database)/documents/studentEnrollments/$(enrollmentID)).data;
+        let student = get(/databases/$(database)/documents/users/$(e.studentID)).data;
+        let supervisor = get(/databases/$(database)/documents/users/$(sid)).data;
+        let member = get(/databases/$(database)/documents/supervisorParticipations/$(sid + '_' + e.cohortID)).data;
+        return request.auth.uid in [sid, e.studentID] && sid != e.studentID &&
+          enrollmentID == e.studentID + '_' + e.cohortID && e.status == 'active' &&
+          e.academicSupervisorID == sid && member.supervisorID == sid &&
+          member.cohortID == e.cohortID && member.status == 'active' &&
+          student.status == 'active' && 'student' in student.roles &&
+          supervisor.status == 'active' && 'supervisor' in supervisor.roles;
+      }
+      match /messages/{mid} {
+        allow read: if request.auth != null && assignedPair();
+        allow create: if request.auth != null && assignedPair() &&
+          request.resource.data.keys().hasOnly(['id','senderID','text','createdAt']) &&
+          request.resource.data.id == mid && request.resource.data.senderID == request.auth.uid &&
+          request.resource.data.createdAt == request.time && request.resource.data.text is string &&
+          request.resource.data.text.size() <= 2000 && request.resource.data.text.trim().size() > 0;
+      }
+      match /readStates/{uid} {
+        function validMarker(d) {
+          let message = get(/databases/$(database)/documents/studentEnrollments/$(enrollmentID)/supervisorChats/$(sid)/messages/$(d.messageID)).data;
+          return d.keys().hasOnly(['messageID','createdAt']) && d.messageID is string &&
+            !d.messageID.matches('.*/.*') && message.id == d.messageID && message.createdAt == d.createdAt;
+        }
+        allow get: if request.auth != null && request.auth.uid == uid && assignedPair();
+        allow create, update: if request.auth != null && request.auth.uid == uid &&
+          assignedPair() && validMarker(request.resource.data);
+      }
+    }
+
     match /studentEnrollments/{id} {
       allow list: if (role('student') && resource.data.studentID == request.auth.uid) ||
         cohort(resource.data.cohortID);
       allow get: if (role('student') && resource.data.studentID == request.auth.uid) ||
         (exists(/databases/$(database)/documents/studentEnrollments/$(id)) &&
          cohort(resource.data.cohortID));
-      allow update: if changeParticipation(id, 'studentID', 'student');
+      allow read: if academicRosterReader(resource.data);
+      allow update: if changeParticipation(id, 'studentID', 'student') || changeAcademicSupervisor(id);
       allow create: if academicEnrollmentProvisioned(id, request.resource.data);
     }
     match /supervisorParticipations/{id} {
@@ -1753,12 +1944,9 @@ service cloud.firestore {
         }
         function validRescheduleProposal(p, old, d) {
           let invitee = request.auth.uid == old.studentID ? old.supervisorID : old.studentID;
-          let organizer = old.get('scheduledBySupervisor', false) == true
-            ? supervisor(p, old) : student(p, old);
           let changed = d.diff(old).affectedKeys();
           return p.status == 'active' && old.status == 'accepted' && old.startsAt > request.time &&
-            organizer && request.auth.uid == (old.get('scheduledBySupervisor', false) == true
-              ? old.supervisorID : old.studentID) &&
+            (student(p, old) || (old.get('scheduledBySupervisor', false) == true && supervisor(p, old))) &&
             !('rescheduleStartsAt' in old) && d.rescheduleStartsAt is timestamp &&
             d.rescheduleStartsAt > request.time && d.rescheduleStartsAt != old.startsAt &&
             d.rescheduleProposedBy == request.auth.uid &&
@@ -1855,14 +2043,16 @@ service cloud.firestore {
             d.cancelled == false && d.mode in ['teams','campus'] && validLink(d) && validNotificationEvent(d) &&
             d.agenda is string && d.agenda == d.agenda.trim() && d.agenda.size() > 0 && d.agenda.size() <= 1000;
         }
-        function validRescheduleProposal(old, d) {
+        function validRescheduleProposal(p, old, d) {
           let changed = d.diff(old).affectedKeys();
-          return old.organizerID == request.auth.uid && old.participantIDs.size() <= 11 &&
+          return (old.organizerID == request.auth.uid ||
+            (request.auth.uid in p.studentIDs && activeStudentCohort(p.cohortID) &&
+             old.responses.get(request.auth.uid, '') == 'accepted')) && old.participantIDs.size() <= 11 &&
             old.responses.values().toSet().hasOnly(['accepted']) &&
             !('rescheduleStartsAt' in old) && d.rescheduleStartsAt is timestamp &&
             d.rescheduleStartsAt > request.time && d.rescheduleStartsAt != old.startsAt &&
             d.rescheduleProposedBy == request.auth.uid &&
-            d.rescheduleResponses.keys().toSet() == old.responses.keys().toSet() &&
+            d.rescheduleResponses.keys().toSet() == old.participantIDs.toSet().difference([request.auth.uid].toSet()) &&
             d.rescheduleResponses.values().toSet().hasOnly(['pending']) &&
             d.reschedulePendingCount == d.rescheduleResponses.size() &&
             d.updatedAt == request.time && validNotificationEvent(d) &&
@@ -1872,9 +2062,9 @@ service cloud.firestore {
         function validRescheduleResponse(old, d) {
           let changed = d.diff(old).affectedKeys();
           let decision = d.rescheduleResponses.get(request.auth.uid, '');
-          return old.organizerID != request.auth.uid && old.responses[request.auth.uid] == 'accepted' &&
+          return (old.organizerID == request.auth.uid || old.responses.get(request.auth.uid, '') == 'accepted') &&
             old.participantIDs.size() <= 11 && !old.cancelled && old.startsAt > request.time &&
-            'rescheduleStartsAt' in old && old.rescheduleProposedBy == old.organizerID &&
+            'rescheduleStartsAt' in old && old.rescheduleProposedBy != request.auth.uid &&
             old.rescheduleResponses.get(request.auth.uid, '') == 'pending' &&
             decision in ['accepted','declined'] &&
             d.rescheduleResponses.diff(old.rescheduleResponses).affectedKeys().hasOnly([request.auth.uid]) &&
@@ -1909,7 +2099,7 @@ service cloud.firestore {
               old.participantIDs.size() <= 11 && !('rescheduleStartsAt' in old) &&
               !('teamsLink' in old) && 'teamsLink' in d &&
               changed.hasOnly(['teamsLink','updatedAt','notificationEventID']) && validLink(d)) ||
-             validRescheduleProposal(old, d) || validRescheduleResponse(old, d));
+             validRescheduleProposal(p, old, d) || validRescheduleResponse(old, d));
         }
         allow read: if participant(projectData(), resource.data);
         allow create: if validCreate(projectData(), request.resource.data);
@@ -2077,45 +2267,107 @@ service cloud.firestore {
           }
         }
       }
+      function chatProject() {
+        return get(/databases/$(database)/documents/projects/$(id)).data;
+      }
+      function teamIDs(p) {
+        return p.studentIDs.concat(p.supervisorIDs).concat(p.get('industryPartnerIDs', []));
+      }
+      function validChatText(d, members) {
+        let mentions = d.get('mentionIDs', []);
+        return d.text is string && d.text == d.text.trim() &&
+          d.text.size() > 0 && d.text.size() <= 2000 &&
+          mentions is list && mentions.size() <= 20 && mentions.toSet().hasOnly(members) &&
+          !(request.auth.uid in mentions) && (mentions.size() == 0 || d.text.matches('(?s).*@.*'));
+      }
+      function chatCreate(mid, members) {
+        let d = request.resource.data;
+        return chatProject().status == 'active' &&
+          d.keys().hasOnly(['id','senderID','text','createdAt','mentionIDs']) &&
+          d.id == mid && mid.matches('[A-Za-z0-9_-]{1,128}') &&
+          d.senderID == request.auth.uid && d.createdAt == request.time && validChatText(d, members);
+      }
+      function chatEdit(members) {
+        let d = request.resource.data;
+        return chatProject().status == 'active' && resource.data.senderID == request.auth.uid &&
+          !('deletedAt' in resource.data) && d.editedAt == request.time &&
+          d.diff(resource.data).affectedKeys().hasOnly(['text','mentionIDs','editedAt','deletedAt']) &&
+          (('deletedAt' in d && d.deletedAt == request.time && d.text == 'Message deleted' &&
+            !('mentionIDs' in d)) ||
+           (!('deletedAt' in d) && d.text != resource.data.text && validChatText(d, members)));
+      }
+      function chatPosition(uid, m) {
+        let d = request.resource.data;
+        return request.auth.uid == uid && d.keys().hasOnly(['messageID','createdAt']) &&
+          d.messageID.matches('[A-Za-z0-9_-]{1,128}') && m.id == d.messageID &&
+          d.createdAt is timestamp && m.createdAt == d.createdAt &&
+          (resource == null || d.createdAt > resource.data.createdAt ||
+           (d.createdAt == resource.data.createdAt && d.messageID >= resource.data.messageID));
+      }
       match /messageReadStates/{userID} {
-        function validReadState(d) {
-          let message = get(/databases/$(database)/documents/projects/$(id)/messages/$(d.messageID)).data;
-          return d.keys().hasOnly(['messageID', 'createdAt']) &&
-            d.keys().hasAll(['messageID', 'createdAt']) &&
-            d.messageID is string && d.messageID.matches('[A-Za-z0-9_-]{1,128}') &&
-            d.createdAt is timestamp && message.id == d.messageID &&
-            message.createdAt == d.createdAt;
-        }
-        function advances(d) {
-          return d.createdAt > resource.data.createdAt ||
-            (d.createdAt == resource.data.createdAt && d.messageID >= resource.data.messageID);
-        }
-        allow get: if request.auth.uid == userID && fileReader(
-          get(/databases/$(database)/documents/projects/$(id)).data);
-        allow create: if request.auth.uid == userID &&
-          fileReader(get(/databases/$(database)/documents/projects/$(id)).data) &&
-          validReadState(request.resource.data);
-        allow update: if request.auth.uid == userID &&
-          fileReader(get(/databases/$(database)/documents/projects/$(id)).data) &&
-          validReadState(request.resource.data) && advances(request.resource.data);
-        allow list, delete: if false;
+        allow get: if fileReader(chatProject()) && userID in teamIDs(chatProject());
+        allow create, update: if fileReader(chatProject()) &&
+          chatPosition(userID, get(/databases/$(database)/documents/projects/$(id)/messages/$(request.resource.data.messageID)).data);
       }
       match /messages/{messageID} {
-        function validMessage(d) {
-          let p = get(/databases/$(database)/documents/projects/$(id)).data;
-          return fileReader(p) && p.status == 'active' &&
-            d.keys().hasOnly(['id','senderID','text','createdAt']) &&
-            d.keys().hasAll(['id','senderID','text','createdAt']) &&
-            d.id == messageID && d.id.matches('[A-Za-z0-9_-]{1,128}') &&
-            d.senderID == request.auth.uid &&
-            d.text is string && d.text == d.text.trim() &&
-            d.text.size() > 0 && d.text.size() <= 2000 &&
-            d.createdAt == request.time;
+        allow get, list: if fileReader(chatProject());
+        allow create: if fileReader(chatProject()) && chatCreate(messageID, teamIDs(chatProject()).toSet());
+        allow update: if fileReader(chatProject()) && chatEdit(teamIDs(chatProject()).toSet());
+      }
+      match /rooms/{roomID} {
+        function roomMembers() {
+          return get(/databases/$(database)/documents/projects/$(id)/rooms/$(roomID)).data.memberIDs;
         }
-        allow get, list: if fileReader(
-          get(/databases/$(database)/documents/projects/$(id)).data);
-        allow create: if validMessage(request.resource.data);
-        allow update, delete: if false;
+        function eligibleRoomUser() {
+          let p = chatProject();
+          return fileReader(p) || cohort(p.cohortID);
+        }
+        function roomReader() {
+          return eligibleRoomUser() && request.auth.uid in roomMembers();
+        }
+        function mentionableMembers() {
+          let room = get(/databases/$(database)/documents/projects/$(id)/rooms/$(roomID)).data;
+          let eligible = teamIDs(chatProject()).concat([room.get('coordinatorID', '')]);
+          return room.memberIDs.toSet().intersection(eligible.toSet());
+        }
+        function validRoomCreator(p, d) {
+          return ('coordinatorID' in d)
+            ? (cohort(p.cohortID) && d.coordinatorID == request.auth.uid &&
+               d.coordinatorName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.displayName &&
+               d.memberIDs.hasOnly(teamIDs(p).concat([request.auth.uid])))
+            : (fileReader(p) && !('coordinatorName' in d) && d.memberIDs.hasOnly(teamIDs(p)));
+        }
+        function validRoom(d) {
+          let p = chatProject();
+          let members = d.memberIDs;
+          return validRoomCreator(p, d) && p.status == 'active' &&
+            d.keys().hasOnly(['memberIDs','title','createdAt','coordinatorID','coordinatorName']) && d.createdAt == request.time &&
+            members is list && members.size() >= 2 && members.size() <= 20 &&
+            members.size() == members.toSet().size() && request.auth.uid in members &&
+            d.title is string && d.title == d.title.trim() &&
+            ((members.size() == 2 && d.title == '' &&
+              roomID == 'dm_' + string(members[0].size()) + '_' + members[0] + members[1] &&
+              members[0] < members[1]) ||
+             (members.size() > 2 && roomID.matches('group_[A-Za-z0-9-]{1,64}') &&
+              d.title.size() > 0 && d.title.size() <= 60));
+        }
+        allow create: if validRoom(request.resource.data);
+        // Leaving only removes the caller from a named room, even after it shrinks to two.
+        allow update: if roomID.matches('group_.*') && eligibleRoomUser() &&
+          request.auth.uid in resource.data.memberIDs &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIDs']) &&
+          request.resource.data.memberIDs == resource.data.memberIDs.removeAll([request.auth.uid]);
+        allow get, list: if eligibleRoomUser() && request.auth.uid in resource.data.memberIDs;
+        match /messages/{messageID} {
+          allow read: if roomReader();
+          allow create: if roomReader() && chatCreate(messageID, mentionableMembers());
+          allow update: if roomReader() && chatEdit(mentionableMembers());
+        }
+        match /messageReadStates/{userID} {
+          allow get: if roomReader() && userID in mentionableMembers();
+          allow create, update: if roomReader() &&
+            chatPosition(userID, get(/databases/$(database)/documents/projects/$(id)/rooms/$(roomID)/messages/$(request.resource.data.messageID)).data);
+        }
       }
     }
     match /projectSupervisorAssignmentOperations/{projectID}/actions/{operationID} {
@@ -2277,7 +2529,7 @@ service cloud.firestore {
       let milestone = get(/databases/$(database)/documents/milestones/$(sub.milestoneID)).data;
       return sub.studentID in project.studentIDs &&
         ((request.auth.uid == sub.studentID && activeStudentCohort(project.cohortID)) ||
-         launchReviewer(project, milestone));
+         launchReviewer(project, milestone) || cohort(project.cohortID));
     }
     match /milestones/{id} {
       allow read: if active() && studentRecord(resource.data);
@@ -2310,7 +2562,15 @@ service cloud.firestore {
       allow create: if role('coordinator') && cohort(request.resource.data.cohortID) &&
         request.resource.data.id == id && request.resource.data.version is int &&
         request.resource.data.stages is list && request.resource.data.stages.size() > 0 &&
-        request.resource.data.publishedAt is timestamp;
+        request.resource.data.publishedAt is timestamp &&
+        (!('changeSummary' in request.resource.data) ||
+          (request.resource.data.changeSummary is string &&
+           request.resource.data.changeSummary.trim().size() > 0 &&
+           request.resource.data.changeSummary.size() <= 240)) &&
+        (!('studentChangeSummary' in request.resource.data) ||
+          (request.resource.data.studentChangeSummary is string &&
+           request.resource.data.studentChangeSummary.trim().size() > 0 &&
+           request.resource.data.studentChangeSummary.size() <= 240));
       allow update, delete: if false;
     }
     match /journeyTemplateDrafts/{cohortID} {

@@ -9,6 +9,7 @@ enum WorkspaceStyle {
 
 struct WorkspacePage<Content: View>: View {
     let title: String
+    var presentation: WorkspacePresentation = .pushed
     @ViewBuilder var content: Content
     var body: some View {
         ScrollView {
@@ -19,7 +20,7 @@ struct WorkspacePage<Content: View>: View {
         }
         .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink)
-        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .workspaceScreenTitle(title, presentation: presentation)
     }
 }
 

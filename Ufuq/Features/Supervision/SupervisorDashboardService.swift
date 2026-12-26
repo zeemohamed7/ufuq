@@ -358,7 +358,8 @@ struct EvidenceFileSummary: Identifiable, Hashable {
 }
 
 struct SupervisionSnapshot {
-    let assignedStudentCount: Int
+    var assignedStudentCount: Int
+    var roster: [String: FirebaseAcademicAccessService.RosterStudent]? = nil
     let pendingReviewCount: Int
     let followUpCount: Int
     let totalMilestonesCount: Int
@@ -877,14 +878,26 @@ final class SupervisorDashboardService {
 
     func fetchSnapshot(uid: String, publish: (SupervisionSnapshot) -> Void = { _ in }) async throws -> SupervisionSnapshot {
         let projects = try await projectService.projects(uid: uid, role: .supervisor)
+        let roster = try? await FirebaseAcademicAccessService().supervisedStudents(uid: uid)
+        try Task.checkCancellation()
+        func combined(_ data: SupervisorDataSnapshot) -> SupervisionSnapshot {
+            var result = self.snapshot(from: data)
+            result.roster = roster
+            if let roster {
+                result.assignedStudentCount = roster.count
+            } else {
+                result.warnings.append("Assigned student count unavailable. Pull to refresh.")
+            }
+            return result
+        }
         let data = try await SupervisorDataLoader.load(
             projects: projects,
             names: { try await self.fetchStudentNames(project: $0) },
             milestones: { try await self.projectService.milestones(projectID: $0.id, uid: uid, role: .supervisor) },
             submissions: { try await self.fetchSubmittedRevisions(projectID: $0.id) },
-            publish: { publish(self.snapshot(from: $0)) }
+            publish: { publish(combined($0)) }
         )
-        return snapshot(from: data)
+        return combined(data)
     }
 
     private func fetchStudentNames(project: Project) async throws -> [String: String] {
@@ -1018,6 +1031,22 @@ final class SupervisorDashboardService {
         }
     }
 
+    static func actionableMilestones(_ milestones: [Milestone], at now: Date) -> [Milestone] {
+        var seenIDs: Set<String> = []
+        return milestones.filter { milestone in
+            guard seenIDs.insert(milestone.id).inserted else { return false }
+            if milestone.status == .pendingReview || milestone.status == .changesRequested {
+                return true
+            }
+            if milestone.status == .inProgress || milestone.status == .upcoming,
+               let dueAt = milestone.dueAt,
+               dueAt < now {
+                return true
+            }
+            return false
+        }
+    }
+
     private func buildSnapshot(
         assignedStudentCount: Int,
         projects: [Project],
@@ -1039,19 +1068,7 @@ final class SupervisorDashboardService {
             "\($0.projectID)#\($0.studentID)"
         }
 
-        var seenMilestoneIDs: Set<String> = []
-        let actionableMilestones = milestones.filter { milestone in
-            guard seenMilestoneIDs.insert(milestone.id).inserted else { return false }
-            if milestone.status == .pendingReview || milestone.status == .changesRequested {
-                return true
-            }
-            if milestone.status == .inProgress || milestone.status == .upcoming,
-               let dueAt = milestone.dueAt,
-               dueAt < now {
-                return true
-            }
-            return false
-        }
+        let actionableMilestones = Self.actionableMilestones(milestones, at: now)
 
         let queueItems: [SupervisorQueueItem] = actionableMilestones.map { milestone in
             let projectTitle = projectsByID[milestone.projectID]?.title ?? "Assigned project"

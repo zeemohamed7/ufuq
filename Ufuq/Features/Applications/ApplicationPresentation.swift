@@ -47,9 +47,9 @@ extension ApplicationStatus {
     var nextActionTitle: String {
         switch self {
         case .draft: "Continue draft"
-        case .offered: "View offer status"
+        case .offered, .accepted, .declined: "View offer status"
         case .submitted, .reviewing, .shortlisted: "View status"
-        case .accepted, .rejected, .declined, .withdrawn: "View details"
+        case .rejected, .withdrawn: "View details"
         }
     }
 
@@ -107,5 +107,31 @@ extension ApplicationStatus {
         case .accepted: "Offer accepted"
         default: applicationTitle
         }
+    }
+}
+
+/// Both inboxes keep their own status wording and date semantics.
+struct ApplicationStatusLine<DateLabel: View>: View {
+    let status: ApplicationStatus
+    let title: String
+    @ViewBuilder let dateLabel: () -> DateLabel
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                badge.fixedSize(horizontal: true, vertical: false)
+                Spacer()
+                dateLabel().fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                badge
+                dateLabel()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var badge: some View {
+        SupervisionStatusBadge(text: title, color: status.indicatorColor)
     }
 }

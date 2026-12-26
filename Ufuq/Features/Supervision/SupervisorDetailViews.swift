@@ -638,6 +638,7 @@ struct SupervisorStudentProgressView: View {
     @State private var showingNotifiedOverlay = false
     @State private var feedbackReloadToken = 0
     @State private var expanded = false
+    @State private var showingSubmission = false
     @State private var timeline: JourneyTimeline?
     @State private var failed = false
     @State private var liveCheckIn: SupervisorCheckInInfo?
@@ -1015,7 +1016,7 @@ struct SupervisorStudentProgressView: View {
             Button("Couldn’t load milestones. Try again.") { failed = false }
                 .frame(minHeight: 44)
         } else {
-            ProgressView()
+            UfuqLoadingView()
                 .padding()
                 .task {
                     guard let uid = session.account?.id, session.role == .supervisor else {
@@ -1305,9 +1306,7 @@ struct SupervisorSubmissionCard: View {
     let submission: ProgressSubmissionSummary
 
     var body: some View {
-        UfuqCard {
-            Text("Submitted revision v\(submission.version)")
-                .font(.headline)
+        CheckpointProgressSection(title: "Submitted revision \(submission.version)") {
 
             Text("Submitted \(submission.submittedAt.formatted(date: .abbreviated, time: .shortened))")
                 .font(.caption)

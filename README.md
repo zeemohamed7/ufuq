@@ -14,6 +14,26 @@ Signed-in students can browse published placements, save and resume application 
 
 Industry partner signup and coordinator review are implemented on `feature/ip-onboarding`; onboarding rules were deployed on 12 December 2026. See [Partner onboarding](docs/IP_ONBOARDING.md).
 
+## Known limitations
+
+### University sign-in and password recovery
+
+All four roles use Firebase Authentication for email and password sign-in. Students, supervisors and coordinators use their university email addresses, but their Ufuq passwords are managed separately. Changing a university password does not change the Ufuq password.
+
+Users in any role can select **Forgot password?** on the sign-in screen to request a reset link at their registered email address. The link resets only the Ufuq password. University single sign-on (SSO) is planned as a future enhancement for academic users.
+
+### Opportunity closure notifications
+
+When an industry partner closes an opportunity, the notification feature alerts **up to 16 eligible applicants**. It prioritises applications in this order — offered, shortlisted, under review, then submitted. Within each status, the most recent applications come first. Any remaining applicants receive no closure alert. Their application status stays unchanged.
+
+Ufuq closes the opportunity and creates the alerts in one transaction. [Firestore allows 20 document access calls](https://firebase.google.com/docs/firestore/manage-data/transactions#security_rules_limits) when security rules evaluate the whole transaction. Ufuq caps alerts at 16 to leave room for permission and opportunity checks. The current rules require alerts to be created at closure, so a later batch cannot reach the remaining applicants.
+
+### Group chats
+
+A new group chat can have **3–20 participants, including the creator**. The creator selects 2–19 people from one active project. Members can leave, but adding someone later requires creating a new group.
+
+Ufuq sets the 20-person cap in the app and enforces it in Firestore security rules. The rules check invitees against the project's member list, so the group size is independent of Firestore's transaction access limit.
+
 ## Local demo and test accounts
 
 See [Seeding and test accounts](docs/SEEDING.md) for first-time setup, logins, the shared

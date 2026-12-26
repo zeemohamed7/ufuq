@@ -2,18 +2,10 @@ import Observation
 import SwiftUI
 import UfuqModels
 
-struct SupervisorBlockerItem: Identifiable {
-    let project: Project
-    let report: ProjectBlocker
-    let studentName: String?
-
-    var id: String { "\(project.id)/\(report.id)" }
-}
-
 @MainActor
 @Observable
 final class SupervisorBlockerStore {
-    private(set) var items: [SupervisorBlockerItem] = []
+    private(set) var items: [BlockerQueueItem] = []
     private(set) var loading = false
     private(set) var error: String?
     private(set) var namesUnavailable = false
@@ -72,8 +64,8 @@ final class SupervisorBlockerStore {
             }
             guard !Task.isCancelled, requestID == request else { return }
             items = reports.map {
-                SupervisorBlockerItem(project: $0.project, report: $0.report,
-                                      studentName: names["\($0.project.id)/\($0.report.studentID)"])
+                BlockerQueueItem(project: $0.project, report: $0.report,
+                                      studentName: names["\($0.project.id)/\($0.report.studentID)"] ?? "Student name unavailable")
             }
             namesUnavailable = missingNames
             hasLoaded = true
@@ -96,10 +88,10 @@ struct SupervisorBlockerQueueView: View {
     @Environment(AuthenticatedSession.self) private var session
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedFilter: BlockerFilter = .all
-    @State private var selected: SupervisorBlockerItem?
+    @State private var selected: BlockerQueueItem?
     @State private var visibleCount = 10
 
-    private var filteredItems: [SupervisorBlockerItem] {
+    private var filteredItems: [BlockerQueueItem] {
         switch selectedFilter {
         case .all:
             return store.items
@@ -121,7 +113,7 @@ struct SupervisorBlockerQueueView: View {
         }
     }
 
-    private func resolverLabel(for item: SupervisorBlockerItem) -> String {
+    private func resolverLabel(for item: BlockerQueueItem) -> String {
         guard let resolverID = item.report.resolvedBy else { return "Resolved" }
         if resolverID == session.account?.id {
             return "Resolved by you"
@@ -182,7 +174,7 @@ struct SupervisorBlockerQueueView: View {
                                 HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
                                     VStack(alignment: .leading, spacing: 6) {
                                         HStack(spacing: 6) {
-                                            Text(item.studentName ?? "Student name unavailable")
+                                            Text(item.studentName)
                                                 .font(.headline)
                                             Spacer(minLength: 4)
                                             statusBadge(for: item.report)

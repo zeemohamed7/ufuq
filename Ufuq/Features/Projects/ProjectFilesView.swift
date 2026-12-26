@@ -40,7 +40,7 @@ struct ProjectFilesView: View {
                 }
                 fileSection
             } else if loading {
-                ProgressView("Loading project…").frame(maxWidth: .infinity)
+                UfuqLoadingView("Loading project…").frame(maxWidth: .infinity)
             } else {
                 ContentUnavailableView("Project unavailable", systemImage: "folder.badge.questionmark",
                     description: Text("Check your connection and project access."))
@@ -89,11 +89,11 @@ struct ProjectFilesView: View {
             }
             .padding(.top, UfuqTheme.compactSpacing)
 
-            if let operation { ProgressView(operation) }
+            if let operation { UfuqLoadingView(operation) }
             if let failure { Text(failure).foregroundStyle(UfuqTheme.destructive).font(.subheadline) }
 
             if loading && files.isEmpty {
-                ProgressView("Loading files…")
+                UfuqLoadingView("Loading files…")
                     .frame(maxWidth: .infinity, minHeight: 160)
             } else if loadFailed {
                 VStack(spacing: UfuqTheme.contentSpacing) {
@@ -248,7 +248,7 @@ private struct ProjectPDFPreview: View {
                 } else if failed {
                     Text("This file is unavailable or could not be opened.")
                     Button("Try again") { Task { await load() } }
-                } else { ProgressView("Opening PDF…") }
+                } else { UfuqLoadingView("Opening PDF…") }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { WorkspaceBackground() }

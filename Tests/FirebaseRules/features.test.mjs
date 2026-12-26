@@ -13,7 +13,9 @@ const seed=records=>env.withSecurityRulesDisabled(async ctx=>{for(const [path,da
 before(async()=>{
  const [host,port]=(process.env.FIRESTORE_EMULATOR_HOST||'').split(':');
  assert.ok(['127.0.0.1','localhost'].includes(host));
- env=await initializeTestEnvironment({projectId:'demo-ufuq',firestore:{host,port:Number(port),rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules','utf8')},storage:{host:'127.0.0.1',port:9199,rules:await readFile('../../storage.rules','utf8')}});
+ const [storageHost,storagePort]=(process.env.FIREBASE_STORAGE_EMULATOR_HOST || '127.0.0.1:9199').split(':');
+ assert.ok(['127.0.0.1','localhost'].includes(storageHost));
+ env=await initializeTestEnvironment({projectId:'demo-ufuq',firestore:{host,port:Number(port),rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules','utf8')},storage:{host:storageHost,port:Number(storagePort),rules:await readFile('../../storage.rules','utf8')}});
  await seed({
   'users/s':{status:'active',roles:['student']},'users/other':{status:'active',roles:['student']},
   'users/t':{status:'active',roles:['supervisor']},'users/ip':{status:'active',roles:['industryPartner']},
@@ -105,9 +107,11 @@ test('project participants and matching queries only',async()=>{
 });
 test('coordinators require trusted cohort grants',async()=>{
  await no(read('c','projects/p'));
+ await no(read('c','studentProfiles/s'));
  await no(setDoc(doc(db('c'),'coordinatorAccess/c'),{cohortIDs:['cohort1']}));
  await seed({'coordinatorAccess/c':{cohortIDs:['cohort1']}});
- await ok(read('c','projects/p'));await no(read('c','projects/private'));await no(read('c','studentProfiles/s'));
+ await ok(read('c','projects/p'));await no(read('c','projects/private'));
+ await ok(read('c','studentProfiles/s'));
  await ok(getDocs(query(collection(db('c'),'projects'),where('cohortID','==','cohort1'))));
 });
 test('programme catalogue and cohort records are readable only within the intended scope',async()=>{
@@ -164,6 +168,20 @@ test('application drafts private; submission and decisions remain server-only',a
  await ok(getDocs(query(collection(db('s'),'applications'),where('studentID','==','s'))));
  await ok(getDocs(query(collection(db('ip'),'applications'),where('opportunityID','==','pub'),where('status','in',['submitted','reviewing','shortlisted','offered','accepted','rejected','declined','withdrawn']))));
  await no(read('s','applicationReviews/r'));await ok(read('ip','applicationReviews/r'));await ok(read('s','applicationEvents/e'));
+});
+test('project workspace separates team milestones from individual submission feedback', async()=>{
+ const updates=uid=>getDocs(query(collection(db(uid),'progressSubmissions'),
+  where('projectID','==','p'),where('studentID','==','s')));
+ const reviews=uid=>getDocs(query(collection(db(uid),'submissionReviews'),where('submissionID','==','sub')));
+ for(const uid of ['s','t']) {
+  assert.equal((await ok(updates(uid))).size,1);
+  assert.equal((await ok(reviews(uid))).size,1);
+ }
+ for(const uid of ['other','ip']) {
+  await no(updates(uid));
+  await no(reviews(uid));
+ }
+ await ok(getDocs(query(collection(db('ip'),'milestones'),where('projectID','==','p'))));
 });
 test('submission feedback reads and server-only review writes',async()=>{
  await ok(read('s','submissionReviews/r'));await no(read('other','submissionReviews/r'));await ok(read('t','submissionReviews/r'));
@@ -631,4 +649,239 @@ test('coordinator supervisor assignment creates atomic supervisor and student no
  assert.equal(supAssign.destination,'project');
  assert.equal(stuAssign.destination,'project');
  assert.equal(otherAssign.destination,'project');
+});
+
+test('closing a published opportunity creates atomic notifications only for active applicants',async()=>{
+ await seed({
+  'users/ip2':{id:'ip2',status:'active',roles:['industryPartner']},
+  'users/sDraft':{id:'sDraft',status:'active',roles:['student']},
+  'users/sWithdrawn':{id:'sWithdrawn',status:'active',roles:['student']},
+  'users/sRejected':{id:'sRejected',status:'active',roles:['student']},
+  'users/sAccepted':{id:'sAccepted',status:'active',roles:['student']},
+  'users/sDeclined':{id:'sDeclined',status:'active',roles:['student']},
+  'users/sReviewing':{id:'sReviewing',status:'active',roles:['student']},
+  'users/sShortlisted':{id:'sShortlisted',status:'active',roles:['student']},
+  'users/sOffered':{id:'sOffered',status:'active',roles:['student']},
+  'opportunities/close-opp':{id:'close-opp',publisherID:'ip',title:'AI Placement',status:'published',createdAt:stamp,updatedAt:stamp},
+  'opportunities/already-closed-opp':{id:'already-closed-opp',publisherID:'ip',title:'Old Placement',status:'closed',createdAt:stamp,updatedAt:stamp},
+  'applications/s_close-opp':{id:'s_close-opp',studentID:'s',opportunityID:'close-opp',status:'submitted'},
+  'applications/sReviewing_close-opp':{id:'sReviewing_close-opp',studentID:'sReviewing',opportunityID:'close-opp',status:'reviewing'},
+  'applications/sShortlisted_close-opp':{id:'sShortlisted_close-opp',studentID:'sShortlisted',opportunityID:'close-opp',status:'shortlisted'},
+  'applications/sOffered_close-opp':{id:'sOffered_close-opp',studentID:'sOffered',opportunityID:'close-opp',status:'offered'},
+  'applications/sDraft_close-opp':{id:'sDraft_close-opp',studentID:'sDraft',opportunityID:'close-opp',status:'draft'},
+  'applications/sWithdrawn_close-opp':{id:'sWithdrawn_close-opp',studentID:'sWithdrawn',opportunityID:'close-opp',status:'withdrawn'},
+  'applications/sRejected_close-opp':{id:'sRejected_close-opp',studentID:'sRejected',opportunityID:'close-opp',status:'rejected'},
+  'applications/sAccepted_close-opp':{id:'sAccepted_close-opp',studentID:'sAccepted',opportunityID:'close-opp',status:'accepted'},
+  'applications/sDeclined_close-opp':{id:'sDeclined_close-opp',studentID:'sDeclined',opportunityID:'close-opp',status:'declined'},
+  'applications/s_already-closed-opp':{id:'s_already-closed-opp',studentID:'s',opportunityID:'already-closed-opp',status:'submitted'}
+ });
+ const closedNote=(appID,recipient,oppTitle='AI Placement',patch={})=>({
+  id:appID+'_closed',recipientID:recipient,title:'Opportunity closed',
+  message:'Applications for '+oppTitle+' have closed. Your existing application remains under consideration.',
+  destination:'application',recordID:appID,createdAt:serverTimestamp(),readAt:null,...patch
+ });
+ const closeWithNotifs=async(actor,oppID,targets,oppTitle='AI Placement',patch={})=>{
+  const client=db(actor), batch=writeBatch(client);
+  batch.update(doc(client,'opportunities/'+oppID),{status:'closed',updatedAt:serverTimestamp()});
+  for(const [appID,recipient] of targets) {
+   batch.set(doc(client,'users/'+recipient+'/notifications/'+appID+'_closed'),closedNote(appID,recipient,oppTitle,patch));
+  }
+  return batch.commit();
+ };
+ // Standalone notification without closing must fail.
+ await no(setDoc(doc(db('ip'),'users/s/notifications/s_close-opp_closed'),closedNote('s_close-opp','s')));
+ await no(setDoc(doc(db('s'),'users/s/notifications/s_close-opp_closed'),closedNote('s_close-opp','s')));
+ // Already-closed listing cannot emit standalone or replay notifications.
+ await no(setDoc(doc(db('ip'),'users/s/notifications/s_already-closed-opp_closed'),
+  closedNote('s_already-closed-opp','s','Old Placement')));
+ // Wrong publisher, forged content, wrong recipient or wrong destination must fail.
+ await no(closeWithNotifs('ip2','close-opp',[['s_close-opp','s']]));
+ await no(closeWithNotifs('s','close-opp',[['s_close-opp','s']]));
+ await no(closeWithNotifs('ip','close-opp',[['s_close-opp','other']]));
+ await no(closeWithNotifs('ip','close-opp',[['s_close-opp','s']],'AI Placement',{title:'Forged'}));
+ await no(closeWithNotifs('ip','close-opp',[['s_close-opp','s']],'AI Placement',{message:'Forged message'}));
+ await no(closeWithNotifs('ip','close-opp',[['s_close-opp','s']],'AI Placement',{destination:'opportunity',recordID:'close-opp'}));
+ await no(closeWithNotifs('ip','close-opp',[['s_close-opp','s']],'AI Placement',{readAt:stamp}));
+ // Ineligible application statuses (draft, withdrawn, rejected, accepted, declined) and cross-listing apps must fail.
+ for(const [appID,recipient] of [
+  ['sDraft_close-opp','sDraft'],['sWithdrawn_close-opp','sWithdrawn'],['sRejected_close-opp','sRejected'],
+  ['sAccepted_close-opp','sAccepted'],['sDeclined_close-opp','sDeclined'],['s_already-closed-opp','s']
+ ]) {
+  await no(closeWithNotifs('ip','close-opp',[['s_close-opp','s'],[appID,recipient]]));
+ }
+ // Valid atomic close notifies all active applicant statuses.
+ const activeTargets=[
+  ['s_close-opp','s'],['sReviewing_close-opp','sReviewing'],
+  ['sShortlisted_close-opp','sShortlisted'],['sOffered_close-opp','sOffered']
+ ];
+ await ok(closeWithNotifs('ip','close-opp',activeTargets));
+ for(const [appID,recipient] of activeTargets) {
+  const note=(await ok(read(recipient,'users/'+recipient+'/notifications/'+appID+'_closed'))).data();
+  assert.equal(note.destination,'application');
+  assert.equal(note.recordID,appID);
+  assert.equal(note.title,'Opportunity closed');
+  await no(read('ip','users/'+recipient+'/notifications/'+appID+'_closed'));
+ }
+ // Replaying notification creation after close fails.
+ await no(setDoc(doc(db('ip'),'users/s/notifications/s_close-opp_closed'),closedNote('s_close-opp','s')));
+});
+
+test('CLP structure publish notifies coordinator, active supervisors and unplaced cohort students only',async()=>{
+ await seed({
+  'users/cOther':{id:'cOther',status:'active',roles:['coordinator']},
+  'users/sOutside':{id:'sOutside',status:'active',roles:['student']},
+  'studentEnrollments/sOutside_cohort2':{id:'sOutside_cohort2',studentID:'sOutside',cohortID:'cohort2',status:'active'},
+  'users/sUnplaced':{id:'sUnplaced',status:'active',roles:['student']},
+  'users/sExisting':{id:'sExisting',status:'active',roles:['student']},
+  'users/sInactive':{id:'sInactive',status:'active',roles:['student']},
+  'users/tInactive':{id:'tInactive',status:'active',roles:['supervisor']},
+  'coordinatorAccess/c':{id:'c',cohortIDs:['cohort1']},
+  'coordinatorAccess/cOther':{id:'cOther',cohortIDs:['cohort2']},
+  'cohorts/cohort1':{id:'cohort1',programmeID:'programme1',name:'Cohort 2023',isActive:true},
+  'studentEnrollments/sUnplaced_cohort1':{id:'sUnplaced_cohort1',studentID:'sUnplaced',cohortID:'cohort1',status:'active'},
+  'studentEnrollments/sExisting_cohort1':{id:'sExisting_cohort1',studentID:'sExisting',cohortID:'cohort1',status:'active'},
+  'studentEnrollments/sInactive_cohort1':{id:'sInactive_cohort1',studentID:'sInactive',cohortID:'cohort1',status:'inactive'},
+  'supervisorParticipations/tInactive_cohort1':{id:'tInactive_cohort1',supervisorID:'tInactive',cohortID:'cohort1',status:'inactive'},
+  'activePlacements/sExisting':{projectID:'existing-clp-proj'},
+  'journeyTemplates/cohort1_v1':{id:'cohort1_v1',cohortID:'cohort1',version:1,stages:[{stage:'launch'}],publishedAt:stamp}
+ });
+ const supSummary='A new reflection stage has been added to Cohort 2023 (v2).';
+ const stuSummary='A new stage (Biweekly reflection 3) was added to your upcoming CLP structure (v2).';
+ const templateData=(id='cohort1_v2',version=2,patch={})=>({
+  id,cohortID:'cohort1',version,stages:[{stage:'launch'}],publishedAt:serverTimestamp(),
+  changeSummary:supSummary,studentChangeSummary:stuSummary,...patch
+ });
+ const clpNote=(id,recipient,title,message,templateID='cohort1_v2',patch={})=>({
+  id,recipientID:recipient,title,message,destination:'clpStructure',recordID:templateID,
+  createdAt:serverTimestamp(),readAt:null,...patch
+ });
+ const publishWithNotifs=async(actor,targets,templateID='cohort1_v2',version=2,tPatch={})=>{
+  const client=db(actor), batch=writeBatch(client);
+  batch.set(doc(client,'journeyTemplates/'+templateID),templateData(templateID,version,tPatch));
+  for(const [recipient,suffix,title,message,notePatch] of targets) {
+   batch.set(doc(client,'users/'+recipient+'/notifications/'+templateID+'_'+suffix),
+    clpNote(templateID+'_'+suffix,recipient,title,message,templateID,notePatch));
+  }
+  return batch.commit();
+ };
+
+ // Standalone or replay notification against old template v1 must fail.
+ await no(setDoc(doc(db('c'),'users/t/notifications/cohort1_v1_supervisor'),
+  clpNote('cohort1_v1_supervisor','t','CLP structure updated','CLP Structure Version 1 was published for Cohort 2023.','cohort1_v1')));
+ await no(setDoc(doc(db('c'),'users/sUnplaced/notifications/cohort1_v1_student'),
+  clpNote('cohort1_v1_student','sUnplaced','CLP structure updated','CLP Structure Version 1 is ready for upcoming journeys in Cohort 2023.','cohort1_v1')));
+
+ // Existing-journey students (with activePlacements), inactive/unrelated users, outside coordinator and forged messages fail.
+ await no(publishWithNotifs('cOther',[['cOther','coordinator','CLP structure published','CLP Structure Version 2 published successfully.']]));
+ await no(publishWithNotifs('sUnplaced',[['sUnplaced','student','CLP structure updated',stuSummary]]));
+ await no(publishWithNotifs('c',[['sExisting','student','CLP structure updated',stuSummary]]));
+ await no(publishWithNotifs('c',[['sInactive','student','CLP structure updated',stuSummary]]));
+ await no(publishWithNotifs('c',[['sOutside','student','CLP structure updated',stuSummary]]));
+ await no(publishWithNotifs('c',[['tInactive','supervisor','CLP structure updated',supSummary]]));
+ await no(publishWithNotifs('c',[['t','supervisor','CLP structure updated','Forged summary']]));
+ await no(publishWithNotifs('c',[['sUnplaced','student','CLP structure updated',stuSummary,{readAt:stamp}]]));
+ await no(publishWithNotifs('c',[['t','coordinator','CLP structure published','CLP Structure Version 2 published successfully.']]));
+
+ // Valid atomic publish + coordinator, active supervisor, and unplaced student notifications succeed.
+ await ok(publishWithNotifs('c',[
+  ['c','coordinator','CLP structure published','CLP Structure Version 2 published successfully.'],
+  ['t','supervisor','CLP structure updated',supSummary],
+  ['sUnplaced','student','CLP structure updated',stuSummary]
+ ]));
+
+ const coordNote=(await ok(read('c','users/c/notifications/cohort1_v2_coordinator'))).data();
+ const supNote=(await ok(read('t','users/t/notifications/cohort1_v2_supervisor'))).data();
+ const stuNote=(await ok(read('sUnplaced','users/sUnplaced/notifications/cohort1_v2_student'))).data();
+ assert.equal(coordNote.destination,'clpStructure');
+ assert.equal(supNote.recordID,'cohort1_v2');
+ assert.equal(stuNote.message,stuSummary);
+ assert.equal((await ok(read('sExisting','users/sExisting/notifications/cohort1_v2_student'))).exists(),false);
+ // Existing-journey student still cannot receive v2 follow-up even within 60s.
+ await no(setDoc(doc(db('c'),'users/sExisting/notifications/cohort1_v2_student'),
+  clpNote('cohort1_v2_student','sExisting','CLP structure updated',stuSummary)));
+ // Unplaced student can read v2 published template directly.
+ await ok(read('sUnplaced','journeyTemplates/cohort1_v2'));
+});
+
+test('proposal PDF reads allow only coordinators scoped to the project cohort', async()=>{
+ await seed({
+  'users/pdf-coordinator':{status:'active',roles:['coordinator']},
+  'users/pdf-outsider':{status:'active',roles:['coordinator']},
+  'users/pdf-suspended':{status:'suspended',roles:['coordinator']},
+  'coordinatorAccess/pdf-coordinator':{cohortIDs:['cohort1']},
+  'coordinatorAccess/pdf-outsider':{cohortIDs:['cohort2']},
+  'coordinatorAccess/pdf-suspended':{cohortIDs:['cohort1']},
+  'milestones/pdf-scope':{projectID:'p',studentID:'s',stage:'launch',reviewerID:'t',status:'pendingReview'},
+  'progressSubmissions/pdf-scope':{id:'pdf-scope',projectID:'p',studentID:'s',milestoneID:'pdf-scope'},
+  'launchProposalPDFs/pdf-scope':{data:Bytes.fromUint8Array(new Uint8Array([1,2,3]))}
+ });
+ await ok(read('pdf-coordinator','progressSubmissions/pdf-scope'));
+ await ok(read('pdf-coordinator','launchProposalPDFs/pdf-scope'));
+ await no(read('pdf-outsider','launchProposalPDFs/pdf-scope'));
+ await no(read('pdf-suspended','launchProposalPDFs/pdf-scope'));
+ await no(read('ip','launchProposalPDFs/pdf-scope'));
+ await no(read('other','launchProposalPDFs/pdf-scope'));
+ await ok(read('s','launchProposalPDFs/pdf-scope'));
+ await ok(read('t','launchProposalPDFs/pdf-scope'));
+ await no(getDoc(doc(env.unauthenticatedContext().firestore(),'launchProposalPDFs/pdf-scope')));
+ await seed({'coordinatorAccess/pdf-coordinator':{cohortIDs:[]}});
+ await no(read('pdf-coordinator','launchProposalPDFs/pdf-scope'));
+});
+
+test('assigned student contact requires current supervision and never grants directory listing', async()=>{
+  const path = 'academicDirectory/contact/accounts/s';
+  const membership = 'supervisorParticipations/t_contact';
+  const enrollment = 'studentEnrollments/s_contact';
+  const assignment = {studentID:'s',cohortID:'contact',status:'active',academicSupervisorID:'t'};
+  const participation = {supervisorID:'t',cohortID:'contact',status:'active'};
+  await seed({
+    [path]:{id:'s',role:'student',cohortID:'contact',accountStatus:'active',email:'s@example.test'},
+    [membership]:participation, [enrollment]:assignment
+  });
+  await ok(read('t',path));
+  await no(getDocs(collection(db('t'),'academicDirectory/contact/accounts')));
+  await no(edit('t',path,{email:'changed@example.test'}));
+  await no(read('t','studentProfiles/s'));
+  await seed({[enrollment]:{...assignment,academicSupervisorID:'other'}});
+  await no(read('t',path));
+  await seed({[enrollment]:{...assignment,status:'revoked'}});
+  await no(read('t',path));
+  await seed({[enrollment]:assignment,[membership]:{...participation,status:'revoked'}});
+  await no(read('t',path));
+});
+
+test('academic chat works before placement and separates assignment histories', async()=>{
+  const path = 'studentEnrollments/s_pre';
+  const thread = path+'/supervisorChats/t';
+  const msg = thread+'/messages/m';
+  const assignment = {studentID:'s',cohortID:'pre',status:'active',academicSupervisorID:'t'};
+  const member = {supervisorID:'t',cohortID:'pre',status:'active'};
+  await seed({[path]:assignment, 'supervisorParticipations/t_pre':member,
+    'users/second':{roles:['supervisor'],status:'active'},
+    'supervisorParticipations/second_pre':{...member,supervisorID:'second'}});
+  const send = (uid,id,extra={})=>setDoc(doc(db(uid),thread+'/messages/'+id),
+    {id,senderID:uid,text:'Hello',createdAt:serverTimestamp(),...extra});
+  await ok(send('t','m'));
+  await ok(send('s','reply'));
+  await ok(getDocs(collection(db('s'),thread+'/messages')));
+  const data = (await ok(read('t',msg))).data();
+  const marker = {createdAt:data.createdAt,messageID:'m'};
+  await ok(setDoc(doc(db('s'),thread+'/readStates/s'),marker));
+  await no(setDoc(doc(db('s'),thread+'/readStates/t'),marker));
+  await no(send('s','fake',{senderID:'t'}));
+  await no(send('t','empty',{text:'  '}));
+  await no(send('s','long',{text:'a'.repeat(2001)}));
+  for(const uid of ['other','second','c','ip']) {
+    await no(read(uid,msg));
+    await no(send(uid,'outsider'));
+  }
+  await seed({[path]:{...assignment,academicSupervisorID:'second'}});
+  await no(read('second',msg));
+  await no(read('t',msg));
+  await no(send('s','stale'));
+  await seed({[path]:{...assignment,status:'revoked'}});
+  await no(read('t',msg));
+  await seed({[path]:assignment,'supervisorParticipations/t_pre':{...member,status:'revoked'}});
+  await no(read('s',msg));
+  await no(send('t','revoked'));
 });

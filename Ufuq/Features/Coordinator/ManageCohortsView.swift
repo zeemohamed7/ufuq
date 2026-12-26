@@ -55,20 +55,14 @@ struct ManageCohortsView: View {
                 UfuqDashboardKPICard(title: "Active", symbol: "checkmark.circle",
                                      value: countValue(scopedCohorts.filter(\.isActive).count), color: .green)
                 UfuqDashboardKPICard(title: "Inactive", symbol: "pause.circle",
-                                     value: countValue(scopedCohorts.filter { !$0.isActive }.count), color: .orange)
+                                     value: countValue(scopedCohorts.filter { !$0.isActive }.count), color: .gray)
             }
 
             UfuqSearchField(title: "Search cohorts", text: $search)
 
-            Picker("Programme", selection: $programmeID) {
-                Text("All programmes").tag(String?.none)
-                ForEach((catalogue?.programmes ?? []).sorted {
-                    $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-                }) { programme in
-                    Text(programme.name).tag(Optional(programme.id))
-                }
-            }
-            .accessibilityLabel("Select programme")
+            AcademicFilterRow(programmes: (catalogue?.programmes ?? []).sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }, programmeID: $programmeID)
 
             UfuqFilterBar(label: "Cohort status", selection: $status, options: Status.allCases,
                           title: { $0.rawValue }, symbol: { value in
@@ -83,7 +77,7 @@ struct ManageCohortsView: View {
                 Label(success, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(.green)
             }
             if loading {
-                ProgressView("Loading cohorts…")
+                UfuqLoadingView("Loading cohorts…")
             } else if let error {
                 ContentUnavailableView("Unable to Load Cohorts", systemImage: "exclamationmark.triangle",
                                        description: Text(error))
@@ -244,7 +238,7 @@ private struct CohortManagementDetailView: View {
     var body: some View {
         WorkspacePage(title: "Cohort Details") {
             if loading {
-                ProgressView("Loading cohort…")
+                UfuqLoadingView("Loading cohort…")
             } else if let error {
                 ContentUnavailableView("Unable to Load Cohort", systemImage: "exclamationmark.triangle",
                                        description: Text(error))
