@@ -6,6 +6,8 @@ struct JourneyMilestonesView: View {
     let presentation: WorkspacePresentation
     var cohortProjects: [Project] = []
     var initialStudentID: String? = nil
+    var initialSubmissionRoute: WidgetRoute? = nil
+    var onConsumedSubmissionRoute: () -> Void = {}
     @State private var selectedStudentID: String?
     @State private var cohort: Cohort?
     @State private var showingAssignment = false
@@ -84,6 +86,9 @@ struct JourneyMilestonesView: View {
             expanded = false
             timeline = JourneyTimeline(milestones: [])
             await load()
+        }
+        .onChange(of: initialSubmissionRoute) { _, _ in
+            consumeSubmissionRouteIfReady(using: timeline)
         }
         .sheet(isPresented: $showingAssignment) {
             if isCoordinator, let cohort {
@@ -443,9 +448,34 @@ struct JourneyMilestonesView: View {
                                                                      studentID: studentID)
             guard !Task.isCancelled, studentID == progressStudentID, authentication.account?.id == account.id, authentication.role == role else { return }
             timeline = records
+            if role == .student {
+                if project.status == .active {
+                    ProgressWidgetBridge.syncStudentProject(project, timeline: records)
+                }
+                consumeSubmissionRouteIfReady(using: records)
+            }
         } catch {
             guard !Task.isCancelled, studentID == progressStudentID else { return }
             self.error = error.localizedDescription
+        }
+    }
+
+    @MainActor private func consumeSubmissionRouteIfReady(using loadedTimeline: JourneyTimeline) {
+        guard authentication.role == .student,
+              let route = initialSubmissionRoute,
+              route.action == .addUpdate,
+              !loadedTimeline.milestones.isEmpty else {
+            return
+        }
+        if let targetProjectID = route.projectID, targetProjectID != project.id {
+            return
+        }
+        onConsumedSubmissionRoute()
+        if let milestoneID = route.milestoneID,
+           let target = loadedTimeline.milestones.first(where: { $0.id == milestoneID }) {
+            selectedMilestone = target
+        } else if let current = loadedTimeline.current {
+            selectedMilestone = current
         }
     }
 }

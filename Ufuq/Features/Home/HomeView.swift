@@ -3,6 +3,8 @@ import UfuqModels
 
 struct HomeView: View {
     @Binding var projectToOpenFromLaunch: String?
+    var openProjectsFromWidget: Binding<Bool> = .constant(false)
+    var widgetSubmissionRoute: Binding<WidgetRoute?> = .constant(nil)
     @Environment(AuthenticatedSession.self) private var authentication
 
     var body: some View {
@@ -11,8 +13,14 @@ struct HomeView: View {
                 StudentDashboard(account: account).id(account.id)
             }
         }
+        .navigationDestination(isPresented: openProjectsFromWidget) {
+            ProjectsView(initialSubmissionRoute: widgetSubmissionRoute.wrappedValue,
+                         onConsumedSubmissionRoute: { widgetSubmissionRoute.wrappedValue = nil })
+        }
         .navigationDestination(item: $projectToOpenFromLaunch) { projectID in
-            ProjectsView(initialProjectID: projectID)
+            ProjectsView(initialProjectID: projectID,
+                         initialSubmissionRoute: widgetSubmissionRoute.wrappedValue,
+                         onConsumedSubmissionRoute: { widgetSubmissionRoute.wrappedValue = nil })
         }
     }
 }
@@ -23,6 +31,7 @@ private struct StudentDashboard: View {
     @State private var timeline: JourneyTimeline?
     @State private var selectedStage: Milestone?
     @State private var projectFailed = false
+    @State private var horizonSnapshot: HorizonProgressSnapshot?
     @State private var profile: StudentProfile?
     @State private var applications: [Application]?
     @State private var offerTitles: [String: String] = [:]
@@ -205,8 +214,11 @@ private struct StudentDashboard: View {
                 UfuqManagementRow(title: "Saved opportunities", symbol: "bookmark", color: UfuqTheme.gold)
             }
             UfuqManagementDivider()
-            NavigationLink { AchievementsView() } label: {
-                UfuqManagementRow(title: "Horizon competencies", symbol: "sparkles", color: .mint)
+            NavigationLink {
+                AchievementsView(initialProfile: profile, initialSnapshot: horizonSnapshot)
+            } label: {
+                UfuqManagementRow(title: "Horizon competencies", symbol: "sparkles", color: .mint,
+                                  subtitle: horizonSnapshot?.homeSummaryText)
             }
             UfuqManagementDivider()
             ProjectWorkspacesLink()
@@ -278,6 +290,19 @@ private struct StudentDashboard: View {
         offerTitles = Dictionary(catalogue.opportunities.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         meetings = projects == nil ? nil : totals
         loading = false
+        horizonSnapshot = nil
+        guard let projects else { return }
+        if let active, let progress {
+            ProgressWidgetBridge.syncStudentProject(active, timeline: progress)
+        } else if active == nil {
+            ProgressWidgetBridge.syncNoActiveProject()
+        }
+
+        // Historical evidence still counts after the placement ends.
+        let horizon = try? await FirebaseHorizonService().load(
+            uid: account.id, preloadedProjects: projects, preloadedProfile: profile)
+        guard !Task.isCancelled, requestID == id else { return }
+        horizonSnapshot = horizon
     }
 }
 

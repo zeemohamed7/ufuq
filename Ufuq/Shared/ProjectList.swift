@@ -44,7 +44,7 @@ struct ProjectList: View {
                     Button("Clear filters") { search = ""; status = nil }
                 }
             } else {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(filtered.prefix(visibleCount)) { project in
                         if project.id != filtered.first?.id { UfuqManagementDivider() }
                         Button { select(project) } label: {
@@ -55,8 +55,10 @@ struct ProjectList: View {
                 }
                 .padding(.horizontal, UfuqTheme.contentSpacing)
                 .ufuqGlass()
-                if filtered.count > 10 {
-                    UfuqPaginationControl(visibleCount: $visibleCount, total: filtered.count, pageSize: 10)
+                if visibleCount < filtered.count {
+                    Button { visibleCount += 10 } label: {
+                        Label("Show more", systemImage: "chevron.down")
+                    }.buttonStyle(WorkspaceActionStyle())
                 }
             }
         }

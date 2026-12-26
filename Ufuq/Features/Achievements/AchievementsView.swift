@@ -2,11 +2,13 @@ import SwiftUI
 import UfuqModels
 
 struct AchievementsView: View {
+    var initialProfile: StudentProfile? = nil
+    var initialSnapshot: HorizonProgressSnapshot? = nil
     @Environment(AuthenticatedSession.self) private var session
 
     var body: some View {
         if session.role == .student, let uid = session.account?.id {
-            HorizonView(uid: uid).id(uid)
+            HorizonView(uid: uid, initialProfile: initialProfile, initialSnapshot: initialSnapshot).id(uid)
         } else {
             ContentUnavailableView("Student access required", systemImage: "lock")
         }
@@ -15,6 +17,12 @@ struct AchievementsView: View {
 
 private struct HorizonView: View {
     let uid: String
+    let initialProfile: StudentProfile?
+    let initialSnapshot: HorizonProgressSnapshot?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var selectedCompetency: CompetencySummary?
+    @State private var snapshot: HorizonProgressSnapshot?
+    @State private var profile: StudentProfile?
     @State private var section = Section.progress
     @State private var records: [Record] = []
     @State private var awards: [EarnedAchievement] = []
@@ -38,7 +46,6 @@ private struct HorizonView: View {
     private struct Record: Identifiable {
         let project: Project
         let timeline: JourneyTimeline
-        let updates: [SubmissionUpdate]
         var id: String { project.id }
     }
 
@@ -46,7 +53,12 @@ private struct HorizonView: View {
         WorkspacePage(title: "Horizon competencies") {
             UfuqFilterBar(label: "Competency overview", selection: $section, options: Section.allCases,
                           title: { $0.rawValue }, symbol: { $0.symbol })
-            if loading {
+            if section == .skills && (snapshot != nil || initialSnapshot != nil) {
+                if failed {
+                    Text("Couldn’t refresh skills. Pull down to retry.").foregroundStyle(.secondary)
+                }
+                skills
+            } else if loading {
                 UfuqLoadingView("Loading \(section.rawValue.lowercased())…").frame(maxWidth: .infinity)
             } else if failed {
                 UfuqGlassCard {
@@ -68,6 +80,7 @@ private struct HorizonView: View {
             await load()
         }
         .refreshable { await load() }
+        .skillDetailsModal(item: $selectedCompetency)
     }
 
     @ViewBuilder private var progress: some View {
@@ -112,31 +125,183 @@ private struct HorizonView: View {
         }
     }
 
+    private var displaySnapshot: HorizonProgressSnapshot {
+        snapshot ?? initialSnapshot ?? .empty
+    }
+
+    private var activeProfile: StudentProfile? {
+        profile ?? initialProfile
+    }
+
+    private var headerSubtitle: String {
+        let programme = activeProfile?.programme.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let prefix = programme.isEmpty ? "Bahrain Polytechnic" : programme
+        return "\(prefix) · \(displaySnapshot.totalCompetenciesCount) employability skills"
+    }
+
+    private var gridColumns: [GridItem] {
+        let count = dynamicTypeSize.isAccessibilitySize ? 1 : 2
+        return Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: count)
+    }
+
     @ViewBuilder private var skills: some View {
-        let verified = SkillCluster.allCases.filter { skill in
-            records.contains { record in
-                record.updates.contains { $0.review?.verifiedSkills.contains(skill) == true }
+        headerSection
+        navigationShortcuts
+        skillsHeader
+        LazyVGrid(columns: gridColumns, spacing: 12) {
+            ForEach(displaySnapshot.competencies) { summary in
+                skillCard(summary)
             }
         }
-        if verified.isEmpty {
-            ContentUnavailableView("No verified skills yet", systemImage: "checkmark.seal",
-                description: Text("Skills verified by a supervisor in a submission review will appear here."))
-        } else {
-            ForEach(verified, id: \.self) { skill in
-                UfuqManagementList(title: skill.displayName.uppercased()) {
-                    let sources = records.filter { record in
-                        record.updates.contains { $0.review?.verifiedSkills.contains(skill) == true }
-                    }
-                    ForEach(sources) { record in
-                        if record.id != sources.first?.id { UfuqManagementDivider() }
-                        NavigationLink { feedback(record) } label: {
-                            UfuqManagementRow(title: record.project.title, symbol: "checkmark.seal",
-                                              color: .green, subtitle: "View supervisor feedback")
-                        }
+    }
+
+    private var headerSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Your employability horizon")
+                .font(.title2.bold())
+                .foregroundStyle(UfuqTheme.ink)
+                .accessibilityAddTraits(.isHeader)
+            Text(headerSubtitle)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var navigationShortcuts: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                constellationsLink
+                evidenceLogLink
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                constellationsLink
+                evidenceLogLink
+            }
+        }
+    }
+
+    private var constellationsLink: some View {
+        NavigationLink {
+            SkillConstellationsView(snapshot: displaySnapshot)
+        } label: {
+            shortcutPill(
+                title: "Skill constellations",
+                detail: "\(displaySnapshot.verifiedCompetencyCount)/\(displaySnapshot.totalCompetenciesCount) verified",
+                symbol: "sparkles"
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var evidenceLogLink: some View {
+        NavigationLink {
+            SkillEvidenceListView(snapshot: displaySnapshot)
+        } label: {
+            shortcutPill(
+                title: "Evidence log",
+                detail: "\(displaySnapshot.allEvidence.count)",
+                symbol: "checkmark.seal"
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func shortcutPill(title: String, detail: String, symbol: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(UfuqTheme.action)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(UfuqTheme.ink)
+            Text(detail)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(UfuqTheme.border, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var skillsHeader: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Employability skills")
+                .font(.title3.bold())
+                .foregroundStyle(UfuqTheme.ink)
+                .accessibilityAddTraits(.isHeader)
+            Text("Built through your project evidence.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.top, 4)
+    }
+
+    private func skillCard(_ summary: CompetencySummary) -> some View {
+        Button {
+            presentSkillDetails(summary, into: $selectedCompetency)
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top) {
+                    SkillConstellationEmblem(skill: summary.skill, size: 46)
+                    Spacer(minLength: 4)
+                    if summary.verifiedCount > 0 {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.caption)
+                            .foregroundStyle(UfuqTheme.action)
+                            .accessibilityHidden(true)
                     }
                 }
+
+                Text(summary.skill.horizonTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.ink)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: 8)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(summary.horizonHeadline)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    HStack(spacing: 4) {
+                        Text(summary.evidenceCountText)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption2.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                }
             }
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 168, maxHeight: .infinity, alignment: .topLeading)
+            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(summary.skill.horizonTitle), \(summary.horizonHeadline), \(summary.evidenceCountText)")
+        .accessibilityHint("Opens skill details")
     }
 
     private func feedback(_ record: Record) -> some View {
@@ -178,7 +343,13 @@ private struct HorizonView: View {
         defer { if requestID == request { loading = false } }
         let service = FirebaseProjectService()
         do {
-            if selected == .awards {
+            if selected == .skills {
+                let result = try await FirebaseHorizonService().loadDetailed(
+                    uid: uid, preloadedProfile: profile ?? initialProfile)
+                guard request == requestID, selected == section, !Task.isCancelled else { return }
+                snapshot = result.snapshot
+                profile = result.profile
+            } else if selected == .awards {
                 let result = try await service.achievements(uid: uid)
                 guard request == requestID, selected == section, !Task.isCancelled else { return }
                 awards = result
@@ -188,9 +359,7 @@ private struct HorizonView: View {
                 for project in projects where project.status != .cancelled {
                     try Task.checkCancellation()
                     let timeline = try await service.journey(project: project, uid: uid, role: .student)
-                    let updates = selected == .skills ? try await service.submissionUpdates(
-                        projectID: project.id, studentID: uid, milestones: timeline.milestones) : []
-                    result.append(Record(project: project, timeline: timeline, updates: updates))
+                    result.append(Record(project: project, timeline: timeline))
                 }
                 guard request == requestID, selected == section, !Task.isCancelled else { return }
                 records = result

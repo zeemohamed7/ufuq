@@ -338,6 +338,168 @@ struct OpportunityDetailView: View {
     }
 }
 
+struct OpportunityPhotoBanner: View {
+    let coverImage: CloudinaryImage?
+    let height: CGFloat
+    let cornerRadius: CGFloat
+
+    init(opportunity: Opportunity, height: CGFloat, cornerRadius: CGFloat) {
+        self.init(coverImage: opportunity.coverImage, height: height, cornerRadius: cornerRadius)
+    }
+
+    init(coverImage: CloudinaryImage?, height: CGFloat, cornerRadius: CGFloat) {
+        self.coverImage = coverImage
+        self.height = height
+        self.cornerRadius = cornerRadius
+    }
+
+    var body: some View {
+        if let url = coverImage?.secureURL, url.scheme == "https" {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .scaledToFill()
+                        .frame(height: height)
+                        .frame(maxWidth: .infinity)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+                case .failure:
+                    fallbackBanner
+                case .empty:
+                    ZStack {
+                        RoundedRectangle(cornerRadius: cornerRadius)
+                            .fill(UfuqTheme.border)
+                            .frame(height: height)
+                        ProgressView()
+                    }
+                @unknown default:
+                    fallbackBanner
+                }
+            }
+        } else {
+            fallbackBanner
+        }
+    }
+
+    private var fallbackBanner: some View {
+        ZStack(alignment: .bottomLeading) {
+            RoundedRectangle(cornerRadius: cornerRadius)
+                .fill(
+                    LinearGradient(
+                        colors: [UfuqTheme.action.opacity(0.45), UfuqTheme.ink.opacity(0.85)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .frame(height: height)
+
+            Image(systemName: "briefcase")
+                .font(.title)
+                .foregroundStyle(UfuqTheme.onAction.opacity(0.9))
+                .padding(14)
+        }
+    }
+}
+
+struct OpportunityDetailContent: View {
+    let draft: OpportunityDraft
+
+    private var duration: String? {
+        let start = draft.startDate?.formatted(date: .abbreviated, time: .omitted)
+        let end = draft.endDate?.formatted(date: .abbreviated, time: .omitted)
+        switch (start, end) {
+        case let (start?, end?): return "\(start) – \(end)"
+        case let (start?, nil): return "Starts \(start)"
+        case let (nil, end?): return "Ends \(end)"
+        default: return nil
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+            OpportunityPhotoBanner(coverImage: draft.coverImage, height: 185, cornerRadius: 14)
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                Text(draft.title.isEmpty ? "Untitled opportunity" : draft.title)
+                    .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                if !draft.organizationName.isEmpty {
+                    Label(draft.organizationName, systemImage: "building.2")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            placementDetails
+            roleDetails
+            requirements
+        }
+    }
+
+    private var placementDetails: some View {
+        UfuqGlassCard {
+            let mode = draft.arrangement == .onsite ? "On-site" : draft.arrangement.rawValue.capitalized
+            DirectoryDetailRow("Location", [mode, draft.location].filter { !$0.isEmpty }.joined(separator: " · "),
+                               symbol: "mappin.and.ellipse")
+            if let duration {
+                Divider()
+                DirectoryDetailRow("Placement dates", duration, symbol: "calendar")
+            }
+            if let capacity = Int(draft.capacityText) {
+                Divider()
+                DirectoryDetailRow("Capacity", capacity == 1 ? "1 place" : "\(capacity) places", symbol: "person.2")
+            }
+            Divider()
+            DirectoryDetailRow("Application deadline",
+                               draft.applicationDeadline?.formatted(date: .abbreviated, time: .shortened) ?? "No deadline set",
+                               symbol: "clock")
+        }
+    }
+
+    private var roleDetails: some View {
+        UfuqGlassCard {
+            descriptionSection("Role overview", draft.description)
+            if !draft.objectives.isEmpty {
+                Divider()
+                descriptionSection("Objectives", draft.objectives)
+            }
+            if !draft.skillClusters.isEmpty {
+                Divider()
+                DirectoryDetailRow("Focus areas", draft.skillClusters.map(\.displayName).joined(separator: " · "),
+                                   symbol: "sparkles")
+            }
+            Divider()
+            let deliverables = draft.deliverables.trimmingCharacters(in: .whitespacesAndNewlines)
+            descriptionSection("Key deliverables", deliverables.isEmpty
+                               ? "Confirm deliverables with your supervisor." : deliverables)
+        }
+    }
+
+    private func descriptionSection(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(text).font(.subheadline).lineSpacing(3).textSelection(.enabled)
+        }
+    }
+
+    private var requirements: some View {
+        UfuqGlassCard {
+            if !draft.eligibility.isEmpty {
+                DirectoryDetailRow("Eligibility", draft.eligibility, symbol: "checklist")
+                Divider()
+            }
+            if draft.cvRequired {
+                DirectoryDetailRow("Application", "CV required", symbol: "doc.text")
+                Divider()
+            }
+            DirectoryDetailRow("Supervision", "Confirm supervision details with the placement provider.",
+                               symbol: "person.2")
+            Divider()
+            DirectoryDetailRow("Academic credit", "Bahrain Polytechnic confirms credit and workload.",
+                               symbol: "graduationcap")
+        }
+    }
+
+}
+
 private struct LiveOpportunityDetail: View {
     @State private var store: LiveApplications
     @State private var loaded = false
@@ -358,33 +520,9 @@ private struct LiveOpportunityDetail: View {
         return application.status == .draft ? "Continue draft" : "Review application"
     }
 
-    private var duration: String? {
-        let start = opportunity.startDate?.formatted(date: .abbreviated, time: .omitted)
-        let end = opportunity.endDate?.formatted(date: .abbreviated, time: .omitted)
-        switch (start, end) {
-        case let (start?, end?): return "\(start) – \(end)"
-        case let (start?, nil): return "Starts \(start)"
-        case let (nil, end?): return "Ends \(end)"
-        default: return nil
-        }
-    }
-
     var body: some View {
         WorkspacePage(title: previewOnly ? "Opportunity preview" : "Opportunity details") {
-            if let image = opportunity.coverImage, image.secureURL.scheme == "https" {
-                OpportunityCoverImage(image: image, height: 185)
-            }
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Text(opportunity.title.isEmpty ? "Untitled opportunity" : opportunity.title)
-                    .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                if !opportunity.organizationName.isEmpty {
-                    Label(opportunity.organizationName, systemImage: "building.2")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            placementDetails
-            roleDetails
-            requirements
+            OpportunityDetailContent(draft: OpportunityDraft(opportunity: opportunity))
         }
         .toolbar(.visible, for: .tabBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -392,70 +530,6 @@ private struct LiveOpportunityDetail: View {
         }
         .task {
             if !previewOnly { await load() }
-        }
-    }
-
-    private var placementDetails: some View {
-        UfuqGlassCard {
-            let mode = opportunity.arrangement == .onsite ? "On-site" : opportunity.arrangement.rawValue.capitalized
-            DirectoryDetailRow("Location", [mode, opportunity.location].filter { !$0.isEmpty }.joined(separator: " · "),
-                               symbol: "mappin.and.ellipse")
-            if let duration {
-                Divider()
-                DirectoryDetailRow("Placement dates", duration, symbol: "calendar")
-            }
-            if let capacity = opportunity.capacity {
-                Divider()
-                DirectoryDetailRow("Capacity", capacity == 1 ? "1 place" : "\(capacity) places", symbol: "person.2")
-            }
-            Divider()
-            DirectoryDetailRow("Application deadline",
-                               opportunity.applicationDeadline?.formatted(date: .abbreviated, time: .shortened) ?? "No deadline set",
-                               symbol: "clock")
-        }
-    }
-
-    private var roleDetails: some View {
-        UfuqGlassCard {
-            descriptionSection("Role overview", opportunity.description)
-            if let objectives = opportunity.objectives, !objectives.isEmpty {
-                Divider()
-                descriptionSection("Objectives", objectives)
-            }
-            if !opportunity.skillClusters.isEmpty {
-                Divider()
-                DirectoryDetailRow("Focus areas", opportunity.skillClusters.map(\.displayName).joined(separator: " · "),
-                                   symbol: "sparkles")
-            }
-            Divider()
-            let deliverables = opportunity.deliverables?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            descriptionSection("Key deliverables", deliverables.isEmpty
-                               ? "Confirm deliverables with your supervisor." : deliverables)
-        }
-    }
-
-    private func descriptionSection(_ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            Text(text).font(.subheadline).lineSpacing(3).textSelection(.enabled)
-        }
-    }
-
-    private var requirements: some View {
-        UfuqGlassCard {
-            if !opportunity.eligibility.isEmpty {
-                DirectoryDetailRow("Eligibility", opportunity.eligibility, symbol: "checklist")
-                Divider()
-            }
-            if opportunity.cvRequired {
-                DirectoryDetailRow("Application", "CV required", symbol: "doc.text")
-                Divider()
-            }
-            DirectoryDetailRow("Supervision", "Confirm supervision details with the placement provider.",
-                               symbol: "person.2")
-            Divider()
-            DirectoryDetailRow("Academic credit", "Bahrain Polytechnic confirms credit and workload.",
-                               symbol: "graduationcap")
         }
     }
 
