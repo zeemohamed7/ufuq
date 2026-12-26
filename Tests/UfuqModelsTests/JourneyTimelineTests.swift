@@ -142,3 +142,17 @@ func timelineUsesTemplateLengthAndRepeatsOnlyArtwork(count: Int) {
     }
     #expect(JourneyTimeline(milestones: [stage(.launch, .inProgress)]).urgentCheckpoint(at: now) == nil)
 }
+
+@Test func studentHomePrioritizesRevisionAndExcludesSubmittedWork() {
+    let now = Date()
+    func action(_ status: MilestoneStatus, days: Int) -> JourneyTimeline.StudentAction? {
+        let due = Calendar.current.date(byAdding: .day, value: days, to: now)
+        return JourneyTimeline(milestones: [stage(.launch, status, due: due)]).studentAction(at: now)
+    }
+    #expect(action(.changesRequested, days: -2) == .revise)
+    #expect(action(.pendingReview, days: -2) == nil)
+    #expect(action(.approved, days: -2) == nil)
+    #expect(action(.inProgress, days: -1) == .overdue)
+    #expect(action(.inProgress, days: 3) == .dueSoon)
+    #expect(action(.inProgress, days: 4) == nil)
+}

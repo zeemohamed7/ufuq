@@ -1,19 +1,129 @@
 import SwiftUI
 import UfuqModels
 
-/// Horizon progress screen showing the student's employability horizon and 2-column skill grid.
 struct AchievementsView: View {
     var initialProfile: StudentProfile? = nil
     var initialSnapshot: HorizonProgressSnapshot? = nil
+    @Environment(AuthenticatedSession.self) private var session
 
-    @Environment(AuthenticatedSession.self) private var authentication
+    var body: some View {
+        if session.role == .student, let uid = session.account?.id {
+            HorizonView(uid: uid, initialProfile: initialProfile, initialSnapshot: initialSnapshot).id(uid)
+        } else {
+            ContentUnavailableView("Student access required", systemImage: "lock")
+        }
+    }
+}
+
+private struct HorizonView: View {
+    let uid: String
+    let initialProfile: StudentProfile?
+    let initialSnapshot: HorizonProgressSnapshot?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
+    @State private var selectedCompetency: CompetencySummary?
     @State private var snapshot: HorizonProgressSnapshot?
     @State private var profile: StudentProfile?
-    @State private var loading = false
-    @State private var errorMessage: String?
-    @State private var selectedCompetency: CompetencySummary?
+    @State private var section = Section.progress
+    @State private var records: [Record] = []
+    @State private var awards: [EarnedAchievement] = []
+    @State private var loading = true
+    @State private var failed = false
+    @State private var visibleCount = 10
+    @State private var requestID = UUID()
+
+    private enum Section: String, CaseIterable {
+        case progress = "Progress", skills = "Skills", awards = "Awards"
+
+        var symbol: String {
+            switch self {
+            case .progress: "flag"
+            case .skills: "checkmark.seal"
+            case .awards: "medal"
+            }
+        }
+    }
+
+    private struct Record: Identifiable {
+        let project: Project
+        let timeline: JourneyTimeline
+        var id: String { project.id }
+    }
+
+    var body: some View {
+        WorkspacePage(title: "Horizon competencies") {
+            UfuqFilterBar(label: "Competency overview", selection: $section, options: Section.allCases,
+                          title: { $0.rawValue }, symbol: { $0.symbol })
+            if section == .skills && (snapshot != nil || initialSnapshot != nil) {
+                if failed {
+                    Text("Couldn’t refresh skills. Pull down to retry.").foregroundStyle(.secondary)
+                }
+                skills
+            } else if loading {
+                UfuqLoadingView("Loading \(section.rawValue.lowercased())…").frame(maxWidth: .infinity)
+            } else if failed {
+                UfuqGlassCard {
+                    Label("Couldn’t load \(section.rawValue.lowercased())", systemImage: "exclamationmark.triangle")
+                        .font(.headline)
+                    Text("Check your connection and try again.").font(.subheadline).foregroundStyle(.secondary)
+                    Button("Try again") { Task { await load() } }.buttonStyle(DirectoryGlassButtonStyle())
+                }
+            } else {
+                switch section {
+                case .progress: progress
+                case .skills: skills
+                case .awards: awardList
+                }
+            }
+        }
+        .task(id: section) {
+            visibleCount = 10
+            await load()
+        }
+        .refreshable { await load() }
+        .skillDetailsModal(item: $selectedCompetency)
+    }
+
+    @ViewBuilder private var progress: some View {
+        if records.isEmpty {
+            ContentUnavailableView("No projects yet", systemImage: "folder",
+                description: Text("Your milestone progress will appear here once you join a project."))
+        } else {
+            LazyVStack(spacing: UfuqTheme.contentSpacing) {
+                ForEach(records.prefix(visibleCount)) { record in
+                    UfuqGlassCard {
+                        let timeline = record.timeline
+                        let completed = record.project.status == .completed
+                        SupervisionStatusBadge(text: completed ? "Completed" : "Active",
+                                               color: .green)
+                        Text(record.project.title).font(.headline)
+                        if !timeline.nodes.isEmpty {
+                            JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
+                            CheckpointApprovalProgress(approved: timeline.approvedCount, applicable: timeline.applicableCount)
+                        } else {
+                            Text("No milestones assigned yet").foregroundStyle(.secondary)
+                        }
+                        ForEach(timeline.milestones.filter { $0.status == .approved }) { milestone in
+                            Divider()
+                            HStack {
+                                Label(timeline.title(for: milestone.stage) ?? milestone.stage.workspaceTitle,
+                                      systemImage: "checkmark.circle")
+                                Spacer()
+                                if let date = milestone.approvedAt {
+                                    Text(date, style: .date).foregroundStyle(.secondary)
+                                }
+                            }
+                            .font(.subheadline)
+                        }
+                        NavigationLink { feedback(record) } label: {
+                            Label("Updates & feedback", systemImage: "text.bubble")
+                        }
+                        .buttonStyle(DirectoryGlassButtonStyle())
+                    }
+                }
+                pagination(records.count)
+            }
+        }
+    }
 
     private var displaySnapshot: HorizonProgressSnapshot {
         snapshot ?? initialSnapshot ?? .empty
@@ -34,45 +144,15 @@ struct AchievementsView: View {
         return Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: count)
     }
 
-    var body: some View {
-        WorkspacePage(title: "Skill evidence") {
-            headerSection
-            navigationShortcuts
-            skillsHeader
-
-            if loading && snapshot == nil && initialSnapshot == nil {
-                UfuqLoadingView("Loading your horizon…")
-                    .frame(maxWidth: .infinity, minHeight: 160)
-            } else if let errorMessage, snapshot == nil && initialSnapshot == nil {
-                UfuqCard {
-                    Label("Unable to Load Horizon", systemImage: "exclamationmark.triangle")
-                        .font(.headline)
-                    Text(errorMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Button("Try again") { Task { await load() } }
-                        .buttonStyle(WorkspaceActionStyle())
-                }
-            } else {
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(UfuqTheme.destructive)
-                }
-                LazyVGrid(columns: gridColumns, spacing: 12) {
-                    ForEach(displaySnapshot.competencies) { summary in
-                        skillCard(summary)
-                    }
-                }
+    @ViewBuilder private var skills: some View {
+        headerSection
+        navigationShortcuts
+        skillsHeader
+        LazyVGrid(columns: gridColumns, spacing: 12) {
+            ForEach(displaySnapshot.competencies) { summary in
+                skillCard(summary)
             }
         }
-        .refreshable { await load() }
-        .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") {
-            if let initialProfile, profile == nil { profile = initialProfile }
-            if let initialSnapshot, snapshot == nil { snapshot = initialSnapshot }
-            await load()
-        }
-        .skillDetailsModal(item: $selectedCompetency)
     }
 
     private var headerSection: some View {
@@ -224,31 +304,80 @@ struct AchievementsView: View {
         .accessibilityHint("Opens skill details")
     }
 
-    @MainActor
-    private func load() async {
-        guard FirebaseBootstrap.status == .ready,
-              authentication.role == .student,
-              let uid = authentication.account?.id else {
-            return
+    private func feedback(_ record: Record) -> some View {
+        ProjectFeedbackView(project: record.project, studentID: uid, studentName: nil,
+                            milestones: record.timeline.milestones)
+    }
+
+    @ViewBuilder private var awardList: some View {
+        if awards.isEmpty {
+            ContentUnavailableView("No awards yet", systemImage: "medal",
+                description: Text("Awards will appear here when they’re issued."))
+        } else {
+            LazyVStack(spacing: UfuqTheme.contentSpacing) {
+                ForEach(awards.prefix(visibleCount)) { award in
+                    UfuqGlassCard {
+                        Label(award.kind.title, systemImage: "medal.fill")
+                            .font(.headline).foregroundStyle(UfuqTheme.action)
+                        Text("Awarded \(award.awardedAt.formatted(date: .abbreviated, time: .omitted))")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                pagination(awards.count)
+            }
         }
+    }
+
+    @ViewBuilder private func pagination(_ count: Int) -> some View {
+        if count > 10 {
+            UfuqPaginationControl(visibleCount: $visibleCount, total: count, pageSize: 10)
+        }
+    }
+
+    @MainActor private func load() async {
+        let request = UUID()
+        let selected = section
+        requestID = request
         loading = true
-        errorMessage = nil
-        defer { loading = false }
+        failed = false
+        defer { if requestID == request { loading = false } }
+        let service = FirebaseProjectService()
         do {
-            let result = try await FirebaseHorizonService().loadDetailed(
-                uid: uid,
-                preloadedProfile: profile ?? initialProfile
-            )
-            guard !Task.isCancelled,
-                  authentication.account?.id == uid,
-                  authentication.role == .student else { return }
-            snapshot = result.snapshot
-            if let loadedProfile = result.profile {
-                profile = loadedProfile
+            if selected == .skills {
+                let result = try await FirebaseHorizonService().loadDetailed(
+                    uid: uid, preloadedProfile: profile ?? initialProfile)
+                guard request == requestID, selected == section, !Task.isCancelled else { return }
+                snapshot = result.snapshot
+                profile = result.profile
+            } else if selected == .awards {
+                let result = try await service.achievements(uid: uid)
+                guard request == requestID, selected == section, !Task.isCancelled else { return }
+                awards = result
+            } else {
+                let projects = try await service.projects(uid: uid, role: .student)
+                var result: [Record] = []
+                for project in projects where project.status != .cancelled {
+                    try Task.checkCancellation()
+                    let timeline = try await service.journey(project: project, uid: uid, role: .student)
+                    result.append(Record(project: project, timeline: timeline))
+                }
+                guard request == requestID, selected == section, !Task.isCancelled else { return }
+                records = result
             }
         } catch {
-            guard !Task.isCancelled else { return }
-            errorMessage = error.localizedDescription
+            if requestID == request && !Task.isCancelled { failed = true }
+        }
+    }
+}
+
+private extension AchievementKind {
+    var title: String {
+        switch self {
+        case .firstProjectCompleted: "First project completed"
+        case .researchContributor: "Research contributor"
+        case .industryExperience: "Industry experience"
+        case .teamCollaborator: "Team collaborator"
+        case .milestoneMaster: "Milestone master"
         }
     }
 }

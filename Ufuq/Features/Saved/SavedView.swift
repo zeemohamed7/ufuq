@@ -1,14 +1,13 @@
 import SwiftUI
 import UfuqModels
 
-/// Student · Saved opportunities (Figma: SavedOpportunities_Light/Dark).
-/// Reads the student's saved IDs from Firestore and matches them to published opportunities.
 struct SavedView: View {
+    var fromExplore = false
     @Environment(AuthenticatedSession.self) private var authentication
 
     var body: some View {
         if let account = authentication.account {
-            SavedContent(account: account).id(account.id)
+            SavedContent(account: account, fromExplore: fromExplore).id(account.id)
         } else {
             ContentUnavailableView("Sign in to see saved opportunities", systemImage: "bookmark")
         }
@@ -16,261 +15,109 @@ struct SavedView: View {
 }
 
 private struct SavedContent: View {
+    let fromExplore: Bool
+    @Environment(AppTabController.self) private var tabs
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var catalogue: LiveApplications
     @State private var savedStore: SavedOpportunitiesStore
     @State private var sort: SortOption = .closingSoon
+    @State private var search = ""
+    @State private var visibleCount = 10
+    @State private var loading = true
+    @State private var selectedID: String?
 
-    private enum SortOption: String, CaseIterable, Identifiable {
+    private enum SortOption: String, CaseIterable {
         case closingSoon = "Closing soon"
         case recentlySaved = "Recently saved"
-        var id: String { rawValue }
     }
 
-    init(account: UserAccount) {
+    init(account: UserAccount, fromExplore: Bool) {
+        self.fromExplore = fromExplore
         _catalogue = State(initialValue: LiveApplications(account: account))
         _savedStore = State(initialValue: SavedOpportunitiesStore(userID: account.id))
     }
 
-    // Adaptive grid: 1 column on iPhone, 2 columns on iPad.
-    private var columns: [GridItem] {
-        horizontalSizeClass == .regular
-            ? [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)]
-            : [GridItem(.flexible())]
-    }
-
-    private var savedOpportunities: [Opportunity] {
+    private var results: [Opportunity] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let ids = savedStore.savedIDs
-        let matches = catalogue.opportunities.filter { ids.contains($0.id) }
+        let matches = catalogue.opportunities.filter { opportunity in
+            ids.contains(opportunity.id) && opportunity.matchesDiscoverySearch(query)
+        }
         switch sort {
         case .closingSoon:
             return matches.sorted {
                 ($0.applicationDeadline ?? .distantFuture) < ($1.applicationDeadline ?? .distantFuture)
             }
         case .recentlySaved:
-            return matches.sorted {
-                (savedStore.savedDate(for: $0.id) ?? .distantPast) > (savedStore.savedDate(for: $1.id) ?? .distantPast)
-            }
+            let byID = Dictionary(matches.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            return savedStore.saved.compactMap { byID[$0.opportunityID] }
         }
-    }
-
-    private var isLoading: Bool { catalogue.busy || savedStore.loading }
-    private var errorText: String? { savedStore.errorMessage ?? catalogue.error }
-
-    private var summaryText: String {
-        let count = savedOpportunities.count
-        var text = count == 1 ? "1 saved opportunity" : "\(count) saved opportunities"
-        if let latest = savedStore.saved.first?.createdAt {
-            text += " · Saved \(latest.formatted(.dateTime.day().month(.abbreviated)))"
-        }
-        return text
     }
 
     private func reload() async {
-        await catalogue.load()
-        await savedStore.load()
+        guard savedStore.busyIDs.isEmpty else { return }
+        async let listings: Void = catalogue.loadDashboardRecords()
+        async let bookmarks: Void = savedStore.load()
+        _ = await (listings, bookmarks)
+        loading = false
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                if isLoading { UfuqLoadingView("Loading saved opportunities…") }
+        let opportunities = results
+        WorkspacePage(title: "Saved opportunities") {
+            UfuqSearchField(title: "Search saved opportunities", text: $search)
+            UfuqFilterBar(label: "Sort saved opportunities", selection: $sort, options: SortOption.allCases,
+                          title: { $0.rawValue }, symbol: { $0 == .closingSoon ? "calendar" : "bookmark" })
 
-                if let errorText {
-                    Text(errorText).font(.footnote).foregroundStyle(.secondary)
-                    Button("Retry") { Task { await reload() } }
-                        .frame(minHeight: 44)
-                }
-
-                Text("Saved (\(savedOpportunities.count))")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(UfuqTheme.onAction)
-                    .padding(.horizontal, UfuqTheme.contentSpacing)
-                    .frame(minHeight: 36)
-                    .background(UfuqTheme.action, in: Capsule())
-
-                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                    Text("Sort by")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Menu {
-                        Picker("Sort by", selection: $sort) {
-                            ForEach(SortOption.allCases) { option in
-                                Text(option.rawValue).tag(option)
-                            }
-                        }
-                    } label: {
-                        HStack {
-                            Text(sort.rawValue)
-                                .font(.subheadline)
-                                .foregroundStyle(UfuqTheme.ink)
-                            Spacer()
-                            Image(systemName: "chevron.down")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, UfuqTheme.contentSpacing)
-                        .frame(minHeight: 48)
-                        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                                .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                        }
-                    }
-                    .accessibilityLabel("Sort by")
-                    .accessibilityValue(sort.rawValue)
-                }
-
-                Text(summaryText)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-
-                if savedOpportunities.isEmpty && !isLoading && errorText == nil {
-                    ContentUnavailableView {
-                        Label("No saved opportunities", systemImage: "bookmark")
-                    } description: {
-                        Text("Save an opportunity from Explore to find it here.")
-                    } actions: {
-                        Button("Return to Explore") { dismiss() }
-                            .buttonStyle(.bordered)
-                            .frame(minHeight: 44)
-                    }
-                } else {
-                    LazyVGrid(columns: columns, spacing: 16) {
-                        ForEach(savedOpportunities) { opportunity in
-                            SavedOpportunityCard(opportunity: opportunity, savedStore: savedStore)
-                        }
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Your shortlist")
+            if loading {
+                UfuqLoadingView("Loading saved opportunities…").frame(maxWidth: .infinity)
+            } else if let error = savedStore.errorMessage ?? catalogue.error {
+                UfuqGlassCard {
+                    Label("Couldn’t update saved opportunities", systemImage: "exclamationmark.triangle")
                         .font(.headline)
-                        .foregroundStyle(UfuqTheme.ink)
-                    Text("Saving does not submit an application. Open an opportunity and choose Apply when you're ready.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    Text(error).font(.subheadline).foregroundStyle(.secondary)
+                    Button("Retry") { Task { await reload() } }
+                        .buttonStyle(DirectoryGlassButtonStyle())
+                        .disabled(catalogue.busy || savedStore.loading)
                 }
-                .padding(UfuqTheme.spacing)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(UfuqTheme.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-
-                Button { dismiss() } label: {
-                    HStack(spacing: 6) {
-                        Text("Explore more opportunities")
-                        Image(systemName: "arrow.right")
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(UfuqTheme.ink)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                            .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    }
-                }
-                .buttonStyle(.plain)
+            } else if opportunities.isEmpty {
+                emptyState
             }
-            .padding(.horizontal, UfuqTheme.spacing)
-            .padding(.bottom, 32)
+
+            if !opportunities.isEmpty {
+                OpportunityGrid(opportunities: opportunities, savedStore: savedStore,
+                                visibleCount: $visibleCount, selectedID: $selectedID)
+            }
+            if !loading {
+                Button("Explore opportunities", systemImage: "safari") {
+                    dismiss()
+                    if !fromExplore { tabs.open(.explore) }
+                }
+                .buttonStyle(DirectoryGlassButtonStyle())
+            }
         }
-        .background(WorkspaceBackground())
-        .navigationTitle("Saved opportunities")
-        .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: search) { visibleCount = 10 }
+        .onChange(of: sort) { visibleCount = 10 }
         .task { await reload() }
-    }
-}
-
-private struct SavedOpportunityCard: View {
-    let opportunity: Opportunity
-    let savedStore: SavedOpportunitiesStore
-
-    private var detailLine: String {
-        [opportunity.arrangement.rawValue.capitalized, opportunity.location]
-            .filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    private var skillsText: String {
-        opportunity.skillClusters.map(\.rawValue).joined(separator: ", ")
-    }
-
-    private var closesText: String {
-        opportunity.applicationDeadline.map {
-            "Closes \($0.formatted(.dateTime.day().month(.abbreviated)))"
-        } ?? "No closing date set"
-    }
-
-    private var savedText: String? {
-        savedStore.savedDate(for: opportunity.id).map {
-            "Saved \($0.formatted(.dateTime.day().month(.abbreviated)))"
+        .refreshable { await reload() }
+        .navigationDestination(item: $selectedID) { id in
+            if let opportunity = catalogue.opportunities.first(where: { $0.id == id }) {
+                OpportunityDetailView(opportunity: opportunity, savedStore: savedStore)
+            }
         }
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("OPPORTUNITY")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Image(systemName: "bookmark.fill")
-                    .foregroundStyle(UfuqTheme.action)
-                    .accessibilityHidden(true)
-            }
-
-            Text(opportunity.title)
-                .font(.title3.bold())
-                .foregroundStyle(UfuqTheme.ink)
-                .lineLimit(2)
-
-            OpportunityPhotoBanner(opportunity: opportunity, height: 150, cornerRadius: 14)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(opportunity.organizationName)
-                Text(detailLine)
-                if !skillsText.isEmpty { Text(skillsText) }
-                if let savedText { Text(savedText) }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-            HStack {
-                Text(closesText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                NavigationLink {
-                    OpportunityDetailView(opportunity: opportunity, savedStore: savedStore)
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("View details")
-                        Image(systemName: "arrow.up.right")
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(UfuqTheme.action)
-                    .frame(minHeight: 44)
-                }
-            }
-
-            Button {
-                Task { await savedStore.toggle(opportunity.id) }
-            } label: {
-                Text("Remove from saved")
-                    .font(.subheadline)
-                    .foregroundStyle(UfuqTheme.ink)
-                    .frame(minHeight: 44, alignment: .leading)
-            }
-            .buttonStyle(.plain)
-            .disabled(savedStore.busyIDs.contains(opportunity.id))
-            .accessibilityLabel("Remove \(opportunity.title) from saved")
-        }
-        .padding(UfuqTheme.spacing)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-        .overlay {
-            RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
+    private var emptyState: some View {
+        let searching = !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return ContentUnavailableView {
+            Label(searching ? "No matching opportunities" : "No saved opportunities",
+                  systemImage: searching ? "magnifyingglass" : "bookmark")
+        } description: {
+            Text(searching ? "Try a title, organisation, location or skill." :
+                    "Bookmark an opportunity in Explore to find it here.")
+        } actions: {
+            if searching { Button("Clear search") { search = "" } }
         }
     }
 }

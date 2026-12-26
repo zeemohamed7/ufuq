@@ -13,7 +13,9 @@ const seed=records=>env.withSecurityRulesDisabled(async ctx=>{for(const [path,da
 before(async()=>{
  const [host,port]=(process.env.FIRESTORE_EMULATOR_HOST||'').split(':');
  assert.ok(['127.0.0.1','localhost'].includes(host));
- env=await initializeTestEnvironment({projectId:'demo-ufuq',firestore:{host,port:Number(port),rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules','utf8')},storage:{host:'127.0.0.1',port:9199,rules:await readFile('../../storage.rules','utf8')}});
+ const [storageHost,storagePort]=(process.env.FIREBASE_STORAGE_EMULATOR_HOST || '127.0.0.1:9199').split(':');
+ assert.ok(['127.0.0.1','localhost'].includes(storageHost));
+ env=await initializeTestEnvironment({projectId:'demo-ufuq',firestore:{host,port:Number(port),rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules','utf8')},storage:{host:storageHost,port:Number(storagePort),rules:await readFile('../../storage.rules','utf8')}});
  await seed({
   'users/s':{status:'active',roles:['student']},'users/other':{status:'active',roles:['student']},
   'users/t':{status:'active',roles:['supervisor']},'users/ip':{status:'active',roles:['industryPartner']},
@@ -105,9 +107,11 @@ test('project participants and matching queries only',async()=>{
 });
 test('coordinators require trusted cohort grants',async()=>{
  await no(read('c','projects/p'));
+ await no(read('c','studentProfiles/s'));
  await no(setDoc(doc(db('c'),'coordinatorAccess/c'),{cohortIDs:['cohort1']}));
  await seed({'coordinatorAccess/c':{cohortIDs:['cohort1']}});
- await ok(read('c','projects/p'));await no(read('c','projects/private'));await no(read('c','studentProfiles/s'));
+ await ok(read('c','projects/p'));await no(read('c','projects/private'));
+ await ok(read('c','studentProfiles/s'));
  await ok(getDocs(query(collection(db('c'),'projects'),where('cohortID','==','cohort1'))));
 });
 test('programme catalogue and cohort records are readable only within the intended scope',async()=>{

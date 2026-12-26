@@ -25,15 +25,20 @@ struct FirebaseMeetingService {
     }
 
     func confirmedCount(uid: String, role: UserRole) async throws -> Int {
-        let inbox = try await load(uid: uid, role: role, resolveNames: false)
+        let projects = try await FirebaseProjectService().projects(uid: uid, role: role)
+        return try await dashboardCounts(uid: uid, role: role, projects: projects).confirmed
+    }
+
+    func dashboardCounts(uid: String, role: UserRole, projects: [Project]) async throws -> (confirmed: Int, pending: Int) {
+        let inbox = try await loadInbox(uid: uid, role: role, projects: projects, resolveNames: false)
         let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid, coordinator: role == .coordinator)
         let now = Date()
-        let requests = inbox.requests.filter {
-            $0.listState(uid: uid, role: role, active: inbox.active($0), at: now) == .confirmed
+        let states = inbox.requests.map {
+            $0.listState(uid: uid, role: role, active: inbox.active($0), at: now)
+        } + team.map {
+            $0.listState(uid: uid, active: inbox.project($0.projectID)?.status == .active, at: now)
         }
-        return requests.count + team.filter {
-            $0.listState(uid: uid, active: inbox.project($0.projectID)?.status == .active, at: now) == .confirmed
-        }.count
+        return (states.filter { $0 == .confirmed }.count, states.filter { $0 == .responseNeeded }.count)
     }
 
     private func collection(_ id: String) -> CollectionReference {
@@ -41,13 +46,18 @@ struct FirebaseMeetingService {
     }
 
     func load(uid: String, role: UserRole, projectID: String? = nil, resolveNames: Bool = true) async throws -> Inbox {
-        let directory = FirebaseProjectMessagingService()
-        var inbox = Inbox()
+        let projects: [Project]
         if let projectID {
-            inbox.projects = [try await directory.project(id: projectID)]
+            projects = [try await FirebaseProjectMessagingService().project(id: projectID)]
         } else {
-            inbox.projects = try await FirebaseProjectService().projects(uid: uid, role: role)
+            projects = try await FirebaseProjectService().projects(uid: uid, role: role)
         }
+        return try await loadInbox(uid: uid, role: role, projects: projects, resolveNames: resolveNames)
+    }
+
+    private func loadInbox(uid: String, role: UserRole, projects: [Project], resolveNames: Bool) async throws -> Inbox {
+        let directory = FirebaseProjectMessagingService()
+        var inbox = Inbox(projects: projects)
         if role == .coordinator {
             // Coordinators never query private student–supervisor requests or chat projections.
             let directory = FirebaseAcademicAccessService()

@@ -1,5 +1,4 @@
 import SwiftUI
-import FirebaseFirestore
 import UfuqModels
 
 struct HomeView: View {
@@ -7,471 +6,389 @@ struct HomeView: View {
     var openProjectsFromWidget: Binding<Bool> = .constant(false)
     var widgetSubmissionRoute: Binding<WidgetRoute?> = .constant(nil)
     @Environment(AuthenticatedSession.self) private var authentication
-    @Environment(\.dynamicTypeSize) private var textSize
-    @State private var programme = ""
-    @State private var project: Project?
-    @State private var activeProjectCount = 0
-    @State private var timeline = JourneyTimeline(milestones: [])
-    @State private var loading = true
-    @State private var projectError: String?
-    @State private var milestoneError: String?
-    @State private var loadID = UUID()
-    @State private var profile: StudentProfile?
-    @State private var profileChecked = false
-    @State private var horizonSnapshot: HorizonProgressSnapshot?
-
-    private var studentName: String { authentication.account?.displayName ?? "" }
-    private let supportingText = Color(red: 0.76, green: 0.79, blue: 0.86)
 
     var body: some View {
-        WorkspacePage(title: "") {
-            greeting
-                .navigationDestination(isPresented: openProjectsFromWidget) {
-                    ProjectsView(
-                        initialSubmissionRoute: widgetSubmissionRoute.wrappedValue,
-                        onConsumedSubmissionRoute: { widgetSubmissionRoute.wrappedValue = nil }
-                    )
-                }
-            if let profile, !profile.cohortID.isEmpty, profile.id == authentication.account?.id {
-                AcademicSupervisorRow(studentID: profile.id, cohortID: profile.cohortID)
+        Group {
+            if let account = authentication.account, authentication.role == .student {
+                StudentDashboard(account: account).id(account.id)
             }
-            currentProject
-            if showLaunchChecklist { launchChecklist }
-            if project?.status == .active {
-                supportCards
-            }
-            if !loading && projectError == nil && project?.status != .active {
-                applicationShortcuts
-            }
-            horizon
-            emptyCard("Course plan", symbol: "calendar", message: "No course plan updates")
         }
-        .toolbar(.visible, for: .tabBar)
-        .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await load() }
-        .task(id: authentication.account?.id) { await loadProgramme() }
-        .refreshable { await load(); await loadProgramme() }
+        .navigationDestination(isPresented: openProjectsFromWidget) {
+            ProjectsView(initialSubmissionRoute: widgetSubmissionRoute.wrappedValue,
+                         onConsumedSubmissionRoute: { widgetSubmissionRoute.wrappedValue = nil })
+        }
         .navigationDestination(item: $projectToOpenFromLaunch) { projectID in
-            ProjectsView(
-                initialProjectID: projectID,
-                initialSubmissionRoute: widgetSubmissionRoute.wrappedValue,
-                onConsumedSubmissionRoute: { widgetSubmissionRoute.wrappedValue = nil }
-            )
-        }
-    }
-
-    private var greeting: some View {
-        greetingText
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 12)
-    }
-
-    private var greetingText: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            let firstName = studentName.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? ""
-            Text(firstName.isEmpty ? "Welcome Back" : "Hi, \(firstName)")
-                .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-            TimelineView(.periodic(from: .now, by: 60)) { context in
-                Text((programme.isEmpty ? "" : programme + " · ") + context.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
-                    .font(.subheadline).foregroundStyle(supportingText)
-            }
-        }
-    }
-
-    private func loadProgramme() async {
-        programme = ""
-        profile = nil
-        profileChecked = false
-        guard FirebaseBootstrap.status == .ready, authentication.role == .student,
-              let uid = authentication.account?.id else { return }
-        do {
-            let document = try await Firestore.firestore().collection("studentProfiles").document(uid).getDocument(source: .server)
-            guard !Task.isCancelled, authentication.account?.id == uid, authentication.role == .student else { return }
-            programme = (document.data()?["programme"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            profile = document.exists ? try? document.data(as: StudentProfile.self) : nil
-            profileChecked = true
-        } catch {
-            // The greeting/date remains usable when optional programme data cannot load.
-        }
-    }
-
-    private var currentProject: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            if loading && project == nil {
-                cardHeading("Current Project", symbol: "folder")
-                UfuqLoadingView("Loading your project…")
-            } else if let projectError {
-                errorState("Unable to Load Your Project", message: projectError)
-            } else if let project {
-                if loading {
-                    Text(project.title).font(.title2.bold())
-                    UfuqLoadingView("Loading your next milestone…")
-                } else if let milestoneError {
-                    Text(project.title).font(.title2.bold())
-                    errorState("Unable to Load Journey", message: milestoneError)
-                } else {
-                    if let current = timeline.current {
-                        milestoneHeading(current)
-                        Text(timeline.title(for: current.stage) ?? current.stage.workspaceTitle)
-                            .font(.title.bold()).accessibilityAddTraits(.isHeader)
-                        Text(project.title + milestonePosition(current))
-                            .font(.headline).foregroundStyle(supportingText)
-                    } else {
-                        Text("ACTIVE PROJECT").font(.subheadline.bold()).foregroundStyle(UfuqTheme.gold)
-                        Text(project.title).font(.title.bold())
-                        Text(timeline.nodes.isEmpty ? "No milestones assigned yet" :
-                             timeline.hasUnassignedStages ? "Awaiting milestone assignment" : timeline.progress == nil ? "No applicable stages" : "All applicable milestones approved")
-                            .font(.subheadline).foregroundStyle(supportingText)
-                    }
-                    JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
-                }
-                NavigationLink {
-                    if activeProjectCount > 1 {
-                        ProjectsView()
-                    } else {
-                        PlacementOnboardingView.PlacementJourneyEntryView(project: project)
-                    }
-                } label: {
-                    Text("Open journey")
-                }
-                .buttonStyle(HomeActionButtonStyle(emphasis: .primary))
-                advisorLabel(project)
-            } else {
-                cardHeading("Current Project", symbol: "folder")
-                Text("No Active Project Yet").font(.headline)
-                Text("Your project and journey will appear here once you are assigned.")
-                    .font(.subheadline).foregroundStyle(supportingText)
-                NavigationLink { ProjectsView() } label: { actionLabel("View projects") }.buttonStyle(.plain)
-            }
-        }
-        .padding(UfuqTheme.spacing).frame(maxWidth: .infinity, alignment: .leading)
-        .ufuqGlass(tint: UfuqTheme.accent.opacity(0.15))
-    }
-
-    private func milestoneHeading(_ milestone: Milestone) -> some View {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
-            let heading = milestone.status == .pendingReview ? "IN REVIEW" : "NEXT UP"
-            let due = milestone.dueAt.map { " · DUE " + $0.formatted(.dateTime.day().month(.abbreviated)).uppercased() } ?? ""
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    Text(heading + due)
-                    Spacer(minLength: 0)
-                    Text(deadlineDescription(milestone, now: context.date))
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(heading + due)
-                    Text(deadlineDescription(milestone, now: context.date))
-                }
-            }.font(.subheadline.bold()).foregroundStyle(UfuqTheme.gold)
-        }
-    }
-
-    private func deadlineDescription(_ milestone: Milestone, now: Date) -> String {
-        guard milestone.status != .pendingReview else { return "Awaiting review" }
-        guard let due = milestone.dueAt else { return "No due date" }
-        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: now),
-                                                   to: Calendar.current.startOfDay(for: due)).day ?? 0
-        if days < 0 { return "\(-days) \(days == -1 ? "day" : "days") overdue" }
-        if days == 0 { return "Due today" }
-        return "\(days) \(days == 1 ? "day" : "days") left"
-    }
-
-    private func milestonePosition(_ milestone: Milestone) -> String {
-        let applicable = timeline.nodes.filter { $0.milestone?.status != .notApplicable }
-        guard let index = applicable.firstIndex(where: { $0.stage == milestone.stage }) else { return "" }
-        return " · Milestone \(index + 1) of \(applicable.count)"
-    }
-
-    @ViewBuilder private func advisorLabel(_ project: Project) -> some View {
-        let names = Array(Set(project.supervisorIDs)).sorted().compactMap { project.supervisorDisplayName(for: $0) }
-        if !names.isEmpty {
-            Text("Supervisor: " + names.joined(separator: ", "))
-                .font(.subheadline).foregroundStyle(supportingText)
-        } else if project.supervisorIDs.isEmpty {
-            Text("No supervisor assigned")
-                .font(.subheadline).foregroundStyle(supportingText)
-        }
-    }
-
-    @ViewBuilder private func tilePair<Left: View, Right: View>(
-        @ViewBuilder left: () -> Left, @ViewBuilder right: () -> Right
-    ) -> some View {
-        if textSize.isAccessibilitySize {
-            VStack(spacing: UfuqTheme.contentSpacing) { left(); right() }
-        } else {
-            HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) { left(); right() }
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func dashboardTile<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) { content() }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(16)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-            .overlay { RoundedRectangle(cornerRadius: UfuqTheme.radius).stroke(UfuqTheme.border).allowsHitTesting(false) }
-    }
-
-    private var supportCards: some View {
-        tilePair {
-            UfuqGlassCard {
-                dashboardIcon("video", tint: .cyan)
-                Text("Meetings").font(.subheadline.weight(.semibold)).foregroundStyle(.cyan)
-
-                Spacer(minLength: 0)
-                NavigationLink { MeetingsView() } label: {
-                    actionLabel("View meetings").frame(minHeight: 44)
-                }.buttonStyle(.plain)
-            }
-        } right: {
-            dashboardTile {
-                dashboardIcon("bubble.left", tint: UfuqTheme.gold)
-                Text("Feedback").font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.gold)
-                Text("No New Feedback").font(.headline)
-
-                Spacer(minLength: 0)
-                NavigationLink { AlertsView() } label: {
-                    actionLabel("View feedback").frame(minHeight: 44)
-                }.buttonStyle(.plain)
-            }
-        }
-    }
-
-    private var applicationShortcuts: some View {
-        VStack(spacing: 10) {
-            NavigationLink {
-                ApplicationsView()
-            } label: {
-                shortcutCard(
-                    "Applications",
-                    subtitle: "View",
-                    symbol: "doc.text",
-                    tint: UfuqTheme.action
-                )
-            }
-            .buttonStyle(.plain)
-
-            NavigationLink {
-                SavedView()
-            } label: {
-                shortcutCard(
-                    "Saved tracks",
-                    subtitle: "View",
-                    symbol: "bookmark",
-                    tint: UfuqTheme.action
-                )
-            }
-            .buttonStyle(.plain)
-        }
-    }
-    private var horizon: some View {
-        UfuqCard {
-            NavigationLink {
-                AchievementsView(initialProfile: profile, initialSnapshot: horizonSnapshot)
-            } label: {
-                VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                    Label("Horizon Competencies", systemImage: "sparkles")
-                        .font(.title3.weight(.semibold))
-                    Text(horizonSnapshot?.homeSummaryText ?? "No validated skills to show yet")
-                        .font(.subheadline.weight(.medium)).foregroundStyle(UfuqTheme.action)
-                }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            NavigationLink { DiscoveryView() } label: {
-                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                    Text("Explore your next opportunity")
-                        .font(.subheadline.weight(.bold)).foregroundStyle(UfuqTheme.action)
-                    Text("No Recommendations Yet").font(.headline)
-                    Text("Browse opportunities").font(.subheadline).foregroundStyle(supportingText)
-                    Image(systemName: "arrow.up.right").accessibilityHidden(true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(UfuqTheme.contentSpacing)
-                .background(UfuqTheme.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-                .contentShape(Rectangle())
-            }.buttonStyle(.plain)
-        }
-    }
-
-    /// Shown until the student has a profile with details, skills & interests and a CV.
-    private var showLaunchChecklist: Bool {
-        guard profileChecked else { return false }
-        guard let profile else { return true }
-        let checklist = LaunchChecklist(profile: profile, cvReviewed: false)
-        return !checklist.steps.prefix(3).allSatisfy(\.isReady)
-    }
-    
-    private var launchChecklist: some View {
-        UfuqCard {
-            Label("Launch Checklist", systemImage: "checklist").font(.title3.weight(.semibold))
-            Text("Review your profile before your next application.")
-                .font(.subheadline).foregroundStyle(supportingText)
-            NavigationLink { ProfileView() } label: {
-                Text("Review my profile")
-            }.buttonStyle(HomeActionButtonStyle(emphasis: .secondary))
-        }
-    }
-
-    private func dashboardIcon(_ symbol: String, tint: Color) -> some View {
-        Image(systemName: symbol).font(.title3).foregroundStyle(tint)
-            .frame(width: 36, height: 36)
-            .background(UfuqTheme.action.opacity(0.12), in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-            .accessibilityHidden(true)
-    }
-
-    private func shortcutCard(
-        _ title: String,
-        subtitle: String,
-        symbol: String,
-        tint: Color
-    ) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol)
-                .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(tint)
-                .frame(width: 44, height: 44)
-                .background(
-                    tint.opacity(0.12),
-                    in: RoundedRectangle(cornerRadius: 12)
-                )
-                .accessibilityHidden(true)
-
-            Text(title)
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(.primary)
-
-            Spacer(minLength: 8)
-
-            Text(subtitle)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(supportingText)
-                .multilineTextAlignment(.trailing)
-
-            Image(systemName: "chevron.right")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(supportingText)
-                .accessibilityHidden(true)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, minHeight: 72)
-        .background(
-            UfuqTheme.surface,
-            in: RoundedRectangle(cornerRadius: 22)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 22)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 22))
-    }
-
-
-    private func cardHeading(_ title: String, symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            Image(systemName: symbol).font(.title3).foregroundStyle(UfuqTheme.action)
-                .frame(width: 36, height: 36)
-                .background(UfuqTheme.action.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityHidden(true)
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-        }
-    }
-
-    private func emptyCard(_ title: String, symbol: String, message: String) -> some View {
-        UfuqCard {
-            cardHeading(title, symbol: symbol)
-            Text(message).font(.subheadline).foregroundStyle(supportingText)
-        }.frame(maxHeight: .infinity, alignment: .top)
-    }
-
-    private func actionLabel(_ title: String) -> some View {
-        HStack {
-            Text(title)
-            Image(systemName: "arrow.right").accessibilityHidden(true)
-        }
-        .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.action)
-        .frame(minHeight: 44).multilineTextAlignment(.leading)
-    }
-
-    private func errorState(_ title: String, message: String) -> some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text(title).font(.headline)
-            Text(message).font(.subheadline).foregroundStyle(supportingText)
-            Button("Try again") { Task { await load() } }.buttonStyle(WorkspaceActionStyle())
-        }
-    }
-
-    @MainActor private func load() async {
-        let requestID = UUID()
-        loadID = requestID
-        loading = true
-        project = nil
-        activeProjectCount = 0
-        timeline = JourneyTimeline(milestones: [])
-        horizonSnapshot = nil
-        projectError = nil
-        milestoneError = nil
-        defer { if loadID == requestID { loading = false } }
-        guard let account = authentication.account, authentication.role == .student else {
-            projectError = "Sign in as a student to view your dashboard."
-            return
-        }
-        func isCurrentRequest() -> Bool {
-            !Task.isCancelled && loadID == requestID && authentication.account?.id == account.id && authentication.role == .student
-        }
-        let service = FirebaseProjectService()
-        do {
-            let records = try await service.projects(uid: account.id, role: .student)
-            guard isCurrentRequest() else { return }
-            // The service sorts newest first; keep the dashboard focused on the latest active assignment.
-            let active = records.filter { $0.status == .active }
-            activeProjectCount = active.count
-            if let currentProject = active.first {
-                project = currentProject
-                do {
-                    let journeyTimeline = try await service.journey(project: currentProject, uid: account.id, role: .student)
-                    guard isCurrentRequest() else { return }
-                    timeline = journeyTimeline
-                    ProgressWidgetBridge.syncStudentProject(currentProject, timeline: journeyTimeline)
-                } catch {
-                    guard isCurrentRequest() else { return }
-                    milestoneError = error.localizedDescription
-                }
-            } else {
-                ProgressWidgetBridge.syncNoActiveProject()
-            }
-            // Horizon includes historical evidence even when there is no active placement.
-            if let loadedHorizon = try? await FirebaseHorizonService().load(
-                uid: account.id,
-                preloadedProjects: records,
-                preloadedProfile: profile
-            ), isCurrentRequest() {
-                horizonSnapshot = loadedHorizon
-            }
-        } catch {
-            guard isCurrentRequest() else { return }
-            projectError = error.localizedDescription
+            ProjectsView(initialProjectID: projectID,
+                         initialSubmissionRoute: widgetSubmissionRoute.wrappedValue,
+                         onConsumedSubmissionRoute: { widgetSubmissionRoute.wrappedValue = nil })
         }
     }
 }
 
-private struct HomeActionButtonStyle: ButtonStyle {
-    enum Emphasis { case primary, secondary }
-    let emphasis: Emphasis
-    @Environment(\.isEnabled) private var isEnabled
+private struct StudentDashboard: View {
+    let account: UserAccount
+    @State private var project: Project?
+    @State private var timeline: JourneyTimeline?
+    @State private var selectedStage: Milestone?
+    @State private var projectFailed = false
+    @State private var horizonSnapshot: HorizonProgressSnapshot?
+    @State private var profile: StudentProfile?
+    @State private var applications: [Application]?
+    @State private var offerTitles: [String: String] = [:]
+    @State private var savedCount: Int?
+    @State private var meetings: (confirmed: Int, pending: Int)?
+    @State private var loading = true
+    @State private var requestID = UUID()
 
-    func makeBody(configuration: Configuration) -> some View {
-        let primary = emphasis == .primary
-        configuration.label
-            .font(.headline)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .foregroundStyle(primary ? UfuqTheme.onAction : UfuqTheme.action)
-            .background(primary ? UfuqTheme.action : UfuqTheme.action.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.5)
+    private var incomplete: Bool {
+        projectFailed || (project != nil && timeline == nil) || applications == nil ||
+            savedCount == nil || meetings == nil
+    }
+
+    private var greeting: String {
+        guard let first = account.displayName.split(whereSeparator: \.isWhitespace).first,
+              !first.contains("@") else { return "Home" }
+        return "Hi, \(first)"
+    }
+
+    var body: some View {
+        WorkspacePage(title: greeting, presentation: .root) {
+            if loading {
+                UfuqLoadingView("Loading your dashboard…").frame(maxWidth: .infinity)
+            } else {
+                if let project {
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        currentProject(project, at: context.date)
+                    }
+                }
+                if incomplete {
+                    HStack {
+                        Text("Some dashboard information is unavailable.").font(.subheadline)
+                        Spacer()
+                        Button("Retry") { Task { await load() } }.foregroundStyle(UfuqTheme.action)
+                    }
+                }
+                metrics
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    let items = actions(at: context.date)
+                    VStack(spacing: UfuqTheme.contentSpacing) {
+                        UfuqActionQueueHeader {
+                            WorkspacePage(title: "Action queue") {
+                                StudentQueue(account: account, items: items, project: project, incomplete: incomplete, full: true)
+                            }
+                        }
+                        StudentQueue(account: account, items: items, project: project, incomplete: incomplete)
+                    }
+                }
+                if project == nil && !projectFailed { placementPrompt }
+                followUp
+                opportunities
+            }
+        }
+        .sheet(item: $selectedStage) { stage in
+            if let project, let timeline {
+                WorkspaceMilestonesPreview(project: project, milestones: [stage],
+                                           timeline: timeline, isStudentStage: true)
+            }
+        }
+        .toolbar(.visible, for: .tabBar)
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private var metrics: some View {
+        UfuqDashboardKPIGrid(twoColumns: true) {
+            NavigationLink { ApplicationsView() } label: {
+                UfuqDashboardKPICard(title: "Applications", value: applications?.count.formatted() ?? "—")
+            }
+            NavigationLink { SavedView() } label: {
+                UfuqDashboardKPICard(title: "Saved", value: savedCount?.formatted() ?? "—")
+            }
+            NavigationLink { journey } label: {
+                UfuqDashboardKPICard(title: "Approved", value: approvedValue)
+            }
+            NavigationLink { MeetingsView() } label: {
+                UfuqDashboardKPICard(title: "Meetings", value: meetings?.confirmed.formatted() ?? "—")
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var approvedValue: String {
+        guard let timeline, timeline.applicableCount > 0 else { return "—" }
+        return "\(timeline.approvedCount)/\(timeline.applicableCount)"
+    }
+
+    @ViewBuilder private var journey: some View {
+        if let project {
+            PlacementOnboardingView.PlacementJourneyEntryView(project: project)
+        } else {
+            ProjectsView()
+        }
+    }
+
+    private func currentProject(_ project: Project, at now: Date) -> some View {
+        UfuqGlassCard {
+            SupervisionStatusBadge(text: "Active", color: .green)
+            Text(project.title).font(.title3.bold())
+            if let timeline {
+                JourneyPlanetarySummary(timeline: timeline, onSelect: { selectedStage = $0 })
+                if let current = timeline.current {
+                    Text(timeline.title(for: current.stage) ?? current.stage.workspaceTitle)
+                        .font(.subheadline.weight(.semibold))
+                    let overdue = timeline.studentAction(at: now) == .overdue
+                    HStack {
+                        Text(current.status.workspaceTitle)
+                        Spacer()
+                        if let due = timeline.nodes.first(where: { $0.milestone?.id == current.id })?.dueDate,
+                           current.status != .pendingReview {
+                            Text("\(overdue ? "Overdue" : "Due") · \(due.formatted(.dateTime.day().month(.abbreviated)))")
+                                .foregroundStyle(overdue ? UfuqTheme.destructive : .secondary)
+                        }
+                    }.font(.footnote)
+                } else {
+                    Text(timeline.hasUnassignedStages || timeline.nodes.isEmpty ? "Awaiting milestone assignment" :
+                         timeline.applicableCount == 0 ? "No applicable stages" : "All applicable milestones approved")
+                        .font(.subheadline)
+                }
+                if timeline.applicableCount > 0 {
+                    HStack {
+                        Text("\(timeline.approvedCount) of \(timeline.applicableCount) approved")
+                        Spacer()
+                        Text("Tap a planet").foregroundStyle(UfuqTheme.action).accessibilityHidden(true)
+                    }
+                    .font(.footnote).foregroundStyle(.secondary)
+                }
+            } else {
+                Text("Milestone progress unavailable").font(.subheadline)
+            }
+            NavigationLink { journey } label: { Text("Open journey") }
+                .buttonStyle(UfuqPrimaryButtonStyle())
+        }
+    }
+
+    private var placementPrompt: some View {
+        UfuqGlassCard {
+            Text("Find your placement").font(.headline)
+            NavigationLink { DiscoveryView() } label: { Text("Explore opportunities") }
+                .buttonStyle(UfuqPrimaryButtonStyle())
+        }
+    }
+
+    private var followUp: some View {
+        UfuqManagementList(title: "FOLLOW-UP") {
+            NavigationLink { MeetingsView() } label: {
+                UfuqManagementRow(title: "Meetings", symbol: "calendar", color: UfuqTheme.action,
+                                  count: meetings?.confirmed)
+            }
+            if let project {
+                if let timeline {
+                    UfuqManagementDivider()
+                    NavigationLink {
+                        ProjectFeedbackView(project: project, studentID: account.id,
+                                            studentName: account.displayName, milestones: timeline.milestones)
+                    } label: {
+                        UfuqManagementRow(title: "Updates & feedback", symbol: "text.bubble", color: .indigo)
+                    }
+                }
+                UfuqManagementDivider()
+                NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
+                    UfuqManagementRow(title: "My blockers", symbol: "flag", color: UfuqTheme.destructive)
+                }
+            }
+            if let profile, !profile.cohortID.isEmpty {
+                UfuqManagementDivider()
+                AcademicSupervisorRow(studentID: account.id, cohortID: profile.cohortID)
+                    .padding(.vertical, UfuqTheme.contentSpacing)
+            }
+        }
+    }
+
+    private var opportunities: some View {
+        UfuqManagementList(title: "OPPORTUNITIES & DEVELOPMENT") {
+            NavigationLink { ApplicationsView() } label: {
+                UfuqManagementRow(title: "My applications", symbol: "doc.text", color: .indigo)
+            }
+            UfuqManagementDivider()
+            NavigationLink { SavedView() } label: {
+                UfuqManagementRow(title: "Saved opportunities", symbol: "bookmark", color: UfuqTheme.gold)
+            }
+            UfuqManagementDivider()
+            NavigationLink {
+                AchievementsView(initialProfile: profile, initialSnapshot: horizonSnapshot)
+            } label: {
+                UfuqManagementRow(title: "Horizon competencies", symbol: "sparkles", color: .mint,
+                                  subtitle: horizonSnapshot?.homeSummaryText)
+            }
+            UfuqManagementDivider()
+            ProjectWorkspacesLink()
+        }
+    }
+
+    private func actions(at now: Date) -> [StudentTask] {
+        var items: [StudentTask] = []
+        if let timeline, let action = timeline.studentAction(at: now), let current = timeline.current {
+            let name = timeline.title(for: current.stage) ?? current.stage.workspaceTitle
+            switch action {
+            case .revise: items.append(.revision(name))
+            case .overdue: items.append(.overdue(name))
+            case .dueSoon: items.append(.due(name))
+            }
+        }
+        if let applications {
+            let offers = applications.filter { ApplicantFilter.openOffers.includes($0, at: now) }
+            for application in offers.sorted(by: {
+                ($0.offer?.responseDeadline ?? .distantFuture) < ($1.offer?.responseDeadline ?? .distantFuture)
+            }) {
+                let title = offerTitles[application.opportunityID] ?? "Placement offer"
+                items.append(.offer(application.id, title))
+            }
+            let ready = profile.map {
+                LaunchChecklist(profile: $0, cvReviewed: false).steps.prefix(3).allSatisfy(\.isReady)
+            } ?? false
+            if !ready { items.append(.profile) }
+        }
+        if let meetings, meetings.pending > 0 { items.append(.meetings(meetings.pending)) }
+        return items
+    }
+
+    @MainActor private func load() async {
+        let id = UUID()
+        requestID = id
+        loading = true
+        guard FirebaseBootstrap.status == .ready else {
+            projectFailed = true
+            loading = false
+            return
+        }
+        let catalogue = LiveApplications(account: account)
+        let saved = SavedOpportunitiesStore(userID: account.id)
+        async let catalogueLoad: Void = catalogue.loadDashboardRecords()
+        async let savedLoad: Void = saved.load()
+        let service = FirebaseProjectService()
+        let projects = try? await service.projects(uid: account.id, role: .student)
+        async let counts = try? FirebaseMeetingService().dashboardCounts(
+            uid: account.id, role: .student, projects: projects ?? [])
+        let active = projects?.first { $0.status == .active }
+        var progress: JourneyTimeline?
+        if let active {
+            progress = try? await service.journey(project: active, uid: account.id, role: .student)
+        }
+        let (_, _, totals) = await (catalogueLoad, savedLoad, counts)
+        guard !Task.isCancelled, requestID == id else { return }
+        projectFailed = projects == nil
+        project = active
+        timeline = progress
+        profile = catalogue.profile
+        applications = catalogue.error == nil ? catalogue.applications : nil
+        if saved.errorMessage == nil, catalogue.error == nil {
+            let ids = saved.savedIDs
+            savedCount = catalogue.opportunities.filter { ids.contains($0.id) }.count
+        } else {
+            savedCount = nil
+        }
+        offerTitles = Dictionary(catalogue.opportunities.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        meetings = projects == nil ? nil : totals
+        loading = false
+        horizonSnapshot = nil
+        guard let projects else { return }
+        if let active, let progress {
+            ProgressWidgetBridge.syncStudentProject(active, timeline: progress)
+        } else if active == nil {
+            ProgressWidgetBridge.syncNoActiveProject()
+        }
+
+        // Historical evidence still counts after the placement ends.
+        let horizon = try? await FirebaseHorizonService().load(
+            uid: account.id, preloadedProjects: projects, preloadedProfile: profile)
+        guard !Task.isCancelled, requestID == id else { return }
+        horizonSnapshot = horizon
+    }
+}
+
+private enum StudentTask: Hashable {
+    case revision(String), overdue(String), due(String), offer(String, String), meetings(Int), profile
+
+    var group: StudentQueue.Filter {
+        switch self {
+        case .revision, .overdue, .due: .journey
+        case .offer, .meetings, .profile: .followUp
+        }
+    }
+
+    var row: UfuqManagementRow {
+        switch self {
+        case .revision(let name):
+            UfuqManagementRow(title: "Revise submission", symbol: "pencil", color: .orange, subtitle: name)
+        case .overdue(let name):
+            UfuqManagementRow(title: "Overdue milestone", symbol: "clock", color: UfuqTheme.destructive, subtitle: name)
+        case .due(let name):
+            UfuqManagementRow(title: "Milestone due soon", symbol: "calendar", color: UfuqTheme.gold, subtitle: name)
+        case .offer(_, let title):
+            UfuqManagementRow(title: "Respond to offer", symbol: "envelope.open", color: .green, subtitle: title)
+        case .meetings(let count):
+            UfuqManagementRow(title: "Respond to meetings", symbol: "calendar", color: .indigo, count: count)
+        case .profile:
+            UfuqManagementRow(title: "Complete your profile", symbol: "person", color: UfuqTheme.action)
+        }
+    }
+}
+
+private struct StudentQueue: View {
+    enum Filter: String, CaseIterable {
+        case all = "All", journey = "Journey", followUp = "Follow-up"
+        var symbol: String {
+            switch self {
+            case .all: "tray"
+            case .journey: "flag"
+            case .followUp: "clock.arrow.circlepath"
+            }
+        }
+    }
+
+    let account: UserAccount
+    let items: [StudentTask]
+    let project: Project?
+    let incomplete: Bool
+    var full = false
+    @State private var filter = Filter.all
+
+    private func matches(_ value: Filter) -> [StudentTask] {
+        items.filter { value == .all || $0.group == value }
+    }
+
+    var body: some View {
+        let results = matches(filter)
+        UfuqFilterBar(label: "Student actions", selection: $filter, options: Filter.allCases,
+                      title: { "\($0.rawValue) \(matches($0).count)" }, symbol: { $0.symbol })
+        if results.isEmpty {
+            if incomplete {
+                Text("Some actions couldn’t be checked. Refresh Home to try again.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                UfuqEmptyActionQueue(message: items.isEmpty ? "You’re up to date." : "Nothing needs attention in this filter.")
+            }
+        } else {
+            VStack(spacing: 0) {
+                ForEach(results.prefix(full ? results.count : 3), id: \.self) { item in
+                    if item != results.first { UfuqManagementDivider() }
+                    NavigationLink {
+                        switch item {
+                        case .meetings: MeetingsView()
+                        case .offer(let id, _):
+                            StudentApplicationStatusDestination(account: account, applicationID: id)
+                        case .profile: ProfileView()
+                        case .revision, .overdue, .due:
+                            if let project {
+                                PlacementOnboardingView.PlacementJourneyEntryView(project: project)
+                            }
+                        }
+                    } label: { item.row }
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, UfuqTheme.contentSpacing)
+            .ufuqGlass()
+        }
     }
 }
