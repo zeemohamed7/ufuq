@@ -5,7 +5,6 @@ struct ProfileIdentityHeader: View {
     let account: UserAccount
     let details: [String]
     var onEditProfile: (() -> Void)?
-    var onEditName: (() -> Void)?
 
     private var initials: String {
         account.displayName.split(whereSeparator: \.isWhitespace)
@@ -48,20 +47,8 @@ struct ProfileIdentityHeader: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 4) {
-                    if let onEditName {
-                        Button(action: onEditName) {
-                            Text(account.displayName).font(.title2.bold())
-                                .frame(minHeight: 44, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(account.displayName), edit name")
-                    } else {
-                        Text(account.displayName).font(.title2.bold())
-                            .accessibilityAddTraits(.isHeader)
-                    }
-
-                }
+                Text(account.displayName).font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
                 ForEach(details.filter { !$0.isEmpty }, id: \.self) { detail in
                     Text(detail).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                         .textSelection(.enabled)

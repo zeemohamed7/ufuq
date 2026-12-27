@@ -25,7 +25,6 @@ struct JourneyMilestonesView: View {
     @State private var error: String?
     @State private var selectedMilestone: Milestone?
     @State private var expanded = false
-    @State private var meetingSummary = "Loading…"
     @State private var partnerName: String?
     @State private var names: [String: String] = [:]
 
@@ -69,7 +68,7 @@ struct JourneyMilestonesView: View {
                     expandedTimeline
                     team
                 }
-                .padding(.horizontal, UfuqTheme.spacing)
+                .padding(.horizontal, WorkspaceStyle.inset)
                 .padding(.vertical, 12)
                 .padding(.bottom, geometry.safeAreaInsets.bottom)
                 .frame(maxWidth: 650)
@@ -125,10 +124,9 @@ struct JourneyMilestonesView: View {
             let name = opportunity.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
             partnerName = name.isEmpty ? nil : name
         }
-        .task(id: key) { await loadMeeting() }
         .refreshable {
             await load()
-            if isCoordinator { await loadCoordinatorContext() } else { await loadMeeting() }
+            if isCoordinator { await loadCoordinatorContext() }
         }
         .sheet(item: $selectedMilestone) { milestone in
             if authentication.role == .student && milestone.stage.supportsInAppSubmission {
@@ -184,36 +182,30 @@ struct JourneyMilestonesView: View {
     }
 
     private var coordinatorActions: some View {
-        group("Actions") {
+        WorkspaceSection(title: "Quick Actions") {
             if cohortError {
                 Button("Retry loading cohort and team") { Task { await loadCoordinatorContext() } }
                     .foregroundStyle(UfuqTheme.action).frame(minHeight: 52)
-                separator
+            } else if cohort == nil {
+                UfuqLoadingView("Loading cohort…")
             }
-            if let cohort {
-                if cohort.isActive || !project.supervisorIDs.isEmpty {
-                    Button { showingAssignment = true } label: {
-                        ProjectProgressRow(
-                            title: project.supervisorIDs.isEmpty ? "Assign supervisor" : "Manage supervisors",
-                            subtitle: cohort.name, icon: "person.badge.shield.checkmark", tint: UfuqTheme.action
-                        )
+            WorkspaceActionGrid {
+                if let cohort {
+                    if cohort.isActive || !project.supervisorIDs.isEmpty {
+                        Button { showingAssignment = true } label: {
+                            WorkspaceActionTile(title: project.supervisorIDs.isEmpty ? "Assign supervisor" : "Manage supervisors",
+                                                icon: "person.badge.shield.checkmark", tint: UfuqTheme.action)
+                        }
                     }
-                    separator
+                    NavigationLink {
+                        CohortsView(initialSearchText: project.title, presentation: .pushed, initialCohort: cohort)
+                    } label: {
+                        WorkspaceActionTile(title: "Cohort progress", icon: "chart.bar", tint: UfuqTheme.info)
+                    }
                 }
-                NavigationLink {
-                    CohortsView(initialSearchText: project.title, presentation: .pushed, initialCohort: cohort)
-                } label: {
-                    ProjectProgressRow(title: "Cohort progress", subtitle: cohort.name,
-                                       icon: "chart.bar", tint: UfuqTheme.action)
+                NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
+                    WorkspaceActionTile(title: "Escalated blockers", icon: "flag", tint: UfuqTheme.destructive)
                 }
-                separator
-            } else if !cohortError {
-                UfuqLoadingView("Loading cohort…").frame(minHeight: 52)
-                separator
-            }
-            NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
-                ProjectProgressRow(title: "Escalated blockers", subtitle: "Review student reports",
-                                   icon: "flag", tint: UfuqTheme.destructive)
             }
         }
     }
@@ -260,21 +252,15 @@ struct JourneyMilestonesView: View {
     }
 
     private var actions: some View {
-        group("Actions") {
-            ProjectDiscussionCard(projectID: project.id)
-            separator
-            NavigationLink { MeetingsView(projectID: project.id) } label: {
-                ProjectProgressRow(title: "Next meeting", subtitle: meetingSummary, icon: "calendar", tint: UfuqTheme.success)
-            }
-            if authentication.role == .student || authentication.role == .supervisor {
-                separator
-                let canReport = authentication.role == .student && project.status == .active
-                NavigationLink {
-                    ProjectBlockersView(projectID: project.id, startReporting: canReport)
-                } label: {
-                    ProjectProgressRow(title: canReport ? "Report a blocker" : "Blockers",
-                                       subtitle: canReport ? "Flag an issue to your supervisor" : "View reports",
-                                       icon: "flag", tint: UfuqTheme.destructive)
+        WorkspaceSection(title: "Quick Actions") {
+            WorkspaceActionGrid {
+                ProjectCollaborationTiles(projectID: project.id)
+                if authentication.role == .student || authentication.role == .supervisor {
+                    let canReport = authentication.role == .student && project.status == .active
+                    NavigationLink { ProjectBlockersView(projectID: project.id, startReporting: canReport) } label: {
+                        WorkspaceActionTile(title: canReport ? "Report a blocker" : "Blockers",
+                                            icon: "flag", tint: UfuqTheme.destructive)
+                    }
                 }
             }
         }
@@ -290,13 +276,7 @@ struct JourneyMilestonesView: View {
 
     private var projectSection: some View {
         group("Project") {
-            NavigationLink {
-                ProjectFilesView(projectID: project.id)
-            } label: {
-                ProjectProgressRow(title: "Shared files", subtitle: "Project PDFs", icon: "doc", tint: .indigo)
-            }
             if let studentID = feedbackStudentID {
-                separator
                 NavigationLink {
                     ProjectFeedbackView(project: project, studentID: studentID,
                                         studentName: names[studentID], milestones: timeline.milestones)
@@ -306,8 +286,8 @@ struct JourneyMilestonesView: View {
                                        subtitle: names[studentID] ?? "Submissions and reviews",
                                        icon: "text.bubble", tint: .indigo)
                 }
+                separator
             }
-            separator
             journey
         }
     }
@@ -408,33 +388,6 @@ struct JourneyMilestonesView: View {
             .padding(.leading, ProjectProgressRow.textInset)
             .padding(.bottom, 16)
         }.multilineTextAlignment(.leading).contentShape(Rectangle())
-    }
-
-    private func loadMeeting() async {
-        guard !isCoordinator, let uid = authentication.account?.id, let role = authentication.role else { return }
-        do {
-            let inbox = try await FirebaseMeetingService().load(uid: uid, role: role, projectID: project.id, resolveNames: false)
-            let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid)
-            guard !Task.isCancelled, uid == authentication.account?.id else { return }
-            let now = Date()
-            let requestStates = inbox.requests.map {
-                ($0.startsAt, $0.listState(uid: uid, role: role, active: inbox.active($0), at: now))
-            }
-            let teamStates = team.map { ($0.startsAt, $0.listState(uid: uid, active: project.status == .active, at: now)) }
-            let states = requestStates + teamStates
-            let confirmedDates = states.filter { $0.1 == .confirmed }.map(\.0)
-            if let next = confirmedDates.min() {
-                meetingSummary = next.formatted(.dateTime.day().month().hour().minute())
-            } else if states.contains(where: { $0.1 == .responseNeeded }) {
-                meetingSummary = "Response needed"
-            } else if states.contains(where: { $0.1 == .waiting }) {
-                meetingSummary = "Waiting for responses"
-            } else {
-                meetingSummary = "None scheduled"
-            }
-        } catch {
-            if !Task.isCancelled { meetingSummary = "View meetings" }
-        }
     }
 
     @MainActor private func load() async {

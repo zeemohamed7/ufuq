@@ -118,25 +118,14 @@ final class AuthenticatedSession {
         }
     }
 
-    func updateStudentName(_ proposedName: String) async throws {
-        guard role == .student, let uid = account?.id else {
-            throw FirebaseAccountService.ServiceError.accessNotProvisioned
-        }
-        let name = proposedName.trimmingCharacters(in: .whitespacesAndNewlines)
-        try await service.updateDisplayName(name)
-        guard account?.id == uid else { return }
-        account?.displayName = name
-    }
-
-    func updateCoordinatorName(_ proposedName: String, introduction: String? = nil) async throws {
+    func updateCoordinatorIntroduction(_ introduction: String) async throws {
         guard role == .coordinator, let uid = account?.id else {
             throw FirebaseAccountService.ServiceError.accessNotProvisioned
         }
-        let name = proposedName.trimmingCharacters(in: .whitespacesAndNewlines)
-        try await service.updateDisplayName(name, coordinatorIntroduction: introduction?.trimmingCharacters(in: .whitespacesAndNewlines))
+        let description = introduction.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await service.updateCoordinatorIntroduction(description)
         guard account?.id == uid else { return }
-        account?.displayName = name
-        if let introduction { account?.introduction = introduction.trimmingCharacters(in: .whitespacesAndNewlines) }
+        account?.introduction = description
     }
 
     func updateProfilePhoto(_ data: Data) async throws {

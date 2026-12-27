@@ -23,8 +23,7 @@ private struct HorizonView: View {
     @State private var selectedCompetency: CompetencySummary?
     @State private var snapshot: HorizonProgressSnapshot?
     @State private var profile: StudentProfile?
-    @State private var section = Section.progress
-    @State private var records: [Record] = []
+    @State private var section = Section.skills
     @State private var awards: [EarnedAchievement] = []
     @State private var loading = true
     @State private var failed = false
@@ -32,21 +31,14 @@ private struct HorizonView: View {
     @State private var requestID = UUID()
 
     private enum Section: String, CaseIterable {
-        case progress = "Progress", skills = "Skills", awards = "Awards"
+        case skills = "Skills", awards = "Awards"
 
         var symbol: String {
             switch self {
-            case .progress: "flag"
             case .skills: "checkmark.seal"
             case .awards: "medal"
             }
         }
-    }
-
-    private struct Record: Identifiable {
-        let project: Project
-        let timeline: JourneyTimeline
-        var id: String { project.id }
     }
 
     var body: some View {
@@ -55,7 +47,7 @@ private struct HorizonView: View {
                           title: { $0.rawValue }, symbol: { $0.symbol })
             if section == .skills && (snapshot != nil || initialSnapshot != nil) {
                 if failed {
-                    Text("Couldn’t refresh skills. Pull down to retry.").foregroundStyle(.secondary)
+                    Text("Couldn’t refresh skills. Pull down to retry.").foregroundStyle(UfuqTheme.secondaryText)
                 }
                 skills
             } else if loading {
@@ -64,12 +56,11 @@ private struct HorizonView: View {
                 UfuqGlassCard {
                     Label("Couldn’t load \(section.rawValue.lowercased())", systemImage: "exclamationmark.triangle")
                         .font(.headline)
-                    Text("Check your connection and try again.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Check your connection and try again.").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     Button("Try again") { Task { await load() } }.buttonStyle(DirectoryGlassButtonStyle())
                 }
             } else {
                 switch section {
-                case .progress: progress
                 case .skills: skills
                 case .awards: awardList
                 }
@@ -81,48 +72,6 @@ private struct HorizonView: View {
         }
         .refreshable { await load() }
         .skillDetailsModal(item: $selectedCompetency)
-    }
-
-    @ViewBuilder private var progress: some View {
-        if records.isEmpty {
-            ContentUnavailableView("No projects yet", systemImage: "folder",
-                description: Text("Your milestone progress will appear here once you join a project."))
-        } else {
-            LazyVStack(spacing: UfuqTheme.contentSpacing) {
-                ForEach(records.prefix(visibleCount)) { record in
-                    UfuqGlassCard {
-                        let timeline = record.timeline
-                        let completed = record.project.status == .completed
-                        SupervisionStatusBadge(text: completed ? "Completed" : "Active",
-                                               color: .green)
-                        Text(record.project.title).font(.headline)
-                        if !timeline.nodes.isEmpty {
-                            JourneyPlanetarySummary(timeline: timeline).accessibilityHidden(true)
-                            CheckpointApprovalProgress(approved: timeline.approvedCount, applicable: timeline.applicableCount)
-                        } else {
-                            Text("No milestones assigned yet").foregroundStyle(.secondary)
-                        }
-                        ForEach(timeline.milestones.filter { $0.status == .approved }) { milestone in
-                            Divider()
-                            HStack {
-                                Label(timeline.title(for: milestone.stage) ?? milestone.stage.workspaceTitle,
-                                      systemImage: "checkmark.circle")
-                                Spacer()
-                                if let date = milestone.approvedAt {
-                                    Text(date, style: .date).foregroundStyle(.secondary)
-                                }
-                            }
-                            .font(.subheadline)
-                        }
-                        NavigationLink { feedback(record) } label: {
-                            Label("Updates & feedback", systemImage: "text.bubble")
-                        }
-                        .buttonStyle(DirectoryGlassButtonStyle())
-                    }
-                }
-                pagination(records.count)
-            }
-        }
     }
 
     private var displaySnapshot: HorizonProgressSnapshot {
@@ -163,7 +112,7 @@ private struct HorizonView: View {
                 .accessibilityAddTraits(.isHeader)
             Text(headerSubtitle)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -218,21 +167,16 @@ private struct HorizonView: View {
                 .foregroundStyle(UfuqTheme.ink)
             Text(detail)
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
             Image(systemName: "chevron.right")
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .ufuqGlass(radius: 16, interactive: true)
     }
 
     private var skillsHeader: some View {
@@ -243,7 +187,7 @@ private struct HorizonView: View {
                 .accessibilityAddTraits(.isHeader)
             Text("Built through your project evidence.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
         }
         .padding(.top, 4)
     }
@@ -275,7 +219,7 @@ private struct HorizonView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(summary.horizonHeadline)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
 
@@ -286,27 +230,17 @@ private struct HorizonView: View {
                             .accessibilityHidden(true)
                     }
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: 168, maxHeight: .infinity, alignment: .topLeading)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+            .ufuqGlass(radius: 20, interactive: true)
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(summary.skill.horizonTitle), \(summary.horizonHeadline), \(summary.evidenceCountText)")
         .accessibilityHint("Opens skill details")
-    }
-
-    private func feedback(_ record: Record) -> some View {
-        ProjectFeedbackView(project: record.project, studentID: uid, studentName: nil,
-                            milestones: record.timeline.milestones)
     }
 
     @ViewBuilder private var awardList: some View {
@@ -320,7 +254,7 @@ private struct HorizonView: View {
                         Label(award.kind.title, systemImage: "medal.fill")
                             .font(.headline).foregroundStyle(UfuqTheme.action)
                         Text("Awarded \(award.awardedAt.formatted(date: .abbreviated, time: .omitted))")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
                 pagination(awards.count)
@@ -353,16 +287,6 @@ private struct HorizonView: View {
                 let result = try await service.achievements(uid: uid)
                 guard request == requestID, selected == section, !Task.isCancelled else { return }
                 awards = result
-            } else {
-                let projects = try await service.projects(uid: uid, role: .student)
-                var result: [Record] = []
-                for project in projects where project.status != .cancelled {
-                    try Task.checkCancellation()
-                    let timeline = try await service.journey(project: project, uid: uid, role: .student)
-                    result.append(Record(project: project, timeline: timeline))
-                }
-                guard request == requestID, selected == section, !Task.isCancelled else { return }
-                records = result
             }
         } catch {
             if requestID == request && !Task.isCancelled { failed = true }

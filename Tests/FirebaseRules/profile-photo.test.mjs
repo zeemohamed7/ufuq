@@ -10,7 +10,7 @@ before(async()=>{
  env=await initializeTestEnvironment({projectId:'demo-ufuq-avatar',firestore:{host,port:Number(port),rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules','utf8')}});
  await env.withSecurityRulesDisabled(async ctx=>{
   for(const [uid,role,status] of [['student','student','active'],['coordinator','coordinator','active'],['other','student','active'],['supervisor','supervisor','active'],['partner','industryPartner','active'],['blocked','student','suspended']]) {
-   await setDoc(doc(ctx.firestore(),'users',uid),{id:uid,roles:[role],status});
+   await setDoc(doc(ctx.firestore(),'users',uid),{id:uid,roles:[role],status,displayName:'Original name',email:`${uid}@example.test`});
   }
  });
 });
@@ -43,12 +43,20 @@ test('supported owners can remove photos without changing other account fields',
  await no(save('student','coordinator',deleteField()));
  await no(save('blocked','blocked',deleteField()));
 });
-test('only coordinators can update a bounded description alongside their own name',async()=>{
- const update=(actor,target,fields)=>updateDoc(doc(env.authenticatedContext(actor).firestore(),'users',target),{displayName:'Updated name',introduction:'About me',updatedAt:serverTimestamp(),...fields});
+test('only coordinators can update a bounded description without changing identity',async()=>{
+ const update=(actor,target,fields)=>updateDoc(doc(env.authenticatedContext(actor).firestore(),'users',target),{introduction:'About me',updatedAt:serverTimestamp(),...fields});
  await ok(update('coordinator','coordinator',{}));
  await ok(update('coordinator','coordinator',{introduction:''}));
  await no(update('student','student',{}));
  await no(update('coordinator','other',{}));
  await no(update('coordinator','coordinator',{introduction:'a'.repeat(1001)}));
  await no(update('coordinator','coordinator',{roles:['student']}));
+});
+
+test('every role is denied self-service name and email changes',async()=>{
+ for(const uid of ['student','coordinator','supervisor','partner']) {
+  for(const fields of [{displayName:'Changed name'},{email:'changed@example.test'},{introduction:'About me',displayName:'Changed name'}]) {
+   await no(updateDoc(doc(env.authenticatedContext(uid).firestore(),'users',uid),{...fields,updatedAt:serverTimestamp()}));
+  }
+ }
 });

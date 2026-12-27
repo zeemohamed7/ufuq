@@ -30,11 +30,11 @@ beforeEach(async()=>{
   'milestones/m':{id:'m',projectID:'p',studentID:'s',stage:'launch',stageIndex:0,status:'inProgress',reviewerID:'t'}
  });
 });
-function submit(id='r1',version=1,previous=null,answers=responses,hasPDF=false,feedbackRecorded=false) {
+function submit(id='r1',version=1,previous=null,answers=responses,hasPDF=false,feedbackRecorded=false,launchMilestoneID=null) {
  const client=db('s'), batch=writeBatch(client);
  batch.update(doc(client,'milestones/m'),{status:'pendingReview',currentSubmissionID:id,currentVersion:version,feedbackRecorded});
  const sub={id,projectID:'p',milestoneID:'m',studentID:'s',version,
-  ...(previous?{previousSubmissionID:previous}:{}),completedWork:'',individualContribution:'',nextAction:'',
+  ...(previous?{previousSubmissionID:previous}:{}),...(launchMilestoneID?{launchMilestoneID}:{}),completedWork:'',individualContribution:'',nextAction:'',
   images:[],createdAt:serverTimestamp(),submittedAt:serverTimestamp(),evidence:[],
   ...(answers===null?{}:{fieldResponses:answers})};
  if(hasPDF) {
@@ -50,10 +50,10 @@ function approvePartner(sid='r1') {
   kind:'proposalApproval',feedback:'',proposalMilestoneID:'m',createdAt:serverTimestamp()
  });
 }
-function approveSupervisor(sid='r1') {
+function approveSupervisor(sid='r1',reviewPatch={}) {
  const client=db('t'),batch=writeBatch(client);
  batch.update(doc(client,'milestones/m'),{status:'approved',approvedAt:serverTimestamp()});
- batch.set(doc(client,'submissionReviews/'+sid),{id:sid,submissionID:sid,reviewerID:'t',decision:'approved',feedback:'',requestedChanges:[],verifiedSkills:[],createdAt:serverTimestamp()});
+ batch.set(doc(client,'submissionReviews/'+sid),{id:sid,submissionID:sid,reviewerID:'t',decision:'approved',feedback:'',requestedChanges:[],verifiedSkills:[],createdAt:serverTimestamp(),...reviewPatch});
  return batch.commit();
 }
 test('optional text and PDF can be omitted; required text cannot be blank or forged',async()=>{
@@ -105,4 +105,49 @@ test('editing without review cannot forge feedback or unlock a reflection',async
  batch.set(doc(client,'progressSubmissions/reflection-sub'),{id:'reflection-sub',projectID:'p',studentID:'s',milestoneID:'reflection',version:1,
   launchMilestoneID:'m',completedWork:'Done',nextAction:'Next',individualContribution:'Me',images:[],evidence:[],createdAt:serverTimestamp(),submittedAt:serverTimestamp()});
  await no(batch.commit());
+});
+
+test('student and assigned supervisor can check an absent review for an owned submission',async()=>{
+ await ok(submit());
+ for(const uid of ['s','t']) {
+  const missing=await ok(getDoc(doc(db(uid),'submissionReviews/r1')));
+  assert.equal(missing.exists(),false);
+ }
+});
+test('missing review checks do not reveal another student or partner academic data',async()=>{
+ await ok(submit());
+ await seed({'users/other':{status:'active',roles:['student']},
+  'studentEnrollments/other_c':{studentID:'other',cohortID:'c',status:'active'}});
+ await no(getDoc(doc(db('other'),'submissionReviews/r1')));
+ await no(getDoc(doc(db('ip'),'submissionReviews/r1')));
+ await no(getDoc(doc(db('s'),'submissionReviews/no-submission')));
+});
+test('reflection PDF can be saved repeatedly before review, with absent historical reviews',async()=>{
+ await seed({'journeyTemplates/template':{stages:[{stage:'checkpoint',submissionRequirements:fields}]},
+  'milestones/m':{id:'m',projectID:'p',studentID:'s',stage:'checkpoint',stageIndex:0,status:'inProgress',reviewerID:'t'},
+  'milestones/launch':{projectID:'p',studentID:'s',stage:'launch',status:'approved',reviewerID:'t'}});
+ await ok(submit('r1',1,null,responses,true,false,'launch'));
+ await ok(submit('r2',2,'r1',responses,true,false,'launch'));
+ // The save transaction checks the first revision for legacy feedback proof.
+ const missing=await ok(getDoc(doc(db('s'),'submissionReviews/r1')));
+ assert.equal(missing.exists(),false);
+ await ok(submit('r3',3,'r2',responses,true,false,'launch'));
+ assert.equal((await getDoc(doc(db('s'),'milestones/m'))).data().currentVersion,3);
+ await ok(getDoc(doc(db('s'),'launchProposalPDFs/r3')));
+});
+
+test('live verified-skill approval support remains available and validated',async()=>{
+ await ok(submit());
+ await no(approveSupervisor('r1',{verifiedSkills:['madeUpSkill']}));
+ await ok(approveSupervisor('r1',{verifiedSkills:['communication','technology']}));
+ await no(submit('r2',2,'r1'));
+});
+test('live requested-change feedback remains available with revision editing',async()=>{
+ await ok(submit());
+ const client=db('t'),batch=writeBatch(client);
+ batch.update(doc(client,'milestones/m'),{status:'changesRequested',feedbackRecorded:true});
+ batch.set(doc(client,'submissionReviews/r1'),{id:'r1',submissionID:'r1',reviewerID:'t',decision:'changesRequested',
+  feedback:'Please clarify the scope.',requestedChanges:['Add the project objectives.'],verifiedSkills:[],createdAt:serverTimestamp()});
+ await ok(batch.commit());
+ await ok(submit('r2',2,'r1',responses,false,true));
 });

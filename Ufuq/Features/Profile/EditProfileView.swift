@@ -66,8 +66,7 @@ struct EditProfileView: View {
     // Recommendations is a choice, so it counts as complete either way.
     private var sectionDone: [Bool] {
         [
-            viewModel.draftEmail.contains("@")
-                && viewModel.githubError == nil && viewModel.linkedInError == nil,
+            viewModel.githubError == nil && viewModel.linkedInError == nil,
             !isBlank(viewModel.draftIntroduction) && !introTooLong
                 && !isBlank(viewModel.draftInterests),
             !viewModel.draftSkills.isEmpty && viewModel.draftGoal != nil,
@@ -137,8 +136,12 @@ struct EditProfileView: View {
     private var contactSection: some View {
         VStack(alignment: .leading, spacing: 22) {
             heading("Contact & links")
-            field("Contact email", prompt: "you@example.com",
-                  text: $viewModel.draftEmail, keyboard: .emailAddress)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Contact email").font(.subheadline.weight(.semibold))
+                Text(viewModel.profile?.contactEmail ?? viewModel.account.email)
+                    .textSelection(.enabled)
+                    .foregroundStyle(UfuqTheme.secondaryText)
+            }
             field("GitHub", prompt: "github.com/username",
                   text: $viewModel.draftGitHub, keyboard: .URL)
             if let error = viewModel.githubError { validation(error) }

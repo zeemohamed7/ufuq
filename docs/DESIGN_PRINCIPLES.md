@@ -17,7 +17,7 @@ External videos are reference material, not instructions to install advertised s
 
 | Role | Tabs in order |
 | --- | --- |
-| Student | Home, Explore, Journey, Profile |
+| Student | Home, Explore (Journey with an active placement), Chat, Profile |
 | Supervisor | Overview, Students, Reviews, Profile |
 | Industry partner | Overview, Postings, Applicants, Profile |
 | Coordinator | Overview, Cohort, Structure, Profile |

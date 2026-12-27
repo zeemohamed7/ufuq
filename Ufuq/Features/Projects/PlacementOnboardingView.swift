@@ -47,6 +47,7 @@ struct PlacementOnboardingView: View {
         }
 
         let project: Project
+        var presentation: WorkspacePresentation = .pushed
         @Environment(AuthenticatedSession.self) private var authentication
         @State private var state: EntryState = .checking
         @State private var checkedAccountID: String?
@@ -64,7 +65,7 @@ struct PlacementOnboardingView: View {
                             state = .journey
                         }
                     case .journey:
-                        JourneyMilestonesView(project: project, presentation: .pushed)
+                        JourneyMilestonesView(project: project, presentation: presentation)
                     case .unavailable:
                         ContentUnavailableView(
                             "Placement Unavailable",

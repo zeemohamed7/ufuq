@@ -548,16 +548,12 @@ test('directory projections stay cohort-scoped, allowlisted and synchronized ato
     displayName: 'Updated Student',
     updatedAt: serverTimestamp()
   });
-  await assertSucceeds(batch.commit());
-  assert.equal((await privilegedRead(projectionPath)).data().displayName, 'Updated Student');
-  assert.equal((await privilegedRead(
-    `academicAccountManagement/${cohortID}/accounts/${studentUID}`
-  )).data().displayName, 'Updated Student');
-  assert.equal((await privilegedRead(`users/${studentUID}`)).data().displayName, 'Updated Student');
+  await assertFails(batch.commit());
+  assert.equal((await privilegedRead(`users/${studentUID}`)).data().displayName, studentEmail);
 
 });
 
-test('profile rename updates and repairs only assigned student names in the same batch', async () => {
+test('profile rename cannot change identity even with synchronized projections', async () => {
   const supervisor = 'names-' + fixture;
   const projects = ['existing-', 'missing-', 'unrelated-'].map(prefix => prefix + fixture);
   const path = id => `projects/${id}/studentDisplay/${studentUID}`;
@@ -583,11 +579,8 @@ test('profile rename updates and repairs only assigned student names in the same
   await assertFails(rename({displayName:'Forged'}));
   await assertFails(rename({...name,email:studentEmail}));
   await assertFails(rename(name,projects));
-  assert.equal((await privilegedRead('users/'+studentUID)).data().displayName,'Updated Student');
-  await assertSucceeds(rename(name));
-  for (const id of projects.slice(0,2)) {
-    assert.deepEqual((await assertSucceeds(getDoc(ref(dbFor(supervisor),path(id))))).data(),name);
-  }
+  assert.equal((await privilegedRead('users/'+studentUID)).data().displayName,studentEmail);
+  await assertFails(rename(name));
   await assertFails(getDoc(ref(dbFor(supervisor),'users/'+studentUID)));
   await assertFails(getDoc(ref(dbFor(supervisor),'studentProfiles/'+studentUID)));
 });

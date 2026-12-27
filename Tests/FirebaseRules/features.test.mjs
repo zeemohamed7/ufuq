@@ -69,8 +69,8 @@ test('students create their own profile once without staff profile provisioning'
  for(const uid of ['t','blocked','missing']) await no(create(uid,profile(uid)));
  await no(setDoc(doc(db('s'),'studentProfiles/other'),profile('other')));
  await no(setDoc(doc(env.unauthenticatedContext().firestore(),'studentProfiles/other'),profile('other')));
- await ok(edit('other','studentProfiles/other',{contactEmail:'new@example.test',introduction:'Updated',interests:[],skills:['communication'],developmentGoal:'technology',recommendationConsent:true,updatedAt:serverTimestamp()}));
- for(const field of ['id','studentNumber','programme','programmeID','cohortID']){
+ await ok(edit('other','studentProfiles/other',{introduction:'Updated',interests:[],skills:['communication'],developmentGoal:'technology',recommendationConsent:true,updatedAt:serverTimestamp()}));
+ for(const field of ['id','studentNumber','programme','programmeID','cohortID','contactEmail']){
   await no(edit('other','studentProfiles/other',{[field]:'changed',updatedAt:serverTimestamp()}));
  }
  await no(create('other',{...profile('other'),studentNumber:'new'}));

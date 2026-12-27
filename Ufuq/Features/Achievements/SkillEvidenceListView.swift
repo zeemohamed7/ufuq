@@ -50,7 +50,7 @@ struct SkillEvidenceListView: View {
             )
 
             if filteredEvidence.isEmpty {
-                UfuqCard {
+                UfuqGlassCard {
                     ContentUnavailableView(
                         emptyTitle,
                         systemImage: filter == .verified ? "checkmark.seal" : "doc.text.magnifyingglass",
@@ -72,7 +72,7 @@ struct SkillEvidenceListView: View {
                 presentSkillDetails(summary, into: $selectedCompetency)
             }
         } label: {
-            UfuqCard {
+            UfuqGlassCard {
                 HStack(alignment: .top, spacing: 14) {
                     SkillConstellationEmblem(skill: item.skill, size: 42)
                     VStack(alignment: .leading, spacing: 6) {
@@ -96,11 +96,11 @@ struct SkillEvidenceListView: View {
                             .foregroundStyle(UfuqTheme.ink)
                         Text(item.detail)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                         Text("\(item.source.label) · \(item.projectTitle) · \(item.recordedAt.formatted(date: .abbreviated, time: .omitted))")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
             }

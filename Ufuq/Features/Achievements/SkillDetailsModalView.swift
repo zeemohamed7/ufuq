@@ -74,7 +74,7 @@ struct SkillDetailsModalView: View {
 
             Text("Next goal: \(formattedGoalSentence)")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
 
             Button("Done") { close() }
@@ -83,13 +83,7 @@ struct SkillDetailsModalView: View {
         }
         .padding(24)
         .frame(maxWidth: 380, alignment: .leading)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-        .shadow(color: .black.opacity(0.24), radius: 24, y: 12)
+        .ufuqGlass(radius: 28)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { close() }
@@ -100,7 +94,7 @@ struct SkillDetailsModalView: View {
         if competency.evidence.isEmpty {
             Text("No evidence recorded for this skill yet.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             let maxListHeight: CGFloat = dynamicTypeSize.isAccessibilitySize ? 280 : 210
@@ -125,12 +119,12 @@ struct SkillDetailsModalView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(item.summaryLine)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                                 .multilineTextAlignment(.leading)
                             Spacer(minLength: 4)
                             Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                                 .accessibilityHidden(true)
                         }
                         if isExpanded {
@@ -140,7 +134,7 @@ struct SkillDetailsModalView: View {
                                     .foregroundStyle(UfuqTheme.action)
                                 Text(item.detail)
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(UfuqTheme.secondaryText)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             .padding(.top, 2)
