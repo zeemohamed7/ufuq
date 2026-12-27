@@ -8,7 +8,6 @@ enum LaunchProposalService {
     static let maximumSize = EncryptedPDFStore.maximumSize
 
     struct Reflection: Sendable {
-        let launchID: String
         let completedWork: String
         let nextAction: String
         let individualContribution: String
@@ -49,7 +48,7 @@ enum LaunchProposalService {
                 let state = snapshot.data() ?? [:]
                 let status = state["status"] as? String
                 guard status == "inProgress" || status == "changesRequested" ||
-                      ((reflection != nil || prerequisiteID != nil) && status == "upcoming") else {
+                      status == "upcoming" else {
                     throw Failure("This stage is no longer open for submission.")
                 }
                 let version = (state["currentVersion"] as? Int ?? 0) + 1
@@ -61,7 +60,6 @@ enum LaunchProposalService {
                     "individualContribution": reflection?.individualContribution ?? "",
                     "images": [], "evidence": [], "createdAt": timestamp, "submittedAt": timestamp
                 ]
-                if let reflection { record["launchMilestoneID"] = reflection.launchID }
                 if let prerequisiteID { record["prerequisiteMilestoneID"] = prerequisiteID }
                 if let previous = state["currentSubmissionID"] as? String {
                     record["previousSubmissionID"] = previous

@@ -1285,7 +1285,7 @@ test('brief is an immutable exact projection of the linked closed listing', asyn
   await assertFails(updateDoc(ref(ids.partner), { description: 'Changed' }));
   await assertFails(deleteDoc(ref(ids.partner)));
 });
-test('only assigned staff upload PDFs, participants read and only the uploader deletes', async () => {
+test('only assigned participants upload PDFs, participants read and only the uploader deletes', async () => {
   await seed({
     ['projects/' + fileProject]: fileMembers,
     ['users/' + ids.student]: { id: ids.student, displayName: ids.student, status: 'active', roles: ['student'] },
@@ -1294,11 +1294,11 @@ test('only assigned staff upload PDFs, participants read and only the uploader d
     ['users/' + ids.supervisor]: { id: ids.supervisor, displayName: ids.supervisor, status: 'active', roles: ['supervisor'] },
     ['users/' + ids.partner]: { id: ids.partner, displayName: ids.partner, status: 'active', roles: ['industryPartner'] }
   });
-  for (const owner of [ids.supervisor, ids.partner]) {
+  for (const owner of [ids.student, ids.supervisor, ids.partner]) {
     const id = 'file-' + owner;
     const ref = fileRef(owner, id);
     const data = fileData(id, owner);
-    for (const bad of [{ uploaderName: 'Other' }, { uploadedBy: ids.student }, { contentType: 'image/jpeg' },
+    for (const bad of [{ uploaderName: 'Other' }, { uploadedBy: ids.peer }, { contentType: 'image/jpeg' },
       { fileName: '../a.pdf' }, { fileName: 'test.txt' }, { byteCount: 7340033 }, { key: 'fake' },
       { encryptedURL: 'https://example.org/example' }, { extra: true }, { uploadedAt: Timestamp.fromMillis(1) }]) {
       await assertFails(setDoc(ref, { ...data, ...bad }));
@@ -1315,8 +1315,32 @@ test('only assigned staff upload PDFs, participants read and only the uploader d
       await assertFails(getDocs(fileRef(uid, id).parent));
       await assertFails(setDoc(fileRef(uid, 'other'), fileData('other', uid)));
     }
-    await assertFails(setDoc(fileRef(ids.student, 'other'), fileData('other', ids.student)));
     await assertSucceeds(deleteDoc(ref));
+  }
+});
+test('student project files require continuous membership and active enrolment', async () => {
+  const uid = ids.student;
+  const project = 'projects/' + fileProject;
+  const path = 'studentEnrollments/' + uid + '_' + ids.cohort;
+  const grant = {id: uid + '_' + ids.cohort, studentID: uid, cohortID: ids.cohort, status: 'active'};
+  const ref = fileRef(uid, 'student-owned');
+  const upload = () => setDoc(fileRef(uid, 'second'), fileData('second', uid));
+  await seed({[project]: fileMembers, [path]: grant,
+    ['users/' + uid]: {id: uid, displayName: uid, status: 'active', roles: ['student']}});
+  try {
+    await assertSucceeds(setDoc(ref, fileData('student-owned', uid)));
+    await seed({[path]: {...grant, status: 'inactive'}});
+    await assertFails(upload());
+    await assertFails(deleteDoc(ref));
+    await seed({[path]: grant, [project]: {...fileMembers, studentIDs: []}});
+    await assertFails(upload());
+    await assertFails(deleteDoc(ref));
+    await seed({[project]: {...fileMembers, status: 'completed'}});
+    await assertSucceeds(getDoc(ref));
+    await assertFails(upload());
+    await assertFails(deleteDoc(ref));
+  } finally {
+    await seed({[path]: grant, [project]: fileMembers});
   }
 });
 test('project file permissions follow live assignments and closure', async () => {

@@ -313,12 +313,13 @@ required. First Contact and Checkpoint require a supporting PDF; Orbit and
 Alignment accept one optionally. Files use the encrypted Cloudinary workflow
 already used by Launch. Students submit directly without persisted drafts.
 
-Each reflection submission stores the student's Launch milestone ID as
-`launchMilestoneID`. Rules require it to belong to the same student and project
-and to have a supervisor decision. Approval or a request for revision unlocks
-all four reflections. A Launch revision awaiting review keeps the unlock because
-its existence requires a prior revision request. No earlier reflection decision
-is required to submit another reflection.
+Project Proposal and Biweekly Reflection 1 open independently. Reflections
+2–4 each store the immediately preceding reflection's ID in
+`prerequisiteMilestoneID`. Firestore checks that the stage belongs to the same
+student and project and is pending review, approved, returned for changes or
+exempt. Students can continue while the supervisor reviews earlier work.
+Older submissions retain their original fields. Update the app and rules
+together because older clients still send `launchMilestoneID`.
 
 Each submitted revision and decision uses the existing immutable records and
 atomic milestone transitions. Assigned academic supervisors review the current
@@ -331,7 +332,7 @@ The optional opportunity fields `objectives` and `deliverables` accept up to 5,0
 
 Each `projects/{projectID}/files/{fileID}` document stores fileName, byteCount, contentType, uploadedBy, uploaderName, uploadedAt, encryptedURL and key. The key is a 32-byte Firestore blob. The app encrypts the PDF before uploading its JSON envelope to Cloudinary under `project-files/{fileID}.json`. The shared PDF transport keeps the original proposal folder separate. Project files have no milestone or submission side effects.
 
-Assigned students and supervisors with active cohort grants and assigned industry partners can read. Uploads require an active project and an assigned supervisor or partner. The server checks the uploader UID and display name, server timestamp, type, size and matching asset URL. Files are immutable. Only their original uploader with current management rights may remove them. Completed projects are read-only. Listing by upload time uses a single-field index.
+Assigned students and supervisors with active cohort grants and assigned industry partners can read. These same participants can upload shared PDFs while the project is active. The server checks the uploader UID and display name, server timestamp, type, size and matching asset URL. Files are immutable. Only their original uploader with current management rights may remove them. Completed projects are read-only. Listing by upload time uses a single-field index.
 
 Removal deletes the Firestore entry and its decryption key. Previously exported copies remain. Encrypted Cloudinary assets can remain after removal or a failed metadata write. Permanent asset cleanup requires an authorised administrator. No Cloudinary secret is bundled in the app.
 
@@ -342,10 +343,9 @@ reflection. Landing accepts a single PDF containing the exported presentation
 slides, poster, and viva readiness checklist. Both use the existing encrypted
 Cloudinary workflow and 7 MiB PDF limit.
 
-Final Orbit opens after feedback on Alignment. Landing opens after feedback on
-Final Orbit. An exemption also clears the corresponding prerequisite. The
+Submitting Alignment opens Final Orbit. Submitting Final Orbit opens Landing. An exemption also clears the corresponding prerequisite. The
 submission records the prerequisite milestone ID. Firestore checks the stage,
-student, project and review status before creating the immutable submission.
+student, project and submission status before creating the immutable submission.
 Assigned supervisors review the current revision through the existing in-app
 review workflow. Updated rules must be deployed before live testing.
 

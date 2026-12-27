@@ -17,7 +17,6 @@ struct LaunchMilestoneView: View {
     @State private var submissionError: String?
     @State private var submitted = false
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var history: [Revision]?
     @State private var historyFailed = false
     @State private var previewRevision: Revision?
@@ -30,18 +29,8 @@ struct LaunchMilestoneView: View {
     }
 
     private var isReflection: Bool { milestone.stage.isBiweeklyReflection }
-    private var reviewedPrerequisite: Milestone? {
-        timeline.milestones.first {
-            $0.stage == milestone.stage.submissionPrerequisite && ($0.status == .approved || $0.status == .changesRequested ||
-                                    ($0.currentVersion ?? 0) > 1 || (!isReflection && $0.status == .notApplicable))
-        }
-    }
     private var evidenceRequired: Bool {
         !isReflection || milestone.stage == .firstContact || milestone.stage == .checkpoint
-    }
-    private var openForSubmission: Bool {
-        !submitted && (milestone.status == .inProgress || milestone.status == .changesRequested ||
-                       (milestone.stage != .launch && milestone.status == .upcoming))
     }
     private var validReflection: Bool {
         [completedWork, nextAction, individualContribution].allSatisfy {
@@ -52,13 +41,9 @@ struct LaunchMilestoneView: View {
     var body: some View {
         NavigationStack {
             WorkspacePage(title: "Stage details") {
-                stageHeader
-                if openForSubmission {
-                    if let prerequisite = milestone.stage.submissionPrerequisite, reviewedPrerequisite == nil {
-                        Label("Available after supervisor feedback on \(prerequisite.workspaceName).", systemImage: "lock")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    } else if isReflection {
+                StageDetailsCard(milestone: displayedMilestone, timeline: timeline, isStudent: true)
+                if !submitted && timeline.canSubmit(milestone) {
+                    if isReflection {
                         reflectionForm
                     } else {
                         submissionForm
@@ -90,6 +75,7 @@ struct LaunchMilestoneView: View {
         }
         .presentationBackground(.clear)
         .presentationDragIndicator(.visible)
+        .modifier(StageSheetSizing())
     }
 
     private var evidenceTitle: String {
@@ -103,15 +89,6 @@ struct LaunchMilestoneView: View {
 
     private var submissionForm: some View {
         VStack(alignment: .leading, spacing: 32) {
-            if !milestone.requiredEvidence.isEmpty {
-                VStack(alignment: .leading, spacing: 22) {
-                    formHeading("What to submit")
-                    ForEach(milestone.requiredEvidence, id: \.self) { evidence in
-                        Label(evidence, systemImage: "doc.text")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-            }
             VStack(alignment: .leading, spacing: 22) {
                 formHeading("Your submission")
                 Text(evidenceTitle).font(.subheadline.weight(.semibold))
@@ -168,39 +145,6 @@ struct LaunchMilestoneView: View {
         .disabled(submitting || (evidenceRequired && selectedFile == nil) || (isReflection && !validReflection))
     }
 
-    private var stageHeader: some View {
-        let node = timeline.nodes.first { $0.milestone?.id == milestone.id }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: UfuqTheme.contentSpacing) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(node?.title ?? milestone.stage.workspaceTitle)
-                        .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Text(milestone.stage.workspaceName).font(.subheadline).foregroundStyle(UfuqTheme.action)
-                    CheckpointStatusLabel(
-                        title: displayedMilestone.status == .pendingReview ? "Awaiting review" : displayedMilestone.stageStatusTitle(dueDate: node?.dueDate),
-                        tint: displayedMilestone.isLaunchOverdue(dueDate: node?.dueDate) || displayedMilestone.status == .changesRequested
-                            ? UfuqTheme.destructive
-                            : (displayedMilestone.status == .approved ? .green : UfuqTheme.action)
-                    )
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if let node, !typeSize.isAccessibilitySize {
-                    JourneyPlanetArtwork(asset: node.planetAsset, phase: Double(node.index), showsOrbit: true)
-                        .frame(width: 88, height: 88)
-                }
-            }
-            if let due = milestone.dueAt ?? node?.dueDate {
-                Label("Due \(due.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-            if openForSubmission && !milestone.instructions.isEmpty {
-                Text(milestone.instructions.replacingOccurrences(of: " in Moodle.", with: " in Ufuq."))
-                    .font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
-            }
-        }
-        .padding(.bottom, UfuqTheme.contentSpacing)
-    }
-
     private var reflectionForm: some View {
         VStack(alignment: .leading, spacing: 32) {
             VStack(alignment: .leading, spacing: 22) {
@@ -212,12 +156,6 @@ struct LaunchMilestoneView: View {
             VStack(alignment: .leading, spacing: 22) {
                 formHeading("Supporting evidence")
                 Text(evidenceTitle).font(.subheadline.weight(.semibold))
-                if !milestone.requiredEvidence.isEmpty {
-                    ForEach(milestone.requiredEvidence, id: \.self) { evidence in
-                        Label(evidence, systemImage: "doc.text")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
                 evidenceUpload
             }
             submitButton
@@ -320,7 +258,7 @@ struct LaunchMilestoneView: View {
                 .tint(UfuqTheme.action)
                 .padding(UfuqTheme.contentSpacing)
                 .ufuqGlass(radius: UfuqTheme.controlRadius)
-            } else {
+            } else if timeline.canSubmit(milestone) && !submitted {
                 Label("No submissions yet", systemImage: "clock")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
@@ -395,12 +333,12 @@ struct LaunchMilestoneView: View {
         guard !submitting, !evidenceRequired || selectedFile != nil else { return }
         var reflection: LaunchProposalService.Reflection?
         if isReflection {
-            guard let reviewedPrerequisite, validReflection else { return }
-            reflection = .init(launchID: reviewedPrerequisite.id, completedWork: completedWork,
+            guard validReflection else { return }
+            reflection = .init(completedWork: completedWork,
                                nextAction: nextAction, individualContribution: individualContribution)
         }
-        let prerequisiteID = !isReflection ? reviewedPrerequisite?.id : nil
-        guard isReflection || milestone.stage.submissionPrerequisite == nil || prerequisiteID != nil else { return }
+        let prerequisiteID = timeline.submittedPrerequisite(for: milestone)?.id
+        guard timeline.canSubmit(milestone) else { return }
         submitting = true
         submissionError = nil
         defer { submitting = false }

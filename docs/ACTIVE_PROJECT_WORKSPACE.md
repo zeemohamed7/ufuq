@@ -79,7 +79,7 @@ Use the existing Cloudinary raw upload preset configured by `CloudinaryProposalU
 ### Manual checks
 
 1. As the assigned partner, upload a readable PDF up to 7 MiB. Check its filename, uploader, date and size.
-2. As an enrolled student, refresh, preview the PDF and save a copy to Files. No upload or removal control should appear.
+2. As an enrolled student, refresh, preview the PDF and save a copy to Files. Upload a second PDF. Confirm that only your own file has a removal control.
 3. As an assigned supervisor, open the same file and add another PDF. Check that each uploader can only remove their own file. Cancel once, then confirm removal and refresh as the student.
 4. Check a revoked account, an oversized PDF, an offline upload and an empty project. Academic submissions stay separate.
 

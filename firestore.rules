@@ -1852,8 +1852,7 @@ service cloud.firestore {
         return academicProjectParticipant(p) || filePartner(p);
       }
       function fileManager(p) {
-        return p.status == 'active' && (filePartner(p) ||
-          (role('supervisor') && actorID() in p.supervisorIDs && activeSupervisorCohort(p.cohortID)));
+        return p.status == 'active' && fileReader(p);
       }
       match /brief/original {
         function originalBrief(p, d) {
@@ -2423,26 +2422,17 @@ service cloud.firestore {
     function finalDeliverableStage(stage) {
       return stage in ['finalOrbit', 'landing'];
     }
-    function prerequisiteFeedbackRecorded(milestone, prerequisiteID, prerequisiteStage) {
-      let prerequisite = getMilestonesData(prerequisiteID);
-      return prerequisite.stage == prerequisiteStage && prerequisite.projectID == milestone.projectID &&
-        prerequisite.studentID == milestone.studentID &&
-        (prerequisite.status in ['approved', 'changesRequested', 'notApplicable'] ||
-          prerequisite.get('currentVersion', 0) > 1);
+    function priorSubmitted(before, sub, stage) {
+      let id = sub.prerequisiteMilestoneID;
+      let prior = getMilestonesData(id);
+      return id is string && id.size() <= 1500 && id.matches('[A-Za-z0-9_-]+') &&
+        prior.stage == stage && prior.projectID == before.projectID && prior.studentID == before.studentID &&
+        prior.status in ['pendingReview', 'approved', 'changesRequested', 'notApplicable'];
     }
     function validFinalDeliverable(before, sub) {
-      return !('launchMilestoneID' in sub) && sub.prerequisiteMilestoneID is string &&
-        sub.prerequisiteMilestoneID.size() <= 1500 && sub.prerequisiteMilestoneID.matches('[A-Za-z0-9_-]+') &&
-        prerequisiteFeedbackRecorded(before, sub.prerequisiteMilestoneID,
-          before.stage == 'finalOrbit' ? 'alignment' : 'finalOrbit') &&
+      return priorSubmitted(before, sub, before.stage == 'finalOrbit' ? 'alignment' : 'finalOrbit') &&
         sub.completedWork == '' && sub.nextAction == '' && sub.individualContribution == '' &&
         sub.evidence.size() == 1;
-    }
-    function launchFeedbackRecorded(reflection, launchID) {
-      let launch = getMilestonesData(launchID);
-      return launch.stage == 'launch' && launch.projectID == reflection.projectID &&
-        launch.studentID == reflection.studentID &&
-        (launch.status in ['approved', 'changesRequested'] || launch.get('currentVersion', 0) > 1);
     }
     function validStagePDF(sid, file) {
       let pdf = getAfter(/databases/$(database)/documents/launchProposalPDFs/$(sid)).data;
@@ -2461,9 +2451,9 @@ service cloud.firestore {
       return value is string && value.size() <= 5000 && value.matches('(?s).*[^[:space:]].*');
     }
     function validReflection(before, sub) {
-      return !('prerequisiteMilestoneID' in sub) && sub.launchMilestoneID is string &&
-        sub.launchMilestoneID.size() <= 1500 && sub.launchMilestoneID.matches('[A-Za-z0-9_-]+') &&
-        launchFeedbackRecorded(before, sub.launchMilestoneID) &&
+      return (before.stage == 'orbit' ? !('prerequisiteMilestoneID' in sub) :
+        priorSubmitted(before, sub, before.stage == 'firstContact' ? 'orbit' :
+          before.stage == 'checkpoint' ? 'firstContact' : 'checkpoint')) &&
         reflectionText(sub.completedWork) && reflectionText(sub.nextAction) &&
         reflectionText(sub.individualContribution) &&
         (sub.evidence.size() == 1 ||
@@ -2474,21 +2464,20 @@ service cloud.firestore {
       let sp = /databases/$(database)/documents/progressSubmissions/$(sid);
       let sub = getAfter(sp).data;
       return role('student') && before.studentID == actorID() &&
-        (before.status in ['inProgress', 'changesRequested'] ||
-          ((reflectionStage(before.stage) || finalDeliverableStage(before.stage)) && before.status == 'upcoming')) &&
+        before.status in ['inProgress', 'changesRequested', 'upcoming'] &&
         next.status == 'pendingReview' &&
         next.diff(before).affectedKeys().hasOnly(['status','currentSubmissionID','currentVersion']) &&
         sid.matches('[A-Za-z0-9_-]{1,128}') && !exists(sp) &&
         next.currentVersion == before.get('currentVersion', 0) + 1 &&
         sub.keys().hasOnly(['id','projectID','milestoneID','studentID','version','previousSubmissionID',
           'completedWork','nextAction','individualContribution','evidence','images','createdAt','submittedAt',
-          'launchMilestoneID','prerequisiteMilestoneID']) &&
+          'prerequisiteMilestoneID']) &&
         sub.id == sid && sub.milestoneID == id && sub.projectID == before.projectID &&
         sub.studentID == before.studentID && sub.version == next.currentVersion &&
         sub.get('previousSubmissionID', null) == before.get('currentSubmissionID', null) &&
         sub.images == [] && sub.createdAt == request.time && sub.submittedAt == request.time &&
         sub.evidence is list &&
-        ((before.stage == 'launch' && !('launchMilestoneID' in sub) && !('prerequisiteMilestoneID' in sub) &&
+        ((before.stage == 'launch' && !('prerequisiteMilestoneID' in sub) &&
           sub.completedWork == '' && sub.nextAction == '' && sub.individualContribution == '' &&
           sub.evidence.size() == 1) ||
           (reflectionStage(before.stage) && validReflection(before, sub)) ||
