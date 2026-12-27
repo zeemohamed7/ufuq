@@ -161,9 +161,7 @@ private struct HorizonView: View {
                 .font(.title2.bold())
                 .foregroundStyle(UfuqTheme.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text(headerSubtitle)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

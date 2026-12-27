@@ -35,14 +35,13 @@ private struct StudentDashboard: View {
     @State private var profile: StudentProfile?
     @State private var applications: [Application]?
     @State private var offerTitles: [String: String] = [:]
-    @State private var savedCount: Int?
-    @State private var meetings: (confirmed: Int, pending: Int)?
+    @State private var meetings: MeetingDashboardCounts?
     @State private var loading = true
     @State private var requestID = UUID()
 
     private var incomplete: Bool {
         projectFailed || (project != nil && timeline == nil) || applications == nil ||
-            savedCount == nil || meetings == nil
+            meetings == nil
     }
 
     private var greeting: String {
@@ -68,7 +67,10 @@ private struct StudentDashboard: View {
                         Button("Retry") { Task { await load() } }.foregroundStyle(UfuqTheme.action)
                     }
                 }
-                metrics
+                if let profile, !profile.cohortID.isEmpty {
+                    AcademicSupervisorRow(studentID: account.id, cohortID: profile.cohortID)
+                        .id(profile.cohortID)
+                }
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     let items = actions(at: context.date)
                     VStack(spacing: UfuqTheme.contentSpacing) {
@@ -94,29 +96,6 @@ private struct StudentDashboard: View {
         .toolbar(.visible, for: .tabBar)
         .task { await load() }
         .refreshable { await load() }
-    }
-
-    private var metrics: some View {
-        UfuqDashboardKPIGrid(twoColumns: true) {
-            NavigationLink { ApplicationsView() } label: {
-                UfuqDashboardKPICard(title: "Applications", value: applications?.count.formatted() ?? "—")
-            }
-            NavigationLink { SavedView() } label: {
-                UfuqDashboardKPICard(title: "Saved", value: savedCount?.formatted() ?? "—")
-            }
-            NavigationLink { journey } label: {
-                UfuqDashboardKPICard(title: "Approved", value: approvedValue)
-            }
-            NavigationLink { MeetingsView() } label: {
-                UfuqDashboardKPICard(title: "Meetings", value: meetings?.confirmed.formatted() ?? "—")
-            }
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var approvedValue: String {
-        guard let timeline, timeline.applicableCount > 0 else { return "—" }
-        return "\(timeline.approvedCount)/\(timeline.applicableCount)"
     }
 
     @ViewBuilder private var journey: some View {
@@ -179,7 +158,7 @@ private struct StudentDashboard: View {
         UfuqManagementList(title: "FOLLOW-UP") {
             NavigationLink { MeetingsView() } label: {
                 UfuqManagementRow(title: "Meetings", symbol: "calendar", color: UfuqTheme.action,
-                                  count: meetings?.confirmed)
+                                  count: meetings?.awaitingResponse)
             }
             if let project {
                 if let timeline {
@@ -196,11 +175,7 @@ private struct StudentDashboard: View {
                     UfuqManagementRow(title: "My blockers", symbol: "flag", color: UfuqTheme.destructive)
                 }
             }
-            if let profile, !profile.cohortID.isEmpty {
-                UfuqManagementDivider()
-                AcademicSupervisorRow(studentID: account.id, cohortID: profile.cohortID)
-                    .padding(.vertical, UfuqTheme.contentSpacing)
-            }
+
         }
     }
 
@@ -248,7 +223,7 @@ private struct StudentDashboard: View {
             } ?? false
             if !ready { items.append(.profile) }
         }
-        if let meetings, meetings.pending > 0 { items.append(.meetings(meetings.pending)) }
+        if let meetings, meetings.responseNeeded > 0 { items.append(.meetings(meetings.responseNeeded)) }
         return items
     }
 
@@ -262,9 +237,7 @@ private struct StudentDashboard: View {
             return
         }
         let catalogue = LiveApplications(account: account)
-        let saved = SavedOpportunitiesStore(userID: account.id)
         async let catalogueLoad: Void = catalogue.loadDashboardRecords()
-        async let savedLoad: Void = saved.load()
         let service = FirebaseProjectService()
         let projects = try? await service.projects(uid: account.id, role: .student)
         async let counts = try? FirebaseMeetingService().dashboardCounts(
@@ -274,19 +247,13 @@ private struct StudentDashboard: View {
         if let active {
             progress = try? await service.journey(project: active, uid: account.id, role: .student)
         }
-        let (_, _, totals) = await (catalogueLoad, savedLoad, counts)
+        let (_, totals) = await (catalogueLoad, counts)
         guard !Task.isCancelled, requestID == id else { return }
         projectFailed = projects == nil
         project = active
         timeline = progress
         profile = catalogue.profile
         applications = catalogue.error == nil ? catalogue.applications : nil
-        if saved.errorMessage == nil, catalogue.error == nil {
-            let ids = saved.savedIDs
-            savedCount = catalogue.opportunities.filter { ids.contains($0.id) }.count
-        } else {
-            savedCount = nil
-        }
         offerTitles = Dictionary(catalogue.opportunities.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         meetings = projects == nil ? nil : totals
         loading = false
