@@ -184,36 +184,33 @@ struct JourneyMilestonesView: View {
     }
 
     private var coordinatorActions: some View {
-        group("Actions") {
+        VStack(alignment: .leading, spacing: 12) {
             if cohortError {
                 Button("Retry loading cohort and team") { Task { await loadCoordinatorContext() } }
                     .foregroundStyle(UfuqTheme.action).frame(minHeight: 52)
-                separator
-            }
-            if let cohort {
-                if cohort.isActive || !project.supervisorIDs.isEmpty {
-                    Button { showingAssignment = true } label: {
-                        ProjectProgressRow(
-                            title: project.supervisorIDs.isEmpty ? "Assign supervisor" : "Manage supervisors",
-                            subtitle: cohort.name, icon: "person.badge.shield.checkmark", tint: UfuqTheme.action
-                        )
-                    }
-                    separator
-                }
-                NavigationLink {
-                    CohortsView(initialSearchText: project.title, presentation: .pushed, initialCohort: cohort)
-                } label: {
-                    ProjectProgressRow(title: "Cohort progress", subtitle: cohort.name,
-                                       icon: "chart.bar", tint: UfuqTheme.action)
-                }
-                separator
-            } else if !cohortError {
+            } else if cohort == nil {
                 UfuqLoadingView("Loading cohort…").frame(minHeight: 52)
-                separator
             }
-            NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
-                ProjectProgressRow(title: "Escalated blockers", subtitle: "Review student reports",
-                                   icon: "flag", tint: UfuqTheme.destructive)
+            WorkspaceQuickActions {
+                if let cohort {
+                    if cohort.isActive || !project.supervisorIDs.isEmpty {
+                        Button { showingAssignment = true } label: {
+                            WorkspaceActionTile(
+                                title: project.supervisorIDs.isEmpty ? "Assign supervisor" : "Manage supervisors",
+                                icon: "person.badge.shield.checkmark", tint: UfuqTheme.action
+                            )
+                        }
+                    }
+                    NavigationLink {
+                        CohortsView(initialSearchText: project.title, presentation: .pushed, initialCohort: cohort)
+                    } label: {
+                        WorkspaceActionTile(title: "Cohort progress", icon: "chart.bar", tint: UfuqTheme.action,
+                                            subtitle: cohort.name)
+                    }
+                }
+                NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
+                    WorkspaceActionTile(title: "Escalated blockers", icon: "flag", tint: UfuqTheme.destructive)
+                }
             }
         }
     }
@@ -260,22 +257,22 @@ struct JourneyMilestonesView: View {
     }
 
     private var actions: some View {
-        group("Actions") {
-            ProjectDiscussionCard(projectID: project.id)
-            separator
+        WorkspaceQuickActions {
+            ProjectDiscussionCard(projectID: project.id, asTile: true)
             NavigationLink { MeetingsView(projectID: project.id) } label: {
-                ProjectProgressRow(title: "Next meeting", subtitle: meetingSummary, icon: "calendar", tint: .mint)
+                WorkspaceActionTile(title: "Meetings", icon: "calendar", tint: .mint, subtitle: meetingSummary)
             }
             if authentication.role == .student || authentication.role == .supervisor {
-                separator
                 let canReport = authentication.role == .student && project.status == .active
                 NavigationLink {
                     ProjectBlockersView(projectID: project.id, startReporting: canReport)
                 } label: {
-                    ProjectProgressRow(title: canReport ? "Report a blocker" : "Blockers",
-                                       subtitle: canReport ? "Flag an issue to your supervisor" : "View reports",
-                                       icon: "flag", tint: UfuqTheme.destructive)
+                    WorkspaceActionTile(title: canReport ? "Report a blocker" : "Blockers",
+                                        icon: "flag", tint: UfuqTheme.destructive)
                 }
+            }
+            NavigationLink { ProjectFilesView(projectID: project.id) } label: {
+                WorkspaceActionTile(title: "Shared files", icon: "doc", tint: .indigo)
             }
         }
     }
@@ -290,13 +287,7 @@ struct JourneyMilestonesView: View {
 
     private var projectSection: some View {
         group("Project") {
-            NavigationLink {
-                ProjectFilesView(projectID: project.id)
-            } label: {
-                ProjectProgressRow(title: "Shared files", subtitle: "Project PDFs", icon: "doc", tint: .indigo)
-            }
             if let studentID = feedbackStudentID {
-                separator
                 NavigationLink {
                     ProjectFeedbackView(project: project, studentID: studentID,
                                         studentName: names[studentID], milestones: timeline.milestones)
@@ -306,8 +297,8 @@ struct JourneyMilestonesView: View {
                                        subtitle: names[studentID] ?? "Submissions and reviews",
                                        icon: "text.bubble", tint: .indigo)
                 }
+                separator
             }
-            separator
             journey
         }
     }

@@ -12,7 +12,7 @@ struct BlockerQueueItem: Identifiable {
 struct BlockerActionRow: View {
     let item: BlockerQueueItem
     let presentation: Presentation
-    enum Presentation { case dashboard, reported, escalated, student }
+    enum Presentation { case dashboard, supervisorDashboard, reported, escalated, student }
     let open: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -23,6 +23,15 @@ struct BlockerActionRow: View {
     private var tint: Color {
         resolved ? SupervisionToneStyle.color(for: .approved, colorScheme: scheme) : UfuqTheme.destructive
     }
+    private var statusTitle: String {
+        if resolved { return "Resolved" }
+        switch presentation {
+        case .dashboard: return "Escalated blocker"
+        case .supervisorDashboard: return item.report.isEscalated ? "Escalated blocker" : "Reported blocker"
+        default: return "Open"
+        }
+    }
+
     private var metadata: String {
         [item.report.urgency.map { "\($0.title) urgency" }, item.report.category?.title]
             .compactMap { $0 }.joined(separator: " · ")
@@ -37,7 +46,7 @@ struct BlockerActionRow: View {
                 .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Text(resolved ? "Resolved" : presentation == .dashboard ? "Escalated blocker" : "Open")
+                Text(statusTitle)
                     .font(.subheadline.weight(.semibold)).foregroundStyle(tint)
                 Text(item.project.title).font(.headline)
                 if presentation != .student {
@@ -46,11 +55,11 @@ struct BlockerActionRow: View {
                 if presentation == .student, item.report.isEscalated {
                     Label("Escalated to coordinator", systemImage: "arrow.up.circle")
                         .font(.footnote.weight(.medium)).foregroundStyle(UfuqTheme.destructive)
-                } else if presentation != .reported, let escalator = item.report.escalatedBy, escalator != item.report.studentID {
+                } else if presentation != .reported, presentation != .supervisorDashboard, let escalator = item.report.escalatedBy, escalator != item.report.studentID {
                     Text("Escalated by \(item.escalatorName ?? "name unavailable")")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
-                let date = presentation == .reported || presentation == .student
+                let date = presentation == .reported || presentation == .student || presentation == .supervisorDashboard
                     ? item.report.createdAt : item.report.escalatedAt ?? item.report.createdAt
                 Text(date.formatted(date: .abbreviated, time: .shortened))
                     .font(.caption).foregroundStyle(.secondary)

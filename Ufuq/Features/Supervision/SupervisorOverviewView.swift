@@ -21,6 +21,8 @@ struct SupervisorOverviewView: View {
     @State private var meetingCounts: MeetingDashboardCounts?
     @State private var meetingCountError = false
     @State private var meetingRequestID = UUID()
+    @State private var selectedBlocker: BlockerQueueItem?
+    @State private var fullQueueBlocker: BlockerQueueItem?
     @State private var blockerStore = SupervisorBlockerStore()
     @State private var requestID = UUID()
     @State private var snapshot: SupervisionSnapshot?
@@ -33,6 +35,19 @@ struct SupervisorOverviewView: View {
         case all = "All"
         case review = "Review"
         case followUp = "Follow-up"
+        case blockers = "Blockers"
+    }
+
+    private enum QueueEntry: Identifiable {
+        case milestone(SupervisorQueueItem)
+        case blocker(BlockerQueueItem)
+
+        var id: String {
+            switch self {
+            case .milestone(let item): "milestone/\(item.id)"
+            case .blocker(let item): "blocker/\(item.id)"
+            }
+        }
     }
 
     // MARK: - Derived State
@@ -41,14 +56,20 @@ struct SupervisorOverviewView: View {
         snapshot?.queueItems ?? []
     }
 
-    private var filteredItems: [SupervisorQueueItem] {
+    private var filteredItems: [QueueEntry] {
         switch selectedFilter {
         case .all:
-            return queueItems
+            // The blocker store already sorts by urgency, then newest first.
+            let open = blockerStore.openItems
+            let urgent = open.prefix { $0.report.urgency == .high }
+            return urgent.map(QueueEntry.blocker) + queueItems.map(QueueEntry.milestone)
+                + open.dropFirst(urgent.count).map(QueueEntry.blocker)
         case .review:
-            return queueItems.filter { $0.category == .review }
+            return queueItems.filter { $0.category == .review }.map(QueueEntry.milestone)
         case .followUp:
-            return queueItems.filter { $0.category == .followUp }
+            return queueItems.filter { $0.category == .followUp }.map(QueueEntry.milestone)
+        case .blockers:
+            return blockerStore.openItems.map(QueueEntry.blocker)
         }
     }
 
@@ -214,7 +235,10 @@ struct SupervisorOverviewView: View {
                 }
                 .background { WorkspaceBackground().ignoresSafeArea() }
                 .workspaceScreenTitle("Action queue", presentation: .pushed)
-                .refreshable { await load() }
+                .refreshable {
+                    await load()
+                    await loadBlockers()
+                }
                 .sheet(item: $fullQueueSelectedItem) { item in
                     studentDetails(item)
                 }
@@ -230,37 +254,56 @@ struct SupervisorOverviewView: View {
         ) {
             filterBar
 
-            if isLoading && snapshot == nil {
-                UfuqCard {
-                    UfuqLoadingView("Loading supervision queue…")
-                }
-            } else if let errorMessage, snapshot == nil {
-                UfuqCard {
-                    Label("Unable to load supervision queue", systemImage: "exclamationmark.triangle")
-                        .font(.headline)
+            let includesBlockers = !isDemo && (selectedFilter == .all || selectedFilter == .blockers)
+            let includesMilestones = selectedFilter != .blockers
+            let waitingForBlockers = includesBlockers && blockerStore.openCount == nil
+            let waitingForMilestones = includesMilestones && snapshot == nil
+            let entries = filteredItems
 
-                    Text(errorMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            if waitingForMilestones, let errorMessage {
+                queueError(errorMessage) { await load() }
+            }
+            if waitingForBlockers, let error = blockerStore.error {
+                queueError(error) { await loadBlockers() }
+            }
+            if (waitingForMilestones && isLoading) || (waitingForBlockers && blockerStore.loading) {
+                UfuqLoadingView("Loading supervision queue…")
+            }
 
-                    Button("Try again") {
-                        Task { await load() }
-                    }
-                    .buttonStyle(UfuqPrimaryButtonStyle())
-                }
-            } else if filteredItems.isEmpty {
-                UfuqEmptyActionQueue(message: queueItems.isEmpty
-                    ? "No submissions or checkpoints need your attention."
-                    : "There are no items in this category.")
-            } else {
-                let items = full ? filteredItems : Array(filteredItems.prefix(3))
+            if !entries.isEmpty {
+                let items = full ? entries : Array(entries.prefix(3))
                 UfuqGlassCard {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         if index > 0 { Divider() }
-                        queueRow(item, full: full)
+                        switch item {
+                        case .milestone(let milestone):
+                            queueRow(milestone, full: full)
+                        case .blocker(let blocker):
+                            BlockerActionRow(item: blocker, presentation: .supervisorDashboard) {
+                                if full { fullQueueBlocker = blocker } else { selectedBlocker = blocker }
+                            }
+                        }
                     }
                 }
+            } else if !waitingForMilestones && !waitingForBlockers {
+                UfuqEmptyActionQueue(message: selectedFilter == .all
+                    ? "No submissions, checkpoints or blockers need your attention."
+                    : selectedFilter == .blockers ? "No open blockers." : "There are no items in this category.")
             }
+        }
+        .sheet(item: full ? $fullQueueBlocker : $selectedBlocker, onDismiss: {
+            Task { await loadBlockers() }
+        }) { item in
+            ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
+        }
+    }
+
+    private func queueError(_ message: String, retry: @escaping () async -> Void) -> some View {
+        HStack {
+            Label(message, systemImage: "exclamationmark.triangle")
+                .font(.footnote).foregroundStyle(.secondary)
+            Spacer()
+            Button("Retry") { Task { await retry() } }.frame(minHeight: 44)
         }
     }
 
@@ -274,25 +317,27 @@ struct SupervisorOverviewView: View {
                 case .all: "tray"
                 case .review: "doc.text.magnifyingglass"
                 case .followUp: "clock.arrow.circlepath"
+                case .blockers: "flag"
                 }
             }
         )
     }
 
     private func filterLabel(_ filter: QueueFilter) -> String {
-        guard snapshot != nil else { return filter.rawValue }
-        return "\(filter.rawValue) \(filterCount(filter))"
-    }
-
-    private func filterCount(_ filter: QueueFilter) -> Int {
+        let blockers = isDemo ? 0 : blockerStore.openCount
+        let count: Int?
         switch filter {
         case .all:
-            return queueItems.count
+            count = snapshot == nil ? nil : blockers.map { queueItems.count + $0 }
         case .review:
-            return queueItems.filter { $0.category == .review }.count
+            count = snapshot?.queueItems.filter { $0.category == .review }.count
         case .followUp:
-            return queueItems.filter { $0.category == .followUp }.count
+            count = snapshot?.queueItems.filter { $0.category == .followUp }.count
+        case .blockers:
+            count = blockers
         }
+        guard let count else { return filter.rawValue }
+        return "\(filter.rawValue) \(count)"
     }
 
     private func queueRow(_ item: SupervisorQueueItem, full: Bool) -> some View {

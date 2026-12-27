@@ -221,7 +221,6 @@ struct ProjectsView: View {
 private struct StaffProjectWorkspaceView: View {
     let project: Project
     @Environment(AuthenticatedSession.self) private var authentication
-    @Environment(\.dynamicTypeSize) private var textSize
     @State private var timeline = JourneyTimeline(milestones: [])
     @State private var loading = true
     @State private var error: String?
@@ -326,23 +325,21 @@ private struct StaffProjectWorkspaceView: View {
                     }
                 }
             }
-            WorkspaceSection(title: "Quick Actions") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
-                    Button { showingTeamsUnavailable = true } label: {
-                        WorkspaceActionTile(title: "Microsoft Teams", icon: "person.3.fill", tint: UfuqTheme.action)
+            WorkspaceQuickActions {
+                Button { showingTeamsUnavailable = true } label: {
+                    WorkspaceActionTile(title: "Microsoft Teams", icon: "person.3.fill", tint: UfuqTheme.action)
+                }
+                if authentication.role == .industryPartner {
+                    NavigationLink { MeetingsView(projectID: project.id) } label: {
+                        WorkspaceActionTile(title: "Meetings", icon: "calendar", tint: .mint)
                     }
-                    if authentication.role == .industryPartner {
-                        NavigationLink { MeetingsView(projectID: project.id) } label: {
-                            WorkspaceActionTile(title: "Meetings", icon: "calendar", tint: .mint)
-                        }
-                        NavigationLink { ProjectDiscussionView(projectID: project.id) } label: {
-                            WorkspaceActionTile(title: "Project discussion", icon: "bubble.left", tint: UfuqTheme.action)
-                        }
-                        NavigationLink { ProjectFilesView(projectID: project.id) } label: {
-                            WorkspaceActionTile(title: "Shared files", icon: "doc", tint: .indigo)
-                        }
+                    NavigationLink { ProjectDiscussionView(projectID: project.id) } label: {
+                        WorkspaceActionTile(title: "Project discussion", icon: "bubble.left", tint: UfuqTheme.action)
                     }
-                }.buttonStyle(.plain)
+                    NavigationLink { ProjectFilesView(projectID: project.id) } label: {
+                        WorkspaceActionTile(title: "Shared files", icon: "doc", tint: .indigo)
+                    }
+                }
             }
         }
     }
@@ -378,23 +375,5 @@ private struct StaffProjectWorkspaceView: View {
             guard !Task.isCancelled, authentication.account?.id == account.id, authentication.role == role else { return }
             self.error = error.localizedDescription
         }
-    }
-}
-
-private struct WorkspaceActionTile: View {
-    let title: String
-    let icon: String
-    let tint: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Image(systemName: icon).font(.title2).foregroundStyle(tint).accessibilityHidden(true)
-            Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(20).frame(maxWidth: .infinity, minHeight: 144, alignment: .topLeading)
-        .foregroundStyle(UfuqTheme.ink)
-        .ufuqGlass(interactive: true)
-        .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.radius))
     }
 }

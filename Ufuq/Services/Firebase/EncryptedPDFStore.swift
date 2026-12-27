@@ -3,6 +3,7 @@ import Foundation
 
 enum EncryptedPDFStore {
     enum Folder: String {
+        case blockerEvidence = "blocker-evidence"
         case proposals = "launch-proposals"
         case projectFiles = "project-files"
     }

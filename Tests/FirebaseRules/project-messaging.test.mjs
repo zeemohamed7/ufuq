@@ -8,6 +8,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   Bytes,
+  arrayUnion,
   FieldPath,
   collection,
   deleteField,
@@ -1498,4 +1499,31 @@ test('coordinator chat requires cohort scope and explicit room membership withou
   await seed({['coordinatorAccess/' + ids.coordinator]:{cohortIDs:[]}});
   try { await assertFails(getDoc(doc(coord, message))); }
   finally { await seed({['coordinatorAccess/' + ids.coordinator]:{cohortIDs:[ids.cohort]}}); }
+});
+
+test('blocker evidence stays private and only the student can append on escalation', async () => {
+  const file = id => ({id, name: 'Screenshot.pdf', byteCount: 1234,
+    encryptedURL: 'https://res.cloudinary.com/test/raw/upload/v1/blocker-evidence/' + id + '.json',
+    key: Bytes.fromUint8Array(new Uint8Array(32))});
+  const first = file('first'), second = file('second');
+  const escalate = uid => ({escalated: true, escalatedAt: serverTimestamp(), escalatedBy: uid});
+  const id = 'with-evidence', student = blocker(ids.student, id), supervisor = blocker(ids.supervisor, id);
+  for (const evidence of [[], [first,second,first,second], [{...first, byteCount:7340033}],
+    [{...first, encryptedURL:'https://example.com/file.pdf'}], [{...first,key:'secret'}]]) {
+    await assertFails(setDoc(student, {...report(id), evidence}));
+  }
+  await assertSucceeds(setDoc(student, {...report(id), evidence:[first]}));
+  await assertSucceeds(getDoc(supervisor));
+  await assertFails(getDoc(blocker(ids.coordinator, id)));
+  await assertFails(updateDoc(student,{evidence:[first,second]}));
+  await assertFails(updateDoc(supervisor,{...escalate(ids.supervisor),evidence:[first,second]}));
+  await assertFails(updateDoc(student,{...escalate(ids.student),evidence:[second,first]}));
+  await assertSucceeds(updateDoc(student,{...escalate(ids.student),evidence:arrayUnion(second, file("third"))}));
+  assert.equal((await assertSucceeds(getDoc(blocker(ids.coordinator,id)))).data().evidence.length, 3);
+  for (const uid of [ids.peer, ids.partner, ids.unassignedCoordinator]) await assertFails(getDoc(blocker(uid,id)));
+  await assertFails(updateDoc(supervisor,{...resolution(),evidence:[second]}));
+  await assertSucceeds(updateDoc(supervisor,resolution()));
+  const legacy = blocker(ids.student,'append-evidence');
+  await assertSucceeds(setDoc(legacy,report('append-evidence')));
+  await assertSucceeds(updateDoc(legacy,{...escalate(ids.student),evidence:arrayUnion(first)}));
 });

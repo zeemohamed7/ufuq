@@ -19,12 +19,13 @@ enum DiscussionReadState {
 struct ProjectDiscussionCard: View {
     let projectID: String
     var studentID: String?
+    var asTile = false
     @Environment(AuthenticatedSession.self) private var authentication
 
     var body: some View {
         if let id = authentication.account?.id, let role = authentication.role,
            role == .supervisor || role == .student || role == .industryPartner {
-            DiscussionPreview(projectID: projectID, accountID: id, role: role, studentID: studentID)
+            DiscussionPreview(projectID: projectID, accountID: id, role: role, studentID: studentID, asTile: asTile)
                 .id(DiscussionReadState.key(projectID: projectID, accountID: id))
         }
     }
@@ -35,17 +36,19 @@ private struct DiscussionPreview: View {
     let accountID: String
     let role: UserRole
     let studentID: String?
+    let asTile: Bool
     @State private var model = ProjectDiscussionViewModel()
     @State private var readPosition: MessageReadPosition?
     @State private var markerLoaded = false
     @State private var markerError = false
     @State private var markerListener: ListenerRegistration?
 
-    init(projectID: String, accountID: String, role: UserRole, studentID: String?) {
+    init(projectID: String, accountID: String, role: UserRole, studentID: String?, asTile: Bool) {
         self.projectID = projectID
         self.accountID = accountID
         self.role = role
         self.studentID = studentID
+        self.asTile = asTile
     }
 
     private var preview: String {
@@ -67,10 +70,16 @@ private struct DiscussionPreview: View {
         NavigationLink {
             ProjectDiscussionView(projectID: projectID, studentID: studentID)
         } label: {
-            ProjectProgressRow(title: "Project discussion", subtitle: preview,
-                               icon: "bubble.left", tint: UfuqTheme.action,
-                               time: model.loadError == nil ? model.messages.last?.createdAt : nil,
-                               badge: model.loadError == nil && markerLoaded && !markerError ? unread : 0)
+            let badge = model.loadError == nil && markerLoaded && !markerError ? unread : 0
+            let time = model.loadError == nil ? model.messages.last?.createdAt : nil
+            if asTile {
+                WorkspaceActionTile(title: "Project discussion", icon: "bubble.left", tint: UfuqTheme.action,
+                                    subtitle: preview, badge: badge)
+                    .accessibilityValue(time?.formatted(date: .abbreviated, time: .shortened) ?? "")
+            } else {
+                ProjectProgressRow(title: "Project discussion", subtitle: preview,
+                                   icon: "bubble.left", tint: UfuqTheme.action, time: time, badge: badge)
+            }
         }
         .buttonStyle(.plain)
         .task {

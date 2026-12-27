@@ -2144,9 +2144,21 @@ service cloud.firestore {
         function reviewer(p) {
           return active() && actorID() in p.supervisorIDs && activeSupervisorCohort(p.cohortID);
         }
+        function validAttachment(f) {
+          return f.keys().hasOnly(['id','name','byteCount','encryptedURL','key']) &&
+            f.id.matches('[A-Za-z0-9_-]{1,128}') && f.name is string && f.name.size() > 0 && f.name.size() <= 255 &&
+            f.byteCount is int && f.byteCount > 0 && f.byteCount <= 7340032 &&
+            f.key is bytes && f.key.size() == 32 &&
+            f.encryptedURL.matches('https://res[.]cloudinary[.]com/[A-Za-z0-9_-]+/raw/upload/v[0-9]+/blocker-evidence/' + f.id + '[.]json');
+        }
+        function validAttachments(files) {
+          return files is list && files.size() > 0 && files.size() <= 3 && validAttachment(files[0]) &&
+            (files.size() < 2 || validAttachment(files[1])) && (files.size() < 3 || validAttachment(files[2]));
+        }
         function validReport(p, d) {
           return reporter(p) && p.status == 'active' &&
-            d.keys().hasOnly(['id','studentID','text','createdAt','status','category','urgency']) &&
+            d.keys().hasOnly(['id','studentID','text','createdAt','status','category','urgency','evidence']) &&
+            (!('evidence' in d) || validAttachments(d.evidence)) &&
             ((!('category' in d) && !('urgency' in d)) ||
              (d.get('category', null) in ['technicalIssue','supervisorRelatedIssue','workplaceIssue',
                'teamConflict','timeManagement','other'] && d.get('urgency', null) in ['low','medium','high'])) &&
@@ -2171,7 +2183,10 @@ service cloud.firestore {
           let supervisorEscalating = reviewer(p);
           return (reporterEscalating || supervisorEscalating) && p.status == 'active' &&
             existing().status == 'open' && existing().get('escalated', false) == false &&
-            changed.hasOnly(['escalated','escalatedAt','escalatedBy']) &&
+            changed.hasOnly(['escalated','escalatedAt','escalatedBy','evidence']) &&
+            (!changed.hasAny(['evidence']) || (reporterEscalating && validAttachments(d.evidence) &&
+              d.evidence.size() > existing().get('evidence', []).size() &&
+              (!('evidence' in existing()) || d.evidence[0:existing().evidence.size()] == existing().evidence))) &&
             d.escalated == true && d.escalatedAt == request.time && d.escalatedBy == actorID();
         }
         function escalationMatchesMilestone(d) {
