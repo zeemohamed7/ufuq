@@ -24,7 +24,9 @@ public enum CVEvidenceMatcher {
 
     static let stopList: Set<String> = [
         "communication", "teamwork", "team", "responsible", "support", "work", "experience",
-        "develop", "intern", "internship", "skills", "ability", "knowledge", "present"
+        "develop", "intern", "internship", "skills", "ability", "knowledge", "present",
+        // Field names, not skills: they appear in CV headings and prove nothing.
+        "software engineering", "software development", "software developer"
     ]
 
     /// Narrow, reviewable equivalents. Keys are lowercase.
