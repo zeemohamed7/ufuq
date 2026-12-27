@@ -293,9 +293,7 @@ struct OpportunityEditorView: View {
     }
     private var previewSheet: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    OpportunityDetailContent(draft: editor.draft)
+            OpportunityDetailPage(title: "Preview", draft: editor.draft) {
                     if let error = editor.error { validation(error) }
                     if editable {
                         if !completion.allSatisfy({ $0 }) { validation("Complete the required fields and correct any date errors before publishing.") }
@@ -303,10 +301,8 @@ struct OpportunityEditorView: View {
                             .buttonStyle(UfuqPrimaryButtonStyle())
                             .disabled(publishing || editor.saving || !authorized || !completion.allSatisfy { $0 })
                     }
-                }.padding(UfuqTheme.spacing)
-            }.background { WorkspaceBackground() }.foregroundStyle(UfuqTheme.ink)
-                .navigationTitle("Preview").navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { preview = false }.disabled(publishing) }
+            }
+            .toolbar { Button("Done") { preview = false }.disabled(publishing) }
         }.interactiveDismissDisabled(publishing)
     }
     private func validation(_ message: String) -> some View {
