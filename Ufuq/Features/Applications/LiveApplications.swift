@@ -46,11 +46,20 @@ final class LiveApplications {
     init(account: UserAccount) { self.account = account }
 
     func load() async {
+        await loadRecords(checkAvailability: true)
+    }
+
+    // Home already loads the active placement and never submits applications.
+    func loadDashboardRecords() async {
+        await loadRecords(checkAvailability: false)
+    }
+
+    private func loadRecords(checkAvailability: Bool) async {
         guard !busy, withdrawingIDs.isEmpty, submittingIDs.isEmpty else { return }
         busy = true
         error = nil
         defer { busy = false }
-        await checkPlacement()
+        if checkAvailability { await checkPlacement() }
         do {
             let db = Firestore.firestore()
             let listings = try await db.collection("opportunities")

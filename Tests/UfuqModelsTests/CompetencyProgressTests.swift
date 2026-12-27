@@ -1,0 +1,237 @@
+import Foundation
+import Testing
+@testable import UfuqModels
+
+private let refDate = Date(timeIntervalSince1970: 1_750_000_000)
+
+private func makeProject(
+    id: String = "proj-1",
+    title: String = "Campus Companion",
+    status: ProjectStatus = .active
+) -> Project {
+    Project(
+        id: id,
+        opportunityID: "opp-1",
+        title: title,
+        studentIDs: ["s1"],
+        supervisorIDs: ["t1"],
+        industryPartnerIDs: ["ip1"],
+        coordinatorIDs: ["c1"],
+        cohortID: "cohort-1",
+        journeyTemplateID: "cohort-1_v1",
+        status: status,
+        createdAt: refDate.addingTimeInterval(-86_400 * 30),
+        completedAt: status == .completed ? refDate : nil
+    )
+}
+
+private func makeMilestone(
+    id: String,
+    projectID: String = "proj-1",
+    stage: JourneyStage,
+    status: MilestoneStatus,
+    approvedAt: Date? = nil,
+    currentVersion: Int? = nil
+) -> Milestone {
+    Milestone(
+        id: id,
+        projectID: projectID,
+        studentID: "s1",
+        stage: stage,
+        instructions: "Complete stage",
+        requiredEvidence: [],
+        dueAt: nil,
+        moodleURL: nil,
+        reviewerID: "t1",
+        status: status,
+        exemptionReason: nil,
+        approvedAt: approvedAt,
+        currentVersion: currentVersion
+    )
+}
+
+private func makeProfile(
+    skills: [SkillCluster] = [],
+    goal: SkillCluster? = nil
+) -> StudentProfile {
+    StudentProfile(
+        id: "s1",
+        studentNumber: "202301361",
+        programme: "BSc ICT",
+        cohortID: "cohort-1",
+        contactEmail: "s1@example.com",
+        introduction: "",
+        interests: [],
+        skills: skills,
+        developmentGoal: goal,
+        cv: nil,
+        recommendationConsent: true,
+        updatedAt: refDate
+    )
+}
+
+@Test func emptyJourneyShowsZeroVerifiedAndAllEightCompetencies() {
+    let snapshot = CompetencyProgressBuilder.build(
+        studentID: "s1",
+        projects: [],
+        timelinesByProjectID: [:],
+        submissions: [],
+        reviews: [],
+        meetingRequests: [],
+        teamMeetings: [],
+        profile: makeProfile(skills: [.communication, .technology], goal: .teamwork),
+        now: refDate
+    )
+
+    #expect(snapshot.competencies.count == 8)
+    #expect(snapshot.verifiedCompetencyCount == 0)
+    #expect(snapshot.totalVerifiedEvidenceCount == 0)
+    #expect(snapshot.totalPendingEvidenceCount == 0)
+    #expect(snapshot.homeSummaryText == "No validated skills to show yet")
+
+    let communication = snapshot.competencies.first { $0.skill == .communication }!
+    #expect(communication.horizonHeadline == "No evidence yet")
+    #expect(communication.constellationStatusText == "Next goal")
+    #expect(communication.evidenceCountText == "0 evidence items")
+
+    let teamwork = snapshot.competencies.first { $0.skill == .teamwork }!
+    #expect(teamwork.isGrowthArea)
+}
+
+@Test func approvedAndPendingMilestonesAndMeetingsAggregateAccurately() {
+    let project = makeProject()
+    let launch = makeMilestone(id: "m-launch", stage: .launch, status: .approved, approvedAt: refDate.addingTimeInterval(-7200))
+    let firstContact = makeMilestone(id: "m-fc", stage: .firstContact, status: .pendingReview)
+    let checkpoint = makeMilestone(id: "m-cp", stage: .checkpoint, status: .inProgress)
+    let timeline = JourneyTimeline(milestones: [launch, firstContact, checkpoint])
+
+    let pastMeeting = MeetingRequest(
+        id: "meet-1",
+        projectID: "proj-1",
+        studentID: "s1",
+        supervisorID: "t1",
+        startsAt: refDate.addingTimeInterval(-3600),
+        mode: .campus,
+        agenda: "First Contact check-in",
+        createdAt: refDate.addingTimeInterval(-86_400),
+        status: .accepted,
+        reply: nil,
+        updatedAt: nil,
+        scheduledBySupervisor: false,
+        teamsLink: nil,
+        rescheduleStartsAt: nil,
+        rescheduleProposedBy: nil,
+        rescheduleResponses: nil,
+        reschedulePendingCount: nil
+    )
+
+    let pastTeamMeeting = ProjectMeeting(
+        id: "team-1",
+        projectID: "proj-1",
+        organizerID: "t1",
+        coordinatorOrganized: nil,
+        participantIDs: ["t1", "s1"],
+        responses: ["s1": .accepted],
+        startsAt: refDate.addingTimeInterval(-1800),
+        mode: .teams,
+        agenda: "Sprint sync",
+        createdAt: refDate.addingTimeInterval(-86_400),
+        cancelled: false,
+        teamsLink: nil,
+        updatedAt: nil,
+        rescheduleStartsAt: nil,
+        rescheduleProposedBy: nil,
+        rescheduleResponses: nil,
+        reschedulePendingCount: nil
+    )
+
+    let snapshot = CompetencyProgressBuilder.build(
+        studentID: "s1",
+        projects: [project],
+        timelinesByProjectID: [project.id: timeline],
+        submissions: [],
+        reviews: [],
+        meetingRequests: [pastMeeting],
+        teamMeetings: [pastTeamMeeting],
+        profile: makeProfile(),
+        now: refDate
+    )
+
+    #expect(snapshot.verifiedCompetencyCount == 3)
+    #expect(snapshot.totalVerifiedEvidenceCount == 3)
+    #expect(snapshot.totalPendingEvidenceCount == 1)
+
+    let planning = snapshot.competencies.first { $0.skill == .planningAndOrganization }!
+    #expect(planning.verifiedCount == 1)
+    #expect(planning.constellationStatusText == "1 verified · Project proposal")
+
+    let communication = snapshot.competencies.first { $0.skill == .communication }!
+    #expect(communication.verifiedCount == 1)
+    #expect(communication.pendingCount == 1)
+    #expect(communication.constellationStatusText == "1 verified · 1 pending")
+    #expect(communication.evidenceCountText == "2 evidence items")
+
+    let teamwork = snapshot.competencies.first { $0.skill == .teamwork }!
+    #expect(teamwork.verifiedCount == 1)
+
+    let problemSolving = snapshot.competencies.first { $0.skill == .problemSolving }!
+    #expect(problemSolving.verifiedCount == 0)
+    #expect(problemSolving.pendingCount == 0)
+    #expect(problemSolving.nextGoal.contains("Checkpoint"))
+}
+
+@Test func explicitReviewsAndRevisionsDeduplicateAndTrackInitiative() {
+    let project = makeProject()
+    let launch = makeMilestone(id: "m-launch", stage: .launch, status: .approved, approvedAt: refDate, currentVersion: 2)
+    let timeline = JourneyTimeline(milestones: [launch])
+
+    let submission = ProgressSubmission(
+        id: "sub-2",
+        projectID: "proj-1",
+        milestoneID: "m-launch",
+        studentID: "s1",
+        version: 2,
+        previousSubmissionID: "sub-1",
+        completedWork: "Refined milestone scope",
+        nextAction: "Begin orbit phase",
+        individualContribution: "Authored scope matrix",
+        evidence: [],
+        images: [],
+        skillCluster: .planningAndOrganization,
+        skillReflection: "Planned deliverables after feedback",
+        submittedAt: refDate.addingTimeInterval(-600),
+        createdAt: refDate.addingTimeInterval(-600)
+    )
+
+    let review = SubmissionReview(
+        id: "sub-2",
+        submissionID: "sub-2",
+        reviewerID: "t1",
+        decision: .approved,
+        feedback: "Clear milestones.",
+        requestedChanges: [],
+        verifiedSkills: [.planningAndOrganization, .technology],
+        createdAt: refDate
+    )
+
+    let snapshot = CompetencyProgressBuilder.build(
+        studentID: "s1",
+        projects: [project],
+        timelinesByProjectID: [project.id: timeline],
+        submissions: [submission],
+        reviews: [review],
+        meetingRequests: [],
+        teamMeetings: [],
+        now: refDate
+    )
+
+    let planning = snapshot.competencies.first { $0.skill == .planningAndOrganization }!
+    #expect(planning.verifiedCount == 1)
+
+    let technology = snapshot.competencies.first { $0.skill == .technology }!
+    #expect(technology.verifiedCount == 1)
+
+    let initiative = snapshot.competencies.first { $0.skill == .initiativeAndEnterprise }!
+    #expect(initiative.verifiedCount == 1)
+    #expect(initiative.horizonHeadline == "Feedback revisions")
+}

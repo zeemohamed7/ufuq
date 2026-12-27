@@ -12,10 +12,13 @@ struct BlockerQueueItem: Identifiable {
 struct BlockerActionRow: View {
     let item: BlockerQueueItem
     let presentation: Presentation
-    enum Presentation { case dashboard, reported, escalated }
+    enum Presentation { case dashboard, reported, escalated, student }
     let open: () -> Void
     @Environment(\.colorScheme) private var scheme
 
+    private var actionTitle: String {
+        resolved || presentation == .student ? "View report" : "Review blocker"
+    }
     private var resolved: Bool { item.report.status != .open }
     private var tint: Color {
         resolved ? SupervisionToneStyle.color(for: .approved, colorScheme: scheme) : UfuqTheme.destructive
@@ -37,13 +40,18 @@ struct BlockerActionRow: View {
                 Text(resolved ? "Resolved" : presentation == .dashboard ? "Escalated blocker" : "Open")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(tint)
                 Text(item.project.title).font(.headline)
-                Text(item.studentName)
-                    .font(.subheadline).foregroundStyle(.secondary)
-                if presentation != .reported, let escalator = item.report.escalatedBy, escalator != item.report.studentID {
+                if presentation != .student {
+                    Text(item.studentName).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if presentation == .student, item.report.isEscalated {
+                    Label("Escalated to coordinator", systemImage: "arrow.up.circle")
+                        .font(.footnote.weight(.medium)).foregroundStyle(UfuqTheme.destructive)
+                } else if presentation != .reported, let escalator = item.report.escalatedBy, escalator != item.report.studentID {
                     Text("Escalated by \(item.escalatorName ?? "name unavailable")")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
-                let date = presentation == .reported ? item.report.createdAt : item.report.escalatedAt ?? item.report.createdAt
+                let date = presentation == .reported || presentation == .student
+                    ? item.report.createdAt : item.report.escalatedAt ?? item.report.createdAt
                 Text(date.formatted(date: .abbreviated, time: .shortened))
                     .font(.caption).foregroundStyle(.secondary)
                 if presentation != .dashboard {
@@ -52,9 +60,9 @@ struct BlockerActionRow: View {
                     }
                     Text(item.report.text).font(.subheadline).lineLimit(2)
                 }
-                Button(resolved ? "View report" : "Review blocker", action: open)
+                Button(actionTitle, action: open)
                     .buttonStyle(UfuqPrimaryButtonStyle())
-                    .accessibilityLabel("\(resolved ? "View report" : "Review blocker") for \(item.studentName), \(item.project.title)")
+                    .accessibilityLabel("\(actionTitle) for \(item.project.title), \(item.studentName)")
             }
             Spacer(minLength: 0)
         }
@@ -100,7 +108,7 @@ struct BlockerQueueView: View {
                         Label("Some student names are unavailable.", systemImage: "exclamationmark.triangle")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    BlockerQueueList(kind: kind, items: items) { selected = $0 }
+                    BlockerQueueList(presentation: kind == .reported ? .reported : .escalated, items: items) { selected = $0 }
                 }
             }
             .padding(UfuqTheme.spacing)
@@ -118,7 +126,7 @@ struct BlockerQueueView: View {
 }
 
 struct BlockerQueueList: View {
-    let kind: BlockerQueueView.Kind
+    let presentation: BlockerActionRow.Presentation
     let items: [BlockerQueueItem]
     let open: (BlockerQueueItem) -> Void
     @State private var visibleCount = 10
@@ -161,7 +169,7 @@ struct BlockerQueueList: View {
                 UfuqGlassCard {
                     ForEach(Array(filtered.prefix(visibleCount))) { item in
                         if item.id != filtered.first?.id { Divider() }
-                        BlockerActionRow(item: item, presentation: kind == .reported ? .reported : .escalated) { open(item) }
+                        BlockerActionRow(item: item, presentation: presentation) { open(item) }
                     }
                 }
                 if filtered.count > 10 {

@@ -108,9 +108,13 @@ final class AuthenticatedSession {
         case .active(let verified):
             account = verified; role = verified.roles.first
             partnerOnboarding = false; partnerRegistration = nil
+            if role != .student {
+                ProgressWidgetBridge.clearForNonStudentOrSignedOut()
+            }
         case .partner(let request):
             account = nil; role = nil
             partnerOnboarding = true; partnerRegistration = request
+            ProgressWidgetBridge.clearForNonStudentOrSignedOut()
         }
     }
 
@@ -157,6 +161,9 @@ final class AuthenticatedSession {
     func selectRole(_ selected: UserRole) {
         guard account?.roles.contains(selected) == true else { return }
         role = selected
+        if selected != .student {
+            ProgressWidgetBridge.clearForNonStudentOrSignedOut()
+        }
     }
 
     func signOut() {
@@ -168,6 +175,7 @@ final class AuthenticatedSession {
             statusMessage = nil
             partnerOnboarding = false
             partnerRegistration = nil
+            ProgressWidgetBridge.clearForNonStudentOrSignedOut()
         } catch { errorMessage = error.localizedDescription }
     }
 }

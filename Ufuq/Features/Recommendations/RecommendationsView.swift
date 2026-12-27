@@ -4,45 +4,141 @@ import UfuqModels
 struct RecommendationsView: View {
     let profile: StudentProfile?
     @State private var model: RecommendationsViewModel
-    @State private var showingHowItWorks = false
+    @State private var savedStore: SavedOpportunitiesStore
+    @State private var selectedID: String?
 
     init(account: UserAccount, profile: StudentProfile?) {
         self.profile = profile
         _model = State(initialValue: RecommendationsViewModel(account: account))
+        _savedStore = State(initialValue: SavedOpportunitiesStore(userID: account.id))
     }
 
     var body: some View {
         WorkspacePage(title: "Recommendations") {
-            header
-            content
+            if let profile {
+                if profile.recommendationConsent {
+                    advisor(profile)
+                    content
+                } else {
+                    ContentUnavailableView("Recommendations are off", systemImage: "hand.raised",
+                        description: Text("Turn on “Use my profile for recommendations” in Edit profile & CV to see matches."))
+                }
+            } else {
+                ContentUnavailableView("Profile not set up yet", systemImage: "person.crop.circle.badge.questionmark",
+                    description: Text("Set up your student profile to see recommendations."))
+            }
         }
-        .task { await model.load(profile: profile) }
-        .sheet(isPresented: $showingHowItWorks) { howItWorksSheet }
+        .task { await reload() }
+        .refreshable { await reload() }
+        .navigationDestination(item: $selectedID) { id in
+            if let match = model.matches.first(where: { $0.id == id }),
+               let opportunity = model.opportunity(for: match) {
+                OpportunityDetailView(opportunity: opportunity, savedStore: savedStore)
+            }
+        }
     }
 
-    // MARK: - Header
-
-    private var header: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "sparkles")
-                .font(.title3)
-                .foregroundStyle(UfuqTheme.action)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Picked for you").font(.headline)
-                statusLine
-            }
-            Spacer()
-            Button { showingHowItWorks = true } label: {
-                Image(systemName: "info.circle").font(.title3)
-                    .frame(minWidth: 44, minHeight: 44)
-            }
-            .accessibilityLabel("How matching works")
-        }
-        .foregroundStyle(UfuqTheme.ink)
+    private func reload() async {
+        guard profile?.recommendationConsent == true, savedStore.busyIDs.isEmpty,
+              !savedStore.loading else { return }
+        async let bookmarks: Void = savedStore.load()
+        await model.load(profile: profile)
+        await bookmarks
     }
 
-    @ViewBuilder
-    private var statusLine: some View {
+    private func advisor(_ profile: StudentProfile) -> some View {
+        let highlights = [
+            profile.interests.first.map(RecommendationMatcher.displayInterest),
+            profile.skills.first?.displayName,
+            profile.developmentGoal?.displayName
+        ].compactMap { $0 }
+        return UfuqGlassCard {
+            Label("Ufuq Advisor", systemImage: "sparkles")
+                .font(.headline).foregroundStyle(UfuqTheme.action)
+            if !highlights.isEmpty {
+                Text(highlights.joined(separator: " · ")).font(.subheadline)
+            }
+            aiStatusLine
+            DisclosureGroup("How matches are ranked") {
+                Text("Matching runs on your device. Each matching skill adds \(RecommendationMatcher.skillPoints) points, your development goal adds \(RecommendationMatcher.goalPoints), and each matching interest adds \(RecommendationMatcher.interestPoints) for up to \(RecommendationMatcher.maximumInterestMatches) interests. Each skill a listing asks for that is found in your CV text adds \(CVEvidenceMatcher.pointsPerSkill) more points, up to \(CVEvidenceMatcher.maximumSkills) skills. Apple's on-device AI reads the listing, but a skill only counts when the same words really appear in your CV. No profile data goes to an AI service.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.subheadline.weight(.medium)).tint(UfuqTheme.action)
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.state {
+        case .loading:
+            UfuqLoadingView("Finding matches…").frame(maxWidth: .infinity)
+        case .failed(let message):
+            UfuqGlassCard {
+                Label("Unable to load recommendations", systemImage: "exclamationmark.triangle")
+                    .font(.headline)
+                Text(message).font(.subheadline).foregroundStyle(.secondary)
+                Button("Retry") { Task { await reload() } }
+                    .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
+            }
+        case .loaded:
+            if let top = model.matches.first {
+                if let error = savedStore.errorMessage {
+                    Text(error).font(.subheadline).foregroundStyle(UfuqTheme.destructive)
+                    Button("Retry bookmarks") { Task { await savedStore.load() } }
+                        .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
+                }
+                WorkspaceSection(title: "Top match") {
+                    listing(top)
+                }
+                if model.matches.count > 1 {
+                    WorkspaceSection(title: "More matches") {
+                        ForEach(model.matches.dropFirst()) { match in
+                            listing(match)
+                        }
+                    }
+                }
+            } else {
+                ContentUnavailableView("No recommendations yet", systemImage: "sparkles",
+                    description: Text("Add skills, interests or a development goal to your profile, or check back when new opportunities are published."))
+            }
+        }
+    }
+
+    @ViewBuilder private func listing(_ match: RecommendationMatch) -> some View {
+        if let opportunity = model.opportunity(for: match) {
+            OpportunityListingCard(opportunity: opportunity, savedStore: savedStore, selectedID: $selectedID) {
+                Divider()
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                        ForEach(match.reasons, id: \.self) { reason in
+                            Label(reason, systemImage: "checkmark.circle")
+                        }
+                        evidenceBlock(for: match)
+                        if !opportunity.skillClusters.isEmpty {
+                            let gaps = model.gaps(for: match)
+                            Text("Skill gaps").fontWeight(.semibold)
+                            Text(gaps.isEmpty ? "Your profile covers all the listed skills." :
+                                 "Missing from your profile: " + gaps.map(\.displayName).joined(separator: ", "))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, UfuqTheme.compactSpacing)
+                } label: {
+                    HStack {
+                        Text("Why this match?").fontWeight(.semibold)
+                        Spacer()
+                        Text("\(model.totalScore(for: match)) pts").foregroundStyle(UfuqTheme.action)
+                    }
+                }
+                .font(.subheadline).tint(UfuqTheme.action)
+            }
+        }
+    }
+
+    // MARK: - CV analysis (on-device AI)
+
+    @ViewBuilder private var aiStatusLine: some View {
         switch model.aiStatus {
         case .analysing:
             HStack(spacing: 6) {
@@ -60,199 +156,40 @@ struct RecommendationsView: View {
             Label("Profile-based matches only", systemImage: "info.circle")
                 .font(.footnote).foregroundStyle(.secondary)
         case .idle:
-            Text("Based on your profile").font(.footnote).foregroundStyle(.secondary)
+            EmptyView()
         }
     }
 
-    private var howItWorksSheet: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("How matching works").font(.title3.bold())
-            Label("Your skills, interests and growth area earn points when they fit a listing.",
-                  systemImage: "person.crop.circle")
-            Label("Apple's on-device AI reads each listing and picks out the skills it asks for.",
-                  systemImage: "sparkles")
-            Label("A skill only counts if the same words really appear in your CV. The line is shown as evidence.",
-                  systemImage: "checkmark.shield")
-            Label("Everything runs on your device. Nothing is sent to an AI service.",
-                  systemImage: "lock")
-            Text("“Not found in your CV” means no matching words were found, not that you lack the skill. Add it to your CV if you have it.")
-                .font(.footnote).foregroundStyle(.secondary)
-            Spacer()
-        }
-        .font(.subheadline)
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .foregroundStyle(UfuqTheme.ink)
-        .background(UfuqTheme.background)
-        .presentationDetents([.medium])
-    }
-
-    // MARK: - States
-
-    @ViewBuilder
-    private var content: some View {
-        if profile == nil {
-            infoCard("Profile not set up yet", symbol: "person.crop.circle.badge.questionmark",
-                     text: "Your student profile has not been created yet.")
-        } else if profile?.recommendationConsent != true {
-            infoCard("Recommendations are off", symbol: "hand.raised",
-                     text: "Turn on “Use my profile for recommendations” in Edit profile & CV to see matches.")
-        } else {
-            switch model.state {
-            case .loading:
-                UfuqLoadingView("Finding matches…").frame(maxWidth: .infinity)
-            case .failed(let message):
-                UfuqCard {
-                    Label("Unable to load recommendations", systemImage: "exclamationmark.triangle")
-                        .font(.headline)
-                    Text(message).font(.subheadline).foregroundStyle(.secondary)
-                    Button("Retry") { Task { await model.load(profile: profile) } }
-                        .buttonStyle(WorkspaceActionStyle())
-                }
-            case .loaded:
-                matchesContent
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var matchesContent: some View {
-        if let top = model.matches.first, let opportunity = model.opportunity(for: top) {
-            WorkspaceSection(title: "Top match") {
-                MatchCard(model: model, match: top, opportunity: opportunity, featured: true)
-            }
-            let others = Array(model.matches.dropFirst())
-            if !others.isEmpty {
-                WorkspaceSection(title: "More matches") {
-                    ForEach(others) { match in
-                        if let other = model.opportunity(for: match) {
-                            MatchCard(model: model, match: match, opportunity: other, featured: false)
-                        }
-                    }
-                }
-            }
-        } else {
-            infoCard("No recommendations yet", symbol: "sparkles",
-                     text: "Add skills, interests or a development goal to your profile, or check back when new opportunities are published.")
-        }
-    }
-
-    private func infoCard(_ title: String, symbol: String, text: String) -> some View {
-        UfuqCard {
-            Label(title, systemImage: symbol).font(.headline)
-            Text(text).font(.subheadline).foregroundStyle(.secondary)
-        }
-    }
-}
-
-// MARK: - Match card
-
-private struct MatchCard: View {
-    let model: RecommendationsViewModel
-    let match: RecommendationMatch
-    let opportunity: Opportunity
-    let featured: Bool
-
-    private var result: CVEvidenceResult? { model.evidence[match.opportunityID] }
-
-    private var strength: (label: String, filled: Int) {
-        switch model.totalScore(for: match) {
-        case 18...: ("Strong match", 3)
-        case 9...: ("Good match", 2)
-        default: ("Possible match", 1)
-        }
-    }
-
-    var body: some View {
-        UfuqCard {
-            HStack(alignment: .top) {
-                strengthBadge
-                Spacer()
-                if let deadline = opportunity.applicationDeadline {
-                    Label(deadline.formatted(date: .abbreviated, time: .omitted),
-                          systemImage: "calendar")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(opportunity.title).font(featured ? .title3.bold() : .headline)
-                Text("\(opportunity.organizationName) · \(opportunity.location)")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-
-            if !match.reasons.isEmpty {
-                chipGroup(title: "Fits your profile") {
-                    ForEach(match.reasons, id: \.self) { reason in
-                        chip(shortReason(reason), symbol: "checkmark", tint: UfuqTheme.action)
-                    }
-                }
-            }
-
-            if let result, !result.verified.isEmpty {
-                chipGroup(title: "In your CV") {
+    @ViewBuilder private func evidenceBlock(for match: RecommendationMatch) -> some View {
+        if let result = model.evidence[match.opportunityID] {
+            if !result.verified.isEmpty {
+                Text("In your CV").fontWeight(.semibold)
+                ChipFlowLayout(spacing: 6) {
                     ForEach(result.verified, id: \.requirement) { item in
-                        chip(RecommendationMatcher.displayInterest(item.requirement), symbol: "doc.text", tint: .green)
+                        evidenceChip(RecommendationMatcher.displayInterest(item.requirement),
+                                     symbol: "doc.text", tint: .green, dashed: false)
                     }
                 }
+                ForEach(result.verified, id: \.requirement) { item in
+                    Text("\(RecommendationMatcher.displayInterest(item.requirement)): “\(item.cvLine)”")
+                        .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                }
             }
-
-            if let result, !result.missing.isEmpty {
-                chipGroup(title: "Not found in your CV") {
+            if !result.missing.isEmpty {
+                Text("Not found in your CV").fontWeight(.semibold)
+                ChipFlowLayout(spacing: 6) {
                     ForEach(Array(result.missing.prefix(4)), id: \.self) { skill in
-                        chip(RecommendationMatcher.displayInterest(skill), symbol: nil, tint: .secondary, dashed: true)
+                        evidenceChip(RecommendationMatcher.displayInterest(skill),
+                                     symbol: nil, tint: .secondary, dashed: true)
                     }
                 }
-            }
-
-            if let result, !result.verified.isEmpty {
-                DisclosureGroup("See evidence from your CV") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(result.verified, id: \.requirement) { item in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(RecommendationMatcher.displayInterest(item.requirement)).font(.caption.weight(.semibold))
-                                Text("“\(item.cvLine)”")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                            }
-                        }
-                    }
-                    .padding(.top, 6)
-                }
-                .font(.footnote.weight(.medium))
-                .tint(UfuqTheme.action)
+                Text("No matching words were found. Add the skill to your CV if you have it.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
         }
     }
 
-    // MARK: Pieces
-
-    private var strengthBadge: some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 3) {
-                ForEach(0..<3, id: \.self) { index in
-                    Capsule()
-                        .fill(index < strength.filled ? UfuqTheme.action : UfuqTheme.border)
-                        .frame(width: 14, height: 5)
-                }
-            }
-            Text(strength.label).font(.caption.weight(.semibold))
-        }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(UfuqTheme.accent.opacity(0.18), in: Capsule())
-        .accessibilityElement(children: .combine)
-    }
-
-    private func chipGroup<Content: View>(title: String,
-                                          @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            ChipFlowLayout(spacing: 6) { content() }
-        }
-    }
-
-    private func chip(_ text: String, symbol: String?, tint: Color,
-                      dashed: Bool = false) -> some View {
+    private func evidenceChip(_ text: String, symbol: String?, tint: Color, dashed: Bool) -> some View {
         HStack(spacing: 4) {
             if let symbol { Image(systemName: symbol).font(.caption2.weight(.bold)) }
             Text(text).font(.footnote.weight(.medium)).lineLimit(1)
@@ -264,16 +201,6 @@ private struct MatchCard: View {
             Capsule().strokeBorder(tint.opacity(dashed ? 0.5 : 0),
                                    style: StrokeStyle(lineWidth: 1, dash: dashed ? [3, 3] : []))
         }
-    }
-
-    /// "Matches your Technology skill" -> "Technology"; "Related to your interest in Mobile" -> "Mobile".
-    private func shortReason(_ reason: String) -> String {
-        var text = reason
-        for prefix in ["Matches your ", "Related to your interest in ", "Related to your "] {
-            if text.hasPrefix(prefix) { text = String(text.dropFirst(prefix.count)) }
-        }
-        if text.hasSuffix(" skill") { text = String(text.dropLast(" skill".count)) }
-        return text
     }
 }
 

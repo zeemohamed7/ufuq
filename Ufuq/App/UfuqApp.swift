@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct UfuqApp: App {
     @State private var authentication = AuthenticatedSession()
+    @State private var widgetRouter = WidgetNavigationRouter()
     @State private var showingSplash = true
     @State private var restoringSession = true
     @AppStorage(AppearancePreference.storageKey) private var appearanceRawValue = AppearancePreference.defaultValue.rawValue
@@ -35,8 +36,12 @@ struct UfuqApp: App {
                 }
             }
             .environment(authentication)
+            .environment(widgetRouter)
             .tint(UfuqTheme.action)
             .preferredColorScheme(AppearancePreference(rawValue: appearanceRawValue)?.colorScheme)
+            .onOpenURL { url in
+                widgetRouter.open(url)
+            }
         }
     }
 }
