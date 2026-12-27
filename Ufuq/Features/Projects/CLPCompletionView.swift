@@ -14,7 +14,7 @@ struct CLPCompletionView: View {
         WorkspacePage(title: "CLP Completion") {
             celebration
             VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                HStack {
+                HStack(alignment: .firstTextBaseline) {
                     Text("Your journey").font(.title3.bold())
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
@@ -28,7 +28,7 @@ struct CLPCompletionView: View {
                     }
                 }
             }
-            .padding(UfuqTheme.contentSpacing)
+            .padding(16)
             .ufuqGlass()
         }
         .onAppear {
@@ -83,7 +83,9 @@ struct CLPCompletionView: View {
     }
 
     private func milestoneRow(_ node: JourneyTimeline.Node, index: Int) -> some View {
-        HStack(spacing: UfuqTheme.contentSpacing) {
+        let topPadding: CGFloat = index == 0 ? 4 : UfuqTheme.compactSpacing
+        let bottomPadding: CGFloat = index == stages.count - 1 ? 4 : UfuqTheme.compactSpacing
+        return HStack(spacing: UfuqTheme.contentSpacing) {
             JourneyPlanetArtwork(asset: node.planetAsset, phase: Double(index))
                 .frame(width: 48, height: 48)
                 .frame(width: 56)
@@ -101,16 +103,19 @@ struct CLPCompletionView: View {
                 .foregroundStyle(node.milestone?.status == .approved ? UfuqTheme.success : UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
         }
-        .padding(.vertical, 12)
+        .padding(.top, topPadding)
+        .padding(.bottom, bottomPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(alignment: .leading) {
             // Each segment meets the next row, even when text wraps.
             if stages.count > 1 {
-                Rectangle().fill(UfuqTheme.action.opacity(0.18))
-                    .frame(width: 1)
-                    .padding(.top, index == 0 ? 36 : 0)
-                    .padding(.bottom, index == stages.count - 1 ? 36 : 0)
-                    .offset(x: 28)
+                GeometryReader { geometry in
+                    Rectangle().fill(UfuqTheme.action.opacity(0.18))
+                        .frame(width: 1)
+                        .padding(.top, index == 0 ? (geometry.size.height + topPadding - bottomPadding) / 2 : 0)
+                        .padding(.bottom, index == stages.count - 1 ? (geometry.size.height + bottomPadding - topPadding) / 2 : 0)
+                        .offset(x: 28)
+                }
             }
         }
         .accessibilityElement(children: .combine)
