@@ -109,3 +109,29 @@ extension ApplicationStatus {
         }
     }
 }
+
+/// Both inboxes keep their own status wording and date semantics.
+struct ApplicationStatusLine<DateLabel: View>: View {
+    let status: ApplicationStatus
+    let title: String
+    @ViewBuilder let dateLabel: () -> DateLabel
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                badge.fixedSize(horizontal: true, vertical: false)
+                Spacer()
+                dateLabel().fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                badge
+                dateLabel()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var badge: some View {
+        SupervisionStatusBadge(text: title, color: status.indicatorColor)
+    }
+}

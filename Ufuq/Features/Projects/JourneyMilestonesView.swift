@@ -6,6 +6,8 @@ struct JourneyMilestonesView: View {
     let presentation: WorkspacePresentation
     var cohortProjects: [Project] = []
     var initialStudentID: String? = nil
+    var initialSubmissionRoute: WidgetRoute? = nil
+    var onConsumedSubmissionRoute: () -> Void = {}
     @State private var selectedStudentID: String?
     @State private var cohort: Cohort?
     @State private var showingAssignment = false
@@ -84,6 +86,9 @@ struct JourneyMilestonesView: View {
             expanded = false
             timeline = JourneyTimeline(milestones: [])
             await load()
+        }
+        .onChange(of: initialSubmissionRoute) { _, _ in
+            consumeSubmissionRouteIfReady(using: timeline)
         }
         .sheet(isPresented: $showingAssignment) {
             if isCoordinator, let cohort {
@@ -263,8 +268,10 @@ struct JourneyMilestonesView: View {
             }
             if authentication.role == .student || authentication.role == .supervisor {
                 separator
-                NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
-                    let canReport = authentication.role == .student && project.status == .active
+                let canReport = authentication.role == .student && project.status == .active
+                NavigationLink {
+                    ProjectBlockersView(projectID: project.id, startReporting: canReport)
+                } label: {
                     ProjectProgressRow(title: canReport ? "Report a blocker" : "Blockers",
                                        subtitle: canReport ? "Flag an issue to your supervisor" : "View reports",
                                        icon: "flag", tint: UfuqTheme.destructive)
@@ -385,13 +392,7 @@ struct JourneyMilestonesView: View {
             ProjectProgressRow(title: "Journey", subtitle: "\(timeline.approvedCount) of \(timeline.applicableCount) approved",
                                icon: "list.bullet", tint: UfuqTheme.action, chevron: expanded ? "chevron.up" : "chevron.down")
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 3) {
-                    ForEach(timeline.nodes) { node in
-                        let current = node.milestone != nil && node.milestone?.id == timeline.current?.id
-                        Capsule().fill(node.milestone?.status == .approved ? UfuqTheme.action :
-                            current ? tint : UfuqTheme.border).frame(height: 6)
-                    }
-                }.accessibilityHidden(true)
+                JourneyProgressSegments(timeline: timeline, tint: tint)
                 if let current = timeline.current {
                     HStack(spacing: 5) {
                         Circle().fill(tint).frame(width: 8, height: 8)
@@ -447,15 +448,49 @@ struct JourneyMilestonesView: View {
                                                                      studentID: studentID)
             guard !Task.isCancelled, studentID == progressStudentID, authentication.account?.id == account.id, authentication.role == role else { return }
             timeline = records
+            if role == .student {
+                if project.status == .active {
+                    ProgressWidgetBridge.syncStudentProject(project, timeline: records)
+                }
+                consumeSubmissionRouteIfReady(using: records)
+            }
         } catch {
             guard !Task.isCancelled, studentID == progressStudentID else { return }
             self.error = error.localizedDescription
+        }
+    }
+
+    @MainActor private func consumeSubmissionRouteIfReady(using loadedTimeline: JourneyTimeline) {
+        guard authentication.role == .student,
+              let route = initialSubmissionRoute,
+              route.action == .addUpdate,
+              !loadedTimeline.milestones.isEmpty else {
+            return
+        }
+        if let targetProjectID = route.projectID, targetProjectID != project.id {
+            return
+        }
+        onConsumedSubmissionRoute()
+        if let milestoneID = route.milestoneID,
+           let target = loadedTimeline.milestones.first(where: { $0.id == milestoneID }) {
+            selectedMilestone = target
+        } else if let current = loadedTimeline.current {
+            selectedMilestone = current
         }
     }
 }
 
 struct JourneyPlanetarySummary: View {
     let timeline: JourneyTimeline
+    var onSelect: ((Milestone) -> Void)? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var launched = false
+
+    private var destination: CGFloat? {
+        guard onSelect != nil, let current = timeline.current,
+              let node = timeline.nodes.first(where: { $0.milestone?.id == current.id }) else { return nil }
+        return timeline.nodes.count == 1 ? 0.5 : CGFloat(node.index) / CGFloat(timeline.nodes.count - 1)
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -473,18 +508,67 @@ struct JourneyPlanetarySummary: View {
                     let t = count == 1 ? 0.5 : CGFloat(node.index) / CGFloat(max(1, count - 1))
                     let current = node.milestone != nil && node.milestone?.id == timeline.current?.id
                     let size = current ? diameter * 1.4 : diameter
-                    ZStack {
+                    let artwork = ZStack {
                         if current { Image("JourneySummaryHalo").resizable() }
                         JourneyPlanetArtwork(asset: node.planetAsset, phase: Double(node.index))
                             .opacity(node.opacity(current: current))
                     }
                     .frame(width: size, height: size)
+                    Group {
+                        if let onSelect, let stage = node.milestone {
+                            Button { onSelect(stage) } label: {
+                                artwork
+                                    .frame(width: min(44, spacing), height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(node.title ?? stage.stage.workspaceTitle)
+                            .accessibilityValue(stage.status.workspaceTitle)
+                            .accessibilityHint("Shows stage details")
+                        } else {
+                            artwork
+                        }
+                    }
                     .position(x: inset + span * t, y: count == 1 ? 50 : 30 + 184 * (t - 0.5) * (t - 0.5))
+                }
+                if let destination {
+                    JourneyRocket(progress: launched || reduceMotion ? destination : 0,
+                                  inset: inset, span: span, single: count == 1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .onAppear {
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 1.25)) {
+                                launched = true
+                            }
+                        }
                 }
             }
             .frame(width: width, height: 100, alignment: .topLeading)
         }
-        .frame(height: 100)
+        .frame(height: destination == nil ? 100 : 130)
+    }
+}
+
+/// Follow the same arc as the planets, leaving the stage buttons unobstructed.
+nonisolated private struct JourneyRocket: View, Animatable {
+    var progress: CGFloat
+    let inset: CGFloat
+    let span: CGFloat
+    let single: Bool
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let offset = progress - 0.5
+        let y = single ? 50 : 30 + 184 * offset * offset
+        let slope = single ? 0 : 368 * offset / max(1, span)
+        Image("LaunchReadyRocket").resizable().scaledToFit()
+            .frame(width: 24, height: 36)
+            .rotationEffect(.radians(.pi / 2 + atan(Double(slope))))
+            .position(x: inset + span * progress, y: y + 38)
     }
 }
 
@@ -667,5 +751,20 @@ extension JourneyStage {
 
     var isBiweeklyReflection: Bool {
         [.orbit, .firstContact, .checkpoint, .alignment].contains(self)
+    }
+}
+
+struct JourneyProgressSegments: View {
+    let timeline: JourneyTimeline
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(timeline.nodes) { node in
+                let current = node.milestone != nil && node.milestone?.id == timeline.current?.id
+                Capsule().fill(node.milestone?.status == .approved ? UfuqTheme.action :
+                    current ? tint : UfuqTheme.border).frame(height: 6)
+            }
+        }.accessibilityHidden(true)
     }
 }

@@ -91,3 +91,15 @@ extension JourneyTimeline {
         return (node, days)
     }
 }
+
+extension JourneyTimeline {
+    public enum StudentAction: Equatable, Sendable {
+        case revise, overdue, dueSoon
+    }
+
+    public func studentAction(at date: Date) -> StudentAction? {
+        if current?.status == .changesRequested { return .revise }
+        guard let urgent = urgentCheckpoint(at: date) else { return nil }
+        return urgent.days < 0 ? .overdue : .dueSoon
+    }
+}

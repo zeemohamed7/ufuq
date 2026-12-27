@@ -159,26 +159,13 @@ struct PublisherApplicationsView: View {
             if let programme = snapshot?.programme, !programme.isEmpty {
                 Text(programme).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    statusBadge(application).fixedSize(horizontal: true, vertical: false)
-                    Spacer()
-                    submittedDate(application).fixedSize(horizontal: true, vertical: false)
-                }
-                VStack(alignment: .leading, spacing: 5) {
-                    statusBadge(application)
-                    submittedDate(application)
-                }
+            ApplicationStatusLine(status: application.status, title: application.status.publisherTitle) {
+                submittedDate(application)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .multilineTextAlignment(.leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-    }
-
-    private func statusBadge(_ application: Application) -> some View {
-        SupervisionStatusBadge(text: application.status.publisherTitle, color: application.status.indicatorColor)
     }
 
     @ViewBuilder private func submittedDate(_ application: Application) -> some View {

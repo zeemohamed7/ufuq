@@ -284,7 +284,7 @@ private struct PostingAction {
     }
     var message: String {
         switch kind {
-        case .close: "This listing will stop appearing in Explore. Existing applications are kept."
+        case .close: "This listing will stop appearing in Explore. Active applicants will be notified, and existing applications are kept."
         case .delete: "This permanently deletes your draft."
         }
     }

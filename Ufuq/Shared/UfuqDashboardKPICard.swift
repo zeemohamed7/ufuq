@@ -3,11 +3,13 @@ import SwiftUI
 struct UfuqDashboardKPIGrid<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption2) private var minimumCardWidth: CGFloat = 76
+    var twoColumns = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        UfuqDashboardKPIGridLayout(forceTwoColumns: dynamicTypeSize.isAccessibilitySize,
-                                   minimumCardWidth: minimumCardWidth) {
+        UfuqDashboardKPIGridLayout(forceTwoColumns: twoColumns || dynamicTypeSize.isAccessibilitySize,
+                                   minimumCardWidth: minimumCardWidth,
+                                   spacing: twoColumns ? 10 : UfuqTheme.compactSpacing) {
             content()
         }
     }
@@ -16,7 +18,7 @@ struct UfuqDashboardKPIGrid<Content: View>: View {
 private struct UfuqDashboardKPIGridLayout: Layout {
     let forceTwoColumns: Bool
     let minimumCardWidth: CGFloat
-    private let spacing = UfuqTheme.compactSpacing
+    let spacing: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let metrics = metrics(proposal: proposal, subviews: subviews)
@@ -59,11 +61,25 @@ private struct UfuqDashboardKPIGridLayout: Layout {
 
 struct UfuqDashboardKPICard: View {
     let title: String
-    let symbol: String
+    var symbol: String? = nil
     let value: String
-    let color: Color
+    var color: Color = UfuqTheme.action
 
     var body: some View {
+        Group {
+            if let symbol {
+                iconCard(symbol)
+            } else {
+                summaryCard
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value == "…" ? "Loading" : value == "—" ? "Unavailable" : value)
+    }
+
+    private func iconCard(_ symbol: String) -> some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
             Image(systemName: symbol)
                 .font(.caption)
@@ -84,9 +100,28 @@ struct UfuqDashboardKPICard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .frame(minHeight: 76)
         .ufuqGlass(radius: UfuqTheme.controlRadius, tint: color.opacity(0.08), interactive: true)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(value == "…" ? "Loading" : value == "—" ? "Unavailable" : value)
+    }
+
+    @ScaledMetric(relativeTo: .subheadline) private var labelSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .title2) private var valueSize: CGFloat = 24
+
+    private var summaryCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: labelSize))
+                .foregroundStyle(UfuqTheme.ink.opacity(0.82))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(value)
+                .font(.system(size: valueSize, weight: .bold))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .foregroundStyle(color)
+        }
+        .padding(17)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 22))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22).strokeBorder(UfuqTheme.ink.opacity(0.21))
+        }
     }
 }

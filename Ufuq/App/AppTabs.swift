@@ -19,6 +19,7 @@ final class AppTabController {
 
 struct AppTabs: View {
     @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(WidgetNavigationRouter.self) private var widgetRouter
 
     @State private var tabController = AppTabController()
     private var selectedTab: AppTab {
@@ -28,6 +29,8 @@ struct AppTabs: View {
     private var postingExit: OpportunityExitGuard { tabController.postingExit }
     @State private var studentLaunchState: StudentLaunchState?
     @State private var projectToOpenFromLaunch: String?
+    @State private var submissionRouteToOpen: WidgetRoute?
+    @State private var openProjectsFromWidget = false
     @State private var chatStore = ChatInboxStore()
 
     private struct StudentLaunchState {
@@ -51,11 +54,27 @@ struct AppTabs: View {
             }
         }
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") {
+            if authentication.role != .student {
+                widgetRouter.clear()
+                submissionRouteToOpen = nil
+                openProjectsFromWidget = false
+                return
+            }
             await prepareStudentLaunch()
+            applyPendingWidgetRoute()
+        }
+        .onChange(of: widgetRouter.pendingRoute) { _, _ in
+            applyPendingWidgetRoute()
         }
         .onChange(of: authentication.role) { _, role in
             selectedTab = .home
-            if role == .student { studentLaunchState = nil }
+            if role == .student {
+                studentLaunchState = nil
+            } else {
+                widgetRouter.clear()
+                submissionRouteToOpen = nil
+                openProjectsFromWidget = false
+            }
         }
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") {
             guard let uid = authentication.account?.id, let role = authentication.role else {
@@ -80,6 +99,7 @@ struct AppTabs: View {
                     projectToOpenFromLaunch = startedProject.id
                     selectedTab = .home
                     studentLaunchState = StudentLaunchState(accountID: accountID, outcome: .ready)
+                    applyPendingWidgetRoute()
                 }
             case .ready:
                 tabs
@@ -108,6 +128,7 @@ struct AppTabs: View {
             Button("Continue to Home") {
                 guard let accountID = authentication.account?.id else { return }
                 studentLaunchState = StudentLaunchState(accountID: accountID, outcome: .ready)
+                applyPendingWidgetRoute()
             }
                 .font(.subheadline.weight(.semibold))
                 .frame(minHeight: 44)
@@ -118,6 +139,25 @@ struct AppTabs: View {
         .background { WorkspaceBackground() }
     }
 
+    @MainActor
+    private func applyPendingWidgetRoute() {
+        guard authentication.role == .student,
+              let state = studentLaunchState,
+              case .ready = state.outcome,
+              let route = widgetRouter.consume() else {
+            return
+        }
+        submissionRouteToOpen = route.action == .addUpdate ? route : nil
+        if let projectID = route.projectID {
+            openProjectsFromWidget = false
+            projectToOpenFromLaunch = projectID
+        } else {
+            projectToOpenFromLaunch = nil
+            openProjectsFromWidget = true
+        }
+        selectedTab = .home
+    }
+
     private var tabs: some View {
         TabView(selection: Binding(get: { selectedTab }, set: { tab in
             guard tab != selectedTab else { return }
@@ -125,7 +165,15 @@ struct AppTabs: View {
         })) {
             switch authentication.role {
             case .student:
-                Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { HomeView(projectToOpenFromLaunch: $projectToOpenFromLaunch) } }
+                Tab("Home", systemImage: "house", value: AppTab.home) {
+                    destination("Home") {
+                        HomeView(
+                            projectToOpenFromLaunch: $projectToOpenFromLaunch,
+                            openProjectsFromWidget: $openProjectsFromWidget,
+                            widgetSubmissionRoute: $submissionRouteToOpen
+                        )
+                    }
+                }
                 Tab("Explore", systemImage: "safari", value: AppTab.explore) { destination("Explore") { DiscoveryView() } }
             case .supervisor:
                 Tab("Home", systemImage: "house", value: AppTab.home) {
