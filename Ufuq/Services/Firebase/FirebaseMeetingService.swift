@@ -24,12 +24,12 @@ struct FirebaseMeetingService {
         }
     }
 
-    func confirmedCount(uid: String, role: UserRole) async throws -> Int {
+    func dashboardCounts(uid: String, role: UserRole) async throws -> MeetingDashboardCounts {
         let projects = try await FirebaseProjectService().projects(uid: uid, role: role)
-        return try await dashboardCounts(uid: uid, role: role, projects: projects).confirmed
+        return try await dashboardCounts(uid: uid, role: role, projects: projects)
     }
 
-    func dashboardCounts(uid: String, role: UserRole, projects: [Project]) async throws -> (confirmed: Int, pending: Int) {
+    func dashboardCounts(uid: String, role: UserRole, projects: [Project]) async throws -> MeetingDashboardCounts {
         let inbox = try await loadInbox(uid: uid, role: role, projects: projects, resolveNames: false)
         let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid, coordinator: role == .coordinator)
         let now = Date()
@@ -38,7 +38,7 @@ struct FirebaseMeetingService {
         } + team.map {
             $0.listState(uid: uid, active: inbox.project($0.projectID)?.status == .active, at: now)
         }
-        return (states.filter { $0 == .confirmed }.count, states.filter { $0 == .responseNeeded }.count)
+        return MeetingDashboardCounts(states: states)
     }
 
     private func collection(_ id: String) -> CollectionReference {

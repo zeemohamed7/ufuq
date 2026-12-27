@@ -18,7 +18,7 @@ struct SupervisorOverviewView: View {
     @State private var selectedFilter: QueueFilter = .all
     @State private var selectedItem: SupervisorQueueItem?
     @State private var fullQueueSelectedItem: SupervisorQueueItem?
-    @State private var meetingCount: Int?
+    @State private var meetingCounts: MeetingDashboardCounts?
     @State private var meetingCountError = false
     @State private var meetingRequestID = UUID()
     @State private var blockerStore = SupervisorBlockerStore()
@@ -157,7 +157,7 @@ struct SupervisorOverviewView: View {
                     UfuqDashboardKPICard(
                         title: "Meetings",
                         symbol: "calendar",
-                        value: meetingCount.map { String($0) } ?? "—",
+                        value: meetingCounts.map { String($0.confirmed) } ?? "—",
                         color: UfuqTheme.action
                     )
                     .accessibilityHint("Open upcoming meetings and requests")
@@ -169,14 +169,14 @@ struct SupervisorOverviewView: View {
     private func loadMeetings() async {
         let request = UUID()
         meetingRequestID = request
-        meetingCount = nil
+        meetingCounts = nil
         meetingCountError = false
         guard !isDemo, let uid = authentication.account?.id, authentication.role == .supervisor else { return }
         do {
-            let count = try await FirebaseMeetingService().confirmedCount(uid: uid, role: .supervisor)
+            let count = try await FirebaseMeetingService().dashboardCounts(uid: uid, role: .supervisor)
             guard !Task.isCancelled, meetingRequestID == request,
                   authentication.account?.id == uid, authentication.role == .supervisor else { return }
-            meetingCount = count
+            meetingCounts = count
         } catch {
             guard !Task.isCancelled, meetingRequestID == request,
                   authentication.account?.id == uid, authentication.role == .supervisor else { return }
@@ -511,7 +511,7 @@ struct SupervisorOverviewView: View {
         VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
             UfuqManagementList(title: "FOLLOW-UP") {
                 NavigationLink { MeetingsView() } label: {
-                    UfuqManagementRow(title: "Meetings", symbol: "calendar", color: UfuqTheme.action, count: meetingCount)
+                    UfuqManagementRow(title: "Meetings", symbol: "calendar", color: UfuqTheme.action, count: meetingCounts?.awaitingResponse)
                 }
                 UfuqManagementDivider()
                 NavigationLink { SupervisorBlockerQueueView(store: blockerStore) } label: {

@@ -552,6 +552,24 @@ struct TeamMeetingComposer: View {
         .glassControl()
     }
 
+    private func pickerSheet(_ title: String, presented: Binding<Bool>,
+                             @ViewBuilder picker: () -> some View) -> some View {
+        NavigationStack {
+            ScrollView {
+                picker().frame(maxWidth: .infinity).padding(.horizontal)
+            }
+            .background { WorkspaceBackground() }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { presented.wrappedValue = false }
+                }
+            }
+        }
+        .tint(UfuqTheme.action)
+    }
+
     private var dateAndTime: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
@@ -559,19 +577,25 @@ struct TeamMeetingComposer: View {
                 Button { typing = false; pickingDate = true } label: {
                     value(startsAt.formatted(.dateTime.day().month().year()), "calendar")
                 }
-                .popover(isPresented: $pickingDate) {
-                    DatePicker("Date", selection: $startsAt, in: Calendar.current.startOfDay(for: .now)...,
-                               displayedComponents: .date)
-                        .datePickerStyle(.graphical).padding().presentationCompactAdaptation(.popover)
+                .sheet(isPresented: $pickingDate) {
+                    pickerSheet("Meeting date", presented: $pickingDate) {
+                        DatePicker("Date", selection: $startsAt, in: Calendar.current.startOfDay(for: .now)...,
+                                   displayedComponents: .date)
+                            .datePickerStyle(.graphical).labelsHidden()
+                    }
+                    .presentationDetents([.large])
                 }
             }
             field("Time") {
                 Button { typing = false; pickingTime = true } label: {
                     value(startsAt.formatted(date: .omitted, time: .shortened), "clock")
                 }
-                .popover(isPresented: $pickingTime) {
-                    DatePicker("Time", selection: $startsAt, displayedComponents: .hourAndMinute)
-                        .datePickerStyle(.wheel).labelsHidden().presentationCompactAdaptation(.popover)
+                .sheet(isPresented: $pickingTime) {
+                    pickerSheet("Meeting time", presented: $pickingTime) {
+                        DatePicker("Time", selection: $startsAt, displayedComponents: .hourAndMinute)
+                            .datePickerStyle(.wheel).labelsHidden()
+                    }
+                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(320), .large])
                 }
             }
         }
