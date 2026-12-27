@@ -319,6 +319,10 @@ struct LaunchMilestoneView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(review.decision == .approved ? "Approved" : "Changes requested")
                         .font(.subheadline.bold())
+                    if review.decision == .approved && !review.verifiedSkills.isEmpty {
+                        Label(review.verifiedSkills.map(\.horizonTitle).joined(separator: ", "), systemImage: "checkmark.seal")
+                            .font(.subheadline).foregroundStyle(UfuqTheme.action)
+                    }
                     if !review.feedback.isEmpty { Text(review.feedback).textSelection(.enabled) }
                     ForEach(Array(review.requestedChanges.enumerated()), id: \.offset) { _, change in
                         Label(change, systemImage: "circle")

@@ -135,7 +135,10 @@ enum LaunchProposalService {
                                                     key: key, byteCount: file.byteCount)
     }
 
-    static func review(_ submission: ProgressSubmission, decision: ReviewDecision, feedback: String) async throws {
+    static func review(_ submission: ProgressSubmission, decision: ReviewDecision, feedback: String,
+                       selectedSkills: Set<SkillCluster>) async throws {
+        let verifiedSkills = decision == .approved
+            ? SkillCluster.allCases.filter { selectedSkills.contains($0) }.map(\.rawValue) : []
         guard let uid = Auth.auth().currentUser?.uid else { throw Failure("Sign in to review this proposal.") }
         let note = feedback.trimmingCharacters(in: .whitespacesAndNewlines)
         guard note.count <= 5000, decision == .approved || !note.isEmpty else {
@@ -164,7 +167,7 @@ enum LaunchProposalService {
                 transaction.setData([
                     "id": submission.id, "submissionID": submission.id, "reviewerID": uid,
                     "decision": decision.rawValue, "feedback": note, "requestedChanges": [],
-                    "verifiedSkills": [], "createdAt": timestamp
+                    "verifiedSkills": verifiedSkills, "createdAt": timestamp
                 ], forDocument: review)
 
                 if let stateStudentID = state["studentID"] as? String, stateStudentID != submission.studentID {

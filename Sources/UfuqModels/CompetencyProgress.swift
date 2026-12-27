@@ -251,9 +251,10 @@ public enum CompetencyProgressBuilder {
 
         // 1. Explicit supervisor-verified skills on approved submission reviews.
         for review in reviews where review.decision == .approved && !review.verifiedSkills.isEmpty {
-            let submission = submissionsByID[review.submissionID]
-            let milestone = submission.flatMap { milestonesByID[$0.milestoneID] }
-            let project = submission.flatMap { projectsByID[$0.projectID] }
+            guard let submission = submissionsByID[review.submissionID], submission.submittedAt != nil,
+                  studentID == nil || submission.studentID == studentID else { continue }
+            let milestone = milestonesByID[submission.milestoneID]
+            let project = projectsByID[submission.projectID]
             let stageName = milestone.map { stageLabel(for: $0, in: project, timelines: timelinesByProjectID) }
             let baseTitle = stageName ?? "Milestone submission"
             let feedbackNote = trimmed(review.feedback)
@@ -273,7 +274,7 @@ public enum CompetencyProgressBuilder {
                         source: .review,
                         recordedAt: review.createdAt
                     ),
-                    milestoneID: submission?.milestoneID
+                    milestoneID: submission.milestoneID
                 )
             }
         }
@@ -288,13 +289,13 @@ public enum CompetencyProgressBuilder {
             let milestone = milestonesByID[milestoneID]
             let project = projectsByID[submission.projectID]
             if project?.status == .cancelled && milestone?.status != .approved { continue }
-            let latestReview = reviewsBySubmissionID[submission.id]?.max { $0.createdAt < $1.createdAt }
-            let isVerified = milestone?.status == .approved || latestReview?.decision == .approved
-            let status: SkillEvidenceStatus = isVerified ? .verified : .pending
+            // A student's own skill tag can only be pending until a review is recorded.
+            guard reviewsBySubmissionID[submission.id] == nil, milestone?.status == .pendingReview,
+                  studentID == nil || submission.studentID == studentID else { continue }
             let stageName = milestone.map { stageLabel(for: $0, in: project, timelines: timelinesByProjectID) }
             let reflection = trimmed(submission.skillReflection)
             let work = trimmed(submission.completedWork)
-            let detail = !reflection.isEmpty ? reflection : (!work.isEmpty ? work : (isVerified ? "Approved reflection submission." : "Awaiting supervisor review."))
+            let detail = !reflection.isEmpty ? reflection : (!work.isEmpty ? work : "Awaiting supervisor review.")
             append(
                 SkillEvidenceItem(
                     id: "sub_\(submission.id)_\(skill.rawValue)",
@@ -303,7 +304,7 @@ public enum CompetencyProgressBuilder {
                     detail: detail,
                     projectTitle: project?.title ?? "CLP Project",
                     stageLabel: stageName,
-                    status: status,
+                    status: .pending,
                     source: .reflection,
                     recordedAt: submission.submittedAt ?? submission.createdAt
                 ),
@@ -311,83 +312,7 @@ public enum CompetencyProgressBuilder {
             )
         }
 
-        // 3. Approved / awaiting-review CLP milestones from the student's journey timelines.
-        for project in projects {
-            guard let timeline = timelinesByProjectID[project.id] else { continue }
-            for node in timeline.nodes {
-                guard let milestone = node.milestone else { continue }
-                let status: SkillEvidenceStatus?
-                switch milestone.status {
-                case .approved:
-                    status = .verified
-                case .pendingReview, .changesRequested:
-                    status = project.status == .cancelled ? nil : .pending
-                case .upcoming, .inProgress, .notApplicable:
-                    status = nil
-                }
-                guard let resolvedStatus = status else { continue }
-
-                let customTitle = trimmed(node.title)
-                let stageName = !customTitle.isEmpty ? customTitle : stageDisplayName(for: milestone.stage)
-                let skill = primarySkill(for: milestone.stage, customTitle: customTitle)
-                let latestSubmission = latestSubmissionsByMilestone[milestone.id]
-                let latestReview = latestSubmission.flatMap { reviewsBySubmissionID[$0.id]?.max { $0.createdAt < $1.createdAt } }
-                let recordedAt = milestone.approvedAt
-                    ?? latestSubmission?.submittedAt
-                    ?? latestSubmission?.createdAt
-                    ?? project.completedAt
-                    ?? project.createdAt
-
-                if !recordedMilestoneSkills.contains("\(milestone.id)|\(skill.rawValue)") {
-                    let title = milestoneEvidenceTitle(for: milestone.stage, stageName: stageName)
-                    let detail = milestoneEvidenceDetail(
-                        milestone: milestone,
-                        submission: latestSubmission,
-                        review: latestReview,
-                        stageName: stageName,
-                        status: resolvedStatus
-                    )
-                    append(
-                        SkillEvidenceItem(
-                            id: "milestone_\(milestone.id)_\(skill.rawValue)",
-                            skill: skill,
-                            title: title,
-                            detail: detail,
-                            projectTitle: project.title,
-                            stageLabel: stageName,
-                            status: resolvedStatus,
-                            source: .milestone,
-                            recordedAt: recordedAt
-                        ),
-                        milestoneID: milestone.id
-                    )
-                }
-
-                // Approved revisions demonstrate initiative in acting on supervisor feedback.
-                let hasRevision = (milestone.currentVersion ?? 1) > 1 ||
-                    (latestSubmission?.version ?? 1) > 1 ||
-                    latestSubmission?.previousSubmissionID != nil
-                if resolvedStatus == .verified && hasRevision &&
-                    !recordedMilestoneSkills.contains("\(milestone.id)|\(SkillCluster.initiativeAndEnterprise.rawValue)") {
-                    append(
-                        SkillEvidenceItem(
-                            id: "revision_\(milestone.id)",
-                            skill: .initiativeAndEnterprise,
-                            title: "Feedback revisions",
-                            detail: "Revised and earned approval on \(stageName).",
-                            projectTitle: project.title,
-                            stageLabel: stageName,
-                            status: .verified,
-                            source: .revision,
-                            recordedAt: recordedAt
-                        ),
-                        milestoneID: milestone.id
-                    )
-                }
-            }
-        }
-
-        // 4. Supervisor 1:1 meeting records -> Communication.
+        // 3. Supervisor 1:1 meeting records -> Communication.
         for request in meetingRequests where request.status == .accepted {
             let project = projectsByID[request.projectID]
             if project?.status == .cancelled && request.startsAt > now { continue }
@@ -411,7 +336,7 @@ public enum CompetencyProgressBuilder {
             )
         }
 
-        // 5. Accepted team meetings -> Teamwork.
+        // 4. Accepted team meetings -> Teamwork.
         for meeting in teamMeetings where !meeting.cancelled {
             let studentConfirmed: Bool
             if let studentID {
@@ -442,7 +367,7 @@ public enum CompetencyProgressBuilder {
             )
         }
 
-        // 6. Earned achievements persisted in users/{uid}/achievements.
+        // 5. Earned achievements persisted in users/{uid}/achievements.
         for achievement in achievements {
             let project = projectsByID[achievement.projectID]
             let (skill, title, detail) = achievementMetadata(for: achievement.kind)
@@ -462,27 +387,6 @@ public enum CompetencyProgressBuilder {
         }
 
         // Build ordered summaries for all 8 employability skills.
-        var activePendingGoalBySkill: [SkillCluster: String] = [:]
-        for project in projects where project.status == .active {
-            guard let timeline = timelinesByProjectID[project.id] else { continue }
-            for node in timeline.nodes {
-                guard let milestone = node.milestone,
-                      milestone.status == .inProgress || milestone.status == .changesRequested || milestone.status == .upcoming else {
-                    continue
-                }
-                let customTitle = trimmed(node.title)
-                let stageName = !customTitle.isEmpty ? customTitle : stageDisplayName(for: milestone.stage)
-                let skill = primarySkill(for: milestone.stage, customTitle: customTitle)
-                if activePendingGoalBySkill[skill] == nil {
-                    if milestone.status == .changesRequested {
-                        activePendingGoalBySkill[skill] = "Revise \(stageName) and address your supervisor's feedback."
-                    } else if milestone.status == .inProgress {
-                        activePendingGoalBySkill[skill] = "Complete and submit \(stageName) to add verified evidence."
-                    }
-                }
-            }
-        }
-
         let summaries: [CompetencySummary] = SkillCluster.allCases.map { skill in
             let items = (bucket[skill] ?? []).sorted { lhs, rhs in
                 if lhs.status != rhs.status {
@@ -495,13 +399,12 @@ public enum CompetencyProgressBuilder {
             }
             let verifiedCount = items.filter { $0.status == .verified }.count
             let pendingCount = items.filter { $0.status == .pending }.count
-            let goal = activePendingGoalBySkill[skill] ?? skill.defaultNextGoal
             return CompetencySummary(
                 skill: skill,
                 verifiedCount: verifiedCount,
                 pendingCount: pendingCount,
                 evidence: items,
-                nextGoal: goal,
+                nextGoal: skill.defaultNextGoal,
                 isGrowthArea: profile?.developmentGoal == skill
             )
         }
@@ -555,62 +458,6 @@ public enum CompetencyProgressBuilder {
             return customTitle
         }
         return stageDisplayName(for: milestone.stage)
-    }
-
-    private static func primarySkill(for stage: JourneyStage, customTitle: String) -> SkillCluster {
-        switch stage {
-        case .launch: return .planningAndOrganization
-        case .orbit: return .learning
-        case .firstContact: return .communication
-        case .checkpoint: return .problemSolving
-        case .alignment: return .selfManagement
-        case .finalOrbit: return .initiativeAndEnterprise
-        case .landing: return .technology
-        default:
-            let lowered = customTitle.lowercased()
-            if lowered.contains("communicat") || lowered.contains("present") { return .communication }
-            if lowered.contains("team") || lowered.contains("collab") { return .teamwork }
-            if lowered.contains("problem") || lowered.contains("debug") || lowered.contains("issue") { return .problemSolving }
-            if lowered.contains("learn") || lowered.contains("research") { return .learning }
-            if lowered.contains("initiat") || lowered.contains("enterpris") || lowered.contains("pitch") { return .initiativeAndEnterprise }
-            if lowered.contains("self") || lowered.contains("manage") || lowered.contains("reflect") { return .selfManagement }
-            if lowered.contains("tech") || lowered.contains("code") || lowered.contains("demo") || lowered.contains("system") { return .technology }
-            return .planningAndOrganization
-        }
-    }
-
-    private static func milestoneEvidenceTitle(for stage: JourneyStage, stageName: String) -> String {
-        switch stage {
-        case .launch: "Project proposal"
-        case .orbit: "Biweekly reflection 1"
-        case .firstContact: "First Contact reflection"
-        case .checkpoint: "Checkpoint reflection"
-        case .alignment: "Alignment reflection"
-        case .finalOrbit: "Thesis & skills reflection"
-        case .landing: "Demo & viva voce"
-        default: stageName
-        }
-    }
-
-    private static func milestoneEvidenceDetail(
-        milestone: Milestone,
-        submission: ProgressSubmission?,
-        review: SubmissionReview?,
-        stageName: String,
-        status: SkillEvidenceStatus
-    ) -> String {
-        if status == .verified {
-            let feedback = trimmed(review?.feedback)
-            if !feedback.isEmpty { return feedback }
-            let work = trimmed(submission?.completedWork)
-            if !work.isEmpty { return work }
-            return "Approved \(stageName) milestone."
-        }
-        if milestone.status == .changesRequested {
-            let feedback = trimmed(review?.feedback)
-            return feedback.isEmpty ? "Revision requested on \(stageName)." : "Revision requested: \(feedback)"
-        }
-        return "Submitted \(stageName) awaiting supervisor review."
     }
 
     private static func achievementMetadata(for kind: AchievementKind) -> (SkillCluster, String, String) {

@@ -491,10 +491,10 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
    key:Bytes.fromUint8Array(new Uint8Array(32))});
   return batch.commit();
  };
- const decide=(uid,id,decision,feedback='',target=milestone)=>{
+ const decide=(uid,id,decision,feedback='',target=milestone,verifiedSkills=[])=>{
   const client=db(uid), batch=writeBatch(client);
   batch.update(doc(client,target),{status:decision,...(decision==='approved'?{approvedAt:serverTimestamp()}: {})});
-  batch.set(doc(client,'submissionReviews/'+id),{id,submissionID:id,reviewerID:uid,decision,feedback,requestedChanges:[],verifiedSkills:[],createdAt:serverTimestamp()});
+  batch.set(doc(client,'submissionReviews/'+id),{id,submissionID:id,reviewerID:uid,decision,feedback,requestedChanges:[],verifiedSkills,createdAt:serverTimestamp()});
   return batch.commit();
  };
  await no(submit('other','launch-r1',1));
@@ -541,7 +541,12 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
  await ok(decide('t','demo-r1','approved','','milestones/landing'));
 
  await no(decide('t','launch-r1','approved'));
- await ok(decide('t','launch-r2','approved'));
+ await no(decide('t','launch-r2','approved','',milestone,['unknown']));
+ await no(decide('t','launch-r2','approved','',milestone,['teamwork','teamwork']));
+ await no(decide('t','launch-r2','changesRequested','Add evidence',milestone,['technology']));
+ const selectedSkills = ['teamwork','technology'];
+ await ok(decide('t','launch-r2','approved','',milestone,selectedSkills));
+ assert.deepEqual((await ok(read('s','submissionReviews/launch-r2'))).data().verifiedSkills,selectedSkills);
  assert.equal((await ok(read('s',milestone))).data().status,'approved');
  await no(submit('s','launch-r3',3,'launch-r2'));
 });

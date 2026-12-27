@@ -306,6 +306,16 @@ toward Journey completion. This flow requires the matching Firestore rules and
 uses neither Storage nor Cloud Functions.
 
 
+## Horizon skill verification
+
+On approval the reviewer may select zero or more of the eight Horizon skills
+demonstrated in that submission. The review stores unique skill identifiers
+in `verifiedSkills`. Revision requests always store an empty array.
+Horizon counts one evidence item per selected skill per approved review.
+Stage names, approval alone and revision numbers grant no skills. Older approvals
+with empty selections still count toward Journey completion. Meeting and
+achievement evidence follow their own rules.
+
 ## Biweekly reflections
 
 Orbit, First Contact, Checkpoint and Alignment accept in-app reflection entries
