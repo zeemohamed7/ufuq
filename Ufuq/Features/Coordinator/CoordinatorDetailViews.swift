@@ -251,14 +251,7 @@ struct CoordinatorAssignSupervisorView: View {
     }
 
     private func supervisorAvatar(_ candidate: CoordinatorSupervisorCandidate) -> some View {
-        let initials = candidate.displayName.split(whereSeparator: \.isWhitespace).prefix(2)
-            .compactMap(\.first).map(String.init).joined().uppercased()
-        return Text(initials)
-            .font(.caption.bold())
-            .foregroundStyle(UfuqTheme.action)
-            .frame(width: 40, height: 40)
-            .background(UfuqTheme.action.opacity(0.15), in: Circle())
-            .accessibilityHidden(true)
+        UserAvatar(userID: candidate.id, name: candidate.displayName)
     }
 
     private func workload(_ candidate: CoordinatorSupervisorCandidate) -> String {

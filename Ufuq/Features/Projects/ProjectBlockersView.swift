@@ -448,15 +448,8 @@ struct ProjectBlockersView: View {
 
     private func reportIdentity(_ report: ProjectBlocker) -> some View {
         let name = studentName(report)
-        let initials = name.split(whereSeparator: \.isWhitespace).prefix(2)
-            .compactMap(\.first).map(String.init).joined().uppercased()
         return HStack(spacing: UfuqTheme.contentSpacing) {
-            Text(initials)
-                .font(.caption.bold())
-                .foregroundStyle(UfuqTheme.action)
-                .frame(width: 44, height: 44)
-                .background(UfuqTheme.action.opacity(0.15), in: Circle())
-                .accessibilityHidden(true)
+            UserAvatar(userID: report.studentID, name: name, size: 44)
             VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.headline.bold())
                 if let project {

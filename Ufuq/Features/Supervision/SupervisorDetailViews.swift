@@ -81,10 +81,7 @@ struct SupervisorStudentProgressView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 HStack(spacing: 14) {
-                    let initials = student.studentLabel.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
-                    Text(String(initials).uppercased()).font(.title3.bold()).foregroundStyle(UfuqTheme.action)
-                        .frame(width: 58, height: 58).background(UfuqTheme.accent.opacity(0.22), in: Circle())
-                        .accessibilityHidden(true)
+                    UserAvatar(userID: student.studentID, name: student.studentLabel, size: 58)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(student.studentLabel).font(.title.bold()).accessibilityAddTraits(.isHeader)
                         Text(student.projectTitle).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)

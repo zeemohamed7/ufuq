@@ -156,7 +156,7 @@ struct PartnerDirectoryView: View {
                             registrationUnavailable: registrationsError != nil)
                     } label: {
                         UfuqAccountDirectoryRow(
-                            name: account.displayName, email: account.email,
+                            userID: account.id, name: account.displayName, email: account.email,
                             status: account.status == .active
                                 ? "Active" : (account.status == .pending ? "Pending" : "Inactive"),
                             isActive: account.status == .active)
@@ -255,7 +255,7 @@ private struct PartnerAccountDetailView: View {
 
     var body: some View {
         WorkspacePage(title: "Partner Details") {
-            DirectoryAccountSummary(name: account.displayName, status: account.status) {
+            DirectoryAccountSummary(userID: account.id, name: account.displayName, status: account.status) {
                 DirectoryDetailRow("Email", account.email, symbol: "envelope")
                 if let name = value("organizationName", fallback: registration?.organizationName) {
                     Divider()

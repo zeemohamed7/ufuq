@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {before,after,test} from 'node:test';
 import {initializeTestEnvironment,assertSucceeds as ok,assertFails as no} from '@firebase/rules-unit-testing';
-import {doc,setDoc,updateDoc,serverTimestamp,deleteField} from 'firebase/firestore';
+import {doc,setDoc,updateDoc,serverTimestamp,deleteField,getDoc,getDocs,collection,writeBatch,deleteDoc} from 'firebase/firestore';
 let env;
 const photo=uid=>({publicID:`avatars/${uid}/photo-1`,secureURL:`https://res.cloudinary.com/hkzrvbvf/image/upload/v1/avatars/${uid}/photo-1.jpg`,version:1,width:512,height:512});
 const save=(uid,target,avatar,extra={})=>updateDoc(doc(env.authenticatedContext(uid).firestore(),'users',target),{avatar,updatedAt:serverTimestamp(),...extra});
@@ -59,4 +59,37 @@ test('every role is denied self-service name and email changes',async()=>{
    await no(updateDoc(doc(env.authenticatedContext(uid).firestore(),'users',uid),{...fields,updatedAt:serverTimestamp()}));
   }
  }
+});
+
+test('photo-only projections are direct-get for active users and never expose account fields',async()=>{
+ const db=env.authenticatedContext('student').firestore();
+ const ref=doc(db,'profilePhotos/student');
+ await ok(save('student','student',photo('student')));
+ await ok(setDoc(ref,{avatar:photo('student')}));
+ for(const uid of ['student','coordinator','supervisor','partner'])
+  await ok(getDoc(doc(env.authenticatedContext(uid).firestore(),'profilePhotos/student')));
+ await no(getDoc(doc(env.unauthenticatedContext().firestore(),'profilePhotos/student')));
+ await no(getDoc(doc(env.authenticatedContext('blocked').firestore(),'profilePhotos/student')));
+ await no(getDocs(collection(db,'profilePhotos')));
+ await no(getDoc(doc(env.authenticatedContext('other').firestore(),'users/student')));
+ await no(setDoc(ref,{avatar:{...photo('student'),secureURL:'https://example.test/forged.jpg'}}));
+ await no(setDoc(ref,{avatar:photo('student'),email:'private@example.test'}));
+ await no(setDoc(doc(db,'profilePhotos/other'),{avatar:photo('student')}));
+ await no(setDoc(ref,{avatar:photo('other')}));
+});
+
+test('photo replacement and removal can update the projection atomically',async()=>{
+ const db=env.authenticatedContext('student').firestore();
+ const replacement={...photo('student'),publicID:'avatars/student/photo-2',secureURL:'https://res.cloudinary.com/hkzrvbvf/image/upload/v1/avatars/student/photo-2.jpg'};
+ await no(setDoc(doc(db,'profilePhotos/student'),{avatar:replacement}));
+ let batch=writeBatch(db);
+ batch.update(doc(db,'users/student'),{avatar:replacement,updatedAt:serverTimestamp()});
+ batch.set(doc(db,'profilePhotos/student'),{avatar:replacement});
+ await ok(batch.commit());
+ batch=writeBatch(db);
+ batch.update(doc(db,'users/student'),{avatar:deleteField(),updatedAt:serverTimestamp()});
+ batch.set(doc(db,'profilePhotos/student'),{avatar:null});
+ await ok(batch.commit());
+ await no(deleteDoc(doc(db,'profilePhotos/student')));
+ await no(setDoc(doc(db,'profilePhotos/student'),{avatar:photo('student')}));
 });

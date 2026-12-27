@@ -537,7 +537,7 @@ struct ProjectDiscussionView: View {
                 if room != nil { Text(viewModel.project?.title ?? "").foregroundStyle(UfuqTheme.secondaryText) }
                 ForEach(viewModel.members) { person in
                     HStack {
-                        Image(systemName: "person.crop.circle").font(.title).foregroundStyle(UfuqTheme.action)
+                        UserAvatar(userID: person.id, name: person.name)
                         VStack(alignment: .leading) {
                             Text(person.name + (person.id == authentication.account?.id ? " · You" : "")).bold()
                             Text(person.role).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)

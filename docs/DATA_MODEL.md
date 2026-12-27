@@ -8,6 +8,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 
 | Collection | Swift model | Ownership and relationship |
 | --- | --- | --- |
+| profilePhotos | Photo-only projection | ID = account UID; only `{avatar: CloudinaryImage?}`; direct-get for active signed-in accounts, no lists. Owner writes must match the account photo. |
 | users | UserAccount | ID = Auth UID; roles assigned through trusted staff or explicitly rules-validated onboarding; partner-only account status changes use an audited coordinator transaction |
 | programmes | Programme | Admin-managed catalog; IDs are stable keys |
 | cohorts | Cohort | programmeID → programmes; created by a scoped coordinator transaction validated by rules |
@@ -330,7 +331,7 @@ The optional opportunity fields `objectives` and `deliverables` accept up to 5,0
 
 Each `projects/{projectID}/files/{fileID}` document stores fileName, byteCount, contentType, uploadedBy, uploaderName, uploadedAt, encryptedURL and key. The key is a 32-byte Firestore blob. The app encrypts the PDF before uploading its JSON envelope to Cloudinary under `project-files/{fileID}.json`. The shared PDF transport keeps the original proposal folder separate. Project files have no milestone or submission side effects.
 
-Assigned students and supervisors with active cohort grants and assigned industry partners can read. Uploads require an active project and an assigned supervisor or partner. The server checks the uploader UID and display name, server timestamp, type, size and matching asset URL. Files are immutable. Only their original uploader with current management rights may remove them. Completed projects are read-only. Listing by upload time uses a single-field index.
+Assigned students and supervisors with active cohort grants and assigned industry partners can read. The preserved live rules allow uploads by assigned students and supervisors with active cohort grants, and assigned industry partners, while the project is active. The server checks the uploader UID and display name, server timestamp, type, size and matching asset URL. Files are immutable. Only their original uploader with current management rights may remove them. Completed projects are read-only. Listing by upload time uses a single-field index.
 
 Removal deletes the Firestore entry and its decryption key. Previously exported copies remain. Encrypted Cloudinary assets can remain after removal or a failed metadata write. Permanent asset cleanup requires an authorised administrator. No Cloudinary secret is bundled in the app.
 
@@ -420,3 +421,14 @@ Coordinator stage editors can mark each text/PDF field optional. Newly edited de
 Configured submissions store ordered `fieldResponses: [{title, type, text}]`, matching the pinned definition exactly (1–8 fields, text up to 5,000 characters). Optional text can be empty. PDF slots have empty text; all PDF requirements use the stage's single encrypted PDF attachment. Required PDF slots require that attachment, while an all-optional PDF set may be omitted. Labels and types are preserved with each revision for history and review. Legacy summary text fields remain present for compatibility.
 
 Students may edit a current submitted stage before approval, including while awaiting review or after changes are requested. Saving creates a new immutable revision linked by `previousSubmissionID`; earlier revisions and feedback remain visible. Either supervisor approval or an industry-partner approval of the current revision locks further editing. Submission transactions recheck the milestone and partner receipt, so an edit open during approval cannot save afterward. Review and partner decisions must still target the current revision.
+
+### Shared profile photos
+
+Person avatars use the current account photo for the signed-in user and
+`profilePhotos/{uid}` for other people. This projection contains photo metadata
+only: it does not expose account email, roles or private student profile fields.
+Active accounts may directly fetch a known UID's photo; collection listing is denied.
+Replacement/removal writes the account and projection atomically. Owners of older
+photos mirror their current metadata at the next successful sign-in. A missing photo,
+failed image download or unavailable projection displays initials instead. Group and
+organisation icons remain group/organisation identities.

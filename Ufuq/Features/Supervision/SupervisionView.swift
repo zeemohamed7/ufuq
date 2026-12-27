@@ -203,7 +203,7 @@ struct SupervisionView: View {
                     Group {
                         if let student = entry.record {
                             StudentProgressCard(
-                                name: entry.name, identifier: studentNumbers[entry.studentID], onViewStudent: { selectedEntry = entry },
+                                userID: entry.studentID, name: entry.name, identifier: studentNumbers[entry.studentID], onViewStudent: { selectedEntry = entry },
                                 status: student.statusLabel,
                                 statusColor: SupervisionToneStyle.color(for: student.statusTone, colorScheme: colorScheme),
                                 project: student.projectTitle,
@@ -218,7 +218,7 @@ struct SupervisionView: View {
                                 studentActionLink(student)
                             }
                         } else {
-                            StudentProgressCard(name: entry.name, identifier: studentNumbers[entry.studentID], onViewStudent: { selectedEntry = entry }, status: "Waiting", statusColor: UfuqTheme.gold,
+                            StudentProgressCard(userID: entry.studentID, name: entry.name, identifier: studentNumbers[entry.studentID], onViewStudent: { selectedEntry = entry }, status: "Waiting", statusColor: UfuqTheme.gold,
                                                 project: "Awaiting placement or project access", milestone: "",
                                                 approved: 0, total: 0, dueAt: nil, compact: true) {
                                 EmptyView()
@@ -346,7 +346,7 @@ private struct SupervisorContactView: View {
     var body: some View {
         WorkspacePage(title: "Student Details") {
             if let contact {
-                DirectoryAccountSummary(name: contact.displayName, status: contact.accountStatus) {
+                DirectoryAccountSummary(userID: contact.id, name: contact.displayName, status: contact.accountStatus) {
                     DirectoryDetailRow("Student ID", contact.universityStudentNumber ?? "Not recorded",
                                        symbol: "person.text.rectangle")
                     Divider()

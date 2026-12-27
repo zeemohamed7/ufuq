@@ -19,7 +19,7 @@ struct PublisherApplicationDetailView: View {
             if let application {
                 let listing = store.listings.first { $0.id == application.opportunityID }
                 let snapshot = application.snapshot
-                DirectoryPersonSummary(name: snapshot?.displayName ?? "Applicant details unavailable") {
+                DirectoryPersonSummary(userID: application.studentID, name: snapshot?.displayName ?? "Applicant details unavailable") {
                     SupervisionStatusBadge(text: application.status.publisherTitle, color: application.status.indicatorColor)
                 } details: {
                     DirectoryDetailRow("Opportunity", listing?.title ?? "Opportunity unavailable", symbol: "briefcase")

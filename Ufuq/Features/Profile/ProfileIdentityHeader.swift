@@ -6,28 +6,11 @@ struct ProfileIdentityHeader: View {
     let details: [String]
     var onEditProfile: (() -> Void)?
 
-    private var initials: String {
-        account.displayName.split(whereSeparator: \.isWhitespace)
-            .prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
-    }
-
     var body: some View {
         HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
-            ZStack {
-                Circle().fill(UfuqTheme.action.opacity(0.12))
-                Text(initials).font(.title2.bold())
-                if let url = account.avatar?.secureURL {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
-                        Color.clear
-                    }
-                }
-            }
-            .frame(width: 80, height: 80)
-            .clipShape(Circle())
+            UserAvatar(userID: account.id, name: account.displayName,
+                       photoURL: account.avatar?.secureURL, size: 80)
             .overlay(Circle().strokeBorder(UfuqTheme.action.opacity(0.3)))
-            .accessibilityHidden(true)
             .overlay(alignment: .bottomTrailing) {
                 if let onEditProfile {
                     Button(action: onEditProfile) {

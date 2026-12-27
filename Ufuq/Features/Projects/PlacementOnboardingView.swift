@@ -8,7 +8,6 @@ struct PlacementOnboardingView: View {
     private struct SupervisorSummary: Identifiable {
         let id: String
         let name: String
-        let initials: String
     }
 
     @Environment(AuthenticatedSession.self) private var authentication
@@ -30,10 +29,7 @@ struct PlacementOnboardingView: View {
     private var supervisors: [SupervisorSummary] {
         Array(Set(project.supervisorIDs)).sorted().map { id in
             let name = project.supervisorDisplayName(for: id) ?? "Assigned supervisor"
-            let initials = name.split(whereSeparator: \.isWhitespace).prefix(2)
-                .compactMap(\.first).map(String.init).joined()
-            return SupervisorSummary(id: id, name: name,
-                                     initials: initials.isEmpty ? "AS" : initials.uppercased())
+            return SupervisorSummary(id: id, name: name)
         }
     }
 
@@ -280,12 +276,7 @@ struct PlacementOnboardingView: View {
             } else {
                 ForEach(supervisors, id: \.id) { supervisor in
                     HStack(spacing: 12) {
-                        Text(supervisor.initials)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(UfuqTheme.onAction)
-                            .frame(width: 44, height: 44)
-                            .background(UfuqTheme.action, in: Circle())
-                            .accessibilityHidden(true)
+                        UserAvatar(userID: supervisor.id, name: supervisor.name, size: 44)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(supervisor.name).font(.subheadline.weight(.semibold))
                             Text("Academic Supervisor")

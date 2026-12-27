@@ -129,21 +129,9 @@ struct PublisherApplicationsView: View {
 
     private func applicantCard(_ application: Application) -> some View {
         let snapshot = application.snapshot
-        let initials = snapshot?.displayName.split(whereSeparator: \.isWhitespace)
-            .prefix(2).compactMap(\.first).map(String.init).joined().uppercased() ?? ""
         return UfuqGlassCard {
             HStack(spacing: UfuqTheme.contentSpacing) {
-                Group {
-                    if initials.isEmpty {
-                        Image(systemName: "person")
-                    } else {
-                        Text(initials).font(.subheadline.bold())
-                    }
-                }
-                .foregroundStyle(UfuqTheme.action)
-                .frame(width: 40, height: 40)
-                .background(UfuqTheme.action.opacity(0.14), in: Circle())
-                .accessibilityHidden(true)
+                UserAvatar(userID: application.studentID, name: snapshot?.displayName ?? "Applicant")
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(snapshot?.displayName ?? "Applicant snapshot unavailable").font(.headline)

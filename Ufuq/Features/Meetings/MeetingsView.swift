@@ -662,6 +662,7 @@ private struct MeetingLinkField: View {
 }
 
 struct MeetingSummary<Status: View>: View {
+    var userID: String? = nil
     let name: String
     let project: String
     let startsAt: Date
@@ -672,13 +673,14 @@ struct MeetingSummary<Status: View>: View {
 
     var body: some View {
         HStack(spacing: UfuqTheme.contentSpacing) {
-            Group {
-                if group { Image(systemName: "person.2.fill") }
-                else { Text(String(name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)).uppercased()) }
+            if group {
+                Image(systemName: "person.2.fill")
+                    .font(.headline.bold()).foregroundStyle(UfuqTheme.action)
+                    .frame(width: 52, height: 52).background(UfuqTheme.action.opacity(0.15), in: Circle())
+                    .accessibilityHidden(true)
+            } else {
+                UserAvatar(userID: userID, name: name, size: 52)
             }
-            .font(.headline.bold()).foregroundStyle(UfuqTheme.action)
-            .frame(width: 52, height: 52).background(UfuqTheme.action.opacity(0.15), in: Circle())
-            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 Text(name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 status()
@@ -734,7 +736,7 @@ private struct MeetingDetailSheet: View {
                 }.padding(.horizontal, 20).padding(.top, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    MeetingSummary(name: participant, project: title, startsAt: request.startsAt,
+                    MeetingSummary(userID: request.studentID == uid ? request.supervisorID : request.studentID, name: participant, project: title, startsAt: request.startsAt,
                                    mode: request.mode, agenda: request.agenda) { statusBanner }
                     if let proposed = request.rescheduleStartsAt {
                         VStack(alignment: .leading, spacing: 8) {

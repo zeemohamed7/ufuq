@@ -108,7 +108,7 @@ struct TeamMeetingDetails: View {
                 }.padding(.horizontal, 20).padding(.top, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    MeetingSummary(name: identity, project: project.title, startsAt: meeting.startsAt,
+                    MeetingSummary(userID: others.count == 1 ? others.first : nil, name: identity, project: project.title, startsAt: meeting.startsAt,
                                    mode: meeting.mode, agenda: meeting.agenda, group: others.count != 1) { statusBanner }
                     section("Participants") {
                         ForEach(meeting.participantIDs, id: \.self) { id in

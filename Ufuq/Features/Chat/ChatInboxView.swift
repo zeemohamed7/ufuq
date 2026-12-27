@@ -176,17 +176,20 @@ struct ChatInboxView: View {
         }
     }
 
+    private func avatarUserID(_ row: ChatInboxRow) -> String? {
+        guard let uid = authentication.account?.id else { return nil }
+        if let photoUserID = row.photoUserID { return photoUserID }
+        switch row.id {
+        case .academic(let chat): return chat.studentID == uid ? chat.supervisorID : chat.studentID
+        case .room(_, let room): return room.isDirect ? room.memberIDs.first { $0 != uid } : nil
+        case .blocker(_, _, let coordinatorID): return coordinatorID != uid ? coordinatorID : nil
+        case .project: return nil
+        }
+    }
+
     private func conversationRow(_ row: ChatInboxRow) -> some View {
         HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
-            Text(row.title.split(separator: " ").prefix(2).map { String($0.prefix(1)) }.joined().uppercased())
-                .font(.headline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .foregroundStyle(UfuqTheme.action)
-                .frame(width: 44, height: 44)
-                .background(UfuqTheme.action.opacity(0.15), in: Circle())
-                .overlay(Circle().stroke(UfuqTheme.action.opacity(0.3)))
-                .accessibilityHidden(true)
+            UserAvatar(userID: avatarUserID(row), name: row.title, size: 44)
             VStack(alignment: .leading, spacing: 6) {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline) {
@@ -401,10 +404,7 @@ private struct NewMessageView: View {
 
     private func contactLabel(_ contact: Contact) -> some View {
         HStack(spacing: 12) {
-            Text(String(contact.member.name.split(separator: " ").prefix(2).compactMap(\.first)).uppercased())
-                .font(.headline).foregroundStyle(UfuqTheme.action)
-                .frame(width: 44, height: 44).background(UfuqTheme.action.opacity(0.15), in: Circle())
-                .accessibilityHidden(true)
+            UserAvatar(userID: contact.member.id, name: contact.member.name, size: 44)
             VStack(alignment: .leading, spacing: 4) {
                 Text(contact.member.name).font(.headline)
                 Text("\(contact.member.role) · \(contact.projectTitle)").font(.caption).foregroundStyle(UfuqTheme.secondaryText)

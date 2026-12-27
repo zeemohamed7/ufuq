@@ -306,9 +306,7 @@ private struct StaffProjectWorkspaceView: View {
                         ForEach(members) { member in
                             if member.id != members.first?.id { Divider() }
                             HStack(spacing: UfuqTheme.contentSpacing) {
-                                Image(systemName: member.role == "Student" ? "person" : "person.badge.shield.checkmark")
-                                    .font(.title2).foregroundStyle(UfuqTheme.action)
-                                    .frame(width: 40, height: 40)
+                                UserAvatar(userID: member.id, name: member.name)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(member.name == member.role ? "Name unavailable" : member.name)
                                         .font(.subheadline.weight(.semibold))

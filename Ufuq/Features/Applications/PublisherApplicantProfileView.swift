@@ -12,7 +12,7 @@ struct PublisherApplicantProfileView: View {
         WorkspacePage(title: "Applicant Profile") {
             if profileStore.loading { UfuqLoadingView("Loading profile…") }
             if let profile = profileStore.profile, let student = profileStore.student {
-                DirectoryPersonSummary(name: student.displayName, avatarURL: student.avatar?.secureURL) {
+                DirectoryPersonSummary(userID: student.id, name: student.displayName, avatarURL: student.avatar?.secureURL) {
                     if let application = store.applications.first(where: { $0.id == applicationID }) {
                         SupervisionStatusBadge(text: application.status.publisherTitle, color: application.status.indicatorColor)
                     }

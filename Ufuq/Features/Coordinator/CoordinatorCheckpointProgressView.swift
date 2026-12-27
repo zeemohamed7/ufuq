@@ -145,10 +145,7 @@ struct CoordinatorCheckpointProgressView: View {
 
     private var identity: some View {
         HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
-            Text(item.student.label.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first).map(String.init).joined().uppercased())
-                .font(.title2.bold()).foregroundStyle(UfuqTheme.action)
-                .frame(width: 56, height: 56)
-                .background(UfuqTheme.action.opacity(0.15), in: Circle()).accessibilityHidden(true)
+            UserAvatar(userID: item.student.id, name: item.student.label, size: 56)
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.student.label).font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 Text(item.projectTitle).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)

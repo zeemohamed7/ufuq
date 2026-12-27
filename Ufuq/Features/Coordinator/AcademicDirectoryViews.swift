@@ -200,7 +200,7 @@ struct AcademicDirectoryView: View {
 
     private func directoryRow(_ account: AcademicDirectoryAccount) -> some View {
         let entry = account.entry
-        return UfuqAccountDirectoryRow(name: entry.displayName, email: entry.email,
+        return UfuqAccountDirectoryRow(userID: entry.id, name: entry.displayName, email: entry.email,
                                        status: account.isActive ? "Active" : "Inactive",
                                        isActive: account.isActive)
     }
@@ -310,7 +310,7 @@ private struct AcademicDirectoryDetailView: View {
 
     var body: some View {
         WorkspacePage(title: entry.role == .student ? "Student Details" : "Supervisor Details") {
-            DirectoryAccountSummary(name: entry.displayName, status: entry.accountStatus) {
+            DirectoryAccountSummary(userID: entry.id, name: entry.displayName, status: entry.accountStatus) {
                 if entry.role == .student {
                     DirectoryDetailRow("Student ID", entry.universityStudentNumber ?? "Not recorded", symbol: "person.text.rectangle")
                     Divider()

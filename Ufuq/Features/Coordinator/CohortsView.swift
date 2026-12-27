@@ -281,7 +281,6 @@ struct CohortsView: View {
                     ) {
                         HStack(spacing: UfuqTheme.contentSpacing) {
                             Text("Progress")
-                            Text("Details")
                         }
                         .font(.subheadline.weight(.semibold))
                         .frame(minHeight: 44)
@@ -574,7 +573,7 @@ struct CoordinatorCohortStudentCard: View {
 
     var body: some View {
         StudentProgressCard(
-            name: record.student.label,
+            userID: record.student.id, name: record.student.label,
             identifier: record.student.displayIdentifier,
             onViewStudent: onViewStudent,
             status: shortStatus,

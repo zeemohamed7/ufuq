@@ -1285,7 +1285,7 @@ test('brief is an immutable exact projection of the linked closed listing', asyn
   await assertFails(updateDoc(ref(ids.partner), { description: 'Changed' }));
   await assertFails(deleteDoc(ref(ids.partner)));
 });
-test('only assigned staff upload PDFs, participants read and only the uploader deletes', async () => {
+test('assigned project participants upload PDFs and only the uploader deletes', async () => {
   await seed({
     ['projects/' + fileProject]: fileMembers,
     ['users/' + ids.student]: { id: ids.student, displayName: ids.student, status: 'active', roles: ['student'] },
@@ -1294,11 +1294,11 @@ test('only assigned staff upload PDFs, participants read and only the uploader d
     ['users/' + ids.supervisor]: { id: ids.supervisor, displayName: ids.supervisor, status: 'active', roles: ['supervisor'] },
     ['users/' + ids.partner]: { id: ids.partner, displayName: ids.partner, status: 'active', roles: ['industryPartner'] }
   });
-  for (const owner of [ids.supervisor, ids.partner]) {
+  for (const owner of [ids.supervisor, ids.partner, ids.student]) {
     const id = 'file-' + owner;
     const ref = fileRef(owner, id);
     const data = fileData(id, owner);
-    for (const bad of [{ uploaderName: 'Other' }, { uploadedBy: ids.student }, { contentType: 'image/jpeg' },
+    for (const bad of [{ uploaderName: 'Other' }, { uploadedBy: ids.peer }, { contentType: 'image/jpeg' },
       { fileName: '../a.pdf' }, { fileName: 'test.txt' }, { byteCount: 7340033 }, { key: 'fake' },
       { encryptedURL: 'https://example.org/example' }, { extra: true }, { uploadedAt: Timestamp.fromMillis(1) }]) {
       await assertFails(setDoc(ref, { ...data, ...bad }));
@@ -1315,7 +1315,6 @@ test('only assigned staff upload PDFs, participants read and only the uploader d
       await assertFails(getDocs(fileRef(uid, id).parent));
       await assertFails(setDoc(fileRef(uid, 'other'), fileData('other', uid)));
     }
-    await assertFails(setDoc(fileRef(ids.student, 'other'), fileData('other', ids.student)));
     await assertSucceeds(deleteDoc(ref));
   }
 });

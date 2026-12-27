@@ -28,6 +28,7 @@ struct DirectoryStatusBadge: View {
 }
 
 struct DirectoryAccountSummary<Details: View>: View {
+    var userID: String? = nil
     let name: String
     let status: AccountStatus
     @ViewBuilder let details: () -> Details
@@ -41,7 +42,7 @@ struct DirectoryAccountSummary<Details: View>: View {
     }
 
     var body: some View {
-        DirectoryPersonSummary(name: name) {
+        DirectoryPersonSummary(userID: userID, name: name) {
             DirectoryStatusBadge(title: "Account \(status.rawValue)", tone: tone)
         } details: {
             details()
@@ -50,6 +51,7 @@ struct DirectoryAccountSummary<Details: View>: View {
 }
 
 struct DirectoryPersonSummary<Badge: View, Details: View>: View {
+    var userID: String? = nil
     let name: String
     var avatarURL: URL? = nil
     @ViewBuilder let badge: () -> Badge
@@ -57,25 +59,7 @@ struct DirectoryPersonSummary<Badge: View, Details: View>: View {
 
     var body: some View {
         HStack(spacing: UfuqTheme.contentSpacing) {
-            AsyncImage(url: avatarURL?.scheme == "https" ? avatarURL : nil) { phase in
-                if let image = phase.image {
-                    image.resizable().scaledToFill()
-                } else {
-                    let initials = String(name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first))
-                    ZStack {
-                        Circle().fill(UfuqTheme.action.opacity(0.15))
-                        if initials.isEmpty {
-                            Image(systemName: "person.fill")
-                        } else {
-                            Text(initials.uppercased()).font(.headline.bold())
-                        }
-                    }
-                    .foregroundStyle(UfuqTheme.action)
-                }
-            }
-            .frame(width: 52, height: 52)
-            .clipShape(Circle())
-            .accessibilityHidden(true)
+            UserAvatar(userID: userID, name: name, photoURL: avatarURL, size: 52)
             VStack(alignment: .leading, spacing: 5) {
                 Text(name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 badge()

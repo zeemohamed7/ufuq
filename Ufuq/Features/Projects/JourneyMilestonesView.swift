@@ -335,9 +335,7 @@ struct JourneyMilestonesView: View {
         let label = value.isEmpty || value.contains("@") ? role : value
         let tint: Color = role == "Student" ? UfuqTheme.success : UfuqTheme.action
         return HStack(spacing: 12) {
-            Text(String(label.split(separator: " ").prefix(2).compactMap(\.first)).uppercased())
-                .font(.subheadline.bold()).foregroundStyle(tint)
-                .frame(width: 40, height: 40).background(tint.opacity(0.15), in: Circle())
+            UserAvatar(userID: id, name: label, tint: tint)
             VStack(alignment: .leading, spacing: 2) {
                 Text(own ? "\(label) · You" : label).font(.subheadline.bold())
                 Text(role).font(.caption).foregroundStyle(UfuqTheme.secondaryText)

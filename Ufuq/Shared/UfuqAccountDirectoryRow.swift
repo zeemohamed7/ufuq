@@ -1,22 +1,15 @@
 import SwiftUI
 
 struct UfuqAccountDirectoryRow: View {
+    var userID: String? = nil
     let name: String
     let email: String
     let status: String
     let isActive: Bool
 
-    private var initials: String {
-        name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
-    }
-
     var body: some View {
         HStack(spacing: 12) {
-            Text(initials)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(UfuqTheme.onAction)
-                .frame(width: 40, height: 40)
-                .background(UfuqTheme.action, in: Circle())
+            UserAvatar(userID: userID, name: name)
             VStack(alignment: .leading, spacing: 3) {
                 Text(name).font(.subheadline.weight(.bold)).lineLimit(1)
                 Text(email).font(.caption).foregroundStyle(UfuqTheme.secondaryText).lineLimit(1)

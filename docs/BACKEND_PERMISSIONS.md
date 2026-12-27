@@ -236,3 +236,48 @@ Self-service profile updates cannot change account display names or emails, or a
 student profile's contact email. Coordinator descriptions remain editable without
 renaming the account or rewriting academic directory projections. Registry-backed
 account provisioning remains separate from profile editing.
+
+### Photo-only avatar lookups
+
+`profilePhotos/{uid}` allows direct reads by active signed-in accounts, and denies
+collection listing and anonymous/suspended reads. Each document contains only
+`avatar` (validated Cloudinary metadata or null). Only its active owner may create
+or update it, and the value must equal `users/{uid}.avatar` after the write.
+Upload/replacement/removal uses an atomic batch; legacy owners may mirror an
+already saved photo without modifying their account. Clients cannot delete the
+projection, forge another UID's image, or include names, emails, roles or other
+fields. Existing private-account read boundaries remain unchanged. Older photos are mirrored when their owner next signs in.
+
+Profile-photo deployment reconciliation (27 Dec 2026): compared with live release
+`84fd26c9-2b76-4685-940f-c969b46c42c0` (15:20 Bahrain). Kept the live project
+shared-file permissions and unrelated permission behavior; added the photo
+projection and pending profile/submission policies. Equivalent shared lookup
+helpers keep the compiled executable under Firebase’s size limit. Expanding
+those helpers reproduces the tested pre-compaction rule expressions exactly.
+
+### Preparing a deployable rules copy
+
+The full rules exceed Firebase's 256,000-byte compiled-executable limit when
+published with descriptive internal function names. Keep editing the readable
+`firestore.rules`. The local preparation tool shortens only function declarations
+and calls, preserves quoted strings, map methods and comments, and verifies that
+reversing the aliases reproduces the source byte-for-byte. The deployment copy
+includes the reversible name map in its header. No access conditions are removed.
+
+After reconciling current live permissions and running the permission tests:
+
+```sh
+node functions/prepare-firestore-rules.cjs /tmp/ufuq-firestore-deploy.rules
+firebase deploy --only firestore:rules --project ufuq-afa76 --config /tmp/ufuq-firestore-deploy.rules.firebase.json
+```
+
+This generated configuration deploys only Firestore rules. It does not deploy
+Storage rules, indexes, or Functions. Test the prepared copy using
+`UFUQ_FIRESTORE_RULES_PATH=/tmp/ufuq-firestore-deploy.rules` as well as the readable
+source. The existing enrolment-revocation message-listener timeout reproduces on
+the unchanged live baseline; direct permission-revocation checks remain tested.
+
+Verified deployment: 27 Dec 2026 at 20:13 Bahrain, ruleset
+`188e3b29-c5a5-4b96-85ae-da84c898d4dc` in `ufuq-afa76`.
+The retrieved deployed source matches the generated deployment copy's SHA-256
+`66895c4463c98b3b58b3f05459afcd4fa78bb234f00aac7897fedff7eac05ea8`.
