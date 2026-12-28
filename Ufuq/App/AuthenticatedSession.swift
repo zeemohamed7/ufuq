@@ -139,6 +139,12 @@ final class AuthenticatedSession {
         if let introduction { account?.introduction = introduction.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
+    /// Updates the signed-in person's name or "About me" after a save, so every screen shows it straight away.
+    func updateLocalProfile(displayName: String?, introduction: String?) {
+        if let displayName { account?.displayName = displayName }
+        if let introduction { account?.introduction = introduction }
+    }
+
     func updateProfilePhoto(_ data: Data) async throws {
         guard let uid = account?.id, let selectedRole = role,
               selectedRole == .student || selectedRole == .coordinator else {
