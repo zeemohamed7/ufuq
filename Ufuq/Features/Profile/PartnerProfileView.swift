@@ -4,19 +4,49 @@ import UfuqModels
 struct PartnerProfileView: View {
     let account: UserAccount
     @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(AppTabController.self) private var tabs
     @State private var organization: PartnerOrganization?
     @State private var loadError: String?
     @State private var showingEditProfile = false
 
     private var shownAccount: UserAccount { authentication.account ?? account }
 
+    private var hasOrganisationDetails: Bool {
+        guard let organization else { return false }
+        return [organization.organizationName, organization.jobTitle, organization.phone,
+                organization.website, organization.organizationDescription]
+            .contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    private var headerDetails: [String] {
+        let job = organization?.jobTitle ?? ""
+        let name = organization?.organizationName ?? ""
+        let shown = [job, name].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return shown.isEmpty ? [shownAccount.email] : shown
+    }
+
     var body: some View {
         WorkspacePage(title: "Profile") {
             ProfileIdentityHeader(
                 account: shownAccount,
-                details: [organization?.jobTitle ?? "", organization?.organizationName ?? ""],
+                details: headerDetails,
                 onEditProfile: { showingEditProfile = true }
             )
+
+            ProfileMenuGroup {
+                Button { tabs.open(.postings) } label: {
+                    ProfileMenuRow(title: "My postings", symbol: "doc.text")
+                }
+                .buttonStyle(.plain)
+                Divider()
+                NavigationLink {
+                    PublisherApplicationsView(account: shownAccount).id(shownAccount.id)
+                } label: {
+                    ProfileMenuRow(title: "Review applicants", symbol: "person")
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.top, UfuqTheme.contentSpacing)
 
             organisationCard
                 .padding(.top, UfuqTheme.contentSpacing)
@@ -44,7 +74,16 @@ struct PartnerProfileView: View {
 
     @ViewBuilder
     private var organisationCard: some View {
-        if let organization {
+        if let organization, !hasOrganisationDetails {
+            UfuqGlassCard {
+                Label("Your organisation", systemImage: "building.2")
+                    .font(.headline).foregroundStyle(UfuqTheme.action)
+                Text("Tell students about your organisation so they know who is offering the opportunity.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Button("Add details") { showingEditProfile = true }
+                    .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
+            }
+        } else if let organization {
             UfuqGlassCard {
                 Label("Organisation", systemImage: "building.2")
                     .font(.headline).foregroundStyle(UfuqTheme.action)
