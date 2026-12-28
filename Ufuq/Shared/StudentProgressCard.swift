@@ -174,12 +174,10 @@ struct StudentListSearchBar: View {
                     resetFilters()
                 }
             } label: {
-                let scoped = hasScope || sort != .actionPriority
-                Image(systemName: "slider.horizontal.3")
-                    .foregroundStyle(scoped ? UfuqTheme.action : UfuqTheme.ink)
-                    .frame(width: 52, height: 52)
-                    .ufuqGlass(radius: 16, tint: scoped ? UfuqTheme.accent.opacity(0.18) : nil)
+                UfuqFilterIcon(symbol: "slider.horizontal.3", selected: hasScope || sort != .actionPriority)
             }
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
             .accessibilityLabel("Sort and reset filters")
         }
     }
