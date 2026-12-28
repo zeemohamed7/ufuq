@@ -97,7 +97,7 @@ See [Industry partner onboarding](IP_ONBOARDING.md) for fields, recovery and dep
 - Applications: draft → submitted → reviewing → shortlisted → offered → accepted or declined. Review and shortlist are optional: publishers may offer or reject submitted, reviewing or shortlisted applications. Students may withdraw submitted, reviewing or shortlisted applications. Once an offer is sent, they can accept or decline it before the deadline. Offer acceptance means the student has accepted the provider's offer, not simply that the provider selected them.
 - Partners compose and review offer terms privately in the app. Sending atomically writes immutable `offer.terms` (up to 5,000 characters) and `offer.responseDeadline` to the application, sets Offered, and creates the existing event and student notification. Older offers without terms remain visible.
 - Sending an offer atomically increments `offerSeatCounts/{opportunityID}.count`, capped at the placement capacity, and marks the application `offerSeatReserved: true`. The applicant can accept or decline before the server deadline. Acceptance keeps the reserved seat and decline releases it. Both responses atomically record an event and send an unread in-app notification to the original offer sender. Firestore checks the recipient against the immutable offer event.
-- Before sending another offer, the publisher app releases expired reservations. Firestore verifies the deadline using server time and ties the decrement to clearing that application's reservation flag. Expired offers are ineligible for acceptance even if nobody has reopened the app to release the seat yet.
+- When loading the applicant inbox and before sending another offer, the publisher app rejects expired unanswered offers and releases their reservations atomically with the rejection event and student notification. Firestore verifies expiry using server time and ties the decrement to clearing that application's reservation flag. Expired offers are ineligible for acceptance even if nobody has reopened the app to run cleanup yet.
 - Before deploying this change on an existing dataset, reconcile each opportunity's current counter with actual accepted placements. Add every still-open legacy offer with terms to the count and set its `offerSeatReserved` flag through trusted administration. Resolve outstanding offers above capacity before enabling new sends. Legacy offers without a reservation can still claim a free seat on acceptance.
 - The accepted offer shows the partner's terms and the original posting's placement details when available. An active student with an accepted application at the canonical ID can still fetch that closed posting directly.
 - Acceptance creates the active placement slot, project, membership and initial stages atomically, using the published cohort template. The slot prevents simultaneous active placements across opportunities. Students can still decline another offer.
@@ -481,3 +481,25 @@ On open or refresh, Awards combines owner-only achievement records with a read-o
 - Industry experience uses the same completion check and requires an industry partner.
 
 Cancelled projects are excluded. Awards never contribute skill evidence.
+
+### Application cleanup without Cloud Functions
+
+The publisher app reconciles applications when loading/refreshing its applicant
+inbox and before sending another offer. It rejects submitted, reviewing and
+shortlisted candidates once the actual accepted application count reaches the
+placement capacity. Unanswered reservations do not count as accepted placements.
+Unexpired offers remain valid until their own response deadline.
+
+An unanswered expired offer is changed to Rejected by its owning active industry
+partner only. Firestore validates expiry against server time, preserves immutable
+application/offer fields, and requires the normal rejection event and unread
+student notification in the same transaction. Any remaining reserved seat must be
+released exactly once in that transaction. Legacy offers whose reservation was
+already released do not decrement the counter again. Concurrent acceptance,
+withdrawal and repeated cleanup cannot overwrite terminal states.
+
+This uses no Cloud Functions or scheduler and requires no Blaze plan. It runs only
+while the owning publisher opens/refreshes Applications or sends another offer;
+it cannot update records while all clients are offline. Existing server deadline
+checks still prevent late acceptance immediately. The expiry rejection rule change
+must be deployed before the app can persist that transition.

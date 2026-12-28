@@ -646,6 +646,10 @@ service cloud.firestore {
       let seat = getAfterOfferSeatCountsData(application.opportunityID);
       return seat.applicationID == application.id && seat.updatedAt == request.time;
     }
+    function expiredUnansweredOffer(before) {
+      return before.status == 'offered' && before.get('offer', null) is map &&
+        before.offer.responseDeadline is timestamp && before.offer.responseDeadline <= request.time;
+    }
     function validOfferExpiry(before, after) {
       return before.status == 'offered' && before.get('offerSeatReserved', false) == true &&
         before.offer.responseDeadline is timestamp && before.offer.responseDeadline <= request.time &&
@@ -656,7 +660,8 @@ service cloud.firestore {
     // The application write enforces ownership and validates the offer and seat.
     // Companion documents only need to verify the matching publisher transition.
     function recordedPublisherTransition(before, after) {
-      return request.auth != null && publisherTransition(before.status, after.status) &&
+      return request.auth != null && (publisherTransition(before.status, after.status) ||
+        (after.status == 'rejected' && expiredUnansweredOffer(before))) &&
         after.updatedAt == request.time;
     }
     function validPublisherChange(before, after) {
@@ -670,7 +675,11 @@ service cloud.firestore {
              before.get('offer', null) == null && listing.capacity is int && listing.capacity > 0 &&
              validPlacementOffer(after.get('offer', null)) &&
              before.snapshot is map && before.snapshot.cv is map && cv(before.snapshot.cv, before.studentID))
-          : after.diff(before).affectedKeys().hasOnly(['status','updatedAt']));
+          : (before.status == 'offered'
+              ? after.diff(before).affectedKeys().hasOnly(['status','updatedAt','offerSeatReserved']) &&
+                after.get('offerSeatReserved', false) == false &&
+                (!before.get('offerSeatReserved', false) || offerSeatRecorded(before))
+              : after.diff(before).affectedKeys().hasOnly(['status','updatedAt'])));
     }
     function publisherChangeRecorded(id, after) {
       let eventID = id + '_' + after.status;
@@ -1557,7 +1566,7 @@ service cloud.firestore {
              (before.status == 'offered' && after.status == 'accepted' &&
               before.get('offerSeatReserved', false) == false))) ||
            (seat.count == previousCount - 1 && before.status == 'offered' && before.offerSeatReserved == true &&
-            (after.status in ['declined','withdrawn'] || (after.status == 'offered' && after.offerSeatReserved == false))));
+            (after.status in ['declined','withdrawn','rejected'] || (after.status == 'offered' && after.offerSeatReserved == false))));
       }
       allow get: if publisher(opportunityID);
       allow create: if validSeatChange(0);
@@ -1640,7 +1649,9 @@ service cloud.firestore {
       function updateApplication(before, after) {
         return before.status == 'draft' ? updateDraft(before, after)
           : after.status == 'withdrawn' ? (withdrawApplication(before, after) || competingWithdrawal(id, before, after))
-          : before.status == 'offered' ? updateOffer(before, after)
+          : before.status == 'offered' ? (after.status == 'rejected'
+              ? validPublisherChange(before, after) && publisherChangeRecorded(id, after)
+              : updateOffer(before, after))
           : before.id == id && validPublisherChange(before, after) && publisherChangeRecorded(id, after) &&
             (after.status != 'offered' || offerSeatRecorded(before));
       }
