@@ -17,6 +17,8 @@ enum UfuqTheme {
     // Functional colors must remain readable on both solid and glass surfaces.
     static let secondaryText = adaptive(light: 0x526077, dark: 0xBCC5D9)
     static let gold = adaptive(light: 0x795000, dark: 0xF3C969)
+    // Decorative artwork only; functional gold text uses the contrasting token above.
+    static let decorativeGold = adaptive(light: 0xE7B53E, dark: 0xF3C969)
     static let success = adaptive(light: 0x17633F, dark: 0x83D9AA)
     static let info = adaptive(light: 0x00637D, dark: 0x75D5FF)
     static let spacing: CGFloat = 20

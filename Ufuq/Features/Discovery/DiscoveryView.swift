@@ -253,7 +253,7 @@ private struct OrbitRadarScan: View {
     @State private var visible = false
 
     static func tint(_ index: Int) -> Color {
-        index == 0 ? UfuqTheme.gold : UfuqTheme.action
+        index == 0 ? UfuqTheme.decorativeGold : UfuqTheme.action
     }
 
     var body: some View {
