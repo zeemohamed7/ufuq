@@ -2,6 +2,20 @@ import Foundation
 
 public enum PartnerDecisionKind: String, Codable, Sendable {
     case proposalApproval, finalSignOff
+
+    /// Dashboard visibility only; backend rules still authorize every decision.
+    public func requiresAction(projectStatus: ProjectStatus, milestoneStatus: MilestoneStatus,
+                               hasSubmission: Bool, hasDecision: Bool,
+                               proposalApproved: Bool) -> Bool {
+        guard hasSubmission, !hasDecision, projectStatus != .cancelled else { return false }
+        switch self {
+        case .proposalApproval:
+            return projectStatus == .active &&
+                [.pendingReview, .changesRequested, .approved].contains(milestoneStatus)
+        case .finalSignOff:
+            return milestoneStatus == .approved && proposalApproved
+        }
+    }
 }
 
 /// A partner's immutable acknowledgement of one student's submitted revision.
