@@ -29,6 +29,7 @@ struct SkillDetailsModalView: View {
 
     @State private var appeared = false
     @State private var expandedEvidenceID: String?
+    @State private var evidenceContentHeight: CGFloat = 44
 
     var body: some View {
         ZStack {
@@ -38,10 +39,17 @@ struct SkillDetailsModalView: View {
                 .onTapGesture { close() }
                 .accessibilityHidden(true)
 
-            cardContent
+            ViewThatFits(in: .vertical) {
+                cardContent.fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    cardContent
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
                 .opacity(appeared ? 1 : 0)
                 .scaleEffect(appeared || reduceMotion ? 1 : 0.97)
                 .padding(.horizontal, 24)
+                .padding(.vertical, 24)
         }
         .onAppear {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
@@ -100,8 +108,13 @@ struct SkillDetailsModalView: View {
             let maxListHeight: CGFloat = dynamicTypeSize.isAccessibilitySize ? 280 : 210
             ScrollView {
                 evidenceRows
+                    .onGeometryChange(for: CGFloat.self) { geometry in
+                        geometry.size.height
+                    } action: { height in
+                        evidenceContentHeight = height
+                    }
             }
-            .frame(maxHeight: maxListHeight)
+            .frame(height: min(evidenceContentHeight, maxListHeight))
             .scrollBounceBehavior(.basedOnSize)
         }
     }
@@ -140,7 +153,7 @@ struct SkillDetailsModalView: View {
                             .padding(.top, 2)
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

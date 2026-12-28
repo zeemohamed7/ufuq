@@ -428,6 +428,7 @@ struct TeamMeetingComposer: View {
     let academicInvitees: [String: Set<String>]?
     let sent: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(AuthenticatedSession.self) private var session
     @State private var projectID = ""
     @State private var invitees: Set<String> = []
     @State private var startsAt = Calendar.current.date(byAdding: .day, value: 1, to: .now) ?? .now
@@ -471,13 +472,19 @@ struct TeamMeetingComposer: View {
                 VStack(alignment: .leading, spacing: 20) {
                     if let project {
                         field("Project") {
-                            Menu {
-                                ForEach(projects) { item in
-                                    Button(item.title) {
-                                        if projectID != item.id { projectID = item.id }
+                            if session.role == .student {
+                                value(project.title, "folder", multiline: true)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel("Project, \(project.title)")
+                            } else {
+                                Menu {
+                                    ForEach(projects) { item in
+                                        Button(item.title) {
+                                            if projectID != item.id { projectID = item.id }
+                                        }
                                     }
-                                }
-                            } label: { value(project.title, "folder", menu: true) }
+                                } label: { value(project.title, "folder", menu: true) }
+                            }
                         }
                         field("Invite participants") {
                             MeetingParticipantPicker(project: project, names: names, candidates: candidates,
@@ -530,11 +537,11 @@ struct TeamMeetingComposer: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func value(_ title: String, _ icon: String, menu: Bool = false) -> some View {
+    private func value(_ title: String, _ icon: String, menu: Bool = false, multiline: Bool = false) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon).foregroundStyle(UfuqTheme.secondaryText).accessibilityHidden(true)
             Text(title).font(.body).multilineTextAlignment(.leading)
-                .lineLimit(menu ? 2 : 1).minimumScaleFactor(0.8)
+                .lineLimit(menu || multiline ? 2 : 1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             if menu { Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(UfuqTheme.secondaryText) }
         }
