@@ -18,6 +18,10 @@ final class RecommendationsViewModel {
     private(set) var matches: [RecommendationMatch] = []
     private var opportunities: [String: Opportunity] = [:]
 
+    enum AIStatus: Equatable { case idle, analysing, done, noCV, unavailable }
+    private(set) var aiStatus: AIStatus = .idle
+    private(set) var evidence: [String: CVEvidenceResult] = [:]
+
     init(account: UserAccount) { self.account = account }
 
     func load(profile: StudentProfile?) async {
@@ -52,9 +56,73 @@ final class RecommendationsViewModel {
             matches = RecommendationMatcher.recommend(
                 profile: profile, opportunities: loaded, excluding: applied)
             state = .loaded
+            await analyseCV(profile: profile)
         } catch {
             state = .failed(error.localizedDescription)
         }
+    }
+
+    // On-device AI step: read the CV, extract what each listing asks for,
+    // and keep only requirements that are verified in the CV text.
+    // Results are cached for the app session, so reopening the screen is instant.
+    // The CV is re-read only when a new one is uploaded; a listing only when it changes.
+    private func analyseCV(profile: StudentProfile) async {
+        evidence = [:]
+        guard let cv = profile.cv, let url = cv.downloadURL else { aiStatus = .noCV; return }
+        guard SkillExtractor.isAvailable else { aiStatus = .unavailable; return }
+
+        let cvKey = "\(cv.id)-\(cv.uploadedAt.timeIntervalSince1970)"
+        func listingKey(_ listing: Opportunity) -> String {
+            "\(listing.id)-\(listing.updatedAt.timeIntervalSince1970)"
+        }
+        let needsWork = AnalysisCache.cvLines[cvKey] == nil
+            || matches.contains { match in
+                guard let listing = opportunities[match.opportunityID] else { return false }
+                return AnalysisCache.listingSkills[listingKey(listing)] == nil
+            }
+        if needsWork { aiStatus = .analysing }
+
+        do {
+            if AnalysisCache.cvLines[cvKey] == nil {
+                let (data, _) = try await URLSession.shared.data(from: url)
+                guard let text = CVTextReader.text(from: data) else { aiStatus = .noCV; return }
+                AnalysisCache.cvLines[cvKey] = CVTextReader.lines(of: text)
+            }
+            let cvLines = AnalysisCache.cvLines[cvKey] ?? []
+
+            for match in matches {
+                guard let listing = opportunities[match.opportunityID] else { continue }
+                let key = listingKey(listing)
+                if AnalysisCache.listingSkills[key] == nil {
+                    let text = [listing.title, listing.description,
+                                listing.objectives, listing.deliverables, listing.eligibility]
+                        .compactMap { $0 }.joined(separator: "\n")
+                    // Only cache successful extractions, so a failure is retried next time.
+                    if let found = try? await SkillExtractor.skills(fromListing: text) {
+                        // Keep short skill phrases only (drops sentence-like answers).
+                        AnalysisCache.listingSkills[key] = found.filter {
+                            $0.split(separator: " ").count <= 3
+                        }
+                    }
+                }
+                evidence[listing.id] = CVEvidenceMatcher.match(
+                    requirements: AnalysisCache.listingSkills[key] ?? [], cvLines: cvLines)
+            }
+            // Re-rank: rule score + verified CV points. Ties keep the old order.
+            let order = Dictionary(uniqueKeysWithValues: matches.enumerated().map { ($1.id, $0) })
+            matches.sort {
+                let a = $0.score + (evidence[$0.id]?.points ?? 0)
+                let b = $1.score + (evidence[$1.id]?.points ?? 0)
+                return a != b ? a > b : order[$0.id]! < order[$1.id]!
+            }
+            aiStatus = .done
+        } catch {
+            aiStatus = .unavailable   // network or PDF problem: keep the rule-based results
+        }
+    }
+
+    func totalScore(for match: RecommendationMatch) -> Int {
+        match.score + (evidence[match.opportunityID]?.points ?? 0)
     }
 
     func opportunity(for match: RecommendationMatch) -> Opportunity? {
@@ -66,4 +134,11 @@ final class RecommendationsViewModel {
         guard let profile, let opportunity = opportunity(for: match) else { return [] }
         return opportunity.skillClusters.filter { !profile.skills.contains($0) }
     }
+}
+
+// Lives for the app session: the CV text and each listing's skills are worked out once.
+@MainActor
+private enum AnalysisCache {
+    static var cvLines: [String: [String]] = [:]
+    static var listingSkills: [String: [String]] = [:]
 }
