@@ -147,7 +147,7 @@ final class AuthenticatedSession {
 
     func updateProfilePhoto(_ data: Data) async throws {
         guard let uid = account?.id, let selectedRole = role,
-              selectedRole == .student || selectedRole == .coordinator else {
+              ProfilePhotoPolicy.uploadPreset(for: selectedRole) != nil else {
             throw FirebaseAccountService.ServiceError.accessNotProvisioned
         }
         let image = try await FirebaseProfilePhotoService().uploadAndSave(data, uid: uid, role: selectedRole)
@@ -156,7 +156,8 @@ final class AuthenticatedSession {
     }
 
     func removeProfilePhoto() async throws {
-        guard let uid = account?.id, role == .student || role == .coordinator else {
+        guard let uid = account?.id, let selectedRole = role,
+              ProfilePhotoPolicy.uploadPreset(for: selectedRole) != nil else {
             throw FirebaseAccountService.ServiceError.accessNotProvisioned
         }
         try await FirebaseProfilePhotoService().remove(uid: uid)

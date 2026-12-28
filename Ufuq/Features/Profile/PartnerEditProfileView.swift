@@ -96,6 +96,7 @@ struct PartnerEditProfileView: View {
 
     var body: some View {
         WorkspacePage(title: "Edit profile") {
+            ProfilePhotoPicker()
             section("About you")
             field("Your name", $contactName, prompt: "Full name", error: nameError)
                 .textContentType(.name)
