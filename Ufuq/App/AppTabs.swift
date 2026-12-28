@@ -222,6 +222,13 @@ struct AppTabs: View {
               let route = widgetRouter.consume() else {
             return
         }
+        if route.action == .viewProgress {
+            submissionRouteToOpen = nil
+            projectToOpenFromLaunch = nil
+            openProjectsFromWidget = false
+            selectedTab = studentPlacement.project == nil ? .explore : .journey
+            return
+        }
         submissionRouteToOpen = route.action == .addUpdate ? route : nil
         if let projectID = route.projectID {
             openProjectsFromWidget = false
