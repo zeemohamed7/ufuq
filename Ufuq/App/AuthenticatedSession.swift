@@ -32,7 +32,7 @@ final class AuthenticatedSession {
         } catch {
             account = nil
             role = nil
-            errorMessage = error.localizedDescription
+            errorMessage = FriendlyAuthError.message(for: error)
         }
     }
 
