@@ -87,7 +87,7 @@ struct PartnerEditProfileView: View {
 
     var body: some View {
         WorkspacePage(title: "Edit profile") {
-            ProfileIdentityHeader(account: account, details: [])
+            ProfilePhotoPicker()
             section("About you")
             VStack(alignment: .leading, spacing: 8) {
                 Text("Your name").font(.subheadline.weight(.semibold))

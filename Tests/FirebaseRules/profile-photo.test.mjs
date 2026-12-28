@@ -15,12 +15,17 @@ before(async()=>{
  });
 });
 after(async()=>{await env?.cleanup()});
-test('students and coordinators can save only their own valid photo metadata',async()=>{
+test('all four active roles can save only their own valid photo metadata',async()=>{
  await ok(save('student','student',photo('student')));
  await ok(save('coordinator','coordinator',photo('coordinator')));
  await no(save('student','other',photo('other')));
  await no(save('coordinator','student',photo('student')));
- for(const uid of ['supervisor','partner','blocked']) await no(save(uid,uid,photo(uid)));
+ for(const uid of ['supervisor','partner']) {
+  await ok(save(uid,uid,photo(uid)));
+  await no(save(uid,'other',photo('other')));
+  await no(save('other',uid,photo(uid)));
+ }
+ await no(save('blocked','blocked',photo('blocked')));
 });
 test('avatar edits cannot alter protected account fields or claim another owner',async()=>{
  await no(save('student','student',photo('other')));
@@ -102,4 +107,28 @@ test('supervisors may edit only their own bounded introduction while account ide
  await no(updateDoc(ref,{introduction:'Changed',displayName:'Changed identity',updatedAt:serverTimestamp()}));
  await no(updateDoc(doc(env.authenticatedContext('other').firestore(),'users/supervisor'),
   {introduction:'Changed by another user',updatedAt:serverTimestamp()}));
+});
+
+
+test('supervisor and partner replacements and removals keep photo projections in sync without changing identity',async()=>{
+ for(const uid of ['supervisor','partner']) {
+  const client=env.authenticatedContext(uid).firestore();
+  const user=doc(client,'users/'+uid), projection=doc(client,'profilePhotos/'+uid);
+  const replacement={...photo(uid),publicID:`avatars/${uid}/replacement`,
+   secureURL:`https://res.cloudinary.com/hkzrvbvf/image/upload/v1/avatars/${uid}/replacement.jpg`};
+  let batch=writeBatch(client);
+  batch.update(user,{avatar:replacement,updatedAt:serverTimestamp()});
+  batch.set(projection,{avatar:replacement});
+  await ok(batch.commit());
+  await ok(getDoc(doc(env.authenticatedContext('student').firestore(),'profilePhotos/'+uid)));
+  await no(save(uid,uid,photo('other')));
+  await no(save(uid,uid,replacement,{displayName:'Changed identity'}));
+  await no(save(uid,uid,replacement,{email:'changed@example.test'}));
+  await no(save(uid,uid,replacement,{roles:['coordinator']}));
+  batch=writeBatch(client);
+  batch.update(user,{avatar:deleteField(),updatedAt:serverTimestamp()});
+  batch.set(projection,{avatar:null});
+  await ok(batch.commit());
+  await no(setDoc(projection,{avatar:replacement}));
+ }
 });

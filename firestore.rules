@@ -489,7 +489,7 @@ service cloud.firestore {
     function validOwnerAvatarUpdate(uid) {
       let d = incoming();
       let a = d.get('avatar', null);
-      return owner(uid) && existing().roles.hasAny(['student','coordinator']) &&
+      return owner(uid) && existing().roles.hasAny(['student','coordinator','supervisor','industryPartner']) &&
         d.diff(existing()).affectedKeys().hasOnly(['avatar','updatedAt']) &&
         d.updatedAt == request.time && (a == null || (cloudinaryPublicJpeg(a, 512) &&
         a.publicID.matches('avatars/' + uid + '/[A-Za-z0-9_-]{1,128}')));

@@ -22,7 +22,7 @@ struct SupervisorEditProfileView: View {
 
     var body: some View {
         WorkspacePage(title: "Edit profile") {
-            ProfileIdentityHeader(account: account, details: [])
+            ProfilePhotoPicker()
             VStack(alignment: .leading, spacing: 8) {
                 Text("Name").font(.subheadline.weight(.semibold))
                 HStack {

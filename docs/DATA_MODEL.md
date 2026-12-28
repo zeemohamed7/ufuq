@@ -455,6 +455,12 @@ Students may edit a current submitted stage before approval, including while awa
 
 ### Shared profile photos
 
+All four active roles can add, replace or remove their own photo through the
+shared camera picker in Edit profile; name and email remain read-only. Role-specific
+unsigned Cloudinary presets are `ufuq_student_avatar_unsigned`,
+`ufuq_coordinator_avatar_unsigned`, `ufuq_supervisor_avatar_unsigned` and
+`ufuq_partner_avatar_unsigned`.
+
 Person avatars use the current account photo for the signed-in user and
 `profilePhotos/{uid}` for other people. This projection contains photo metadata
 only: it does not expose account email, roles or private student profile fields.
