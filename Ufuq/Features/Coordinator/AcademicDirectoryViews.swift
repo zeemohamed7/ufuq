@@ -86,23 +86,24 @@ struct AcademicDirectoryView: View {
                     }
 
                     Text("Directory").font(.title3.bold())
-                    UfuqSearchField(title: role == .student ? "Search students" : "Search supervisors",
-                                    text: $searchText)
+                    UfuqSearchFilters {
+                        UfuqSearchField(title: role == .student ? "Search students" : "Search supervisors",
+                                        text: $searchText)
 
-                    AcademicFilterRow(programmes: programmes, programmeID: $selectedProgrammeID,
-                                      cohorts: filteredCohorts, cohortID: $selectedCohortID)
+                        AcademicFilterRow(programmes: programmes, programmeID: $selectedProgrammeID,
+                                          cohorts: filteredCohorts, cohortID: $selectedCohortID)
 
-                    UfuqFilterBar(
-                        label: "Account status", selection: $selectedStatus, options: StatusFilter.allCases,
-                        title: { $0.rawValue }, symbol: { status in
-                            switch status {
-                            case .all: "person.2"
-                            case .active: "checkmark.circle"
-                            case .inactive: "pause.circle"
+                        UfuqFilterBar(
+                            label: "Account status", selection: $selectedStatus, options: StatusFilter.allCases,
+                            title: { $0.rawValue }, symbol: { status in
+                                switch status {
+                                case .all: "person.2"
+                                case .active: "checkmark.circle"
+                                case .inactive: "pause.circle"
+                                }
                             }
-                        }
-                    )
-
+                        )
+                    }
                     if let directoryError {
                         unavailable("Unable to Load Directory", message: directoryError) {
                             Task { await loadEntries() }
@@ -442,38 +443,28 @@ struct AcademicFilterRow: View {
     var cohortID: Binding<String?>? = nil
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                if !programmes.isEmpty {
-                    Menu {
-                        Picker("Programme", selection: $programmeID) {
-                            Text("All programmes").tag(String?.none)
-                            ForEach(programmes) { programme in
-                                Text(programme.name).tag(Optional(programme.id))
-                            }
+        UfuqFilterRow {
+            if !programmes.isEmpty {
+                UfuqFilterMenu(label: "Programme", value: programmes.first { $0.id == programmeID }?.name, fallback: "All programmes") {
+                    Picker("Programme", selection: $programmeID) {
+                        Text("All programmes").tag(String?.none)
+                        ForEach(programmes) { programme in
+                            Text(programme.name).tag(Optional(programme.id))
                         }
-                    } label: {
-                        UfuqFilterChip(label: "Programme", value: programmes.first { $0.id == programmeID }?.name,
-                             fallback: "All programmes")
                     }
                 }
-                if let cohorts, let cohortID {
-                    Menu {
-                        Picker("Cohort", selection: cohortID) {
-                            Text("All cohorts").tag(String?.none)
-                            ForEach(cohorts) { cohort in
-                                Text("\(cohort.name) · \(cohort.academicYear)\(cohort.isActive ? "" : " · Inactive")")
-                                    .tag(Optional(cohort.id))
-                            }
+            }
+            if let cohorts, let cohortID {
+                UfuqFilterMenu(label: "Cohort", value: cohorts.first { $0.id == cohortID.wrappedValue }?.name, fallback: "All cohorts") {
+                    Picker("Cohort", selection: cohortID) {
+                        Text("All cohorts").tag(String?.none)
+                        ForEach(cohorts) { cohort in
+                            Text("\(cohort.name) · \(cohort.academicYear)\(cohort.isActive ? "" : " · Inactive")")
+                                .tag(Optional(cohort.id))
                         }
-                    } label: {
-                        UfuqFilterChip(label: "Cohort", value: cohorts.first { $0.id == cohortID.wrappedValue }?.name,
-                             fallback: "All cohorts")
                     }
                 }
             }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .scrollClipDisabled()
     }
 }

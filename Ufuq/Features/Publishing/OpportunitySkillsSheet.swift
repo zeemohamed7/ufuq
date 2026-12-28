@@ -30,13 +30,7 @@ struct OpportunitySkillsSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Choose the skill clusters students will develop.").font(.subheadline)
-                    HStack {
-                        Image(systemName: "magnifyingglass").accessibilityHidden(true)
-                        TextField("Search skill clusters", text: $search).focused($searching)
-                            .accessibilityLabel("Search skill clusters")
-                    }.padding(14).frame(minHeight: 48)
-                        .background(UfuqTheme.background, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay { RoundedRectangle(cornerRadius: 12).stroke(searching ? UfuqTheme.action : UfuqTheme.border, lineWidth: searching ? 2 : 1) }
+                    UfuqSearchField(title: "Search skill clusters", text: $search, focus: $searching)
                     if !selected.isEmpty {
                         caption("Selected · \(selected.count)")
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 140))], alignment: .leading, spacing: 8) {

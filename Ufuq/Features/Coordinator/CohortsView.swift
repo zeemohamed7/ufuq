@@ -122,7 +122,6 @@ struct CohortsView: View {
                         .foregroundStyle(UfuqTheme.action)
                 }
                 searchSection
-                filterBarSection
 
                 if let snapshot, !snapshot.warnings.isEmpty {
                     warningsBanner(snapshot.warnings)
@@ -201,7 +200,7 @@ struct CohortsView: View {
     // MARK: - Search
 
     private var searchSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+        UfuqSearchFilters {
             StudentListSearchBar(search: $searchText, sort: $selectedSort, includesStudentID: true,
                                  hasScope: selectedProgrammeID != nil || selectedCohortID != nil) {
                 selectedProgrammeID = nil
@@ -210,6 +209,7 @@ struct CohortsView: View {
             }
             AcademicFilterRow(programmes: availableProgrammes, programmeID: $selectedProgrammeID,
                               cohorts: filteredAvailableCohorts, cohortID: $selectedCohortID)
+            filterBarSection
         }
         .onChange(of: selectedProgrammeID) { _, _ in
             selectedCohortID = nil

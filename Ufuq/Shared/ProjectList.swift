@@ -22,20 +22,22 @@ struct ProjectList: View {
         let matches = projects.filter { query.isEmpty || $0.title.localizedStandardContains(query) }
         let filtered = matches.filter { status == nil || $0.status == status }
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            UfuqSearchField(title: "Search projects", text: $search)
-            if !activeOnly {
-                UfuqFilterBar(label: "Project status", selection: $status, options: options,
-                              title: { option in
-                    guard let option else { return "All \(matches.count)" }
-                    return "\(option.rawValue.capitalized) \(matches.filter { $0.status == option }.count)"
-                }, symbol: { option in
-                    switch option {
-                    case nil: "tray"
-                    case .active: "folder"
-                    case .completed: "checkmark.circle"
-                    case .cancelled: "xmark.circle"
-                    }
-                })
+            UfuqSearchFilters {
+                UfuqSearchField(title: "Search projects", text: $search)
+                if !activeOnly {
+                    UfuqFilterBar(label: "Project status", selection: $status, options: options,
+                                  title: { option in
+                        guard let option else { return "All \(matches.count)" }
+                        return "\(option.rawValue.capitalized) \(matches.filter { $0.status == option }.count)"
+                    }, symbol: { option in
+                        switch option {
+                        case nil: "tray"
+                        case .active: "folder"
+                        case .completed: "checkmark.circle"
+                        case .cancelled: "xmark.circle"
+                        }
+                    })
+                }
             }
             if filtered.isEmpty {
                 ContentUnavailableView {

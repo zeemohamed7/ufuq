@@ -65,10 +65,11 @@ private struct SavedContent: View {
     var body: some View {
         let opportunities = results
         WorkspacePage(title: "Saved opportunities") {
-            UfuqSearchField(title: "Search saved opportunities", text: $search)
-            UfuqFilterBar(label: "Sort saved opportunities", selection: $sort, options: SortOption.allCases,
-                          title: { $0.rawValue }, symbol: { $0 == .closingSoon ? "calendar" : "bookmark" })
-
+            UfuqSearchFilters {
+                UfuqSearchField(title: "Search saved opportunities", text: $search)
+                UfuqFilterBar(label: "Sort saved opportunities", selection: $sort, options: SortOption.allCases,
+                              title: { $0.rawValue }, symbol: { $0 == .closingSoon ? "calendar" : "bookmark" })
+            }
             if loading {
                 UfuqLoadingView("Loading saved opportunities…").frame(maxWidth: .infinity)
             } else if let error = savedStore.errorMessage ?? catalogue.error {

@@ -350,15 +350,7 @@ private struct MeetingParticipantPicker: View {
         VStack(alignment: .leading, spacing: 0) {
             if expanded {
                 HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(UfuqTheme.secondaryText)
-                    TextField("Search name or role", text: $search)
-                        .textFieldStyle(.plain).autocorrectionDisabled().focused($searching)
-                        .submitLabel(.search)
-                    if !search.isEmpty {
-                        Button { search = "" } label: {
-                            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
-                        }.accessibilityLabel("Clear search")
-                    }
+                    UfuqSearchField(title: "Search name or role", text: $search, focus: $searching)
                     Button("Done") {
                         expanded = false
                         search = ""

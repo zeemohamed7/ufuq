@@ -58,21 +58,22 @@ struct ManageCohortsView: View {
                                      value: countValue(scopedCohorts.filter { !$0.isActive }.count), color: .gray)
             }
 
-            UfuqSearchField(title: "Search cohorts", text: $search)
+            UfuqSearchFilters {
+                UfuqSearchField(title: "Search cohorts", text: $search)
 
-            AcademicFilterRow(programmes: (catalogue?.programmes ?? []).sorted {
-                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }, programmeID: $programmeID)
+                AcademicFilterRow(programmes: (catalogue?.programmes ?? []).sorted {
+                    $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                }, programmeID: $programmeID)
 
-            UfuqFilterBar(label: "Cohort status", selection: $status, options: Status.allCases,
-                          title: { $0.rawValue }, symbol: { value in
-                switch value {
-                case .all: "person.3"
-                case .active: "checkmark.circle"
-                case .inactive: "pause.circle"
-                }
-            })
-
+                UfuqFilterBar(label: "Cohort status", selection: $status, options: Status.allCases,
+                              title: { $0.rawValue }, symbol: { value in
+                    switch value {
+                    case .all: "person.3"
+                    case .active: "checkmark.circle"
+                    case .inactive: "pause.circle"
+                    }
+                })
+            }
             if let success {
                 Label(success, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(UfuqTheme.success)
             }

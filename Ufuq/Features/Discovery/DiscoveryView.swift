@@ -109,8 +109,10 @@ private struct LiveDiscoveryContent: View {
             if !loading && store.error == nil {
                 radar
             }
-            UfuqSearchField(title: "Search opportunities", text: $searchText)
-            filters
+            UfuqSearchFilters {
+                UfuqSearchField(title: "Search opportunities", text: $searchText)
+                filters
+            }
             HStack {
                 if !loading && store.error == nil {
                     Text(results.count == 1 ? "1 result" : "\(results.count) results")
@@ -177,38 +179,27 @@ private struct LiveDiscoveryContent: View {
     }
 
     private var filters: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                Button { showProgrammePicker = true } label: {
-                    UfuqFilterChip(label: "Programme", value: selectedProgramme == "All" ? nil : selectedProgramme,
-                                   fallback: "Programme")
-                }
-                .buttonStyle(.plain)
-                Menu {
-                    Picker("Location", selection: $selectedLocation) {
-                        Text("All locations").tag("All")
-                        Text("Manama").tag("Manama")
-                        Text("On campus").tag("On campus")
-                        Text("Remote").tag("Remote")
-                    }
-                } label: {
-                    UfuqFilterChip(label: "Location", value: selectedLocation == "All" ? nil : selectedLocation,
-                                   fallback: "Location")
-                }
-                Menu {
-                    Picker("Sort by", selection: $sortByClosingSoon) {
-                        Text("Default order").tag(false)
-                        Text("Closing soon").tag(true)
-                    }
-                } label: {
-                    UfuqFilterChip(label: "Sort by", value: sortByClosingSoon ? "Closing soon" : nil,
-                                   fallback: "Sort by")
+        UfuqFilterRow {
+            Button { showProgrammePicker = true } label: {
+                UfuqFilterChip(label: "Programme", value: selectedProgramme == "All" ? nil : selectedProgramme,
+                               fallback: "Programme")
+            }
+            .buttonStyle(.plain)
+            UfuqFilterMenu(label: "Location", value: selectedLocation == "All" ? nil : selectedLocation, fallback: "Location") {
+                Picker("Location", selection: $selectedLocation) {
+                    Text("All locations").tag("All")
+                    Text("Manama").tag("Manama")
+                    Text("On campus").tag("On campus")
+                    Text("Remote").tag("Remote")
                 }
             }
-            .fixedSize(horizontal: true, vertical: false)
+            UfuqFilterMenu(label: "Sort by", value: sortByClosingSoon ? "Closing soon" : nil, fallback: "Sort by") {
+                Picker("Sort by", selection: $sortByClosingSoon) {
+                    Text("Default order").tag(false)
+                    Text("Closing soon").tag(true)
+                }
+            }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .scrollClipDisabled()
     }
 
     private var radar: some View {

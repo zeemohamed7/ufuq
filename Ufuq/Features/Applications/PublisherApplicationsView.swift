@@ -34,16 +34,14 @@ struct PublisherApplicationsView: View {
                 if let listing {
                     Text(store.listings.first?.title ?? listing.title).font(.title2.bold())
                 }
-                UfuqSearchField(title: listing == nil ? "Search applicants or opportunities" : "Search applicants",
-                                text: $search)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                UfuqSearchFilters {
+                    UfuqSearchField(title: listing == nil ? "Search applicants or opportunities" : "Search applicants",
+                                    text: $search)
+                    UfuqFilterRow {
                         statusFilter
                         if listing == nil { opportunityFilter }
                     }
                 }
-                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                .scrollClipDisabled()
             }
 
             if store.loading { UfuqLoadingView("Loading applications…") }
@@ -98,26 +96,21 @@ struct PublisherApplicationsView: View {
     }
 
     private var statusFilter: some View {
-        Menu {
+        UfuqFilterMenu(label: "Status", value: filter == .all ? nil : filter.rawValue, fallback: "All statuses") {
             Picker("Status", selection: $filter) {
                 ForEach(ApplicantFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
-        } label: {
-            UfuqFilterChip(label: "Status", value: filter == .all ? nil : filter.rawValue, fallback: "All statuses")
         }
         .accessibilityLabel("Filter by status")
         .accessibilityValue(filter.rawValue)
     }
 
     private var opportunityFilter: some View {
-        Menu {
+        UfuqFilterMenu(label: "Opportunity", value: opportunityID.isEmpty ? nil : selectedOpportunity, fallback: "All opportunities") {
             Picker("Opportunity", selection: $opportunityID) {
                 Text("All opportunities").tag("")
                 ForEach(store.listings) { Text($0.title).tag($0.id) }
             }
-        } label: {
-            UfuqFilterChip(label: "Opportunity", value: opportunityID.isEmpty ? nil : selectedOpportunity,
-                           fallback: "All opportunities")
         }
         .accessibilityLabel("Filter by opportunity")
         .accessibilityValue(selectedOpportunity)

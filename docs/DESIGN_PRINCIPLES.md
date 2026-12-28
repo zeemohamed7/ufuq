@@ -123,3 +123,19 @@ Related: [Video evidence](DESIGN_VIDEO_NOTES.md), [Contribution guide](CONTRIBUT
 `UfuqTheme.action` is the accessible functional purple (darker in light mode, lighter in dark mode); `accent` remains decorative brand colour. `onAction` defines primary-button foregrounds. Use `UfuqPrimaryButtonStyle` for the main screen action and native secondary controls for supporting actions. Shared spacing is 8/12/20 pt; card radius is 24 pt and standalone control radius is 12 pt. Concentric insets still determine nested geometry. `WorkspaceRow` groups related destinations without a card around each item.
 
 `UfuqTheme.destructive` defines the adaptive red used by `UfuqDestructiveButtonStyle` for outlined pill withdrawal actions.
+
+
+### Search and filtering controls
+
+Use `UfuqSearchFilters` to group the search field, accessories and filters with
+12 pt spacing. Use `UfuqSearchField` for every search input, including sheets and
+participant pickers; its optional focus binding preserves programmatic focus.
+It owns the glass surface, semantic body text, 52 pt minimum height, clear action,
+search keyboard and disabled autocapitalisation/autocorrection.
+
+Use `UfuqFilterBar` for mutually exclusive segments. Use `UfuqFilterMenu` for
+native dropdown filters and `UfuqFilterRow` for horizontally scrolling chip rows.
+Sheet-based selectors use `UfuqFilterChip` as their button label. Search accessories
+use `UfuqFilterIcon` so the icon size, 52 pt target and glass treatment match.
+Do not restyle these controls in feature views. Keep form data pickers distinct
+from list filters; their existing form behavior remains appropriate.

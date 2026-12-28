@@ -55,16 +55,18 @@ struct ChatInboxView: View {
     var body: some View {
         List {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                UfuqSearchField(title: "Search conversations", text: $search)
-                UfuqFilterBar(label: "Conversation filter", selection: $filter, options: filters,
-                              title: { $0.rawValue }, symbol: { option in
-                    switch option {
-                    case .all: "tray"
-                    case .unread: "envelope.badge"
-                    case .projects: "folder"
-                    case .privateChats: "lock"
-                    }
-                })
+                UfuqSearchFilters {
+                    UfuqSearchField(title: "Search conversations", text: $search)
+                    UfuqFilterBar(label: "Conversation filter", selection: $filter, options: filters,
+                                  title: { $0.rawValue }, symbol: { option in
+                        switch option {
+                        case .all: "tray"
+                        case .unread: "envelope.badge"
+                        case .projects: "folder"
+                        case .privateChats: "lock"
+                        }
+                    })
+                }
                 let saved = store.rows.filter(\.archived)
                 if archived || !saved.isEmpty {
                     Button {

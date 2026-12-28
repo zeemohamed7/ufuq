@@ -21,22 +21,23 @@ struct MyApplicationsView: View {
         }
         let records = matches.filter { $0.status.section == section }.sorted { $0.updatedAt > $1.updatedAt }
         WorkspacePage(title: "My applications") {
-            UfuqSearchField(title: "Search title or organisation", text: $search)
-            UfuqFilterBar(
-                label: "Application section", selection: $section, options: ApplicationSection.allCases,
-                title: { section in
-                    guard !store.busy, store.error == nil else { return section.title }
-                    let count = matches.filter { $0.status.section == section }.count
-                    return "\(section.title) \(count)"
-                }, symbol: { section in
-                    switch section {
-                    case .active: "paperplane"
-                    case .drafts: "square.and.pencil"
-                    case .history: "clock"
+            UfuqSearchFilters {
+                UfuqSearchField(title: "Search title or organisation", text: $search)
+                UfuqFilterBar(
+                    label: "Application section", selection: $section, options: ApplicationSection.allCases,
+                    title: { section in
+                        guard !store.busy, store.error == nil else { return section.title }
+                        let count = matches.filter { $0.status.section == section }.count
+                        return "\(section.title) \(count)"
+                    }, symbol: { section in
+                        switch section {
+                        case .active: "paperplane"
+                        case .drafts: "square.and.pencil"
+                        case .history: "clock"
+                        }
                     }
-                }
-            )
-
+                )
+            }
             if store.busy {
                 UfuqLoadingView("Loading applications…")
                     .frame(maxWidth: .infinity)

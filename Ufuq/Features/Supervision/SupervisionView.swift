@@ -123,15 +123,17 @@ struct SupervisionView: View {
                 if isDemo {
                     Label("Preview data", systemImage: "eye").font(.caption).foregroundStyle(UfuqTheme.action)
                 }
-                StudentListSearchBar(search: $search, sort: $sort, includesStudentID: false) {
-                    filter = .all
-                }
                 let all = entries
-                UfuqFilterBar(label: "Student status", selection: $filter, options: StudentFilter.allCases,
-                              title: { option in
-                    guard let snapshot, !snapshot.isLoadingDetails else { return option.rawValue }
-                    return "\(option.rawValue) \(all.filter { $0.matches(option) }.count)"
-                }, symbol: { $0.symbol })
+                UfuqSearchFilters {
+                    StudentListSearchBar(search: $search, sort: $sort, includesStudentID: false) {
+                        filter = .all
+                    }
+                    UfuqFilterBar(label: "Student status", selection: $filter, options: StudentFilter.allCases,
+                                  title: { option in
+                        guard let snapshot, !snapshot.isLoadingDetails else { return option.rawValue }
+                        return "\(option.rawValue) \(all.filter { $0.matches(option) }.count)"
+                    }, symbol: { $0.symbol })
+                }
                 if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
                 studentsContentSection(filtered(all), hasEntries: !all.isEmpty)
             }

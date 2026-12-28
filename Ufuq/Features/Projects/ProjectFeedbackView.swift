@@ -75,13 +75,14 @@ struct ProjectFeedbackView: View {
         let counts = Dictionary(grouping: matches, by: \.status).mapValues(\.count)
         let results = matches.filter { filter == .all || $0.status == filter }
         return VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            UfuqSearchField(title: "Search milestones or feedback", text: $search)
-            UfuqFilterBar(label: "Review status", selection: $filter, options: Filter.allCases,
-                          title: { option in
-                let count = option == .all ? matches.count : counts[option, default: 0]
-                return "\(option.rawValue) \(count)"
-            }, symbol: { $0.symbol })
-
+            UfuqSearchFilters {
+                UfuqSearchField(title: "Search milestones or feedback", text: $search)
+                UfuqFilterBar(label: "Review status", selection: $filter, options: Filter.allCases,
+                              title: { option in
+                    let count = option == .all ? matches.count : counts[option, default: 0]
+                    return "\(option.rawValue) \(count)"
+                }, symbol: { $0.symbol })
+            }
             if results.isEmpty {
                 ContentUnavailableView {
                     Label("No matching updates", systemImage: "magnifyingglass")

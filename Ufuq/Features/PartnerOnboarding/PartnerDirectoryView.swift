@@ -74,33 +74,22 @@ struct PartnerDirectoryView: View {
                 DirectoryAccountMetrics(total: accounts.count, active: accounts.filter { $0.status == .active }.count)
             }
             Text("Directory").font(.title3.bold())
-            UfuqSearchField(title: "Search partners or requests", text: $search)
-            UfuqFilterBar(
-                label: "Industry partner filter", selection: $filter, options: Filter.allCases,
-                title: { $0.rawValue }, symbol: { $0.symbol })
-            if filter == .partners {
-                Menu {
-                    Picker("Account status", selection: $status) {
-                        ForEach(StatusFilter.allCases, id: \.self) { value in
-                            Text(value.rawValue).tag(value)
+            UfuqSearchFilters {
+                UfuqSearchField(title: "Search partners or requests", text: $search)
+                UfuqFilterBar(
+                    label: "Industry partner filter", selection: $filter, options: Filter.allCases,
+                    title: { $0.rawValue }, symbol: { $0.symbol })
+                if filter == .partners {
+                    UfuqFilterMenu(label: "Account status", value: status == .all ? nil : status.rawValue,
+                                   fallback: "All statuses") {
+                        Picker("Account status", selection: $status) {
+                            ForEach(StatusFilter.allCases, id: \.self) { value in
+                                Text(value.rawValue).tag(value)
+                            }
                         }
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text("Status: \(status.rawValue)")
-                        Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.semibold))
-                            .accessibilityHidden(true)
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(status == .all ? UfuqTheme.ink : UfuqTheme.action)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .glassControl(selected: status != .all)
                 }
-                .accessibilityLabel("Account status, \(status.rawValue)")
             }
-
             if loading {
                 UfuqLoadingView("Loading industry partners…")
             } else if filter == .partners {
