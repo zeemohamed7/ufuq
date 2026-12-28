@@ -113,7 +113,7 @@ struct PublisherApplicationsView: View {
                 ForEach(shown.items.prefix(visibleCount)) { application in
                     if let heading = shown.headers[application.id] { groupHeader(heading) }
                     NavigationLink {
-                        PublisherApplicationDetailView(store: store, applicationID: application.id)
+                        PublisherApplicationDetailView(store: store, applicationID: application.id, ranking: ranker)
                     } label: {
                         applicantCard(application)
                     }

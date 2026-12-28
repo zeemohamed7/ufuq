@@ -206,7 +206,7 @@ struct RecommendationsView: View {
 
 // MARK: - Wrapping layout for chips
 
-private struct ChipFlowLayout: Layout {
+struct ChipFlowLayout: Layout {
     var spacing: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
