@@ -139,9 +139,15 @@ final class AuthenticatedSession {
         if let introduction { account?.introduction = introduction.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
+    /// Updates the signed-in person's name or "About me" after a save, so every screen shows it straight away.
+    func updateLocalProfile(displayName: String?, introduction: String?) {
+        if let displayName { account?.displayName = displayName }
+        if let introduction { account?.introduction = introduction }
+    }
+
     func updateProfilePhoto(_ data: Data) async throws {
         guard let uid = account?.id, let selectedRole = role,
-              selectedRole == .student || selectedRole == .coordinator else {
+              ProfilePhotoPolicy.uploadPreset(for: selectedRole) != nil else {
             throw FirebaseAccountService.ServiceError.accessNotProvisioned
         }
         let image = try await FirebaseProfilePhotoService().uploadAndSave(data, uid: uid, role: selectedRole)
@@ -150,7 +156,8 @@ final class AuthenticatedSession {
     }
 
     func removeProfilePhoto() async throws {
-        guard let uid = account?.id, role == .student || role == .coordinator else {
+        guard let uid = account?.id, let selectedRole = role,
+              ProfilePhotoPolicy.uploadPreset(for: selectedRole) != nil else {
             throw FirebaseAccountService.ServiceError.accessNotProvisioned
         }
         try await FirebaseProfilePhotoService().remove(uid: uid)

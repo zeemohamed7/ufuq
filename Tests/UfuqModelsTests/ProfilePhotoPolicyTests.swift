@@ -9,11 +9,11 @@ private func photo(_ owner: String) -> CloudinaryImage {
         version: 1, width: 512, height: 512)
 }
 
-@Test func profilePhotoPresetsAreLimitedToSupportedRoles() {
+@Test func profilePhotoPresetsAreRoleSpecific() {
     #expect(ProfilePhotoPolicy.uploadPreset(for: .student) == "ufuq_student_avatar_unsigned")
     #expect(ProfilePhotoPolicy.uploadPreset(for: .coordinator) == "ufuq_coordinator_avatar_unsigned")
-    #expect(ProfilePhotoPolicy.uploadPreset(for: .supervisor) == nil)
-    #expect(ProfilePhotoPolicy.uploadPreset(for: .industryPartner) == nil)
+    #expect(ProfilePhotoPolicy.uploadPreset(for: .supervisor) == "ufuq_supervisor_avatar_unsigned")
+    #expect(ProfilePhotoPolicy.uploadPreset(for: .industryPartner) == "ufuq_partner_avatar_unsigned")
 }
 
 @Test func profilePhotosRequireOwnedIDsAndExactPublicDeliveryURLs() {

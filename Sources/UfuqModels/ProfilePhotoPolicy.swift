@@ -7,7 +7,8 @@ public enum ProfilePhotoPolicy {
         switch role {
         case .student: "ufuq_student_avatar_unsigned"
         case .coordinator: "ufuq_coordinator_avatar_unsigned"
-        default: nil
+        case .supervisor: "ufuq_supervisor_avatar_unsigned"
+        case .industryPartner: "ufuq_partner_avatar_unsigned"
         }
     }
 
