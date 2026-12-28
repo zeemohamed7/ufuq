@@ -384,40 +384,49 @@ struct ProjectDiscussionView: View {
         let partner = viewModel.project?.industryPartnerIDs.contains(message.senderID) == true
         let role = message.senderID == room?.coordinatorID ? "Coordinator" : supervisor ? "Supervisor" : viewModel.project?.studentIDs.contains(message.senderID) == true ? "Student" : partner ? "Industry partner" : "Former member"
         let name = viewModel.members.first(where: { $0.id == message.senderID })?.name ?? (supervisor ? viewModel.project?.supervisorDisplayName(for: message.senderID) : viewModel.studentNames[message.senderID])
+        let showsAvatar = !own && room?.isDirect != true
+        let avatarName = name ?? role
         return VStack(alignment: own ? .trailing : .leading, spacing: 4) {
             if first && !own {
                 Text(name.map { "\($0) · \(role)" } ?? role)
                     .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+                    .padding(.leading, showsAvatar ? 40 : 0)
             }
-            Text(message.text)
-                .italic(message.deletedAt != nil)
-                .fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(own ? UfuqTheme.onAction : UfuqTheme.ink)
-                .padding(.horizontal, 14).padding(.vertical, 9)
-                .background(own ? UfuqTheme.action : UfuqTheme.surface, in: UnevenRoundedRectangle(
-                    topLeadingRadius: !own && !first ? 5 : 18,
-                    bottomLeadingRadius: own ? 18 : 5,
-                    bottomTrailingRadius: own ? 5 : 18,
-                    topTrailingRadius: own && !first ? 5 : 18))
-                .contextMenu {
-                    if own && viewModel.canSend && message.deletedAt == nil && message.createdAt != nil {
-                        Button("Edit", systemImage: "pencil") {
-                            if editing == nil { savedDraft = draft }
-                            searching = false
-                            query = ""
-                            editing = message
-                            draft = message.text
-                            composerFocused = true
-                        }
-                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = message }
-                    }
-                    if message.deletedAt == nil {
-                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
-                        if own { Button("Read by", systemImage: "checkmark") { showingReaders = message } }
-                    }
+            HStack(alignment: .bottom, spacing: 8) {
+                if showsAvatar {
+                    UserAvatar(userID: message.senderID, name: avatarName, size: 32)
                 }
+                Text(message.text)
+                    .italic(message.deletedAt != nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(own ? UfuqTheme.onAction : UfuqTheme.ink)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(own ? UfuqTheme.action : UfuqTheme.surface, in: UnevenRoundedRectangle(
+                        topLeadingRadius: !own && !first ? 5 : 18,
+                        bottomLeadingRadius: own ? 18 : 5,
+                        bottomTrailingRadius: own ? 5 : 18,
+                        topTrailingRadius: own && !first ? 5 : 18))
+                    .contextMenu {
+                        if own && viewModel.canSend && message.deletedAt == nil && message.createdAt != nil {
+                            Button("Edit", systemImage: "pencil") {
+                                if editing == nil { savedDraft = draft }
+                                searching = false
+                                query = ""
+                                editing = message
+                                draft = message.text
+                                composerFocused = true
+                            }
+                            Button("Delete", systemImage: "trash", role: .destructive) { deleting = message }
+                        }
+                        if message.deletedAt == nil {
+                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+                            if own { Button("Read by", systemImage: "checkmark") { showingReaders = message } }
+                        }
+                    }
+            }
             if message.mentionIDs?.contains(authentication.account?.id ?? "") == true {
                 Text("Mentioned you").font(.caption2).foregroundStyle(UfuqTheme.action)
+                    .padding(own ? .trailing : .leading, showsAvatar ? 40 : 0)
             }
             if last || message.editedAt != nil {
                 HStack(spacing: 4) {
@@ -428,6 +437,7 @@ struct ProjectDiscussionView: View {
                     Text(message.createdAt?.formatted(date: .omitted, time: .shortened) ?? "Sending…")
                 }
                     .font(.caption2).foregroundStyle(UfuqTheme.secondaryText)
+                    .padding(own ? .trailing : .leading, showsAvatar ? 40 : 0)
             }
         }
         .padding(.top, first ? 8 : 0)
