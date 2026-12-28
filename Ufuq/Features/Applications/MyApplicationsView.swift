@@ -92,16 +92,17 @@ struct MyApplicationsView: View {
             } label: {
                 VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                     OpportunitySummaryRow(opportunity: opportunity)
-                    ApplicationStatusLine(status: application.status, title: application.status.applicationTitle) {
-                        ApplicationDates(application: application, compact: true)
-                    }
-                    if application.status == .offered, let offer = application.offer {
-                        TimelineView(.periodic(from: .now, by: 60)) { context in
-                            let open = offer.responseDeadline > context.date
-                            Label(open ? "Respond by \(offer.responseDeadline.formatted(date: .abbreviated, time: .shortened))"
-                                       : "Response deadline passed", systemImage: "clock")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(open ? UfuqTheme.action : UfuqTheme.destructive)
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        let outcome = PlacementOfferOutcome.resolve(application, at: context.date)
+                        ApplicationStatusLine(status: application.status,
+                                              title: outcome?.title ?? application.status.applicationTitle,
+                                              tint: outcome?.studentTint) {
+                            ApplicationDates(application: application, compact: true)
+                        }
+                        if outcome == .awaitingResponse, let offer = application.offer {
+                            Label("Respond by \(offer.responseDeadline.formatted(date: .abbreviated, time: .shortened))",
+                                  systemImage: "clock")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(UfuqTheme.action)
                         }
                     }
                 }
@@ -191,7 +192,8 @@ struct ApplicationStatusView: View {
             } else if let application {
                 let opportunity = store.opportunities.first { $0.id == application.opportunityID }
                 UfuqGlassCard {
-                    SupervisionStatusBadge(text: application.status.applicationTitle, color: application.status.indicatorColor)
+                    SupervisionStatusBadge(text: application.status.applicationTitle,
+                                           color: application.status == .rejected ? UfuqTheme.secondaryText : application.status.indicatorColor)
                     Text(opportunity?.title ?? "Opportunity unavailable")
                         .font(.title2.bold())
                         .fixedSize(horizontal: false, vertical: true)
@@ -210,12 +212,16 @@ struct ApplicationStatusView: View {
                         Text("This listing may have closed or is no longer available.")
                             .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
-                    if application.status != .accepted {
+                    if application.status != .accepted && application.status != .rejected {
                         Text(application.status.studentGuidance)
                             .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     Divider()
                     ApplicationDates(application: application, compact: false)
+                }
+
+                if application.status == .rejected {
+                    StudentOfferOutcomeNotice(outcome: .notSelected, canExplore: store.placementRestriction == nil)
                 }
 
                 if let cv = application.snapshot?.cv {
