@@ -78,6 +78,7 @@ struct WorkspaceActionTile: View {
     let title: String
     let icon: String
     let tint: Color
+    var subtitle: String? = nil
     var badge = 0
     @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .title2) private var iconSize: CGFloat = 22
@@ -134,6 +135,16 @@ struct ProjectCollaborationTiles: View {
         ProjectDiscussionCard(projectID: projectID, tile: true)
         NavigationLink { ProjectFilesView(projectID: projectID) } label: {
             WorkspaceActionTile(title: "Shared files", icon: "doc", tint: .indigo)
+        }
+    }
+}
+
+
+struct WorkspaceQuickActions<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        WorkspaceSection(title: "Quick Actions") {
+            WorkspaceActionGrid(content: content)
         }
     }
 }

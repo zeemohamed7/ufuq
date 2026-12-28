@@ -93,3 +93,13 @@ test('photo replacement and removal can update the projection atomically',async(
  await no(deleteDoc(doc(db,'profilePhotos/student')));
  await no(setDoc(doc(db,'profilePhotos/student'),{avatar:photo('student')}));
 });
+
+
+test('supervisors may edit only their own bounded introduction while account identity stays locked',async()=>{
+ const ref=doc(env.authenticatedContext('supervisor').firestore(),'users/supervisor');
+ await ok(updateDoc(ref,{introduction:'About my supervision',updatedAt:serverTimestamp()}));
+ await no(updateDoc(ref,{introduction:'a'.repeat(1001),updatedAt:serverTimestamp()}));
+ await no(updateDoc(ref,{introduction:'Changed',displayName:'Changed identity',updatedAt:serverTimestamp()}));
+ await no(updateDoc(doc(env.authenticatedContext('other').firestore(),'users/supervisor'),
+  {introduction:'Changed by another user',updatedAt:serverTimestamp()}));
+});

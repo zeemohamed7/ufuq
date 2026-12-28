@@ -4,6 +4,18 @@ public enum MeetingListState: Equatable, Sendable {
     case responseNeeded, waiting, confirmed, declined, allDeclined, cancelled, past, expired, inactive
 }
 
+public struct MeetingDashboardCounts: Equatable, Sendable {
+    public let confirmed: Int
+    public let responseNeeded: Int
+    public let awaitingResponse: Int
+
+    public init(states: [MeetingListState]) {
+        confirmed = states.filter { $0 == .confirmed }.count
+        responseNeeded = states.filter { $0 == .responseNeeded }.count
+        awaitingResponse = responseNeeded + states.filter { $0 == .waiting }.count
+    }
+}
+
 public struct MeetingRequest: Codable, Identifiable, Sendable {
     public enum Mode: String, Codable, CaseIterable, Sendable { case teams, campus }
     public enum Status: String, Codable, Sendable { case pending, accepted, declined, cancelled }

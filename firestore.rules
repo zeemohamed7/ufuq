@@ -496,7 +496,7 @@ service cloud.firestore {
     }
     function validOwnerIntroductionUpdate(uid) {
       let after = incoming();
-      return owner(uid) && 'coordinator' in existing().roles &&
+      return owner(uid) && existing().roles.hasAny(['coordinator','supervisor']) &&
         after.diff(existing()).affectedKeys().hasOnly(['introduction','updatedAt']) &&
         after.introduction is string && after.introduction.size() <= 1000 &&
         after.updatedAt == request.time;
@@ -1952,6 +1952,40 @@ service cloud.firestore {
           validRequestCore(incoming(), existing().requestCount + 1);
         allow delete: if false;
       }
+      match /{kind}/{meetingID}/attendance/{studentID} {
+        function confirmed(m, uid) {
+          return uid in m.participantIDs &&
+            (m.organizerID == uid || m.responses.get(uid, '') == 'accepted');
+        }
+        function teamRecorder(p, m, teacher) {
+          let coordinator = m.get('coordinatorOrganized', false) && m.organizerID == actorID() && cohort(p.cohortID);
+          return confirmed(m, actorID()) && (teacher ||
+            (!m.participantIDs.hasAny(p.supervisorIDs) && (filePartner(p) || coordinator)));
+        }
+        function attendanceAccess(p, m, writing) {
+          let teacher = actorID() in p.supervisorIDs && activeSupervisorCohort(p.cohortID);
+          let selfRead = !writing && actorID() == studentID && activeStudentCohort(p.cohortID);
+          return m.startsAt <= request.time && studentID in p.studentIDs &&
+            (kind == 'teamMeetings'
+              ? !m.cancelled && confirmed(m, studentID) && 'accepted' in m.responses.values() &&
+                (selfRead || teamRecorder(p, m, teacher))
+              : m.status == 'accepted' && m.studentID == studentID &&
+                (selfRead || (teacher && actorID() == m.supervisorID))) &&
+            (!writing || (p.status == 'active' && !(actorID() in p.studentIDs) &&
+              (incoming().verifiedSkills == [] || (teacher && incoming().status == 'attended' &&
+                validVerifiedSkills(incoming().verifiedSkills)))));
+        }
+        function permitted(writing) {
+          return active() && kind in ['meetingRequests', 'teamMeetings'] &&
+            attendanceAccess(getProjectsData(id),
+              get(/databases/$(database)/documents/projects/$(id)/$(kind)/$(meetingID)).data, writing);
+        }
+        allow get: if permitted(false);
+        allow create, update: if incoming().keys().hasOnly(['status','recordedBy','recordedAt','verifiedSkills']) &&
+          incoming().recordedBy == actorID() && incoming().recordedAt == request.time &&
+          incoming().status in ['attended','absent'] && permitted(true) &&
+          (resource == null || existing().recordedBy == actorID());
+      }
       match /meetingRequests/{meetingID} {
         function projectData() {
           return getProjectsData(id);
@@ -2171,9 +2205,21 @@ service cloud.firestore {
         function reviewer(p) {
           return active() && actorID() in p.supervisorIDs && activeSupervisorCohort(p.cohortID);
         }
+        function validAttachment(f) {
+          return f.keys().hasOnly(['id','name','byteCount','encryptedURL','key']) &&
+            f.id.matches('[A-Za-z0-9_-]{1,128}') && f.name is string && f.name.size() > 0 && f.name.size() <= 255 &&
+            f.byteCount is int && f.byteCount > 0 && f.byteCount <= 7340032 &&
+            f.key is bytes && f.key.size() == 32 &&
+            f.encryptedURL.matches('https://res[.]cloudinary[.]com/[A-Za-z0-9_-]+/raw/upload/v[0-9]+/blocker-evidence/' + f.id + '[.]json');
+        }
+        function validAttachments(files) {
+          return files is list && files.size() > 0 && files.size() <= 3 && validAttachment(files[0]) &&
+            (files.size() < 2 || validAttachment(files[1])) && (files.size() < 3 || validAttachment(files[2]));
+        }
         function validReport(p, d) {
           return reporter(p) && p.status == 'active' &&
-            d.keys().hasOnly(['id','studentID','text','createdAt','status','category','urgency']) &&
+            d.keys().hasOnly(['id','studentID','text','createdAt','status','category','urgency','evidence']) &&
+            (!('evidence' in d) || validAttachments(d.evidence)) &&
             ((!('category' in d) && !('urgency' in d)) ||
              (d.get('category', null) in ['technicalIssue','supervisorRelatedIssue','workplaceIssue',
                'teamConflict','timeManagement','other'] && d.get('urgency', null) in ['low','medium','high'])) &&
@@ -2198,7 +2244,10 @@ service cloud.firestore {
           let supervisorEscalating = reviewer(p);
           return (reporterEscalating || supervisorEscalating) && p.status == 'active' &&
             existing().status == 'open' && existing().get('escalated', false) == false &&
-            changed.hasOnly(['escalated','escalatedAt','escalatedBy']) &&
+            changed.hasOnly(['escalated','escalatedAt','escalatedBy','evidence']) &&
+            (!changed.hasAny(['evidence']) || (reporterEscalating && validAttachments(d.evidence) &&
+              d.evidence.size() > existing().get('evidence', []).size() &&
+              (!('evidence' in existing()) || d.evidence[0:existing().evidence.size()] == existing().evidence))) &&
             d.escalated == true && d.escalatedAt == request.time && d.escalatedBy == actorID();
         }
         function escalationMatchesMilestone(d) {
@@ -2484,9 +2533,10 @@ service cloud.firestore {
         validConfiguredField(fields, answers, 4, hasPDF) && validConfiguredField(fields, answers, 5, hasPDF) &&
         validConfiguredField(fields, answers, 6, hasPDF) && validConfiguredField(fields, answers, 7, hasPDF) &&
         ((m.stage == 'launch' && !('launchMilestoneID' in sub) && !('prerequisiteMilestoneID' in sub)) ||
-         (reflectionStage(m.stage) && !('prerequisiteMilestoneID' in sub) && launchFeedbackRecorded(m, sub.launchMilestoneID)) ||
+         (reflectionStage(m.stage) && !('launchMilestoneID' in sub) &&
+          (m.stage == 'orbit' ? !('prerequisiteMilestoneID' in sub) : priorSubmitted(m, sub, m.stage == 'firstContact' ? 'orbit' : m.stage == 'checkpoint' ? 'firstContact' : 'checkpoint'))) ||
          (finalDeliverableStage(m.stage) && !('launchMilestoneID' in sub) &&
-          prerequisiteFeedbackRecorded(m, sub.prerequisiteMilestoneID, m.stage == 'landing' ? 'finalOrbit' : 'alignment')));
+          priorSubmitted(m, sub, m.stage == 'landing' ? 'finalOrbit' : 'alignment')));
     }
     function submissionFieldPolicy(sub) {
       let before = getMilestonesData(sub.milestoneID);
@@ -2556,11 +2606,15 @@ service cloud.firestore {
         (prerequisite.status in ['approved', 'changesRequested', 'notApplicable'] ||
           milestoneFeedbackRecorded(prerequisite));
     }
+    function priorSubmitted(before, sub, stage) {
+      let id = sub.prerequisiteMilestoneID;
+      let prior = getMilestonesData(id);
+      return id is string && id.size() <= 1500 && id.matches('[A-Za-z0-9_-]+') &&
+        prior.stage == stage && prior.projectID == before.projectID && prior.studentID == before.studentID &&
+        prior.status in ['pendingReview', 'approved', 'changesRequested', 'notApplicable'];
+    }
     function validFinalDeliverable(before, sub) {
-      return !('launchMilestoneID' in sub) && sub.prerequisiteMilestoneID is string &&
-        sub.prerequisiteMilestoneID.size() <= 1500 && sub.prerequisiteMilestoneID.matches('[A-Za-z0-9_-]+') &&
-        prerequisiteFeedbackRecorded(before, sub.prerequisiteMilestoneID,
-          before.stage == 'finalOrbit' ? 'alignment' : 'finalOrbit') &&
+      return priorSubmitted(before, sub, before.stage == 'finalOrbit' ? 'alignment' : 'finalOrbit') &&
         sub.completedWork == '' && sub.nextAction == '' && sub.individualContribution == '' &&
         sub.evidence.size() == 1;
     }
@@ -2587,9 +2641,9 @@ service cloud.firestore {
       return value is string && value.size() <= 5000 && value.matches('(?s).*[^[:space:]].*');
     }
     function validReflection(before, sub) {
-      return !('prerequisiteMilestoneID' in sub) && sub.launchMilestoneID is string &&
-        sub.launchMilestoneID.size() <= 1500 && sub.launchMilestoneID.matches('[A-Za-z0-9_-]+') &&
-        launchFeedbackRecorded(before, sub.launchMilestoneID) &&
+      return !('launchMilestoneID' in sub) && (before.stage == 'orbit' ? !('prerequisiteMilestoneID' in sub) :
+        priorSubmitted(before, sub, before.stage == 'firstContact' ? 'orbit' :
+          before.stage == 'checkpoint' ? 'firstContact' : 'checkpoint')) &&
         reflectionText(sub.completedWork) && reflectionText(sub.nextAction) &&
         reflectionText(sub.individualContribution) &&
         (sub.evidence.size() == 1 ||
@@ -2602,7 +2656,7 @@ service cloud.firestore {
       return role('student') && before.studentID == actorID() &&
         submissionEditingUnlocked(before) &&
         (before.status in ['inProgress', 'changesRequested', 'pendingReview'] ||
-          ((reflectionStage(before.stage) || finalDeliverableStage(before.stage)) && before.status == 'upcoming')) &&
+          before.status == 'upcoming') &&
         next.status == 'pendingReview' &&
         next.diff(before).affectedKeys().hasOnly(['status','currentSubmissionID','currentVersion','feedbackRecorded']) &&
         (!('feedbackRecorded' in next) || next.feedbackRecorded == milestoneFeedbackRecorded(before)) &&

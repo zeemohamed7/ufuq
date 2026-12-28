@@ -160,7 +160,7 @@ struct MeetingsView: View {
         }
         .sheet(item: $selected) { request in
             if let account = session.account, let role = session.role {
-                MeetingDetailSheet(request: request, uid: account.id, role: role,
+                MeetingDetailSheet(request: request, uid: account.id, role: role, project: inbox.project(request.projectID),
                                    title: inbox.project(request.projectID)?.title ?? "",
                                    participant: participant(request), active: inbox.active(request)) {
                     selected = nil
@@ -544,6 +544,24 @@ struct TeamMeetingComposer: View {
         .glassControl()
     }
 
+    private func pickerSheet(_ title: String, presented: Binding<Bool>,
+                             @ViewBuilder picker: () -> some View) -> some View {
+        NavigationStack {
+            ScrollView {
+                picker().frame(maxWidth: .infinity).padding(.horizontal)
+            }
+            .background { WorkspaceBackground() }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { presented.wrappedValue = false }
+                }
+            }
+        }
+        .tint(UfuqTheme.action)
+    }
+
     private var dateAndTime: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
@@ -551,19 +569,25 @@ struct TeamMeetingComposer: View {
                 Button { typing = false; pickingDate = true } label: {
                     value(startsAt.formatted(.dateTime.day().month().year()), "calendar")
                 }
-                .popover(isPresented: $pickingDate) {
-                    DatePicker("Date", selection: $startsAt, in: Calendar.current.startOfDay(for: .now)...,
-                               displayedComponents: .date)
-                        .datePickerStyle(.graphical).padding().presentationCompactAdaptation(.popover)
+                .sheet(isPresented: $pickingDate) {
+                    pickerSheet("Meeting date", presented: $pickingDate) {
+                        DatePicker("Date", selection: $startsAt, in: Calendar.current.startOfDay(for: .now)...,
+                                   displayedComponents: .date)
+                            .datePickerStyle(.graphical).labelsHidden()
+                    }
+                    .presentationDetents([.large])
                 }
             }
             field("Time") {
                 Button { typing = false; pickingTime = true } label: {
                     value(startsAt.formatted(date: .omitted, time: .shortened), "clock")
                 }
-                .popover(isPresented: $pickingTime) {
-                    DatePicker("Time", selection: $startsAt, displayedComponents: .hourAndMinute)
-                        .datePickerStyle(.wheel).labelsHidden().presentationCompactAdaptation(.popover)
+                .sheet(isPresented: $pickingTime) {
+                    pickerSheet("Meeting time", presented: $pickingTime) {
+                        DatePicker("Time", selection: $startsAt, displayedComponents: .hourAndMinute)
+                            .datePickerStyle(.wheel).labelsHidden()
+                    }
+                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(320), .large])
                 }
             }
         }
@@ -695,6 +719,7 @@ private struct MeetingDetailSheet: View {
     let request: MeetingRequest
     let uid: String
     let role: UserRole
+    let project: Project?
     let title: String
     let participant: String
     let active: Bool
@@ -730,6 +755,10 @@ private struct MeetingDetailSheet: View {
                 VStack(alignment: .leading, spacing: 24) {
                     MeetingSummary(userID: request.studentID == uid ? request.supervisorID : request.studentID, name: participant, project: title, startsAt: request.startsAt,
                                    mode: request.mode, agenda: request.agenda) { statusBanner }
+                    if let project {
+                        MeetingAttendanceView(meeting: .individual(request), project: project,
+                                              names: [request.studentID: participant])
+                    }
                     if let proposed = request.rescheduleStartsAt {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("PROPOSED NEW TIME").font(.footnote.bold()).foregroundStyle(UfuqTheme.secondaryText)

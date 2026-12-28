@@ -171,7 +171,7 @@ struct JourneyMilestonesView: View {
                         count: timeline.nodes.count,
                         submitsInApp: submitsInApp,
                         showUpcoming: !isStudent || node.id == timeline.nextUpcomingStageID,
-                        awaitingPriorReview: isStudent && !submitsInApp && timeline.awaitsPriorReview(for: node),
+                        submissionLocked: isStudent && timeline.isSubmissionLocked(for: node),
                         showsMoodleLink: false
                     )
                 }
@@ -621,7 +621,10 @@ private struct JourneyStageTimeline: View {
             Text(node.stage.workspaceName)
                 .font(JourneyAppearance.font(12, relativeTo: .caption))
                 .foregroundStyle(JourneyAppearance.muted)
-            if node.milestone?.status != .upcoming || node.id == timeline.nextUpcomingStageID {
+            if node.stage.supportsInAppSubmission && timeline.isSubmissionLocked(for: node) && node.milestone != nil {
+                Label("Submission locked", systemImage: "lock")
+                    .font(.caption).foregroundStyle(JourneyAppearance.muted)
+            } else if node.milestone?.status != .upcoming || node.id == timeline.nextUpcomingStageID {
                 Text(node.milestone?.stageStatusTitle(dueDate: node.dueDate) ?? "Awaiting assignment")
                     .font(JourneyAppearance.font(12, relativeTo: .caption))
                     .foregroundStyle(node.milestone?.isLaunchOverdue(dueDate: node.dueDate) == true
@@ -669,8 +672,11 @@ extension JourneyTimeline {
         nodes.first { $0.milestone?.status == .upcoming }?.id
     }
 
-    func awaitsPriorReview(for node: Node) -> Bool {
-        nodes.prefix { $0.id != node.id }.contains { preceding in
+    func isSubmissionLocked(for node: Node) -> Bool {
+        if let milestone = node.milestone, milestone.stage.supportsInAppSubmission {
+            return [.upcoming, .inProgress, .changesRequested].contains(milestone.status) && !canSubmit(milestone)
+        }
+        return nodes.prefix { $0.id != node.id }.contains { preceding in
             // A decision or exemption clears the review gate.
             preceding.milestone?.status != .approved &&
             preceding.milestone?.status != .changesRequested &&
@@ -682,14 +688,6 @@ extension JourneyTimeline {
 
 extension JourneyStage {
     var supportsInAppSubmission: Bool { Self.defaults.contains(self) }
-
-    var submissionPrerequisite: JourneyStage? {
-        switch self {
-        case .finalOrbit: .alignment
-        case .landing: .finalOrbit
-        default: isBiweeklyReflection ? .launch : nil
-        }
-    }
 
     var submissionAction: String {
         switch self {

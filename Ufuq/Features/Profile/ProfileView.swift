@@ -8,6 +8,8 @@ struct ProfileView: View {
             StudentProfileView(account: account).id(account.id)
         } else if authentication.role == .coordinator, let account = authentication.account {
             CoordinatorProfileView(account: account).id(account.id)
+        } else if authentication.role == .industryPartner, let account = authentication.account {
+            PartnerProfileView(account: account).id(account.id)
         } else {
             accountList
         }

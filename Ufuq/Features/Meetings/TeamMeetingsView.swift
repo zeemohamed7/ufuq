@@ -110,6 +110,7 @@ struct TeamMeetingDetails: View {
                 VStack(alignment: .leading, spacing: 24) {
                     MeetingSummary(userID: others.count == 1 ? others.first : nil, name: identity, project: project.title, startsAt: meeting.startsAt,
                                    mode: meeting.mode, agenda: meeting.agenda, group: others.count != 1) { statusBanner }
+                    MeetingAttendanceView(meeting: .team(meeting), project: project, names: names)
                     section("Participants") {
                         ForEach(meeting.participantIDs, id: \.self) { id in
                             HStack(alignment: .firstTextBaseline, spacing: 12) {

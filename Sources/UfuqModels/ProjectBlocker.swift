@@ -45,6 +45,16 @@ public struct ProjectBlocker: Codable, Identifiable, Sendable {
         }
     }
 
+    public struct Attachment: Codable, Identifiable, Sendable {
+        public let id: String
+        public let name: String
+        public let byteCount: Int
+        public let encryptedURL: String
+        public let key: Data
+    }
+
+    public static let attachmentLimit = 3
+    public let evidence: [Attachment]?
     public let id: String
     public let studentID: String
     public let text: String

@@ -10,10 +10,13 @@ import UfuqModels
     #expect(project.canUploadFiles(uid: "ip", role: .industryPartner))
     #expect(!project.canUploadFiles(uid: "ip", role: .supervisor))
     #expect(!project.canUploadFiles(uid: "c", role: .coordinator))
-    #expect(!project.canUploadFiles(uid: "s", role: .student))
+    #expect(project.canUploadFiles(uid: "s", role: .student))
+    #expect(!project.canUploadFiles(uid: "other", role: .student))
+    #expect(!project.canUploadFiles(uid: "t", role: .student))
     project.supervisorIDs = []
     #expect(!project.canUploadFiles(uid: "t", role: .supervisor))
     project.status = .completed
+    #expect(!project.canUploadFiles(uid: "s", role: .student))
     #expect(!project.canUploadFiles(uid: "ip", role: .industryPartner))
 }
 

@@ -13,6 +13,9 @@ struct ProjectBlockersView: View {
     @State private var reports: [ProjectBlocker] = []
     @State private var names: [String: String] = [:]
     @State private var draft = ""
+    @State private var reportFiles: [CVFile] = []
+    @State private var escalationFiles: [CVFile] = []
+    @State private var readingFiles = false
     @State private var category: ProjectBlocker.Category?
     @State private var urgency: ProjectBlocker.Urgency?
     @State private var reportID = UUID().uuidString
@@ -61,12 +64,15 @@ struct ProjectBlockersView: View {
                 overview
             }
         }
+        .onChange(of: selected?.id) { escalationFiles = [] }
         .task(id: key) {
             composing = startReporting
             project = nil
             reports = []
             names = [:]
             draft = ""
+            reportFiles = []
+            escalationFiles = []
             category = nil
             urgency = nil
             selected = nil
@@ -111,7 +117,7 @@ struct ProjectBlockersView: View {
                                 confirmation = nil
                                 composing = true
                             } label: {
-                                Label(draft.isEmpty && category == nil && urgency == nil ? "Report a blocker" : "Resume report",
+                                Label(draft.isEmpty && reportFiles.isEmpty && category == nil && urgency == nil ? "Report a blocker" : "Resume report",
                                       systemImage: "flag")
                             }
                             .buttonStyle(DirectoryGlassButtonStyle())
@@ -147,7 +153,7 @@ struct ProjectBlockersView: View {
                 Button(saving ? "Sending…" : "Send report") { Task { await save() } }
                     .buttonStyle(UfuqPrimaryButtonStyle())
                     .clipShape(Capsule())
-                    .disabled(loading || saving || category == nil || urgency == nil ||
+                    .disabled(loading || saving || readingFiles || category == nil || urgency == nil ||
                               ProjectBlocker.validatedText(draft) == nil)
                     .frame(maxWidth: 610)
                     .padding(.horizontal, UfuqTheme.spacing).padding(.vertical, 12)
@@ -161,18 +167,6 @@ struct ProjectBlockersView: View {
         .scrollDismissesKeyboard(.interactively)
         .workspaceScreenTitle(screenTitle, presentation: .pushed)
         .toolbar(showingForm ? .hidden : .visible, for: .tabBar)
-        .toolbar {
-            if showingForm {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("My blockers") {
-                        typing = false
-                        error = nil
-                        composing = false
-                    }
-                    .disabled(saving)
-                }
-            }
-        }
         .task(id: confirmation) {
             guard confirmation != nil else { return }
             try? await Task.sleep(for: .seconds(3))
@@ -207,6 +201,8 @@ struct ProjectBlockersView: View {
                     .foregroundStyle(count > ProjectBlocker.limit ? UfuqTheme.destructive :
                                       count >= 1800 ? amber : UfuqTheme.ink.opacity(0.72))
             }.font(.caption).foregroundStyle(UfuqTheme.ink.opacity(0.72))
+            BlockerEvidencePicker(files: $reportFiles, reading: $readingFiles)
+                .disabled(saving).padding(.top, 12)
         }
     }
 
@@ -284,7 +280,7 @@ struct ProjectBlockersView: View {
     }
 
     private var screenTitle: String {
-        if isStudent { return showingForm ? "Report a blocker" : "My blockers" }
+        if isStudent { return showingForm ? "" : "My blockers" }
         return isCoordinator ? "Escalated blockers" : "Project blockers"
     }
 
@@ -327,6 +323,14 @@ struct ProjectBlockersView: View {
                 VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                     reportIdentity(report)
                     reportCard(report)
+                    if let files = report.evidence, !files.isEmpty {
+                        BlockerEvidenceList(files: files, reportID: report.id, service: service)
+                    }
+                    if canEscalate && isStudent && (report.evidence?.count ?? 0) < ProjectBlocker.attachmentLimit {
+                        BlockerEvidencePicker(files: $escalationFiles, reading: $readingFiles,
+                                              existingCount: report.evidence?.count ?? 0)
+                            .disabled(saving)
+                    }
                     if let error, canEscalate && !canResolve {
                         Text(error).foregroundStyle(UfuqTheme.destructive)
                     }
@@ -395,7 +399,7 @@ struct ProjectBlockersView: View {
                         confirmEscalation = true
                     }
                     .buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
-                    .disabled(saving)
+                    .disabled(saving || readingFiles)
                     .padding(.horizontal, UfuqTheme.spacing).padding(.vertical, 12)
                     .background(UfuqTheme.background).overlay(alignment: .top) { Divider() }
                 }
@@ -418,7 +422,7 @@ struct ProjectBlockersView: View {
                 }
             } message: {
                 Text(confirmEscalation
-                     ? "The authorised coordinator for this cohort will be able to review and resolve it."
+                     ? "Your cohort coordinator will be able to review the report and its evidence."
                      : "The student will see that this report has been resolved.")
             }
             .background { WorkspaceBackground() }
@@ -427,12 +431,12 @@ struct ProjectBlockersView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         if initialReportID != nil { dismiss() } else { selected = nil }
-                    }.disabled(saving)
+                    }.disabled(saving || readingFiles)
                 }
             }
         }
         .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(saving)
+        .interactiveDismissDisabled(saving || readingFiles)
     }
 
     private func studentName(_ report: ProjectBlocker) -> String {
@@ -581,7 +585,7 @@ struct ProjectBlockersView: View {
                     return
                 }
                 try await service.report(id: reportID, studentID: uid, text: draft,
-                                         category: category, urgency: urgency)
+                                         category: category, urgency: urgency, files: reportFiles)
             }
             guard identity == key else { return }
             if report != nil && initialReportID != nil {
@@ -591,6 +595,8 @@ struct ProjectBlockersView: View {
             selected = nil
             composing = false
             draft = ""
+            reportFiles = []
+            escalationFiles = []
             category = nil
             urgency = nil
             reportID = UUID().uuidString
@@ -609,7 +615,7 @@ struct ProjectBlockersView: View {
         error = nil
         defer { saving = false }
         do {
-            try await service.escalate(id: report.id, actorID: uid)
+            try await service.escalate(id: report.id, actorID: uid, files: isStudent ? escalationFiles : [])
             guard identity == key else { return }
             if initialReportID != nil {
                 dismiss()

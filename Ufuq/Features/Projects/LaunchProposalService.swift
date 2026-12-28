@@ -8,7 +8,6 @@ enum LaunchProposalService {
     static let maximumSize = EncryptedPDFStore.maximumSize
 
     struct Reflection: Sendable {
-        let launchID: String
         let completedWork: String
         let nextAction: String
         let individualContribution: String
@@ -50,7 +49,7 @@ enum LaunchProposalService {
                 let state = snapshot.data() ?? [:]
                 let status = state["status"] as? String
                 guard status == "inProgress" || status == "changesRequested" || status == "pendingReview" ||
-                      ((reflection != nil || prerequisiteID != nil) && status == "upcoming") else {
+                      status == "upcoming" else {
                     throw Failure("This stage is no longer open for submission.")
                 }
                 if let currentID = state["currentSubmissionID"] as? String {
@@ -80,7 +79,6 @@ enum LaunchProposalService {
                     record["individualContribution"] = text.count > 1 ? text[1] : ""
                     record["nextAction"] = text.count > 2 ? text[2] : ""
                 }
-                if let reflection { record["launchMilestoneID"] = reflection.launchID }
                 if let prerequisiteID { record["prerequisiteMilestoneID"] = prerequisiteID }
                 if let previous = state["currentSubmissionID"] as? String {
                     record["previousSubmissionID"] = previous
@@ -156,7 +154,10 @@ enum LaunchProposalService {
                                                     key: key, byteCount: file.byteCount)
     }
 
-    static func review(_ submission: ProgressSubmission, decision: ReviewDecision, feedback: String) async throws {
+    static func review(_ submission: ProgressSubmission, decision: ReviewDecision, feedback: String,
+                       selectedSkills: Set<SkillCluster>) async throws {
+        let verifiedSkills = decision == .approved
+            ? SkillCluster.allCases.filter { selectedSkills.contains($0) }.map(\.rawValue) : []
         guard let uid = Auth.auth().currentUser?.uid else { throw Failure("Sign in to review this proposal.") }
         let note = feedback.trimmingCharacters(in: .whitespacesAndNewlines)
         guard note.count <= 5000, decision == .approved || !note.isEmpty else {
@@ -185,7 +186,7 @@ enum LaunchProposalService {
                 transaction.setData([
                     "id": submission.id, "submissionID": submission.id, "reviewerID": uid,
                     "decision": decision.rawValue, "feedback": note, "requestedChanges": [],
-                    "verifiedSkills": [], "createdAt": timestamp
+                    "verifiedSkills": verifiedSkills, "createdAt": timestamp
                 ], forDocument: review)
 
                 if let stateStudentID = state["studentID"] as? String, stateStudentID != submission.studentID {

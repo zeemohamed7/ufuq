@@ -314,7 +314,7 @@ struct IndustryPartnerDashboardView: View {
         refreshID = request
         error = nil
         meetingError = false
-        async let meetings: Int? = try? FirebaseMeetingService().confirmedCount(uid: account.id, role: .industryPartner)
+        async let meetings: Int? = try? FirebaseMeetingService().dashboardCounts(uid: account.id, role: .industryPartner).awaitingResponse
         let store = PublisherApplicationsViewModel(account: account)
         await store.load()
         guard !Task.isCancelled, request == refreshID, authentication.account?.id == account.id,

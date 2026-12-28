@@ -10,6 +10,7 @@ struct LaunchProposalReviewView: View {
     @State private var submission: ProgressSubmission?
     @State private var pdf: PDFDocument?
     @State private var feedback = ""
+    @State private var selectedSkills: Set<SkillCluster> = []
     @State private var error: String?
     @State private var saving = false
     @State private var decision: ReviewDecision?
@@ -35,7 +36,9 @@ struct LaunchProposalReviewView: View {
                     TextField("Feedback", text: $feedback, axis: .vertical)
                         .lineLimit(3...6)
                         .textFieldStyle(.plain)
+                        .disabled(saving)
                 }
+                skillSelection
                 Button("Approve submission") { Task { await save(.approved, submission: submission) } }
                     .buttonStyle(UfuqPrimaryButtonStyle())
                     .disabled(saving || decision != nil || feedback.count > 5000)
@@ -62,8 +65,22 @@ struct LaunchProposalReviewView: View {
         }
     }
 
+    private var skillSelection: some View {
+        CheckpointProgressSection(title: "Skills demonstrated") {
+            Text("Select any skills shown in this submission. Only approval verifies them in Horizon.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            SupervisorSkillPicker(selectedSkills: $selectedSkills)
+                .disabled(saving)
+        }
+    }
+
     private func load() async {
         error = nil
+        submission = nil
+        pdf = nil
+        decision = nil
+        selectedSkills = []
+        feedback = ""
         do {
             let current = try await LaunchProposalService.current(milestoneID: milestoneID)
             if !current.evidence.isEmpty {
@@ -73,9 +90,10 @@ struct LaunchProposalReviewView: View {
                 }
                 pdf = document
             }
+            try Task.checkCancellation()
             submission = current
         } catch {
-            self.error = error.localizedDescription
+            if !Task.isCancelled { self.error = error.localizedDescription }
         }
     }
 
@@ -85,11 +103,39 @@ struct LaunchProposalReviewView: View {
         error = nil
         defer { saving = false }
         do {
-            try await LaunchProposalService.review(submission, decision: decision, feedback: feedback)
+            try await LaunchProposalService.review(submission, decision: decision, feedback: feedback,
+                                                   selectedSkills: selectedSkills)
             self.decision = decision
             showingReviewConfirmation = true
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+struct SupervisorSkillPicker: View {
+    @Binding var selectedSkills: Set<SkillCluster>
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(SkillCluster.allCases, id: \.self) { skill in
+                let selected = selectedSkills.contains(skill)
+                Button {
+                    if selected { selectedSkills.remove(skill) } else { selectedSkills.insert(skill) }
+                } label: {
+                    HStack {
+                        Text(skill.horizonTitle).font(.subheadline.weight(.medium))
+                        Spacer()
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(selected ? UfuqTheme.action : Color.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
         }
     }
 }

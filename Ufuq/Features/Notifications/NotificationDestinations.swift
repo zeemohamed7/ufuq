@@ -222,11 +222,7 @@ struct MilestoneNotificationDestination: View {
     }
 
     private func canSubmitInApp(_ milestone: Milestone) -> Bool {
-        role == .student &&
-        milestone.stage.supportsInAppSubmission &&
-        (milestone.status == .inProgress ||
-         milestone.status == .changesRequested ||
-         (milestone.stage.isBiweeklyReflection && milestone.status == .upcoming))
+        role == .student && timeline.canSubmit(milestone)
     }
 
     var body: some View {

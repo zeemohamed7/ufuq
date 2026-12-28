@@ -21,8 +21,8 @@ struct LaunchMilestoneView: View {
     @State private var submitting = false
     @State private var submissionError: String?
     @State private var submitted = false
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.dismiss) private var dismiss
     @State private var history: [Revision]?
     @State private var historyFailed = false
     @State private var previewRevision: Revision?
@@ -35,10 +35,8 @@ struct LaunchMilestoneView: View {
     }
 
     private var isReflection: Bool { milestone.stage.isBiweeklyReflection }
-    private var reviewedPrerequisite: Milestone? {
-        timeline.milestones.first {
-            $0.stage == milestone.stage.submissionPrerequisite && ($0.hasSupervisorFeedback || (!isReflection && $0.status == .notApplicable))
-        }
+    private var submittedPrerequisite: Milestone? {
+        timeline.submittedPrerequisite(for: milestone)
     }
     private var configuredRequirements: [StageSubmissionRequirement]? {
         timeline.nodes.first { $0.milestone?.id == milestone.id }?.submissionRequirements
@@ -58,8 +56,7 @@ struct LaunchMilestoneView: View {
     }
     private var openForSubmission: Bool {
         approvalChecked && !partnerLocked && !submitted && (editingExisting || (history?.isEmpty == true &&
-            (milestone.status == .inProgress || milestone.status == .changesRequested ||
-             (milestone.stage != .launch && milestone.status == .upcoming))))
+            timeline.canSubmit(milestone)))
     }
     private var validReflection: Bool {
         [completedWork, nextAction, individualContribution].allSatisfy {
@@ -95,8 +92,8 @@ struct LaunchMilestoneView: View {
                         .disabled(submitting)
                 }
                 if openForSubmission {
-                    if let prerequisite = milestone.stage.submissionPrerequisite, reviewedPrerequisite == nil {
-                        Label("Available after supervisor feedback on \(prerequisite.workspaceName).", systemImage: "lock")
+                    if let prerequisite = milestone.stage.submissionPrerequisite, submittedPrerequisite == nil {
+                        Label("Submit \(prerequisite.workspaceName) first.", systemImage: "lock")
                             .font(.subheadline)
                             .foregroundStyle(UfuqTheme.secondaryText)
                     } else if configuredRequirements != nil {
@@ -141,6 +138,7 @@ struct LaunchMilestoneView: View {
         }
         .presentationBackground(.clear)
         .presentationDragIndicator(.visible)
+        .modifier(StageSheetSizing())
     }
 
     private var evidenceTitle: String {
@@ -400,7 +398,7 @@ struct LaunchMilestoneView: View {
                 .tint(UfuqTheme.action)
                 .padding(UfuqTheme.contentSpacing)
                 .ufuqGlass(radius: UfuqTheme.controlRadius)
-            } else {
+            } else if timeline.canSubmit(milestone) && !submitted {
                 Label("No submissions yet", systemImage: "clock")
                     .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
@@ -462,6 +460,10 @@ struct LaunchMilestoneView: View {
                     if review.decision != .approved {
                         Text("Changes requested").font(.subheadline.bold())
                     }
+                    if review.decision == .approved && !review.verifiedSkills.isEmpty {
+                        Label(review.verifiedSkills.map(\.horizonTitle).joined(separator: ", "), systemImage: "checkmark.seal")
+                            .font(.subheadline).foregroundStyle(UfuqTheme.action)
+                    }
                     if !review.feedback.isEmpty { Text(review.feedback).textSelection(.enabled) }
                     ForEach(Array(review.requestedChanges.enumerated()), id: \.offset) { _, change in
                         Label(change, systemImage: "circle")
@@ -509,12 +511,12 @@ struct LaunchMilestoneView: View {
         guard !submitting, !evidenceRequired || selectedFile != nil else { return }
         var reflection: LaunchProposalService.Reflection?
         if isReflection {
-            guard let reviewedPrerequisite, configuredRequirements != nil ? configuredValid : validReflection else { return }
-            reflection = .init(launchID: reviewedPrerequisite.id, completedWork: completedWork,
+            guard configuredRequirements != nil ? configuredValid : validReflection else { return }
+            reflection = .init(completedWork: completedWork,
                                nextAction: nextAction, individualContribution: individualContribution)
         }
-        let prerequisiteID = !isReflection ? reviewedPrerequisite?.id : nil
-        guard isReflection || milestone.stage.submissionPrerequisite == nil || prerequisiteID != nil else { return }
+        let prerequisiteID = timeline.submittedPrerequisite(for: milestone)?.id
+        guard editingExisting || timeline.canSubmit(milestone) else { return }
         submitting = true
         submissionError = nil
         defer { submitting = false }

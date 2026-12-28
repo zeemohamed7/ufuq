@@ -103,3 +103,27 @@ extension JourneyTimeline {
         return urgent.days < 0 ? .overdue : .dueSoon
     }
 }
+
+public extension JourneyStage {
+    // Proposal and Reflection 1 can be started together.
+    var submissionPrerequisite: JourneyStage? {
+        guard let index = Self.defaults.firstIndex(of: self), index >= 2 else { return nil }
+        return Self.defaults[index - 1]
+    }
+}
+
+public extension JourneyTimeline {
+    func submittedPrerequisite(for milestone: Milestone) -> Milestone? {
+        guard let stage = milestone.stage.submissionPrerequisite else { return nil }
+        return milestones.first {
+            $0.stage == stage && $0.projectID == milestone.projectID && $0.studentID == milestone.studentID &&
+            [.pendingReview, .approved, .changesRequested, .notApplicable].contains($0.status)
+        }
+    }
+
+    func canSubmit(_ milestone: Milestone) -> Bool {
+        JourneyStage.defaults.contains(milestone.stage) &&
+        [.upcoming, .inProgress, .changesRequested].contains(milestone.status) &&
+        (milestone.stage.submissionPrerequisite == nil || submittedPrerequisite(for: milestone) != nil)
+    }
+}

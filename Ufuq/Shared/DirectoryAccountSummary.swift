@@ -115,7 +115,6 @@ struct DirectoryAccessButton: View {
         let button = Button(action: confirm) {
             Label(saving ? "Updating access…" : title,
                   systemImage: active ? "exclamationmark.triangle.fill" : "arrow.counterclockwise")
-                .frame(maxWidth: .infinity, minHeight: 50)
         }
         Group {
             if active {

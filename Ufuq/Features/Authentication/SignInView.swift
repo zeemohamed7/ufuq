@@ -45,7 +45,7 @@ struct SignInView: View {
             GeometryReader { geometry in
                 let compact = geometry.size.height < 680
                 let editingWithLimitedSpace = focusedField != nil && geometry.size.height < 440
-                let heroHeight = min(300, max(0, geometry.size.height - (compact ? 420 : 490)))
+                let heroHeight = min(300, max(0, geometry.size.height - (compact ? 448 : 518)))
 
                 VStack(spacing: 0) {
                     if heroHeight >= 72 {
@@ -101,41 +101,8 @@ struct SignInView: View {
                             }
 
                             VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text("Password")
-                                        .font(.subheadline.weight(.semibold))
-                                    Spacer()
-                                    Button {
-                                        guard !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                                            focusedField = nil
-                                            showsEmailPrompt = true
-                                            return
-                                        }
-
-                                        focusedField = nil
-                                        Task {
-                                            await authentication.requestPasswordReset(email: email)
-                                        }
-                                    } label: {
-                                        HStack(spacing: 4) {
-                                            Text(
-                                                authentication.sendingPasswordReset
-                                                    ? "Sending…"
-                                                    : "Forgot password?"
-                                            )
-                                            if authentication.sendingPasswordReset {
-                                                ProgressView()
-                                                    .controlSize(.mini)
-                                            }
-                                        }
-                                    }
+                                Text("Password")
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(UfuqTheme.action)
-                                    .disabled(
-                                        authentication.busy ||
-                                        FirebaseBootstrap.status != .ready
-                                    )
-                                }
 
                                 HStack(spacing: 12) {
                                     Image(systemName: "lock")
@@ -179,6 +146,40 @@ struct SignInView: View {
                                         .strokeBorder(fieldBorder(for: .password), lineWidth: 1)
                                 }
                                 .tint(UfuqTheme.action)
+
+                                HStack {
+                                    Spacer()
+                                    Button {
+                                        guard !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                                            focusedField = nil
+                                            showsEmailPrompt = true
+                                            return
+                                        }
+
+                                        focusedField = nil
+                                        Task {
+                                            await authentication.requestPasswordReset(email: email)
+                                        }
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Text(
+                                                authentication.sendingPasswordReset
+                                                    ? "Sending…"
+                                                    : "Forgot password?"
+                                            )
+                                            if authentication.sendingPasswordReset {
+                                                ProgressView()
+                                                    .controlSize(.mini)
+                                            }
+                                        }
+                                    }
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(UfuqTheme.action)
+                                    .disabled(
+                                        authentication.busy ||
+                                        FirebaseBootstrap.status != .ready
+                                    )
+                                }
                             }
 
                             if let error = authentication.errorMessage {

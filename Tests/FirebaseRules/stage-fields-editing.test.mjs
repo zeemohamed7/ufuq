@@ -30,11 +30,11 @@ beforeEach(async()=>{
   'milestones/m':{id:'m',projectID:'p',studentID:'s',stage:'launch',stageIndex:0,status:'inProgress',reviewerID:'t'}
  });
 });
-function submit(id='r1',version=1,previous=null,answers=responses,hasPDF=false,feedbackRecorded=false,launchMilestoneID=null) {
+function submit(id='r1',version=1,previous=null,answers=responses,hasPDF=false,feedbackRecorded=false,prerequisiteMilestoneID=null) {
  const client=db('s'), batch=writeBatch(client);
  batch.update(doc(client,'milestones/m'),{status:'pendingReview',currentSubmissionID:id,currentVersion:version,feedbackRecorded});
  const sub={id,projectID:'p',milestoneID:'m',studentID:'s',version,
-  ...(previous?{previousSubmissionID:previous}:{}),...(launchMilestoneID?{launchMilestoneID}:{}),completedWork:'',individualContribution:'',nextAction:'',
+  ...(previous?{previousSubmissionID:previous}:{}),...(prerequisiteMilestoneID?{prerequisiteMilestoneID}:{}),completedWork:'',individualContribution:'',nextAction:'',
   images:[],createdAt:serverTimestamp(),submittedAt:serverTimestamp(),evidence:[],
   ...(answers===null?{}:{fieldResponses:answers})};
  if(hasPDF) {
@@ -95,7 +95,7 @@ test('eight configured fields with a PDF remain within rule limits',async()=>{
  await ok(submit('eight',1,null,many.map(f=>({title:f.title,type:f.type,text:f.type==='text'?'Answer':''})),true));
 });
 
-test('editing without review cannot forge feedback or unlock a reflection',async()=>{
+test('editing cannot forge feedback or submit a reflection with legacy proposal linkage',async()=>{
  await ok(submit());
  await no(submit('forged',2,'r1',responses,false,true));
  await ok(submit('r2',2,'r1'));
@@ -125,13 +125,13 @@ test('missing review checks do not reveal another student or partner academic da
 test('reflection PDF can be saved repeatedly before review, with absent historical reviews',async()=>{
  await seed({'journeyTemplates/template':{stages:[{stage:'checkpoint',submissionRequirements:fields}]},
   'milestones/m':{id:'m',projectID:'p',studentID:'s',stage:'checkpoint',stageIndex:0,status:'inProgress',reviewerID:'t'},
-  'milestones/launch':{projectID:'p',studentID:'s',stage:'launch',status:'approved',reviewerID:'t'}});
- await ok(submit('r1',1,null,responses,true,false,'launch'));
- await ok(submit('r2',2,'r1',responses,true,false,'launch'));
+  'milestones/prior':{projectID:'p',studentID:'s',stage:'firstContact',status:'pendingReview',reviewerID:'t'}});
+ await ok(submit('r1',1,null,responses,true,false,'prior'));
+ await ok(submit('r2',2,'r1',responses,true,false,'prior'));
  // The save transaction checks the first revision for legacy feedback proof.
  const missing=await ok(getDoc(doc(db('s'),'submissionReviews/r1')));
  assert.equal(missing.exists(),false);
- await ok(submit('r3',3,'r2',responses,true,false,'launch'));
+ await ok(submit('r3',3,'r2',responses,true,false,'prior'));
  assert.equal((await getDoc(doc(db('s'),'milestones/m'))).data().currentVersion,3);
  await ok(getDoc(doc(db('s'),'launchProposalPDFs/r3')));
 });
