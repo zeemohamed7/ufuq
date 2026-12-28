@@ -454,10 +454,7 @@ private struct RoleNotificationsView: View {
             }
             .padding(UfuqTheme.spacing)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius).strokeBorder(UfuqTheme.border, lineWidth: 1)
-            }
+            .ufuqGlass(radius: UfuqTheme.radius)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

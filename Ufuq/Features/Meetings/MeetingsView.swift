@@ -644,9 +644,7 @@ struct TeamMeetingComposer: View {
 
 private extension View {
     func meetingField() -> some View {
-        let shape = RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-        return background(UfuqTheme.surface.opacity(0.65), in: shape)
-            .overlay { shape.strokeBorder(UfuqTheme.ink.opacity(0.4)).allowsHitTesting(false) }
+        ufuqGlass(radius: UfuqTheme.controlRadius)
             .contentShape(Rectangle())
     }
 }

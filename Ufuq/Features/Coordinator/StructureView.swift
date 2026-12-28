@@ -554,19 +554,7 @@ struct StructureView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(UfuqTheme.spacing)
-        .background {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(UfuqTheme.surface)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 20)
-                        .fill(UfuqTheme.accent.opacity(colorScheme == .dark ? 0.14 : 0.18))
-                }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(UfuqTheme.accent.opacity(colorScheme == .dark ? 0.28 : 0.34), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .ufuqGlass(radius: 20, tint: UfuqTheme.accent.opacity(0.12))
     }
 
     private var publicationReviewCard: some View {
@@ -582,19 +570,7 @@ struct StructureView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(UfuqTheme.spacing)
-        .background {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(UfuqTheme.surface)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 20)
-                        .fill(UfuqTheme.gold.opacity(colorScheme == .dark ? 0.13 : 0.18))
-                }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(UfuqTheme.gold.opacity(colorScheme == .dark ? 0.30 : 0.42), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .ufuqGlass(radius: 20, tint: UfuqTheme.gold.opacity(0.1))
     }
 
     private var lastSavedStatusLine: String {

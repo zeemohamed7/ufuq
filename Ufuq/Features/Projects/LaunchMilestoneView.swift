@@ -324,7 +324,7 @@ struct LaunchMilestoneView: View {
                 .focused($focusedReflectionField, equals: title)
                 .padding(14)
                 .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                .ufuqGlass(radius: 12)
                 .overlay {
                     RoundedRectangle(cornerRadius: 12)
                         .strokeBorder(focusedReflectionField == title ? UfuqTheme.action : UfuqTheme.border,

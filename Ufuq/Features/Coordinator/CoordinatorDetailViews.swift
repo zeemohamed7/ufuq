@@ -344,47 +344,9 @@ struct SupervisorAssignmentConfirmationOverlay: View {
     let confirmation: SupervisorAssignmentConfirmation
     let onDone: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        ZStack {
-            Color.black
-                .opacity(colorScheme == .dark ? 0.66 : 0.48)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                Text("Project access granted")
-                    .font(.title3.bold())
-                    .foregroundStyle(UfuqTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
-
-                Text(confirmation.message)
-                    .font(.subheadline)
-                    .foregroundStyle(UfuqTheme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Button(action: onDone) {
-                    Text("Done")
-                }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-                .padding(.top, UfuqTheme.compactSpacing)
-            }
-            .padding(UfuqTheme.spacing)
-            .frame(maxWidth: 360, alignment: .leading)
-            .background(
-                UfuqTheme.surface,
-                in: RoundedRectangle(cornerRadius: UfuqTheme.radius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .padding(.horizontal, UfuqTheme.spacing)
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
-        }
+        UfuqConfirmationOverlay(title: "Project access granted", message: confirmation.message,
+                                actionTitle: "Done", action: onDone)
     }
 }
 

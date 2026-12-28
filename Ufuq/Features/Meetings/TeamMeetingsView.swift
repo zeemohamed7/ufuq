@@ -182,7 +182,7 @@ struct TeamMeetingDetails: View {
                                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                                     .focused($typing)
                                     .padding(14)
-                                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                                    .ufuqGlass(radius: UfuqTheme.controlRadius)
                                 if !linkValue.isEmpty && MeetingRequest.teamsURL(linkValue) == nil {
                                     Text("Enter a valid Microsoft Teams meeting link.")
                                         .font(.footnote).foregroundStyle(UfuqTheme.destructive)

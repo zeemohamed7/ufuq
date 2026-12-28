@@ -46,7 +46,7 @@ struct OpportunityEditorView: View {
                     Text(editable ? "Publish when you're ready to share this opportunity with students." : "Existing applications are kept.")
                         .foregroundStyle(muted)
                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                    .ufuqGlass(radius: 14)
                     .overlay { RoundedRectangle(cornerRadius: 14).stroke(UfuqTheme.action.opacity(0.4)) }
                 progress
                 coverImageSection
@@ -246,7 +246,7 @@ struct OpportunityEditorView: View {
                 .lineLimit(multiline ? 3...Int.max : 1...1)
                 .focused($focused, equals: title)
                 .padding(14).frame(minHeight: 48)
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                .ufuqGlass(radius: 12)
                 .overlay { RoundedRectangle(cornerRadius: 12).stroke(focused == title ? UfuqTheme.action : UfuqTheme.border, lineWidth: focused == title ? 2 : 1) }
                 .accessibilityLabel(title)
             if text.wrappedValue.unicodeScalars.count > limit { validation("Use at most \(limit) characters.") }
@@ -260,7 +260,7 @@ struct OpportunityEditorView: View {
             mode("On-site", .onsite)
             mode("Hybrid", .hybrid)
             mode("Remote", .remote)
-        }.padding(4).background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+        }.padding(4).ufuqGlass(radius: 14)
             .accessibilityElement(children: .contain).accessibilityLabel("Work mode")
     }
     private func mode(_ title: String, _ value: WorkingArrangement) -> some View {
@@ -378,7 +378,7 @@ private struct OpportunityDateInput: View {
                 }
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                     .padding(.horizontal, 12)
-                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                    .ufuqGlass(radius: 12)
                     .overlay { RoundedRectangle(cornerRadius: 12).stroke(choosing ? UfuqTheme.action : UfuqTheme.border, lineWidth: choosing ? 2 : 1) }
             }.accessibilityLabel(title)
                 .accessibilityValue(value?.formatted(.dateTime.day().month(.wide).year()) ?? "Not set")

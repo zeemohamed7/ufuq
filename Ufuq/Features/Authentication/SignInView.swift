@@ -49,7 +49,7 @@ struct SignInView: View {
 
                 VStack(spacing: 0) {
                     if heroHeight >= 72 {
-                        OrbitHeroView(isPaused: focusedField != nil || scenePhase != .active)
+                        OrbitHeroView(isPaused: scenePhase != .active)
                             .frame(minHeight: 0, maxHeight: heroHeight)
                             .clipped()
                     }
@@ -89,10 +89,7 @@ struct SignInView: View {
                                 }
                                 .padding(.horizontal, 16)
                                 .frame(minHeight: compact ? 48 : 58)
-                                .background(
-                                    UfuqTheme.surface,
-                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                )
+                                .ufuqGlass(radius: 14)
                                 .overlay {
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                                         .strokeBorder(fieldBorder(for: .email), lineWidth: 1)
@@ -137,10 +134,7 @@ struct SignInView: View {
                                 }
                                 .padding(.horizontal, 16)
                                 .frame(minHeight: compact ? 48 : 58)
-                                .background(
-                                    UfuqTheme.surface,
-                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                )
+                                .ufuqGlass(radius: 14)
                                 .overlay {
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                                         .strokeBorder(fieldBorder(for: .password), lineWidth: 1)
@@ -283,7 +277,7 @@ struct SignInView: View {
 
 /// Decorative orbit artwork for authentication and other empty/success states.
 /// Timeline-driven motion keeps the animation lightweight and naturally pauses
-/// when the view is inactive or the keyboard is visible.
+/// when the view is inactive or Reduce Motion is enabled.
 private struct OrbitHeroView: View {
     let isPaused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -311,7 +305,7 @@ private struct OrbitHeroView: View {
     ]
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isPaused || reduceMotion)) { context in
             GeometryReader { geometry in
                 let size = geometry.size
                 ZStack {
@@ -352,13 +346,16 @@ private struct OrbitHeroView: View {
             ]
             for (x, y, radius) in points {
                 let rect = CGRect(x: canvasSize.width * x - radius, y: canvasSize.height * y - radius, width: radius * 2, height: radius * 2)
-                context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(0.7)))
+                context.fill(Path(ellipseIn: rect), with: .color(colorScheme == .dark ? .white.opacity(0.7) : UfuqTheme.action.opacity(0.4)))
             }
         }
     }
 
     private func orbit(width: CGFloat, height: CGFloat, rotation: Double) -> some View {
-        Ellipse().stroke(style: StrokeStyle(lineWidth: 1, dash: [1, 6])).foregroundStyle(Color.white.opacity(0.25))
+        Ellipse()
+            .stroke(style: StrokeStyle(lineWidth: colorScheme == .dark ? 1 : 1.25,
+                                      lineCap: .round, dash: [1, 6]))
+            .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.25) : UfuqTheme.action.opacity(0.5))
             .frame(width: width, height: height).rotationEffect(.degrees(rotation))
     }
 

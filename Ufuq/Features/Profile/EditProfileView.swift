@@ -49,7 +49,7 @@ struct EditProfileView: View {
                 .accessibilityLabel(title)
                 .padding(14)
                 .frame(minHeight: 48)
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                .ufuqGlass(radius: 12)
                 .overlay {
                     RoundedRectangle(cornerRadius: 12)
                         .stroke(focused == title ? UfuqTheme.action : UfuqTheme.border,
@@ -199,7 +199,7 @@ struct EditProfileView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 48)
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                .ufuqGlass(radius: 12)
                 .overlay { RoundedRectangle(cornerRadius: 12).stroke(UfuqTheme.border) }
             }
         }

@@ -23,11 +23,7 @@ struct PartnerRegistrationList: View {
                 }
             }
             .padding(8)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-            }
+            .ufuqGlass(radius: 16)
             UfuqPaginationControl(visibleCount: $visibleCount, total: requests.count, pageSize: 10)
         }
     }
@@ -92,10 +88,6 @@ struct PartnerRegistrationReviewView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
                     .background(UfuqTheme.action.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    }
                 }
 
                 if let reason = request.rejectionReason {
@@ -330,11 +322,7 @@ private struct RegistrationDetailsCard<Content: View>: View {
             content
         }
         .padding(6)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
-        }
+        .ufuqGlass(radius: 18)
     }
 }
 

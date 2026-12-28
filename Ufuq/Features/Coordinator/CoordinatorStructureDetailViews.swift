@@ -22,15 +22,7 @@ struct CoordinatorStructureSecondaryButtonStyle: ButtonStyle {
             .padding(.vertical, UfuqTheme.contentSpacing)
             .frame(maxWidth: .infinity, minHeight: 48)
             .foregroundStyle(UfuqTheme.ink)
-            .background(
-                UfuqTheme.surface,
-                in: RoundedRectangle(cornerRadius: 14)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+            .ufuqGlass(radius: 14)
             .opacity(isEnabled ? 1 : 0.5)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
@@ -250,11 +242,6 @@ struct StructureStageEditorSheet: View {
                 UfuqTheme.background.opacity(0.65),
                 in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
             )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
             .onChange(of: instructions) { _, _ in
                 validationMessage = nil
             }
@@ -322,11 +309,6 @@ struct StructureStageEditorSheet: View {
                         UfuqTheme.background.opacity(0.65),
                         in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
                     )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                            .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                            .allowsHitTesting(false)
-                    }
 
                 Button("Add") {
                     appendEvidenceItem()
@@ -603,47 +585,10 @@ struct StructurePublishReviewView: View {
 struct DraftSavedConfirmationOverlay: View {
     let onContinueEditing: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        ZStack {
-            Color.black
-                .opacity(colorScheme == .dark ? 0.66 : 0.48)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                Text("Draft saved")
-                    .font(.title3.bold())
-                    .foregroundStyle(UfuqTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
-
-                Text("Your work is saved and has not been submitted or published.")
-                    .font(.subheadline)
-                    .foregroundStyle(UfuqTheme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Button(action: onContinueEditing) {
-                    Text("Continue Editing")
-                }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-                .padding(.top, UfuqTheme.compactSpacing)
-            }
-            .padding(UfuqTheme.spacing)
-            .frame(maxWidth: 360, alignment: .leading)
-            .background(
-                UfuqTheme.surface,
-                in: RoundedRectangle(cornerRadius: UfuqTheme.radius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .padding(.horizontal, UfuqTheme.spacing)
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
-        }
+        UfuqConfirmationOverlay(title: "Draft saved",
+                                message: "Your work is saved and has not been submitted or published.",
+                                actionTitle: "Continue Editing", action: onContinueEditing)
     }
 }
 
@@ -652,47 +597,10 @@ struct DraftSavedConfirmationOverlay: View {
 struct StructurePublishedConfirmationOverlay: View {
     let onDone: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        ZStack {
-            Color.black
-                .opacity(colorScheme == .dark ? 0.66 : 0.48)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                Text("CLP structure published")
-                    .font(.title3.bold())
-                    .foregroundStyle(UfuqTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
-
-                Text("The updated milestone structure is published and affected cohort members have been notified.")
-                    .font(.subheadline)
-                    .foregroundStyle(UfuqTheme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Button(action: onDone) {
-                    Text("Done")
-                }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-                .padding(.top, UfuqTheme.compactSpacing)
-            }
-            .padding(UfuqTheme.spacing)
-            .frame(maxWidth: 360, alignment: .leading)
-            .background(
-                UfuqTheme.surface,
-                in: RoundedRectangle(cornerRadius: UfuqTheme.radius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .padding(.horizontal, UfuqTheme.spacing)
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
-        }
+        UfuqConfirmationOverlay(title: "CLP structure published",
+                                message: "The updated milestone structure is published and affected cohort members have been notified.",
+                                actionTitle: "Done", action: onDone)
     }
 }
 

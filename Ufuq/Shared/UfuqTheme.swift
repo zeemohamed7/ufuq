@@ -52,16 +52,7 @@ struct WorkspaceBackground: View {
 struct UfuqCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) { content }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(UfuqTheme.spacing)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .foregroundStyle(UfuqTheme.ink)
+        UfuqGlassCard { content }
     }
 }
 
