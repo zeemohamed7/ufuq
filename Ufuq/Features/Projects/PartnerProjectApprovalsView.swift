@@ -73,7 +73,7 @@ struct PartnerProjectApprovalsView: View {
     }
 }
 
-private struct PartnerProjectReviewView: View {
+struct PartnerProjectReviewView: View {
     let item: PartnerProjectApprovalService.Item
     let studentName: String
     @State private var pdf: PDFDocument?

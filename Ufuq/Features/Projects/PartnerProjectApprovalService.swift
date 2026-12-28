@@ -5,6 +5,39 @@ import UfuqModels
 
 @MainActor
 enum PartnerProjectApprovalService {
+    struct QueueItem: Identifiable, Sendable {
+        let project: Project
+        let review: Item
+        let studentName: String
+        var id: String { review.id }
+    }
+
+    static func pendingActions(uid: String) async throws -> [QueueItem] {
+        let projects = try await FirebaseProjectService().projects(uid: uid, role: .industryPartner)
+        var result: [QueueItem] = []
+        for project in projects where project.status != .cancelled && project.industryPartnerIDs.contains(uid) {
+            try Task.checkCancellation()
+            let reviews = try await items(projectID: project.id).filter {
+                project.studentIDs.contains($0.milestone.studentID) &&
+                $0.kind.requiresAction(projectStatus: project.status, milestoneStatus: $0.milestone.status,
+                    hasSubmission: $0.submission != nil, hasDecision: $0.decision != nil,
+                    proposalApproved: $0.proposalApproved)
+            }
+            guard !reviews.isEmpty else { continue }
+            let roster = await DiscussionMember.roster(project, ids: Array(Set(reviews.map { $0.milestone.studentID })))
+            let names = Dictionary(roster.map { ($0.id, $0.name == $0.role ? "Name unavailable" : $0.name) },
+                                   uniquingKeysWith: { first, _ in first })
+            result += reviews.map {
+                QueueItem(project: project, review: $0, studentName: names[$0.milestone.studentID] ?? "Name unavailable")
+            }
+        }
+        return result.sorted {
+            let first = $0.review.submission?.submittedAt ?? .distantFuture
+            let second = $1.review.submission?.submittedAt ?? .distantFuture
+            return first == second ? $0.id < $1.id : first < second
+        }
+    }
+
     struct Item: Identifiable, Sendable {
         let milestone: Milestone
         let submission: ProgressSubmission?
