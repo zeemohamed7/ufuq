@@ -5,6 +5,8 @@ struct PublishingView: View {
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var scheme
     @State private var readOnly = false
+    @State private var previewing: Opportunity?
+    @State private var showPreview = false
     @State private var reviewing: Opportunity?
     @State private var showApplicants = false
     @State private var applications: [String: [Application]] = [:]
@@ -122,6 +124,26 @@ struct PublishingView: View {
         .navigationDestination(isPresented: $showEditor) {
             OpportunityEditorView(original: editing, readOnly: readOnly, onSaved: { Task { await load() } }).id(editorID)
         }
+        .navigationDestination(isPresented: $showPreview) {
+            if let previewing {
+                OpportunityDetailPage(title: "Preview", draft: OpportunityDraft(opportunity: previewing)) {
+                    EmptyView()
+                }
+                .toolbar(.visible, for: .navigationBar)
+                .toolbar {
+                    if authorized, previewing.publisherID == authentication.account?.id,
+                       previewing.status == .draft {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            NavigationLink {
+                                OpportunityEditorView(original: previewing, onSaved: { Task { await load() } })
+                            } label: {
+                                Label("Edit", systemImage: "pencil")
+                            }
+                        }
+                    }
+                }
+            }
+        }
         .navigationDestination(isPresented: $showApplicants) {
             if let reviewing { OpportunityApplicantsView(listing: reviewing) }
         }
@@ -146,7 +168,10 @@ struct PublishingView: View {
     private func listingCard(_ listing: Opportunity) -> some View {
         UfuqGlassCard {
             // Separate sibling controls avoid nesting menu/actions inside a button.
-            Button { open(listing, editing: false) } label: {
+            Button {
+                previewing = listing
+                showPreview = true
+            } label: {
                 VStack(alignment: .leading, spacing: 10) {
                     if let image = listing.coverImage { OpportunityCoverImage(image: image) }
                     HStack(alignment: .top, spacing: 8) {
@@ -175,7 +200,7 @@ struct PublishingView: View {
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityHint("Opens the listing")
+            }.buttonStyle(.plain).accessibilityHint("Opens the posting preview")
             if listing.status == .closed {
                 Text("Duplicate to post again.").font(.caption)
             }
@@ -240,6 +265,9 @@ struct PublishingView: View {
             let loaded = try await OpportunityPostingService().listings(uid: account.id)
             guard !Task.isCancelled, requestID == request, sessionKey == key else { return }
             listings = loaded
+            if let previewing, let refreshed = loaded.first(where: { $0.id == previewing.id }) {
+                self.previewing = refreshed
+            }
             loading = false
             for listing in loaded where listing.status != .draft {
                 do {
