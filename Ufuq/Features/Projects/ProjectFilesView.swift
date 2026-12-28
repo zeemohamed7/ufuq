@@ -62,7 +62,7 @@ struct ProjectFilesView: View {
             }
         }
         .sheet(item: $preview) { file in
-            ProjectPDFPreview(file: file, service: service)
+            ProjectPDFPreview(fileName: file.fileName) { try await service.download(file) }
         }
         .alert("Remove this PDF from the project?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }
@@ -226,9 +226,9 @@ private struct PDFExport: FileDocument {
     }
 }
 
-private struct ProjectPDFPreview: View {
-    let file: ProjectFile
-    let service: FirebaseProjectFileService
+struct ProjectPDFPreview: View {
+    let fileName: String
+    let download: () async throws -> Data
     @Environment(\.dismiss) private var dismiss
     @State private var document: PDFDocument?
     @State private var export: PDFExport?
@@ -252,11 +252,11 @@ private struct ProjectPDFPreview: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { WorkspaceBackground() }
-            .navigationTitle(file.fileName).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(fileName).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task { await load() }
             .fileExporter(isPresented: $saving, document: export, contentType: .pdf,
-                          defaultFilename: String(file.fileName.dropLast(4))) { result in
+                          defaultFilename: String(fileName.dropLast(4))) { result in
                 if case .failure = result { saveFailed = true } else { saveFailed = false }
             }
         }
@@ -265,7 +265,7 @@ private struct ProjectPDFPreview: View {
     private func load() async {
         failed = false
         do {
-            let bytes = try await service.download(file)
+            let bytes = try await download()
             guard let pdf = PDFDocument(data: bytes), !pdf.isLocked, pdf.pageCount > 0 else { failed = true; return }
             document = pdf
             export = PDFExport(data: bytes)

@@ -156,3 +156,43 @@ func timelineUsesTemplateLengthAndRepeatsOnlyArtwork(count: Int) {
     #expect(action(.inProgress, days: 3) == .dueSoon)
     #expect(action(.inProgress, days: 4) == nil)
 }
+
+private func awardProject() -> Project {
+    Project(id: "project", opportunityID: "listing", title: "Placement",
+            studentIDs: ["student", "peer"], supervisorIDs: ["supervisor"],
+            industryPartnerIDs: ["partner"], coordinatorIDs: [], cohortID: "p",
+            journeyTemplateID: "p_v1", status: .active, createdAt: .distantPast, completedAt: nil)
+}
+
+@Test func horizonAwardsUseIndividualApprovalsAndRespectMissingStages() {
+    let project = awardProject()
+    var thesis = stage(.finalOrbit, .approved)
+    thesis.approvedAt = Date(timeIntervalSince1970: 100)
+    let plan = template([.finalOrbit, .landing])
+    func kinds(_ milestones: [Milestone], uid: String = "student") -> Set<AchievementKind> {
+        let timeline = JourneyTimeline(milestones: milestones, template: plan)
+        return Set(HorizonAward.earned(studentID: uid, issued: [], journeys: [(project, timeline)]).map(\.kind))
+    }
+    #expect(kinds([stage(.finalOrbit, .pendingReview)]).isEmpty)
+    #expect(kinds([thesis]) == [.researchContributor, .teamCollaborator])
+    #expect(kinds([thesis], uid: "peer").isEmpty)
+    #expect(kinds([thesis, stage(.landing, .notApplicable)]) == Set(AchievementKind.allCases))
+    #expect(kinds([stage(.finalOrbit, .notApplicable), stage(.landing, .notApplicable)]).isEmpty)
+}
+
+@Test func horizonAwardsKeepEarliestEvidenceAndIgnoreCancelledProjects() {
+    var project = awardProject()
+    project.studentIDs = ["student"]
+    project.industryPartnerIDs = []
+    project.status = .completed
+    project.completedAt = Date(timeIntervalSince1970: 200)
+    let timeline = JourneyTimeline(milestones: [stage(.launch, .approved)], templateUnavailable: true)
+    let issued = EarnedAchievement(id: "prior", studentID: "student", kind: .firstProjectCompleted,
+                                   projectID: "prior", supportingReviewIDs: [], awardedAt: .distantPast)
+    let awards = HorizonAward.earned(studentID: "student", issued: [issued], journeys: [(project, timeline)])
+    #expect(awards.map(\.projectID) == ["prior"])
+    #expect(HorizonAward.earned(studentID: "student", issued: [], journeys: [(project, timeline)]).map(\.kind)
+            == [.firstProjectCompleted])
+    project.status = .cancelled
+    #expect(HorizonAward.earned(studentID: "student", issued: [], journeys: [(project, timeline)]).isEmpty)
+}

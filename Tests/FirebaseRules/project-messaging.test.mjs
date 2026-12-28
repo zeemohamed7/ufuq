@@ -8,6 +8,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   Bytes,
+  arrayUnion,
   FieldPath,
   collection,
   deleteField,
@@ -1285,7 +1286,7 @@ test('brief is an immutable exact projection of the linked closed listing', asyn
   await assertFails(updateDoc(ref(ids.partner), { description: 'Changed' }));
   await assertFails(deleteDoc(ref(ids.partner)));
 });
-test('only assigned staff upload PDFs, participants read and only the uploader deletes', async () => {
+test('only assigned participants upload PDFs, participants read and only the uploader deletes', async () => {
   await seed({
     ['projects/' + fileProject]: fileMembers,
     ['users/' + ids.student]: { id: ids.student, displayName: ids.student, status: 'active', roles: ['student'] },
@@ -1294,11 +1295,11 @@ test('only assigned staff upload PDFs, participants read and only the uploader d
     ['users/' + ids.supervisor]: { id: ids.supervisor, displayName: ids.supervisor, status: 'active', roles: ['supervisor'] },
     ['users/' + ids.partner]: { id: ids.partner, displayName: ids.partner, status: 'active', roles: ['industryPartner'] }
   });
-  for (const owner of [ids.supervisor, ids.partner]) {
+  for (const owner of [ids.student, ids.supervisor, ids.partner]) {
     const id = 'file-' + owner;
     const ref = fileRef(owner, id);
     const data = fileData(id, owner);
-    for (const bad of [{ uploaderName: 'Other' }, { uploadedBy: ids.student }, { contentType: 'image/jpeg' },
+    for (const bad of [{ uploaderName: 'Other' }, { uploadedBy: ids.peer }, { contentType: 'image/jpeg' },
       { fileName: '../a.pdf' }, { fileName: 'test.txt' }, { byteCount: 7340033 }, { key: 'fake' },
       { encryptedURL: 'https://example.org/example' }, { extra: true }, { uploadedAt: Timestamp.fromMillis(1) }]) {
       await assertFails(setDoc(ref, { ...data, ...bad }));
@@ -1315,8 +1316,32 @@ test('only assigned staff upload PDFs, participants read and only the uploader d
       await assertFails(getDocs(fileRef(uid, id).parent));
       await assertFails(setDoc(fileRef(uid, 'other'), fileData('other', uid)));
     }
-    await assertFails(setDoc(fileRef(ids.student, 'other'), fileData('other', ids.student)));
     await assertSucceeds(deleteDoc(ref));
+  }
+});
+test('student project files require continuous membership and active enrolment', async () => {
+  const uid = ids.student;
+  const project = 'projects/' + fileProject;
+  const path = 'studentEnrollments/' + uid + '_' + ids.cohort;
+  const grant = {id: uid + '_' + ids.cohort, studentID: uid, cohortID: ids.cohort, status: 'active'};
+  const ref = fileRef(uid, 'student-owned');
+  const upload = () => setDoc(fileRef(uid, 'second'), fileData('second', uid));
+  await seed({[project]: fileMembers, [path]: grant,
+    ['users/' + uid]: {id: uid, displayName: uid, status: 'active', roles: ['student']}});
+  try {
+    await assertSucceeds(setDoc(ref, fileData('student-owned', uid)));
+    await seed({[path]: {...grant, status: 'inactive'}});
+    await assertFails(upload());
+    await assertFails(deleteDoc(ref));
+    await seed({[path]: grant, [project]: {...fileMembers, studentIDs: []}});
+    await assertFails(upload());
+    await assertFails(deleteDoc(ref));
+    await seed({[project]: {...fileMembers, status: 'completed'}});
+    await assertSucceeds(getDoc(ref));
+    await assertFails(upload());
+    await assertFails(deleteDoc(ref));
+  } finally {
+    await seed({[path]: grant, [project]: fileMembers});
   }
 });
 test('project file permissions follow live assignments and closure', async () => {
@@ -1474,4 +1499,31 @@ test('coordinator chat requires cohort scope and explicit room membership withou
   await seed({['coordinatorAccess/' + ids.coordinator]:{cohortIDs:[]}});
   try { await assertFails(getDoc(doc(coord, message))); }
   finally { await seed({['coordinatorAccess/' + ids.coordinator]:{cohortIDs:[ids.cohort]}}); }
+});
+
+test('blocker evidence stays private and only the student can append on escalation', async () => {
+  const file = id => ({id, name: 'Screenshot.pdf', byteCount: 1234,
+    encryptedURL: 'https://res.cloudinary.com/test/raw/upload/v1/blocker-evidence/' + id + '.json',
+    key: Bytes.fromUint8Array(new Uint8Array(32))});
+  const first = file('first'), second = file('second');
+  const escalate = uid => ({escalated: true, escalatedAt: serverTimestamp(), escalatedBy: uid});
+  const id = 'with-evidence', student = blocker(ids.student, id), supervisor = blocker(ids.supervisor, id);
+  for (const evidence of [[], [first,second,first,second], [{...first, byteCount:7340033}],
+    [{...first, encryptedURL:'https://example.com/file.pdf'}], [{...first,key:'secret'}]]) {
+    await assertFails(setDoc(student, {...report(id), evidence}));
+  }
+  await assertSucceeds(setDoc(student, {...report(id), evidence:[first]}));
+  await assertSucceeds(getDoc(supervisor));
+  await assertFails(getDoc(blocker(ids.coordinator, id)));
+  await assertFails(updateDoc(student,{evidence:[first,second]}));
+  await assertFails(updateDoc(supervisor,{...escalate(ids.supervisor),evidence:[first,second]}));
+  await assertFails(updateDoc(student,{...escalate(ids.student),evidence:[second,first]}));
+  await assertSucceeds(updateDoc(student,{...escalate(ids.student),evidence:arrayUnion(second, file("third"))}));
+  assert.equal((await assertSucceeds(getDoc(blocker(ids.coordinator,id)))).data().evidence.length, 3);
+  for (const uid of [ids.peer, ids.partner, ids.unassignedCoordinator]) await assertFails(getDoc(blocker(uid,id)));
+  await assertFails(updateDoc(supervisor,{...resolution(),evidence:[second]}));
+  await assertSucceeds(updateDoc(supervisor,resolution()));
+  const legacy = blocker(ids.student,'append-evidence');
+  await assertSucceeds(setDoc(legacy,report('append-evidence')));
+  await assertSucceeds(updateDoc(legacy,{...escalate(ids.student),evidence:arrayUnion(first)}));
 });

@@ -702,7 +702,7 @@ private struct CoordinatorManagementSection: View {
 
     @Environment(AuthenticatedSession.self) private var session
     @Environment(\.colorScheme) private var colorScheme
-    @State private var confirmedCount: Int?
+    @State private var pendingMeetingCount: Int?
     @State private var registrationCount: Int?
     @State private var countsUnavailable = false
     @State private var requestID = UUID()
@@ -717,7 +717,7 @@ private struct CoordinatorManagementSection: View {
                 NavigationLink {
                     MeetingsView()
                 } label: {
-                    UfuqManagementRow(title: "Meetings", symbol: "calendar", color: UfuqTheme.action, count: confirmedCount)
+                    UfuqManagementRow(title: "Meetings", symbol: "calendar", color: UfuqTheme.action, count: pendingMeetingCount)
                 }
                 UfuqManagementDivider()
                 NavigationLink {
@@ -794,7 +794,7 @@ private struct CoordinatorManagementSection: View {
         let currentRequest = UUID()
         requestID = currentRequest
         registrationCount = nil
-        confirmedCount = nil
+        pendingMeetingCount = nil
         countsUnavailable = false
         guard !isPreview, let uid = session.account?.id, session.role == .coordinator else { return }
 
@@ -818,7 +818,9 @@ private struct CoordinatorManagementSection: View {
             let meetings = try await FirebaseTeamMeetingService().load(projects: projects, uid: uid, coordinator: true)
             guard isCurrent() else { return }
             let now = Date()
-            confirmedCount = meetings.filter { $0.listState(uid: uid, active: true, at: now) == .confirmed }.count
+            pendingMeetingCount = MeetingDashboardCounts(states: meetings.map {
+                $0.listState(uid: uid, active: true, at: now)
+            }).awaitingResponse
         } catch {
             guard isCurrent() else { return }
             countsUnavailable = true

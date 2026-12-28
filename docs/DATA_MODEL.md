@@ -34,7 +34,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | projects | Project | opportunityID → opportunities; explicit participant IDs |
 | projects/{projectID}/meetingRequests | MeetingRequest | Private requests between a student and one assigned supervisor |
 | projects/{projectID}/teamMeetings | ProjectMeeting | Project team invitations, including coordinator-organised meetings, with individual responses |
-| projects/{projectID}/blockers | ProjectBlocker | Student reports visible to the author and assigned academic supervisors |
+| projects/{projectID}/blockers | ProjectBlocker | Student reports and evidence visible to the author, assigned supervisors and, after escalation, scoped coordinators |
 | projects/{projectID}/blockers/{blockerID}/conversations/{coordinatorID} | Blocker conversation | Private conversation between the report's student and one coordinator |
 | projects/{projectID}/blockers/{blockerID}/conversations/{coordinatorID}/messages | ProjectMessage | Immutable private messages with an atomic recipient notification |
 | projects/{projectID}/messages | ProjectMessage | Shared project discussion for assigned students, supervisors and industry partners |
@@ -112,6 +112,7 @@ See [Industry partner onboarding](IP_ONBOARDING.md) for fields, recovery and dep
 - Team invitations use `projects/{projectID}/teamMeetings/{id}` and preserve existing meeting requests separately. An assigned student, supervisor or industry partner organises a meeting with up to 10 other assigned participants. The record contains `id`, `projectID`, `organizerID`, unique `participantIDs`, a `responses` map keyed by invitee UID, `startsAt`, `mode`, `agenda`, server `createdAt`, `cancelled` and an optional `teamsLink`. Each invitee independently changes their own response from `pending` to `accepted` or `declined`. The organiser can cancel. While the project is active and the meeting is in the future, the organiser or an accepted invitee may add one immutable valid Teams link. Cancellation and link updates require a group of at most 10 invitees so notifications and state remain atomic; these operations and new invitations are blocked for older oversized meetings, though their participants can still read and answer them. Once all invitees have accepted, the organiser or a participating student may propose a new future time. Every other participant, including the organiser if a student proposed the change, must reconfirm. The existing time remains in effect while responses are pending. A decline withdraws the proposal and preserves the original time; unanimous acceptance commits the new time. Project members need an invitation, an active account and, for students and supervisors, active cohort grants to read. Clients query with `participantIDs` array-contains their UID. Membership and grants are checked again on every read and update. The link, if supplied, is part of the readable meeting record for invitees. No calendar invitations are sent.
 - Coordinators can organise meetings on active projects within their cohort access. They may invite up to 10 assigned students and supervisors with active cohort access. These invitations carry `coordinatorOrganized: true`. Coordinators query by that marker and their own `organizerID`, so cohort access alone does not expose other meetings. Existing invitations need no migration. Publish the updated Firestore rules before using coordinator scheduling on hosted Firebase.
 - A student reports a blocker at `projects/{projectID}/blockers/{reportID}`. The document contains `id` matching the document ID, `studentID` matching the signed-in student, trimmed `text` of 1–2,000 characters, server `createdAt` and `status` set to `open`. New reports include `category` (`technicalIssue`, `supervisorRelatedIssue`, `workplaceIssue`, `teamConflict`, `timeManagement`, `other`) and `urgency` (`low`, `medium`, `high`). Existing reports and older clients may omit both; they display as not specified. Students must be assigned and actively enrolled and query only their own reports. An assigned student (on their own report) or assigned supervisor can escalate an open report once, recording `escalated`, `escalatedAt` and `escalatedBy`. An escalated report is visible to coordinators whose access includes the project's cohort. Those coordinators can resolve an escalated report on an active project, recording `resolvedAt` and `resolvedBy`, with an optional trimmed `resolutionNote` of 1–2,000 characters. Assigned supervisors can resolve open reports as before. Other reports remain private to the student and assigned supervisors. The original report, category, urgency and escalation audit stay immutable. No deletes or writes on closed projects are allowed. Open reports sort by urgency (high, medium, low, unspecified) and then newest; resolved reports follow.
+- Students may attach up to three evidence files per blocker on creation or append files when escalating. The app converts supported images to PDF and limits each file to 7 MiB. The optional `evidence` array contains `id`, `name`, `byteCount`, `encryptedURL` and a 32-byte `key` for each encrypted Cloudinary asset under `blocker-evidence/`. The app checks report access on the server before opening each file. Supervisor escalation and resolution preserve attachments. These files are separate from team files. Failed writes can leave encrypted uploads without a report reference.
 - A coordinator can start a private conversation about an escalated report at `projects/{projectID}/blockers/{reportID}/conversations/{coordinatorID}`. Its immutable document contains `id`, `studentID`, `coordinatorName` and server `createdAt`. Only that coordinator and the report's student can read its messages; access rechecks both accounts, the coordinator's cohort grant, and the student's project assignment and active enrollment. Each immutable message contains `id`, `senderID`, trimmed `text` (1–2,000 characters) and server `createdAt`. It is created atomically with a fixed-content notification to the other participant, with destination `blockerMessage`, project `recordID`, `blockerID` and `coordinatorID`. Only active projects accept messages; authorized participants can read history on closed projects. Students can list conversation headers for their own escalated reports. Notifications use the existing supervisor-feedback preference.
 - The whole team uses `projects/{projectID}/messages`. Direct and named group chats use `projects/{projectID}/rooms/{roomID}/messages`. Rooms store a unique `memberIDs` list of 2–20 participants including the creator, a server `createdAt` and a trimmed `title`. Direct rooms use the sorted pair of IDs and an empty title. Group rooms have a 1–60 character title. Only a named group member can leave, removing their own ID. The group retains its original ID, title and history even if two or fewer people remain. Direct chat membership is fixed. Discovery uses an array-contains query for the signed-in user. Project members need current project access. A coordinator can start a room with members of one active project in their cohort. These rooms also store the creator’s verified `coordinatorID` and `coordinatorName`. The coordinator needs both current cohort access and explicit room membership. This grants no access to whole-team discussions or other rooms. Escalated blocker conversations remain separate.
 - Inbox preferences use a stable conversation key independent of the member list. Archiving moves any conversation to Archived while retaining unread alerts. Delete for me hides a direct or named group conversation until a message arrives after the server timestamp in `hiddenAt`. This cutoff excludes previous messages from unread totals without advancing receipts. History is retained. Project-wide discussions and blocker chats only support archiving.
@@ -305,6 +306,34 @@ toward Journey completion. This flow requires the matching Firestore rules and
 uses neither Storage nor Cloud Functions.
 
 
+## Horizon skill verification
+
+On approval the reviewer may select zero or more of the eight Horizon skills
+demonstrated in that submission. The review stores unique skill identifiers
+in `verifiedSkills`. Revision requests always store an empty array.
+Horizon counts one evidence item per selected skill per approved review.
+Stage names, approval alone and revision numbers grant no skills. Older approvals
+with empty selections still count toward Journey completion. Awards appear independently in the Awards tab and never verify a skill.
+
+## Meeting attendance
+
+Each confirmed student has an optional record at
+`projects/{projectID}/{meetingRequests|teamMeetings}/{meetingID}/attendance/{studentID}`.
+A missing record means unconfirmed. Once the scheduled start passes, the
+participating supervisor can record `attended` or `absent` for each eligible
+student on an active project. The record includes `recordedBy`, a server
+`recordedAt` timestamp and `verifiedSkills`. Only the original recorder can
+correct a record while they retain access. Students can read only their own
+record. The supervisor Follow-up queue lists a meeting once while any eligible
+student still needs an attendance decision.
+
+A supervisor may explicitly select skills for an attending student. Changing
+attendance to absent clears the selections. Neither an invitation, an RSVP,
+elapsed time nor attendance alone contributes a skill. For group meetings
+without an invited project supervisor, the organising coordinator or a
+participating industry partner may record attendance with an empty skills list.
+The updated rules must be published before using attendance against live data.
+
 ## Biweekly reflections
 
 Orbit, First Contact, Checkpoint and Alignment accept in-app reflection entries
@@ -313,12 +342,13 @@ required. First Contact and Checkpoint require a supporting PDF; Orbit and
 Alignment accept one optionally. Files use the encrypted Cloudinary workflow
 already used by Launch. Students submit directly without persisted drafts.
 
-Each reflection submission stores the student's Launch milestone ID as
-`launchMilestoneID`. Rules require it to belong to the same student and project
-and to have a supervisor decision. Approval or a request for revision unlocks
-all four reflections. A Launch revision awaiting review keeps the unlock because
-its existence requires a prior revision request. No earlier reflection decision
-is required to submit another reflection.
+Project Proposal and Biweekly Reflection 1 open independently. Reflections
+2–4 each store the immediately preceding reflection's ID in
+`prerequisiteMilestoneID`. Firestore checks that the stage belongs to the same
+student and project and is pending review, approved, returned for changes or
+exempt. Students can continue while the supervisor reviews earlier work.
+Older submissions retain their original fields. Update the app and rules
+together because older clients still send `launchMilestoneID`.
 
 Each submitted revision and decision uses the existing immutable records and
 atomic milestone transitions. Assigned academic supervisors review the current
@@ -331,7 +361,7 @@ The optional opportunity fields `objectives` and `deliverables` accept up to 5,0
 
 Each `projects/{projectID}/files/{fileID}` document stores fileName, byteCount, contentType, uploadedBy, uploaderName, uploadedAt, encryptedURL and key. The key is a 32-byte Firestore blob. The app encrypts the PDF before uploading its JSON envelope to Cloudinary under `project-files/{fileID}.json`. The shared PDF transport keeps the original proposal folder separate. Project files have no milestone or submission side effects.
 
-Assigned students and supervisors with active cohort grants and assigned industry partners can read. Uploads require an active project and an assigned supervisor or partner. The server checks the uploader UID and display name, server timestamp, type, size and matching asset URL. Files are immutable. Only their original uploader with current management rights may remove them. Completed projects are read-only. Listing by upload time uses a single-field index.
+Assigned students and supervisors with active cohort grants and assigned industry partners can read. These same participants can upload shared PDFs while the project is active. The server checks the uploader UID and display name, server timestamp, type, size and matching asset URL. Files are immutable. Only their original uploader with current management rights may remove them. Completed projects are read-only. Listing by upload time uses a single-field index.
 
 Removal deletes the Firestore entry and its decryption key. Previously exported copies remain. Encrypted Cloudinary assets can remain after removal or a failed metadata write. Permanent asset cleanup requires an authorised administrator. No Cloudinary secret is bundled in the app.
 
@@ -342,10 +372,9 @@ reflection. Landing accepts a single PDF containing the exported presentation
 slides, poster, and viva readiness checklist. Both use the existing encrypted
 Cloudinary workflow and 7 MiB PDF limit.
 
-Final Orbit opens after feedback on Alignment. Landing opens after feedback on
-Final Orbit. An exemption also clears the corresponding prerequisite. The
+Submitting Alignment opens Final Orbit. Submitting Final Orbit opens Landing. An exemption also clears the corresponding prerequisite. The
 submission records the prerequisite milestone ID. Firestore checks the stage,
-student, project and review status before creating the immutable submission.
+student, project and submission status before creating the immutable submission.
 Assigned supervisors review the current revision through the existing in-app
 review workflow. Updated rules must be deployed before live testing.
 
@@ -373,3 +402,15 @@ After an offer is accepted, the student app withdraws the student's other open
 applications that existed at acceptance. Each withdrawal records an event and
 releases a pending offer's reserved seat in the same transaction. Firestore
 checks that the referenced accepted offer belongs to the same student.
+
+### Horizon awards
+
+On open or refresh, Awards combines owner-only achievement records with a read-only view of server-loaded projects and the student's own journey. No student writes an award. Derived awards depend on continued access to the records. The earliest known date wins per kind. Missing dates stay blank.
+
+- Team collaborator requires an approved milestone on a multi-student project.
+- Research contributor requires approval of Final Orbit (thesis and reflection).
+- Milestone master requires a complete published journey with at least one applicable stage and all applicable stages approved.
+- First project completed requires a completed project or complete published journey.
+- Industry experience uses the same completion check and requires an industry partner.
+
+Cancelled projects are excluded. Awards never contribute skill evidence.

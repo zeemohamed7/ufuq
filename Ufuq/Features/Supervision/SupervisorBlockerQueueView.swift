@@ -12,9 +12,13 @@ final class SupervisorBlockerStore {
     private(set) var hasLoaded = false
     private var requestID = UUID()
 
+    var openItems: [BlockerQueueItem] {
+        items.filter { $0.report.status == .open }
+    }
+
     var openCount: Int? {
         guard hasLoaded, !loading, error == nil else { return nil }
-        return items.filter { $0.report.status == .open }.count
+        return openItems.count
     }
 
     func clear() {

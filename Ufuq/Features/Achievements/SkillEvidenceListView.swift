@@ -120,11 +120,11 @@ struct SkillEvidenceListView: View {
     private var emptyMessage: String {
         switch filter {
         case .all:
-            "Approved CLP milestones, reflections, and supervisor meetings will populate your evidence log."
+            "Skills your supervisor verifies during reviews and meetings will appear here."
         case .verified:
-            "Evidence appears here once milestones or meetings are approved and completed."
+            "Your supervisor can verify skills during submission reviews and meetings."
         case .pending:
-            "Submitted milestones and scheduled meetings awaiting review or completion appear here."
+            "Skill reflections awaiting supervisor review appear here."
         }
     }
 }
