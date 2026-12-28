@@ -25,7 +25,7 @@ public enum ApplicantBand: String, Sendable, CaseIterable {
 }
 
 public enum CVNotAssessedReason: Sendable, Equatable {
-    case pending, noCV, unreadable, noListingRequirements, unavailable
+    case pending, noCV, unreadable, noListingRequirements, unavailable, downloadFailed
 
     public var message: String {
         switch self {
@@ -35,6 +35,7 @@ public enum CVNotAssessedReason: Sendable, Equatable {
         case .noListingRequirements:
             "The listing has no skills to check the CV against; profile fit is shown separately."
         case .unavailable: "CV analysis is not available on this device; profile fit is shown separately."
+        case .downloadFailed: "The CV could not be downloaded; profile fit is shown separately."
         }
     }
 }
@@ -102,6 +103,12 @@ public struct RankedApplicant: Sendable, Equatable, Identifiable {
     public let id: String
     public let score: ApplicantScore
     public let submittedAt: Date
+
+    public init(id: String, score: ApplicantScore, submittedAt: Date) {
+        self.id = id
+        self.score = score
+        self.submittedAt = submittedAt
+    }
 }
 
 public struct ApplicantRanking: Sendable, Equatable {
@@ -155,25 +162,34 @@ public enum ApplicantMatcher {
     }
 
     public static func rank(candidates: [ApplicantCandidate], listingClusters: [SkillCluster]) -> ApplicantRanking {
-        let scored = candidates.map { candidate in
+        arrange(candidates.map { candidate in
             RankedApplicant(
                 id: candidate.id,
                 score: score(applicantSkills: candidate.skills, listingClusters: listingClusters, cv: candidate.cv),
                 submittedAt: candidate.submittedAt)
+        })
+    }
+
+    /// Splits already scored applicants into the ranked group and the "not ranked from CV" group.
+    public static func arrange(_ applicants: [RankedApplicant]) -> ApplicantRanking {
+        ApplicantRanking(
+            ranked: applicants.filter { $0.score.overall != nil }.sorted(by: rankedOrder),
+            notRankedFromCV: applicants.filter { $0.score.overall == nil }.sorted(by: profileOrder))
+    }
+
+    /// Best score first. Ties: higher profile score, more exact CV matches, earlier application.
+    public static func rankedOrder(_ first: RankedApplicant, _ second: RankedApplicant) -> Bool {
+        let firstOverall = first.score.overall ?? -1
+        let secondOverall = second.score.overall ?? -1
+        if firstOverall != secondOverall { return firstOverall > secondOverall }
+        let firstCluster = first.score.clusterScore ?? 0
+        let secondCluster = second.score.clusterScore ?? 0
+        if firstCluster != secondCluster { return firstCluster > secondCluster }
+        if first.score.exactCVMatches != second.score.exactCVMatches {
+            return first.score.exactCVMatches > second.score.exactCVMatches
         }
-        let ranked = scored.filter { $0.score.overall != nil }.sorted { first, second in
-            if first.score.overall != second.score.overall { return first.score.overall! > second.score.overall! }
-            let firstCluster = first.score.clusterScore ?? 0
-            let secondCluster = second.score.clusterScore ?? 0
-            if firstCluster != secondCluster { return firstCluster > secondCluster }
-            if first.score.exactCVMatches != second.score.exactCVMatches {
-                return first.score.exactCVMatches > second.score.exactCVMatches
-            }
-            if first.submittedAt != second.submittedAt { return first.submittedAt < second.submittedAt }
-            return first.id < second.id
-        }
-        let others = scored.filter { $0.score.overall == nil }.sorted(by: profileOrder)
-        return ApplicantRanking(ranked: ranked, notRankedFromCV: others)
+        if first.submittedAt != second.submittedAt { return first.submittedAt < second.submittedAt }
+        return first.id < second.id
     }
 
     /// Order shown before any CV has been read: profile fit, then earliest application.
