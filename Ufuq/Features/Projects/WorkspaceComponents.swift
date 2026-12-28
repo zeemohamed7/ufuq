@@ -59,19 +59,18 @@ struct WorkspaceSection<Content: View>: View {
     }
 }
 
-struct WorkspaceQuickActions<Content: View>: View {
+
+/// Shared workspace layout for every role; large text uses a single column.
+struct WorkspaceActionGrid<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @ViewBuilder var content: Content
 
     var body: some View {
-        WorkspaceSection(title: "Quick Actions") {
-            let columns = Array(repeating: GridItem(.flexible(), spacing: 12),
-                                count: textSize.isAccessibilitySize ? 1 : 2)
-            LazyVGrid(columns: columns, spacing: 12) {
-                content
-            }
-            .buttonStyle(.plain)
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
+                                 count: textSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
+            content
         }
+        .buttonStyle(.plain)
     }
 }
 
@@ -79,36 +78,73 @@ struct WorkspaceActionTile: View {
     let title: String
     let icon: String
     let tint: Color
-    var subtitle: String?
+    var subtitle: String? = nil
     var badge = 0
     @Environment(\.dynamicTypeSize) private var textSize
+    @ScaledMetric(relativeTo: .title2) private var iconSize: CGFloat = 22
+    @ScaledMetric(relativeTo: .title2) private var iconBox: CGFloat = 26
+    @ScaledMetric(relativeTo: .subheadline) private var labelSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .subheadline) private var tileHeight: CGFloat = 108
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                Image(systemName: icon).font(.title2).foregroundStyle(tint).accessibilityHidden(true)
-                Spacer(minLength: 0)
-                if badge > 0 {
-                    Text("\(badge)").font(.caption.bold()).foregroundStyle(.black)
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(UfuqTheme.gold, in: Capsule())
-                        .accessibilityLabel("\(badge) unread")
-                }
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.subheadline.weight(.medium))
-                    .fixedSize(horizontal: false, vertical: true)
-                if let subtitle {
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
-                        .lineLimit(textSize.isAccessibilitySize ? nil : 1)
-                }
-            }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(20).frame(maxWidth: .infinity, minHeight: 144, alignment: .topLeading)
+        tileContent
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: tileHeight,
+                   maxHeight: textSize.isAccessibilitySize ? nil : tileHeight,
+                   alignment: .leading)
         .foregroundStyle(UfuqTheme.ink)
         .ufuqGlass(interactive: true)
         .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.radius))
+    }
+
+    private var tileContent: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Image(systemName: icon)
+                .font(.system(size: iconSize, weight: .regular, design: .default))
+                .imageScale(.medium)
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(tint)
+                .frame(width: iconBox, height: iconBox, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHidden(true)
+                .overlay(alignment: .topTrailing) {
+                    if badge > 0 {
+                        Text("\(badge)").font(.caption.bold())
+                            .foregroundStyle(UfuqTheme.onAction)
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(UfuqTheme.action, in: Capsule())
+                            .accessibilityLabel("\(badge) unread")
+                    }
+                }
+            Text(title).font(.system(size: labelSize, weight: .medium, design: .default))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+}
+
+struct ProjectCollaborationTiles: View {
+    let projectID: String
+
+    var body: some View {
+        NavigationLink { MeetingsView(projectID: projectID) } label: {
+            WorkspaceActionTile(title: "Meetings", icon: "calendar", tint: .teal)
+        }
+        ProjectDiscussionCard(projectID: projectID, tile: true)
+        NavigationLink { ProjectFilesView(projectID: projectID) } label: {
+            WorkspaceActionTile(title: "Shared files", icon: "doc", tint: .indigo)
+        }
+    }
+}
+
+
+struct WorkspaceQuickActions<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        WorkspaceSection(title: "Quick Actions") {
+            WorkspaceActionGrid(content: content)
+        }
     }
 }

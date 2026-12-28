@@ -54,7 +54,7 @@ struct NotificationSettingsView: View {
 
                 Text("Keep the updates that matter to you.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
 
             UfuqCard {
@@ -68,7 +68,7 @@ struct NotificationSettingsView: View {
                 Label("All notification categories are turned off. New updates will stay hidden until you re-enable a category.",
                       systemImage: "bell.slash")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .padding(.horizontal, 4)
             }
 
@@ -79,7 +79,7 @@ struct NotificationSettingsView: View {
 
             Text("Disabled categories are hidden from your in-app Notifications list on this device. Manage system push permissions in your phone's Settings.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .padding(.horizontal, 4)
         }
     }
@@ -105,7 +105,7 @@ private struct NotificationSettingRow: View {
                         .foregroundStyle(UfuqTheme.ink)
                     Text(category.subtitle(for: role))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
             .padding(.vertical, 4)

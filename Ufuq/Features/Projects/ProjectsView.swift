@@ -225,7 +225,6 @@ private struct StaffProjectWorkspaceView: View {
     @State private var loading = true
     @State private var error: String?
     @State private var showingMilestones = false
-    @State private var showingTeamsUnavailable = false
     @State private var members: [DiscussionMember] = []
     @State private var teamLoading = true
     @State private var teamError: String?
@@ -240,11 +239,6 @@ private struct StaffProjectWorkspaceView: View {
             .sheet(isPresented: $showingMilestones) {
                 WorkspaceMilestonesPreview(project: project, milestones: timeline.milestones, timeline: timeline)
             }
-            .alert("Microsoft Teams", isPresented: $showingTeamsUnavailable) {
-                Button("OK", role: .cancel) { }
-            } message: {
-                Text("This feature is not connected yet. No information has been saved or sent.")
-            }
     }
 
     private var staffWorkspace: some View {
@@ -256,7 +250,7 @@ private struct StaffProjectWorkspaceView: View {
                         .font(.headline).foregroundStyle(UfuqTheme.action)
                     Text(project.status.rawValue.capitalized).font(.subheadline)
                     Text("Discuss the project, arrange meetings and share files with your team.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             } else {
                 UfuqGlassCard {
@@ -264,10 +258,10 @@ private struct StaffProjectWorkspaceView: View {
                         UfuqLoadingView("Loading milestones…")
                     } else if let error {
                         Text("Unable to load milestones").font(.subheadline.weight(.semibold))
-                        Text(error).font(.footnote).foregroundStyle(.secondary)
+                        Text(error).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                         Button("Try again") { Task { await loadWorkspace() } }
                     } else if timeline.nodes.isEmpty {
-                        Text("No milestones assigned yet.").foregroundStyle(.secondary)
+                        Text("No milestones assigned yet.").foregroundStyle(UfuqTheme.secondaryText)
                     } else {
                         if let current {
                             Text("CURRENT · \((timeline.title(for: current.stage) ?? current.stage.workspaceName).uppercased())")
@@ -304,40 +298,32 @@ private struct StaffProjectWorkspaceView: View {
                         UfuqLoadingView("Loading team…")
                     } else if let teamError {
                         Text("Unable to load team").font(.headline)
-                        Text(teamError).font(.footnote).foregroundStyle(.secondary)
+                        Text(teamError).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                         Button("Try again") { Task { await loadWorkspace() } }
                     } else if members.isEmpty {
-                        Text("No team members assigned.").foregroundStyle(.secondary)
+                        Text("No team members assigned.").foregroundStyle(UfuqTheme.secondaryText)
                     } else {
                         ForEach(members) { member in
                             if member.id != members.first?.id { Divider() }
                             HStack(spacing: UfuqTheme.contentSpacing) {
-                                Image(systemName: member.role == "Student" ? "person" : "person.badge.shield.checkmark")
-                                    .font(.title2).foregroundStyle(UfuqTheme.action)
-                                    .frame(width: 40, height: 40)
+                                UserAvatar(userID: member.id, name: member.name)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(member.name == member.role ? "Name unavailable" : member.name)
                                         .font(.subheadline.weight(.semibold))
-                                    Text(member.role).font(.caption).foregroundStyle(.secondary)
+                                    Text(member.role).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }
             }
-            WorkspaceQuickActions {
-                Button { showingTeamsUnavailable = true } label: {
-                    WorkspaceActionTile(title: "Microsoft Teams", icon: "person.3.fill", tint: UfuqTheme.action)
-                }
-                if authentication.role == .industryPartner {
-                    NavigationLink { MeetingsView(projectID: project.id) } label: {
-                        WorkspaceActionTile(title: "Meetings", icon: "calendar", tint: .mint)
-                    }
-                    NavigationLink { ProjectDiscussionView(projectID: project.id) } label: {
-                        WorkspaceActionTile(title: "Project discussion", icon: "bubble.left", tint: UfuqTheme.action)
-                    }
-                    NavigationLink { ProjectFilesView(projectID: project.id) } label: {
-                        WorkspaceActionTile(title: "Shared files", icon: "doc", tint: .indigo)
+            WorkspaceSection(title: "Quick Actions") {
+                WorkspaceActionGrid {
+                    ProjectCollaborationTiles(projectID: project.id)
+                    if authentication.role == .industryPartner {
+                        NavigationLink { PartnerProjectApprovalsView(project: project) } label: {
+                            WorkspaceActionTile(title: "Partner approvals", icon: "checkmark.seal", tint: UfuqTheme.action)
+                        }
                     }
                 }
             }

@@ -39,7 +39,7 @@ struct ProjectFeedbackView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(project.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 if session.role == .supervisor, let studentName {
-                    Text(studentName).font(.subheadline).foregroundStyle(.secondary)
+                    Text(studentName).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
             if loading {
@@ -47,7 +47,7 @@ struct ProjectFeedbackView: View {
             } else if failed {
                 UfuqGlassCard {
                     Label("Couldn’t load updates", systemImage: "exclamationmark.triangle").font(.headline)
-                    Text("Check your connection and project access.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Check your connection and project access.").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     Button("Try again") { Task { await load() } }.buttonStyle(DirectoryGlassButtonStyle())
                 }
             } else if updates.isEmpty {
@@ -75,13 +75,14 @@ struct ProjectFeedbackView: View {
         let counts = Dictionary(grouping: matches, by: \.status).mapValues(\.count)
         let results = matches.filter { filter == .all || $0.status == filter }
         return VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            UfuqSearchField(title: "Search milestones or feedback", text: $search)
-            UfuqFilterBar(label: "Review status", selection: $filter, options: Filter.allCases,
-                          title: { option in
-                let count = option == .all ? matches.count : counts[option, default: 0]
-                return "\(option.rawValue) \(count)"
-            }, symbol: { $0.symbol })
-
+            UfuqSearchFilters {
+                UfuqSearchField(title: "Search milestones or feedback", text: $search)
+                UfuqFilterBar(label: "Review status", selection: $filter, options: Filter.allCases,
+                              title: { option in
+                    let count = option == .all ? matches.count : counts[option, default: 0]
+                    return "\(option.rawValue) \(count)"
+                }, symbol: { $0.symbol })
+            }
             if results.isEmpty {
                 ContentUnavailableView {
                     Label("No matching updates", systemImage: "magnifyingglass")
@@ -109,7 +110,7 @@ struct ProjectFeedbackView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(update.title).font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text("Version \(update.version)").font(.caption).foregroundStyle(.secondary)
+                Text("Version \(update.version)").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             }
             ViewThatFits(in: .horizontal) {
                 HStack {
@@ -126,7 +127,7 @@ struct ProjectFeedbackView: View {
                 Divider()
                 VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                     Text("Reviewed \(review.createdAt.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     if !review.feedback.isEmpty {
                         Text(review.feedback).textSelection(.enabled)
                     }
@@ -154,7 +155,7 @@ struct ProjectFeedbackView: View {
 
     private func submittedDate(_ update: SubmissionUpdate) -> some View {
         Text("Submitted \(update.submittedAt.formatted(date: .abbreviated, time: .shortened))")
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
     }
 
     private func badge(_ update: SubmissionUpdate) -> some View {

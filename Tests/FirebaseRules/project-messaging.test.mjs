@@ -1286,7 +1286,7 @@ test('brief is an immutable exact projection of the linked closed listing', asyn
   await assertFails(updateDoc(ref(ids.partner), { description: 'Changed' }));
   await assertFails(deleteDoc(ref(ids.partner)));
 });
-test('only assigned participants upload PDFs, participants read and only the uploader deletes', async () => {
+test('assigned project participants upload PDFs and only the uploader deletes', async () => {
   await seed({
     ['projects/' + fileProject]: fileMembers,
     ['users/' + ids.student]: { id: ids.student, displayName: ids.student, status: 'active', roles: ['student'] },
@@ -1295,7 +1295,7 @@ test('only assigned participants upload PDFs, participants read and only the upl
     ['users/' + ids.supervisor]: { id: ids.supervisor, displayName: ids.supervisor, status: 'active', roles: ['supervisor'] },
     ['users/' + ids.partner]: { id: ids.partner, displayName: ids.partner, status: 'active', roles: ['industryPartner'] }
   });
-  for (const owner of [ids.student, ids.supervisor, ids.partner]) {
+  for (const owner of [ids.supervisor, ids.partner, ids.student]) {
     const id = 'file-' + owner;
     const ref = fileRef(owner, id);
     const data = fileData(id, owner);

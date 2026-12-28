@@ -8,6 +8,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 
 | Collection | Swift model | Ownership and relationship |
 | --- | --- | --- |
+| profilePhotos | Photo-only projection | ID = account UID; only `{avatar: CloudinaryImage?}`; direct-get for active signed-in accounts, no lists. Owner writes must match the account photo. |
 | users | UserAccount | ID = Auth UID; roles assigned through trusted staff or explicitly rules-validated onboarding; partner-only account status changes use an audited coordinator transaction |
 | programmes | Programme | Admin-managed catalog; IDs are stable keys |
 | cohorts | Cohort | programmeID → programmes; created by a scoped coordinator transaction validated by rules |
@@ -44,10 +45,11 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | offerSeatCounts | — | Occupied seats per opportunity, including open reservations and accepted offers |
 | activePlacements | Student placement lookup | ID = student UID. Contains only projectID. Created or replaced atomically during acceptance. |
 | projectMemberships | ProjectMembership | ID = applicationID; links accepted application to project/student |
-| journeyTemplates | JourneyTemplate | Versioned, ordered stage definitions by cohort. Each stage has a stable string key in `stage` and an optional editable `title`. Older templates use built-in titles. Optional `submissionRequirements` stores ordered `{title, type}` requirements (`text` or `pdf`); `requiredEvidence` retains the same labels for older clients. |
+| journeyTemplates | JourneyTemplate | Versioned, ordered stage definitions by cohort. Each stage has a stable string key in `stage` and an optional editable `title`. Older templates use built-in titles. Optional `submissionRequirements` stores ordered `{title, type, isRequired?}` requirements (`text` or `pdf`); `requiredEvidence` retains the same labels for older clients. |
 | milestones | Milestone | projectID + studentID + stage identifies one stage instance |
 | progressSubmissions | ProgressSubmission | milestoneID → milestones; immutable submitted revisions |
 | submissionReviews | SubmissionReview | submissionID → progressSubmissions; assigned reviewer only |
+| partnerProjectDecisions | PartnerProjectDecision | ID = submissionID; immutable partner proposal approval or final sign-off for one student and revision |
 | users/{uid}/placementOnboarding | — | ID = projectID; immutable student-owned acknowledgement of one active assigned placement |
 | users/{uid}/savedOpportunities | SavedOpportunity | ID = opportunityID; studentID must equal uid |
 | users/{uid}/notifications | AppNotification | recipientID must equal uid; recordID interpreted by destination. Meeting notifications use `destination: meeting`, `recordID: projectID`, and open that project's Meetings screen. |
@@ -58,7 +60,7 @@ Programme names are read from `programmes`; do not hardcode academic programme v
 
 `coordinatorAccess/{uid}.cohortIDs` remains the authoritative cohort scope. A coordinator may create a cohort only for an explicitly granted `programmeIDs` entry or a programme represented by one of their already authorized cohorts. The Firestore transaction creates a cohort, its immutable creation request and an append-only addition to that coordinator's `cohortIDs` atomically. Rules reject arbitrary access-record edits. Where a coordinator has no cohort for a programme, an administrator must grant that programme ID first.
 
-Student numbers are optional in `StudentProfile`. A missing `UserAccount.displayName` is decoded as the account email for the signed-in user's temporary display fallback; the email is not copied into the supervisor-only `studentDisplay` projection. Students can set their own display name after sign-in. Opportunity organizationName is display text, not an organization permission boundary.
+Student numbers are optional in `StudentProfile`. A missing `UserAccount.displayName` is decoded as the account email for the signed-in user's temporary display fallback; the email is not copied into the supervisor-only `studentDisplay` projection. Account names and emails are read-only in self-service profiles. Opportunity organizationName is display text, not an organization permission boundary.
 
 ## Partner registration
 
@@ -95,7 +97,7 @@ See [Industry partner onboarding](IP_ONBOARDING.md) for fields, recovery and dep
 - Applications: draft → submitted → reviewing → shortlisted → offered → accepted or declined. Review and shortlist are optional: publishers may offer or reject submitted, reviewing or shortlisted applications. Students may withdraw submitted, reviewing or shortlisted applications. Once an offer is sent, they can accept or decline it before the deadline. Offer acceptance means the student has accepted the provider's offer, not simply that the provider selected them.
 - Partners compose and review offer terms privately in the app. Sending atomically writes immutable `offer.terms` (up to 5,000 characters) and `offer.responseDeadline` to the application, sets Offered, and creates the existing event and student notification. Older offers without terms remain visible.
 - Sending an offer atomically increments `offerSeatCounts/{opportunityID}.count`, capped at the placement capacity, and marks the application `offerSeatReserved: true`. The applicant can accept or decline before the server deadline. Acceptance keeps the reserved seat and decline releases it. Both responses atomically record an event and send an unread in-app notification to the original offer sender. Firestore checks the recipient against the immutable offer event.
-- Before sending another offer, the publisher app releases expired reservations. Firestore verifies the deadline using server time and ties the decrement to clearing that application's reservation flag. Expired offers are ineligible for acceptance even if nobody has reopened the app to release the seat yet.
+- When loading the applicant inbox and before sending another offer, the publisher app rejects expired unanswered offers and releases their reservations atomically with the rejection event and student notification. Firestore verifies expiry using server time and ties the decrement to clearing that application's reservation flag. Expired offers are ineligible for acceptance even if nobody has reopened the app to run cleanup yet.
 - Before deploying this change on an existing dataset, reconcile each opportunity's current counter with actual accepted placements. Add every still-open legacy offer with terms to the count and set its `offerSeatReserved` flag through trusted administration. Resolve outstanding offers above capacity before enabling new sends. Legacy offers without a reservation can still claim a free seat on acceptance.
 - The accepted offer shows the partner's terms and the original posting's placement details when available. An active student with an accepted application at the canonical ID can still fetch that closed posting directly.
 - Acceptance creates the active placement slot, project, membership and initial stages atomically, using the published cohort template. The slot prevents simultaneous active placements across opportunities. Students can still decline another offer.
@@ -142,7 +144,7 @@ The coordinator selects an assigned programme and active cohort, pastes email ad
 
 A student transaction also creates a basic private profile only when one does not already exist, plus an active `studentEnrollments/{studentUID}_{cohortID}` record. A supervisor transaction creates an active `supervisorParticipations/{supervisorUID}_{cohortID}` record. Coordinators may read an individual active student’s profile and CV metadata while the student is enrolled in a cohort they manage. They cannot list profiles or edit profile content. During provisioning, existing Ufuq account fields, passwords, Auth sessions and project assignments are preserved. Rules reject a suspended account, incompatible role, mismatched registry role or a coordinator outside the selected cohort. Supervisor participation never assigns a supervisor to a project.
 
-The academic-management projection contains only `id`, `cohortID`, `email`, `displayName`, `accountStatus`, `isProvisioned`, `role` and `updatedAt`. The directory contains only UID, email, display name, academic role, account status, programme ID and cohort ID. Coordinators can list the directory only inside assigned cohorts; they cannot list the registry or read existing student profiles. `academicDirectorySync/{uid}` tracks cohorts with projections so signed-in academic users can update their display name atomically across their directory and management projections. The immutable `academicAccessGrantOperations` marker binds each grant to the university registry entry and cohort; retries do not duplicate records.
+The academic-management projection contains only `id`, `cohortID`, `email`, `displayName`, `accountStatus`, `isProvisioned`, `role` and `updatedAt`. The directory contains only UID, email, display name, academic role, account status, programme ID and cohort ID. Coordinators can list the directory only inside assigned cohorts; they cannot list the registry or read existing student profiles. `academicDirectorySync/{uid}` tracks cohorts with academic projections. Self-service profile edits cannot rename accounts or those projections. The immutable `academicAccessGrantOperations` marker binds each grant to the university registry entry and cohort; retries do not duplicate records.
 
 Account access, CLP enrollment and supervisor participation are distinct: a student can have an active Ufuq role without an active enrollment in every cohort, and a supervisor's cohort participation does not assign that supervisor to a project. A student has one supervisor recorded on the enrolment. The coordinator controls which of the team’s supervisors can access shared project resources through `projects.supervisorIDs`.
 
@@ -162,7 +164,7 @@ Supervisor project assignment changes are also rules-validated transactions. A c
 
 ## Cloudinary and documents
 
-Coordinators may save an optional `users/{uid}.introduction` description of up to 1,000 characters together with their display name and server `updatedAt`. The same batch maintains any existing academic name projections. Only that active coordinator owner can edit this field; roles, account status, email and other identity fields remain protected. Older accounts decode a missing description as `nil`. Student descriptions remain in `studentProfiles.introduction`.
+Coordinators and supervisors may save an optional `users/{uid}.introduction` description of up to 1,000 characters with server `updatedAt`, without changing their name, email or academic projections. Only that active account owner can edit this field; roles, account status, email and other identity fields remain protected. Older accounts decode a missing description as `nil`. Student descriptions remain in `studentProfiles.introduction`.
 
 Student and coordinator avatars use owner-only updates to `users/{uid}.avatar` and `updatedAt`, with validated JPEG URLs under `avatars/{uid}/...`. Other account fields and roles remain protected. Uploads use the unsigned `ufuq_student_avatar_unsigned` and `ufuq_coordinator_avatar_unsigned` presets in the existing Cloudinary cloud. See [profile-photo setup](PROFILE_PHOTOS.md).
 
@@ -188,7 +190,7 @@ in that project's `supervisorIDs`, and a target UID currently in `studentIDs`.
 Collection listing is denied. The app gets only the student IDs supplied by its
 existing authorized project query.
 
-Deploy the updated rules before using the placement flow. Student Profile → Edit name updates the account, academic directory, management and assigned project display names in one Firestore batch. The rules check assignment, active enrolment and the account name after the write. Saving also creates missing name records. Supervisor screens observe individual name records. This flow requires no Cloud Functions. Changes made outside the app require separate synchronization.
+Deploy the updated rules before using the placement flow. Account names and email addresses are read-only in every role’s profile editor. Academic and project display projections remain available for authorized reads; identity corrections made through trusted administration require separate synchronization. Industry partners can edit organisation details without updating their contact name or email.
 For existing projects, use admin Application Default Credentials to preview the
 one-time backfill, then explicitly apply it. Use `--missing-only` before `--apply` to preserve every existing display record:
 
@@ -295,7 +297,7 @@ unreferenced assets for administrative cleanup.
 After Cloudinary acknowledges the upload, one Firestore transaction creates both metadata documents and moves the student's Launch
 milestone to `pendingReview`. The milestone tracks `currentSubmissionID` and
 `currentVersion`, which link each revision to its predecessor. There is no
-persisted draft. Existing milestones without these fields start at revision 1.
+persisted draft. Existing milestones without these fields start at revision 1. `feedbackRecorded` is an optional persisted boolean tracking actual supervisor feedback, independently of revision count.
 
 An active academic supervisor assigned to the project can read the PDF and
 review the current revision. A specific milestone reviewer, when set, further
@@ -361,7 +363,7 @@ The optional opportunity fields `objectives` and `deliverables` accept up to 5,0
 
 Each `projects/{projectID}/files/{fileID}` document stores fileName, byteCount, contentType, uploadedBy, uploaderName, uploadedAt, encryptedURL and key. The key is a 32-byte Firestore blob. The app encrypts the PDF before uploading its JSON envelope to Cloudinary under `project-files/{fileID}.json`. The shared PDF transport keeps the original proposal folder separate. Project files have no milestone or submission side effects.
 
-Assigned students and supervisors with active cohort grants and assigned industry partners can read. These same participants can upload shared PDFs while the project is active. The server checks the uploader UID and display name, server timestamp, type, size and matching asset URL. Files are immutable. Only their original uploader with current management rights may remove them. Completed projects are read-only. Listing by upload time uses a single-field index.
+Assigned students and supervisors with active cohort grants and assigned industry partners can read. The preserved live rules allow uploads by assigned students and supervisors with active cohort grants, and assigned industry partners, while the project is active. The server checks the uploader UID and display name, server timestamp, type, size and matching asset URL. Files are immutable. Only their original uploader with current management rights may remove them. Completed projects are read-only. Listing by upload time uses a single-field index.
 
 Removal deletes the Firestore entry and its decryption key. Previously exported copies remain. Encrypted Cloudinary assets can remain after removal or a failed metadata write. Permanent asset cleanup requires an authorised administrator. No Cloudinary secret is bundled in the app.
 
@@ -403,6 +405,71 @@ applications that existed at acceptance. Each withdrawal records an event and
 releases a pending offer's reserved seat in the same transaction. Firestore
 checks that the referenced accepted offer belongs to the same student.
 
+
+## Partner proposal approval and final sign-off
+
+Assigned active industry partners open Project workspace → Partner approvals.
+They can get the current submitted Launch and Landing revisions and their encrypted
+PDFs for current project students with active enrollment. This grants neither
+reflection/Thesis PDF access nor access to private academic `submissionReviews`.
+The student submission screen identifies the partner sharing of these two PDFs.
+Partner submission queries/listing remain denied; the UI uses milestone pointers
+and individual document gets.
+
+`partnerProjectDecisions/{submissionID}` stores `id`, `submissionID`, `milestoneID`,
+`projectID`, `studentID`, `partnerID`, the partner's account `partnerName`, `kind`
+(`proposalApproval` or `finalSignOff`), `feedback` (up to 2,000 characters),
+`proposalMilestoneID` and server `createdAt`. Records cannot be edited or deleted.
+A current partner other than the student may approve a submitted Launch revision
+on an active project. This is separate from academic approval. It does not change
+milestone state, awards, submission gates or project completion.
+
+Final sign-off requires the current Landing milestone to be academically approved
+and an existing partner approval for the current Launch revision of the same
+student and project. It may be recorded on active or completed projects. A new
+revision requires its own decision; an earlier proposal approval cannot authorize
+sign-off after the proposal is replaced. Transactions recheck the current revision,
+project assignment and prerequisites before creating the decision.
+
+The student, assigned supervisors, assigned partners and scoped coordinators can
+get decision receipts while their relevant project/cohort access remains valid.
+Other students in the shared project cannot read another student's receipt. The
+original academic submissions, reviews and completion logic are not modified.
+No migration or Cloud Function is required. Deploy the updated Firestore rules
+before live testing; this repository change does not deploy them automatically.
+
+Supervisors see the current partner decision in the submission review and under
+Launch/Landing in Student progress → Milestones. Pending partner decisions are
+shown separately from academic approval, with signer/date/note on recorded
+receipts. The student stage header labels academic approval “Approved by
+supervisor”; the separate partner card identifies partner approval or sign-off.
+
+
+### Configured stage fields and student editing
+
+Coordinator stage editors can mark each text/PDF field optional. Newly edited definitions store an explicit `isRequired` boolean; absent flags retain the legacy stage-specific form policy. The published template pinned to the project, indexed by the milestone's immutable `stageIndex`, determines the required fields. Existing placements keep their pinned version.
+
+Configured submissions store ordered `fieldResponses: [{title, type, text}]`, matching the pinned definition exactly (1–8 fields, text up to 5,000 characters). Optional text can be empty. PDF slots have empty text; all PDF requirements use the stage's single encrypted PDF attachment. Required PDF slots require that attachment, while an all-optional PDF set may be omitted. Labels and types are preserved with each revision for history and review. Legacy summary text fields remain present for compatibility.
+
+Students may edit a current submitted stage before approval, including while awaiting review or after changes are requested. Saving creates a new immutable revision linked by `previousSubmissionID`; earlier revisions and feedback remain visible. Either supervisor approval or an industry-partner approval of the current revision locks further editing. Submission transactions recheck the milestone and partner receipt, so an edit open during approval cannot save afterward. Review and partner decisions must still target the current revision.
+
+### Shared profile photos
+
+All four active roles can add, replace or remove their own photo through the
+shared camera picker in Edit profile; name and email remain read-only. Role-specific
+unsigned Cloudinary presets are `ufuq_student_avatar_unsigned`,
+`ufuq_coordinator_avatar_unsigned`, `ufuq_supervisor_avatar_unsigned` and
+`ufuq_partner_avatar_unsigned`.
+
+Person avatars use the current account photo for the signed-in user and
+`profilePhotos/{uid}` for other people. This projection contains photo metadata
+only: it does not expose account email, roles or private student profile fields.
+Active accounts may directly fetch a known UID's photo; collection listing is denied.
+Replacement/removal writes the account and projection atomically. Owners of older
+photos mirror their current metadata at the next successful sign-in. A missing photo,
+failed image download or unavailable projection displays initials instead. Group and
+organisation icons remain group/organisation identities.
+
 ### Horizon awards
 
 On open or refresh, Awards combines owner-only achievement records with a read-only view of server-loaded projects and the student's own journey. No student writes an award. Derived awards depend on continued access to the records. The earliest known date wins per kind. Missing dates stay blank.
@@ -414,3 +481,25 @@ On open or refresh, Awards combines owner-only achievement records with a read-o
 - Industry experience uses the same completion check and requires an industry partner.
 
 Cancelled projects are excluded. Awards never contribute skill evidence.
+
+### Application cleanup without Cloud Functions
+
+The publisher app reconciles applications when loading/refreshing its applicant
+inbox and before sending another offer. It rejects submitted, reviewing and
+shortlisted candidates once the actual accepted application count reaches the
+placement capacity. Unanswered reservations do not count as accepted placements.
+Unexpired offers remain valid until their own response deadline.
+
+An unanswered expired offer is changed to Rejected by its owning active industry
+partner only. Firestore validates expiry against server time, preserves immutable
+application/offer fields, and requires the normal rejection event and unread
+student notification in the same transaction. Any remaining reserved seat must be
+released exactly once in that transaction. Legacy offers whose reservation was
+already released do not decrement the counter again. Concurrent acceptance,
+withdrawal and repeated cleanup cannot overwrite terminal states.
+
+This uses no Cloud Functions or scheduler and requires no Blaze plan. It runs only
+while the owning publisher opens/refreshes Applications or sends another offer;
+it cannot update records while all clients are offline. Existing server deadline
+checks still prevent late acceptance immediately. The expiry rejection rule change
+must be deployed before the app can persist that transition.

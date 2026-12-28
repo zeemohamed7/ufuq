@@ -83,7 +83,7 @@ private struct StudentDashboard: View {
                     }
                 }
                 if project == nil && !projectFailed { placementPrompt }
-                followUp
+                if project != nil { followUp }
                 opportunities
             }
         }
@@ -134,9 +134,8 @@ private struct StudentDashboard: View {
                     HStack {
                         Text("\(timeline.approvedCount) of \(timeline.applicableCount) approved")
                         Spacer()
-                        Text("Tap a planet").foregroundStyle(UfuqTheme.action).accessibilityHidden(true)
                     }
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 }
             } else {
                 Text("Milestone progress unavailable").font(.subheadline)
@@ -181,14 +180,16 @@ private struct StudentDashboard: View {
 
     private var opportunities: some View {
         UfuqManagementList(title: "OPPORTUNITIES & DEVELOPMENT") {
-            NavigationLink { ApplicationsView() } label: {
-                UfuqManagementRow(title: "My applications", symbol: "doc.text", color: .indigo)
+            if project == nil && !projectFailed {
+                NavigationLink { ApplicationsView() } label: {
+                    UfuqManagementRow(title: "My applications", symbol: "doc.text", color: .indigo)
+                }
+                UfuqManagementDivider()
+                NavigationLink { SavedView() } label: {
+                    UfuqManagementRow(title: "Saved opportunities", symbol: "bookmark", color: UfuqTheme.gold)
+                }
+                UfuqManagementDivider()
             }
-            UfuqManagementDivider()
-            NavigationLink { SavedView() } label: {
-                UfuqManagementRow(title: "Saved opportunities", symbol: "bookmark", color: UfuqTheme.gold)
-            }
-            UfuqManagementDivider()
             NavigationLink {
                 AchievementsView(initialProfile: profile, initialSnapshot: horizonSnapshot)
             } label: {
@@ -331,7 +332,7 @@ private struct StudentQueue: View {
         if results.isEmpty {
             if incomplete {
                 Text("Some actions couldn’t be checked. Refresh Home to try again.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             } else {
                 UfuqEmptyActionQueue(message: items.isEmpty ? "You’re up to date." : "Nothing needs attention in this filter.")
             }

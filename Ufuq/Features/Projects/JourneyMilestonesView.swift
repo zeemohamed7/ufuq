@@ -25,7 +25,6 @@ struct JourneyMilestonesView: View {
     @State private var error: String?
     @State private var selectedMilestone: Milestone?
     @State private var expanded = false
-    @State private var meetingSummary = "Loading…"
     @State private var partnerName: String?
     @State private var names: [String: String] = [:]
 
@@ -40,11 +39,11 @@ struct JourneyMilestonesView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(project.title).font(.title.bold()).accessibilityAddTraits(.isHeader)
                         HStack(spacing: 6) {
-                            Circle().fill(project.status == .active ? Color.green : .secondary).frame(width: 8, height: 8)
+                            Circle().fill(project.status == .active ? UfuqTheme.success : .secondary).frame(width: 8, height: 8)
                             Text(project.status.rawValue.capitalized).bold()
-                                .foregroundStyle(project.status == .active ? Color.green : UfuqTheme.ink)
+                                .foregroundStyle(project.status == .active ? UfuqTheme.success : UfuqTheme.ink)
                             Text("· Started \(project.createdAt.formatted(.dateTime.day().month(.abbreviated).year()))")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }.font(.subheadline)
                     }
                     if progressStudentID != nil && project.studentIDs.count > 1 { progressPicker }
@@ -69,7 +68,7 @@ struct JourneyMilestonesView: View {
                     expandedTimeline
                     team
                 }
-                .padding(.horizontal, UfuqTheme.spacing)
+                .padding(.horizontal, WorkspaceStyle.inset)
                 .padding(.vertical, 12)
                 .padding(.bottom, geometry.safeAreaInsets.bottom)
                 .frame(maxWidth: 650)
@@ -125,10 +124,9 @@ struct JourneyMilestonesView: View {
             let name = opportunity.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
             partnerName = name.isEmpty ? nil : name
         }
-        .task(id: key) { await loadMeeting() }
         .refreshable {
             await load()
-            if isCoordinator { await loadCoordinatorContext() } else { await loadMeeting() }
+            if isCoordinator { await loadCoordinatorContext() }
         }
         .sheet(item: $selectedMilestone) { milestone in
             if authentication.role == .student && milestone.stage.supportsInAppSubmission {
@@ -140,7 +138,7 @@ struct JourneyMilestonesView: View {
     }
 
     private func heading(_ title: String) -> some View {
-        Text(title).textCase(.uppercase).font(.footnote.bold()).foregroundStyle(.secondary)
+        Text(title).textCase(.uppercase).font(.footnote.bold()).foregroundStyle(UfuqTheme.secondaryText)
             .padding(.leading, 4).accessibilityAddTraits(.isHeader)
     }
 
@@ -184,28 +182,25 @@ struct JourneyMilestonesView: View {
     }
 
     private var coordinatorActions: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        WorkspaceSection(title: "Quick Actions") {
             if cohortError {
                 Button("Retry loading cohort and team") { Task { await loadCoordinatorContext() } }
                     .foregroundStyle(UfuqTheme.action).frame(minHeight: 52)
             } else if cohort == nil {
-                UfuqLoadingView("Loading cohort…").frame(minHeight: 52)
+                UfuqLoadingView("Loading cohort…")
             }
-            WorkspaceQuickActions {
+            WorkspaceActionGrid {
                 if let cohort {
                     if cohort.isActive || !project.supervisorIDs.isEmpty {
                         Button { showingAssignment = true } label: {
-                            WorkspaceActionTile(
-                                title: project.supervisorIDs.isEmpty ? "Assign supervisor" : "Manage supervisors",
-                                icon: "person.badge.shield.checkmark", tint: UfuqTheme.action
-                            )
+                            WorkspaceActionTile(title: project.supervisorIDs.isEmpty ? "Assign supervisor" : "Manage supervisors",
+                                                icon: "person.badge.shield.checkmark", tint: UfuqTheme.action)
                         }
                     }
                     NavigationLink {
                         CohortsView(initialSearchText: project.title, presentation: .pushed, initialCohort: cohort)
                     } label: {
-                        WorkspaceActionTile(title: "Cohort progress", icon: "chart.bar", tint: UfuqTheme.action,
-                                            subtitle: cohort.name)
+                        WorkspaceActionTile(title: "Cohort progress", icon: "chart.bar", tint: UfuqTheme.info)
                     }
                 }
                 NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
@@ -257,22 +252,16 @@ struct JourneyMilestonesView: View {
     }
 
     private var actions: some View {
-        WorkspaceQuickActions {
-            ProjectDiscussionCard(projectID: project.id, asTile: true)
-            NavigationLink { MeetingsView(projectID: project.id) } label: {
-                WorkspaceActionTile(title: "Meetings", icon: "calendar", tint: .mint, subtitle: meetingSummary)
-            }
-            if authentication.role == .student || authentication.role == .supervisor {
-                let canReport = authentication.role == .student && project.status == .active
-                NavigationLink {
-                    ProjectBlockersView(projectID: project.id, startReporting: canReport)
-                } label: {
-                    WorkspaceActionTile(title: canReport ? "Report a blocker" : "Blockers",
-                                        icon: "flag", tint: UfuqTheme.destructive)
+        WorkspaceSection(title: "Quick Actions") {
+            WorkspaceActionGrid {
+                ProjectCollaborationTiles(projectID: project.id)
+                if authentication.role == .student || authentication.role == .supervisor {
+                    let canReport = authentication.role == .student && project.status == .active
+                    NavigationLink { ProjectBlockersView(projectID: project.id, startReporting: canReport) } label: {
+                        WorkspaceActionTile(title: canReport ? "Report a blocker" : "Blockers",
+                                            icon: "flag", tint: UfuqTheme.destructive)
+                    }
                 }
-            }
-            NavigationLink { ProjectFilesView(projectID: project.id) } label: {
-                WorkspaceActionTile(title: "Shared files", icon: "doc", tint: .indigo)
             }
         }
     }
@@ -322,7 +311,7 @@ struct JourneyMilestonesView: View {
                 let s = project.studentIDs.count
                 let t = project.supervisorIDs.count
                 Text("\(s) \(s == 1 ? "student" : "students") · \(t) \(t == 1 ? "supervisor" : "supervisors")")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             }
             if authentication.role == .industryPartner, let uid = authentication.account?.id,
                project.industryPartnerIDs.contains(uid) {
@@ -344,14 +333,12 @@ struct JourneyMilestonesView: View {
         let own = id != nil && authentication.account?.id == id
         let value = (own ? authentication.account?.displayName : name) ?? role
         let label = value.isEmpty || value.contains("@") ? role : value
-        let tint: Color = role == "Student" ? .mint : UfuqTheme.action
+        let tint: Color = role == "Student" ? UfuqTheme.success : UfuqTheme.action
         return HStack(spacing: 12) {
-            Text(String(label.split(separator: " ").prefix(2).compactMap(\.first)).uppercased())
-                .font(.subheadline.bold()).foregroundStyle(tint)
-                .frame(width: 40, height: 40).background(tint.opacity(0.15), in: Circle())
+            UserAvatar(userID: id, name: label, tint: tint)
             VStack(alignment: .leading, spacing: 2) {
                 Text(own ? "\(label) · You" : label).font(.subheadline.bold())
-                Text(role).font(.caption).foregroundStyle(.secondary)
+                Text(role).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             }
         }.accessibilityElement(children: .combine)
     }
@@ -399,33 +386,6 @@ struct JourneyMilestonesView: View {
             .padding(.leading, ProjectProgressRow.textInset)
             .padding(.bottom, 16)
         }.multilineTextAlignment(.leading).contentShape(Rectangle())
-    }
-
-    private func loadMeeting() async {
-        guard !isCoordinator, let uid = authentication.account?.id, let role = authentication.role else { return }
-        do {
-            let inbox = try await FirebaseMeetingService().load(uid: uid, role: role, projectID: project.id, resolveNames: false)
-            let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid)
-            guard !Task.isCancelled, uid == authentication.account?.id else { return }
-            let now = Date()
-            let requestStates = inbox.requests.map {
-                ($0.startsAt, $0.listState(uid: uid, role: role, active: inbox.active($0), at: now))
-            }
-            let teamStates = team.map { ($0.startsAt, $0.listState(uid: uid, active: project.status == .active, at: now)) }
-            let states = requestStates + teamStates
-            let confirmedDates = states.filter { $0.1 == .confirmed }.map(\.0)
-            if let next = confirmedDates.min() {
-                meetingSummary = next.formatted(.dateTime.day().month().hour().minute())
-            } else if states.contains(where: { $0.1 == .responseNeeded }) {
-                meetingSummary = "Response needed"
-            } else if states.contains(where: { $0.1 == .waiting }) {
-                meetingSummary = "Waiting for responses"
-            } else {
-                meetingSummary = "None scheduled"
-            }
-        } catch {
-            if !Task.isCancelled { meetingSummary = "View meetings" }
-        }
     }
 
     @MainActor private func load() async {

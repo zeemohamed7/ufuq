@@ -29,6 +29,7 @@ struct SkillDetailsModalView: View {
 
     @State private var appeared = false
     @State private var expandedEvidenceID: String?
+    @State private var evidenceContentHeight: CGFloat = 44
 
     var body: some View {
         ZStack {
@@ -38,10 +39,17 @@ struct SkillDetailsModalView: View {
                 .onTapGesture { close() }
                 .accessibilityHidden(true)
 
-            cardContent
+            ViewThatFits(in: .vertical) {
+                cardContent.fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    cardContent
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
                 .opacity(appeared ? 1 : 0)
                 .scaleEffect(appeared || reduceMotion ? 1 : 0.97)
                 .padding(.horizontal, 24)
+                .padding(.vertical, 24)
         }
         .onAppear {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
@@ -74,7 +82,7 @@ struct SkillDetailsModalView: View {
 
             Text("Next goal: \(formattedGoalSentence)")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
 
             Button("Done") { close() }
@@ -83,13 +91,7 @@ struct SkillDetailsModalView: View {
         }
         .padding(24)
         .frame(maxWidth: 380, alignment: .leading)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-        .shadow(color: .black.opacity(0.24), radius: 24, y: 12)
+        .ufuqGlass(radius: 28)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { close() }
@@ -100,14 +102,19 @@ struct SkillDetailsModalView: View {
         if competency.evidence.isEmpty {
             Text("No evidence recorded for this skill yet.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             let maxListHeight: CGFloat = dynamicTypeSize.isAccessibilitySize ? 280 : 210
             ScrollView {
                 evidenceRows
+                    .onGeometryChange(for: CGFloat.self) { geometry in
+                        geometry.size.height
+                    } action: { height in
+                        evidenceContentHeight = height
+                    }
             }
-            .frame(maxHeight: maxListHeight)
+            .frame(height: min(evidenceContentHeight, maxListHeight))
             .scrollBounceBehavior(.basedOnSize)
         }
     }
@@ -125,12 +132,12 @@ struct SkillDetailsModalView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(item.summaryLine)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                                 .multilineTextAlignment(.leading)
                             Spacer(minLength: 4)
                             Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                                 .accessibilityHidden(true)
                         }
                         if isExpanded {
@@ -140,13 +147,13 @@ struct SkillDetailsModalView: View {
                                     .foregroundStyle(UfuqTheme.action)
                                 Text(item.detail)
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(UfuqTheme.secondaryText)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             .padding(.top, 2)
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

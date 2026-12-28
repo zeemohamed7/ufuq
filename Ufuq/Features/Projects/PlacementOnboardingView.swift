@@ -8,10 +8,10 @@ struct PlacementOnboardingView: View {
     private struct SupervisorSummary: Identifiable {
         let id: String
         let name: String
-        let initials: String
     }
 
     @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var opportunity: Opportunity?
     @State private var timeline = JourneyTimeline(milestones: [])
     @State private var loadingPreview = true
@@ -30,10 +30,7 @@ struct PlacementOnboardingView: View {
     private var supervisors: [SupervisorSummary] {
         Array(Set(project.supervisorIDs)).sorted().map { id in
             let name = project.supervisorDisplayName(for: id) ?? "Assigned supervisor"
-            let initials = name.split(whereSeparator: \.isWhitespace).prefix(2)
-                .compactMap(\.first).map(String.init).joined()
-            return SupervisorSummary(id: id, name: name,
-                                     initials: initials.isEmpty ? "AS" : initials.uppercased())
+            return SupervisorSummary(id: id, name: name)
         }
     }
 
@@ -47,6 +44,7 @@ struct PlacementOnboardingView: View {
         }
 
         let project: Project
+        var presentation: WorkspacePresentation = .pushed
         @Environment(AuthenticatedSession.self) private var authentication
         @State private var state: EntryState = .checking
         @State private var checkedAccountID: String?
@@ -64,7 +62,7 @@ struct PlacementOnboardingView: View {
                             state = .journey
                         }
                     case .journey:
-                        JourneyMilestonesView(project: project, presentation: .pushed)
+                        JourneyMilestonesView(project: project, presentation: presentation)
                     case .unavailable:
                         ContentUnavailableView(
                             "Placement Unavailable",
@@ -92,7 +90,7 @@ struct PlacementOnboardingView: View {
                 UfuqLoadingView("Checking your placement…")
                     .foregroundStyle(UfuqTheme.ink)
             }
-            .preferredColorScheme(.dark)
+
         }
 
         @MainActor private func load() async {
@@ -156,7 +154,6 @@ struct PlacementOnboardingView: View {
             }
         }
         .foregroundStyle(UfuqTheme.ink)
-        .preferredColorScheme(.dark)
         .toolbar(.hidden, for: .tabBar)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: "\(project.id)/\(project.journeyTemplateID)/\(authentication.account?.id ?? "")") {
@@ -165,74 +162,74 @@ struct PlacementOnboardingView: View {
     }
 
     private var hero: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 10) {
-                if let firstName {
-                    Text("Welcome, \(firstName)")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(UfuqTheme.gold)
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+            layout {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let firstName {
+                        Text("Welcome, \(firstName)")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.gold)
+                    }
+                    Text("Ready for liftoff?").font(.largeTitle.bold())
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
                 }
-                Text("Your placement awaits")
-                    .font(.largeTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Text("Here's everything you need to begin your CLP journey.")
-                    .font(.subheadline)
-                    .foregroundStyle(JourneyAppearance.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                ZStack(alignment: .topTrailing) {
+                    JourneyPlanetArtwork(asset: "JourneyLaunch", showsOrbit: true)
+                        .frame(width: 100, height: 100)
+                    Image(systemName: "sparkles").font(.title3)
+                        .foregroundStyle(UfuqTheme.action).offset(x: 2, y: -2)
+                }
+                .accessibilityHidden(true)
             }
-            Spacer(minLength: 0)
-            ZStack {
-                Circle().fill(UfuqTheme.action.opacity(0.13)).frame(width: 108, height: 108)
-                JourneyPlanetArtwork(asset: "JourneyLaunch")
-                    .frame(width: 86, height: 86)
-                JourneyPlanetArtwork(asset: "JourneyOrbit")
-                    .frame(width: 34, height: 34)
-                    .offset(x: 38, y: -38)
-            }
-            .accessibilityHidden(true)
+            Text("Your placement is ready. Let’s begin your CLP journey.")
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, 8)
+        .padding(UfuqTheme.spacing)
+        .ufuqGlass(tint: UfuqTheme.accent.opacity(0.1))
     }
 
     private var placementDetails: some View {
-        UfuqCard {
+        UfuqGlassCard {
             HStack(alignment: .top, spacing: 14) {
                 opportunityImage
                 VStack(alignment: .leading, spacing: 6) {
+                    Text("Your placement").font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
                     Text(project.title)
                         .font(.title3.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
                     if let organization = opportunity?.organizationName.trimmingCharacters(in: .whitespacesAndNewlines),
                        !organization.isEmpty {
-                        Text(organization).font(.subheadline).foregroundStyle(JourneyAppearance.muted)
+                        Text(organization).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
                 Spacer(minLength: 0)
             }
             if let opportunity {
-                VStack(alignment: .leading, spacing: 10) {
+                Divider()
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                    : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+                layout {
                     if !opportunity.location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        detailRow("Location", value: opportunity.location, symbol: "mappin.and.ellipse")
+                        Label(opportunity.location, systemImage: "mappin.and.ellipse")
                     }
-                    detailRow("Work arrangement", value: opportunity.arrangement.rawValue.capitalized,
-                              symbol: "laptopcomputer")
-                    if let startDate = opportunity.startDate {
-                        detailRow("Start date", value: startDate.formatted(date: .abbreviated, time: .omitted),
-                                  symbol: "calendar")
-                    }
-                    if let endDate = opportunity.endDate {
-                        detailRow("End date", value: endDate.formatted(date: .abbreviated, time: .omitted),
-                                  symbol: "calendar")
-                    }
-                    if let duration = durationText {
-                        detailRow("Duration", value: duration, symbol: "clock")
-                    }
+                    Label(opportunity.arrangement == .onsite ? "On-site" : opportunity.arrangement.rawValue.capitalized,
+                          systemImage: "laptopcomputer")
+                }
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                if opportunity.startDate != nil || opportunity.endDate != nil {
+                    placementTimeline(opportunity)
                 }
             } else if opportunityError != nil {
                 VStack(alignment: .leading, spacing: 4) {
                     Label("Some placement details couldn't load.", systemImage: "exclamationmark.triangle")
                         .font(.footnote)
-                        .foregroundStyle(JourneyAppearance.muted)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                     Button("Retry placement details") { Task { await loadPreview() } }
                         .font(.subheadline.weight(.semibold))
                         .frame(minHeight: 44)
@@ -269,28 +266,23 @@ struct PlacementOnboardingView: View {
     }
 
     private var supervisorDetails: some View {
-        UfuqCard {
-            Text("Your supervisor")
-                .font(.headline)
+        UfuqGlassCard {
+            Label("Your supervisor", systemImage: "person.crop.circle.badge.checkmark")
+                .font(.headline).foregroundStyle(UfuqTheme.action)
                 .accessibilityAddTraits(.isHeader)
             if supervisors.isEmpty {
-                Text("Your coordinator will assign a supervisor soon.")
+                Text("Your coordinator will assign your supervisor here.")
                     .font(.subheadline)
-                    .foregroundStyle(JourneyAppearance.muted)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             } else {
                 ForEach(supervisors, id: \.id) { supervisor in
                     HStack(spacing: 12) {
-                        Text(supervisor.initials)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(UfuqTheme.onAction)
-                            .frame(width: 44, height: 44)
-                            .background(UfuqTheme.action, in: Circle())
-                            .accessibilityHidden(true)
+                        UserAvatar(userID: supervisor.id, name: supervisor.name, size: 44)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(supervisor.name).font(.subheadline.weight(.semibold))
                             Text("Academic Supervisor")
                                 .font(.caption)
-                                .foregroundStyle(JourneyAppearance.muted)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
 
@@ -301,7 +293,7 @@ struct PlacementOnboardingView: View {
     }
 
     private var journeyPreview: some View {
-        UfuqCard {
+        UfuqGlassCard {
             HStack(alignment: .firstTextBaseline) {
                 Text("Your Journey")
                     .font(.headline)
@@ -309,8 +301,10 @@ struct PlacementOnboardingView: View {
                 Spacer()
                 if !timeline.nodes.isEmpty {
                     Text("\(timeline.nodes.count) \(timeline.nodes.count == 1 ? "stage" : "stages")")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(JourneyAppearance.muted)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(UfuqTheme.action)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(UfuqTheme.action.opacity(0.1), in: Capsule())
                 }
             }
             if loadingPreview {
@@ -320,7 +314,7 @@ struct PlacementOnboardingView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Journey preview unavailable", systemImage: "exclamationmark.triangle")
                         .font(.subheadline.weight(.semibold))
-                    Text(journeyError).font(.footnote).foregroundStyle(JourneyAppearance.muted)
+                    Text(journeyError).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                     Button("Retry preview") { Task { await loadPreview() } }
                         .font(.subheadline.weight(.semibold))
                         .frame(minHeight: 44)
@@ -328,7 +322,7 @@ struct PlacementOnboardingView: View {
             } else if timeline.nodes.isEmpty {
                 Text("Journey milestones aren't available yet. You can still start your journey.")
                     .font(.subheadline)
-                    .foregroundStyle(JourneyAppearance.muted)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             } else {
                 JourneyPlanetarySummary(timeline: timeline)
                     .accessibilityElement(children: .ignore)
@@ -338,19 +332,19 @@ struct PlacementOnboardingView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("First applicable milestone")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(JourneyAppearance.muted)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                         Text(stage.title ?? stage.stage.workspaceTitle)
                             .font(.subheadline.weight(.semibold))
                         if let dueDate = stage.dueDate {
                             Text("Due \(dueDate.formatted(date: .abbreviated, time: .omitted))")
                                 .font(.caption)
-                                .foregroundStyle(JourneyAppearance.muted)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                 } else {
                     Text("Milestone assignments aren't available yet. You can still start your journey.")
                         .font(.subheadline)
-                        .foregroundStyle(JourneyAppearance.muted)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
         }
@@ -361,7 +355,7 @@ struct PlacementOnboardingView: View {
             if let saveError {
                 Text(saveError)
                     .font(.footnote)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(UfuqTheme.destructive)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Retry acknowledgement") { Task { await startJourney() } }
                     .font(.subheadline.weight(.semibold))
@@ -373,19 +367,20 @@ struct PlacementOnboardingView: View {
             } label: {
                 HStack(spacing: 8) {
                     if saving { ProgressView().tint(UfuqTheme.onAction) }
-                    Text("Start my journey →")
+                    Text(saving ? "Starting…" : "Start my journey")
+                    if !saving { Image(systemName: "paperplane.fill").accessibilityHidden(true) }
                 }
             }
             .buttonStyle(UfuqPrimaryButtonStyle())
             .disabled(saving)
             .accessibilityHint("Save this placement welcome and open your CLP Journey")
         }
+        .padding(12)
+        .ufuqGlass(radius: 24)
         .padding(.horizontal, 24)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
+        .padding(.vertical, 8)
         .frame(maxWidth: 650)
         .frame(maxWidth: .infinity)
-        .background(UfuqTheme.background.opacity(0.96))
     }
 
     private var durationText: String? {
@@ -399,17 +394,40 @@ struct PlacementOnboardingView: View {
         return "\(weeks) \(weeks == 1 ? "week" : "weeks"), \(remainingDays) \(remainingDays == 1 ? "day" : "days")"
     }
 
-    private func detailRow(_ title: String, value: String, symbol: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: symbol)
-                .foregroundStyle(UfuqTheme.action)
-                .frame(width: 20)
-                .accessibilityHidden(true)
-            Text(title).foregroundStyle(JourneyAppearance.muted)
-            Spacer(minLength: 8)
-            Text(value).multilineTextAlignment(.trailing)
+    private func placementTimeline(_ opportunity: Opportunity) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Circle().fill(UfuqTheme.action).frame(width: 8, height: 8)
+                Capsule().fill(UfuqTheme.action.opacity(0.25)).frame(height: 1)
+                Image(systemName: "paperplane.fill").font(.caption).foregroundStyle(UfuqTheme.action)
+                Capsule().fill(UfuqTheme.action.opacity(0.25)).frame(height: 1)
+                Circle().strokeBorder(UfuqTheme.action, lineWidth: 2).frame(width: 8, height: 8)
+            }
+            .accessibilityHidden(true)
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            layout {
+                placementDate("Starts", opportunity.startDate)
+                placementDate("Finishes", opportunity.endDate, trailing: !typeSize.isAccessibilitySize)
+            }
+            if let duration = durationText {
+                Label(duration, systemImage: "clock")
+                    .font(.caption.weight(.medium)).foregroundStyle(UfuqTheme.action)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(UfuqTheme.action.opacity(0.1), in: Capsule())
+            }
         }
-        .font(.subheadline)
+    }
+
+    private func placementDate(_ label: String, _ date: Date?, trailing: Bool = false) -> some View {
+        VStack(alignment: trailing ? .trailing : .leading, spacing: 4) {
+            Text(label).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+            Text(date?.formatted(date: .abbreviated, time: .omitted) ?? "To be confirmed")
+                .font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: trailing ? .trailing : .leading)
+        .multilineTextAlignment(trailing ? .trailing : .leading)
         .accessibilityElement(children: .combine)
     }
 

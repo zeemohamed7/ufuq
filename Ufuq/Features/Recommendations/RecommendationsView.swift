@@ -61,7 +61,7 @@ struct RecommendationsView: View {
             aiStatusLine
             DisclosureGroup("How matches are ranked") {
                 Text("Matching runs on your device. Each matching skill adds \(RecommendationMatcher.skillPoints) points, your development goal adds \(RecommendationMatcher.goalPoints), and each matching interest adds \(RecommendationMatcher.interestPoints) for up to \(RecommendationMatcher.maximumInterestMatches) interests. Each skill a listing asks for that is found in your CV text adds \(CVEvidenceMatcher.pointsPerSkill) more points, up to \(CVEvidenceMatcher.maximumSkills) skills. Apple's on-device AI reads the listing, but a skill only counts when the same words really appear in your CV. No profile data goes to an AI service.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .font(.subheadline.weight(.medium)).tint(UfuqTheme.action)
@@ -76,7 +76,7 @@ struct RecommendationsView: View {
             UfuqGlassCard {
                 Label("Unable to load recommendations", systemImage: "exclamationmark.triangle")
                     .font(.headline)
-                Text(message).font(.subheadline).foregroundStyle(.secondary)
+                Text(message).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 Button("Retry") { Task { await reload() } }
                     .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
             }
@@ -119,7 +119,7 @@ struct RecommendationsView: View {
                             Text("Skill gaps").fontWeight(.semibold)
                             Text(gaps.isEmpty ? "Your profile covers all the listed skills." :
                                  "Missing from your profile: " + gaps.map(\.displayName).joined(separator: ", "))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

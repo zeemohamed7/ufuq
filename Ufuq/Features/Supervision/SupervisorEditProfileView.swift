@@ -26,10 +26,10 @@ struct SupervisorEditProfileView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Name").font(.subheadline.weight(.semibold))
                 HStack {
-                    Text(account.displayName).foregroundStyle(.secondary)
+                    Text(account.displayName).foregroundStyle(UfuqTheme.secondaryText)
                     Spacer()
                     Image(systemName: "lock.fill")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                         .accessibilityHidden(true)
                 }
                 .padding(14)
@@ -39,7 +39,7 @@ struct SupervisorEditProfileView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Name, \(account.displayName), locked")
                 Text("Your name comes from the academic directory. Ask your coordinator if it needs to change.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
 
             ProfileFormField(

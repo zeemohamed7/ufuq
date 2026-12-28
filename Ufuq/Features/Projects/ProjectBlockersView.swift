@@ -41,7 +41,7 @@ struct ProjectBlockersView: View {
     private var canReport: Bool { isStudent && project?.status == .active }
     private var showingForm: Bool { canReport && composing }
     private var amber: Color { scheme == .dark ? UfuqTheme.gold : Color(red: 0.57, green: 0.33, blue: 0) }
-    private var green: Color { scheme == .dark ? .mint : Color(red: 0.03, green: 0.42, blue: 0.23) }
+    private var green: Color { scheme == .dark ? UfuqTheme.success : Color(red: 0.03, green: 0.42, blue: 0.23) }
     private var resolvedColor: Color { SupervisionToneStyle.color(for: .approved, colorScheme: scheme) }
 
     var body: some View {
@@ -244,7 +244,7 @@ struct ProjectBlockersView: View {
                 VStack(spacing: 8) { urgencyOptions }
             }
             if let urgency {
-                Text(urgency.description).font(.footnote).foregroundStyle(.secondary)
+                Text(urgency.description).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -452,19 +452,12 @@ struct ProjectBlockersView: View {
 
     private func reportIdentity(_ report: ProjectBlocker) -> some View {
         let name = studentName(report)
-        let initials = name.split(whereSeparator: \.isWhitespace).prefix(2)
-            .compactMap(\.first).map(String.init).joined().uppercased()
         return HStack(spacing: UfuqTheme.contentSpacing) {
-            Text(initials)
-                .font(.caption.bold())
-                .foregroundStyle(UfuqTheme.action)
-                .frame(width: 44, height: 44)
-                .background(UfuqTheme.action.opacity(0.15), in: Circle())
-                .accessibilityHidden(true)
+            UserAvatar(userID: report.studentID, name: name, size: 44)
             VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.headline.bold())
                 if let project {
-                    Text(project.title).font(.subheadline).foregroundStyle(.secondary)
+                    Text(project.title).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
         }
@@ -496,7 +489,7 @@ struct ProjectBlockersView: View {
             if let date = report.resolvedAt {
                 Divider()
                 Text("Resolution date · \(date.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 if let response = report.resolutionNote {
                     Text("Resolution note").font(.subheadline.bold())
                     Text(response).textSelection(.enabled)
@@ -514,7 +507,7 @@ struct ProjectBlockersView: View {
 
     private func reportTimestamp(_ report: ProjectBlocker) -> some View {
         Text(report.createdAt, format: .dateTime.day().month(.abbreviated).year().hour().minute())
-            .font(.footnote).foregroundStyle(.secondary)
+            .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             .accessibilityLabel("Reported \(report.createdAt.formatted(date: .abbreviated, time: .shortened))")
     }
 
@@ -523,12 +516,12 @@ struct ProjectBlockersView: View {
         if let category = report.category {
             Label(category.title, systemImage: category.symbol).foregroundStyle(UfuqTheme.action)
         } else {
-            Label("Category not specified", systemImage: "tag").foregroundStyle(.secondary)
+            Label("Category not specified", systemImage: "tag").foregroundStyle(UfuqTheme.secondaryText)
         }
         if let urgency = report.urgency {
             Label("\(urgency.title) urgency", systemImage: urgency.symbol).foregroundStyle(urgencyColor(urgency))
         } else {
-            Label("Urgency not specified", systemImage: "exclamationmark.circle").foregroundStyle(.secondary)
+            Label("Urgency not specified", systemImage: "exclamationmark.circle").foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 

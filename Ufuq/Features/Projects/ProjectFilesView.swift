@@ -36,7 +36,7 @@ struct ProjectFilesView: View {
                         .accessibilityAddTraits(.isHeader)
                     Text("PDFs shared with your project team.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
                 fileSection
             } else if loading {
@@ -83,7 +83,7 @@ struct ProjectFilesView: View {
             HStack {
                 Text("Files").font(.headline).accessibilityAddTraits(.isHeader)
                 if !loading && !loadFailed && !files.isEmpty {
-                    Text("\(files.count)").font(.subheadline).foregroundStyle(.secondary)
+                    Text("\(files.count)").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 Spacer()
             }
@@ -101,7 +101,7 @@ struct ProjectFilesView: View {
                         .font(.title2).foregroundStyle(UfuqTheme.destructive)
                     Text("Couldn’t load files").font(.headline)
                     Text("Check your connection and project access.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     retry.foregroundStyle(UfuqTheme.action)
                 }
                 .multilineTextAlignment(.center)
@@ -118,7 +118,7 @@ struct ProjectFilesView: View {
                     Text("No files yet").font(.headline)
                     Text(canUpload ? "Upload a PDF to share it with your project team." :
                          "Files shared by your project team will appear here.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
@@ -139,7 +139,7 @@ struct ProjectFilesView: View {
                 .buttonStyle(UfuqPrimaryButtonStyle())
                 .disabled(loading || operation != nil)
                 Text("PDF up to 7 MiB.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
         }.padding(.bottom, 32)
     }
@@ -154,11 +154,11 @@ struct ProjectFilesView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(file.fileName).font(.subheadline.bold()).lineLimit(2).truncationMode(.middle)
                         Text("PDF · \(file.byteCount.formatted(.byteCount(style: .file))) · \(file.uploadedAt.formatted(date: .abbreviated, time: .omitted))")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text(file.uploaderName).font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                        Text(file.uploaderName).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).multilineTextAlignment(.leading)
             if canUpload && session.account?.id == file.uploadedBy {

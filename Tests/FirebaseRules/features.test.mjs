@@ -69,8 +69,8 @@ test('students create their own profile once without staff profile provisioning'
  for(const uid of ['t','blocked','missing']) await no(create(uid,profile(uid)));
  await no(setDoc(doc(db('s'),'studentProfiles/other'),profile('other')));
  await no(setDoc(doc(env.unauthenticatedContext().firestore(),'studentProfiles/other'),profile('other')));
- await ok(edit('other','studentProfiles/other',{contactEmail:'new@example.test',introduction:'Updated',interests:[],skills:['communication'],developmentGoal:'technology',recommendationConsent:true,updatedAt:serverTimestamp()}));
- for(const field of ['id','studentNumber','programme','programmeID','cohortID']){
+ await ok(edit('other','studentProfiles/other',{introduction:'Updated',interests:[],skills:['communication'],developmentGoal:'technology',recommendationConsent:true,updatedAt:serverTimestamp()}));
+ for(const field of ['id','studentNumber','programme','programmeID','cohortID','contactEmail']){
   await no(edit('other','studentProfiles/other',{[field]:'changed',updatedAt:serverTimestamp()}));
  }
  await no(create('other',{...profile('other'),studentNumber:'new'}));
@@ -513,11 +513,11 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
  await ok(reflect('firstContact','reflection-r2','orbit',true));
  await ok(decide('t','reflection-r1','approved','','milestones/orbit'));
  await ok(submit('s','launch-r1',1));
- await no(submit('s','launch-r2',2,'launch-r1'));
+ await no(submit('s','launch-r2',2,null));
  await ok(read('s','launchProposalPDFs/launch-r1'));
  await ok(read('t','launchProposalPDFs/launch-r1'));
  await no(read('other','launchProposalPDFs/launch-r1'));
- await no(read('ip','launchProposalPDFs/launch-r1'));
+ await ok(read('ip','launchProposalPDFs/launch-r1'));
  await no(decide('s','launch-r1','approved'));
  await no(decide('ip','launch-r1','approved'));
  await no(decide('t','launch-r1','changesRequested'));
@@ -537,7 +537,8 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
  await ok(deliver('landing','demo-r1','finalOrbit'));
  await ok(decide('t','thesis-r1','changesRequested','Add a conclusion.','milestones/finalOrbit'));
  await ok(read('t','launchProposalPDFs/demo-r1'));
- await no(read('ip','launchProposalPDFs/demo-r1'));
+ await ok(read('ip','launchProposalPDFs/demo-r1'));
+ await no(read('ip','launchProposalPDFs/thesis-r1'));
  await ok(decide('t','demo-r1','approved','','milestones/landing'));
 
  await no(decide('t','launch-r1','approved'));

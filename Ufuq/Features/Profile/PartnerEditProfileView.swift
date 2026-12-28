@@ -8,7 +8,6 @@ struct PartnerEditProfileView: View {
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.dismiss) private var dismiss
-    @State private var contactName: String
     @State private var organizationName: String
     @State private var jobTitle: String
     @State private var phone: String
@@ -22,7 +21,6 @@ struct PartnerEditProfileView: View {
         self.account = account
         self.original = organization
         self.onSaved = onSaved
-        _contactName = State(initialValue: account.displayName)
         _organizationName = State(initialValue: organization.organizationName)
         _jobTitle = State(initialValue: organization.jobTitle)
         _phone = State(initialValue: organization.phone)
@@ -36,13 +34,6 @@ struct PartnerEditProfileView: View {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var nameError: String? {
-        let name = clean(contactName)
-        if name.isEmpty { return "Enter your name." }
-        if name.count > 120 { return "Use 120 characters or fewer." }
-        if name.contains("@") { return "Enter your name rather than an email address." }
-        return nil
-    }
     private var organisationError: String? {
         let value = clean(organizationName)
         if value.isEmpty { return "Enter your organisation's name." }
@@ -84,11 +75,11 @@ struct PartnerEditProfileView: View {
     }
 
     private var hasErrors: Bool {
-        [nameError, organisationError, jobTitleError, phoneError, websiteError, descriptionError]
+        [organisationError, jobTitleError, phoneError, websiteError, descriptionError]
             .contains { $0 != nil }
     }
     private var hasChanges: Bool {
-        draft != original || clean(contactName) != account.displayName
+        draft != original
     }
     private var canSave: Bool { !saving && !hasErrors && hasChanges }
 
@@ -98,8 +89,14 @@ struct PartnerEditProfileView: View {
         WorkspacePage(title: "Edit profile") {
             ProfilePhotoPicker()
             section("About you")
-            field("Your name", $contactName, prompt: "Full name", error: nameError)
-                .textContentType(.name)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Your name").font(.subheadline.weight(.semibold))
+                Label(account.displayName, systemImage: "lock")
+                    .foregroundStyle(UfuqTheme.secondaryText)
+                    .padding(14).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .ufuqGlass(radius: UfuqTheme.controlRadius)
+                    .accessibilityLabel("Name, \(account.displayName), read only")
+            }
             field("Job title", $jobTitle, prompt: "For example, Engineering Manager", error: jobTitleError)
                 .textContentType(.jobTitle)
             field("Phone", $phone, prompt: "Optional", error: phoneError)
@@ -150,14 +147,12 @@ struct PartnerEditProfileView: View {
     private func save() {
         saving = true
         errorMessage = nil
-        let name = clean(contactName)
         let details = draft
         Task {
             defer { saving = false }
             do {
                 try await RoleProfileService.savePartner(
-                    uid: account.id, displayName: name, organization: details)
-                authentication.updateLocalProfile(displayName: name, introduction: nil)
+                    uid: account.id, organization: details)
                 onSaved(details)
                 dismiss()
             } catch {

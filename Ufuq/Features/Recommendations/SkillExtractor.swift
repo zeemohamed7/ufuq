@@ -57,7 +57,7 @@ enum SkillExtractor {
         let response = try await session.respond(
             to: prompt,
             generating: ExtractedSkills.self,
-            options: GenerationOptions(samplingMode: .greedy)
+            options: GenerationOptions(sampling: .greedy)
         )
         return response.content.skills
     }

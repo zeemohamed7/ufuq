@@ -45,37 +45,38 @@ struct PublishingView: View {
         let results = searched.filter { filter == nil || $0.status == filter }
         WorkspacePage(title: "Postings", presentation: presentation) {
             if authorized {
-                HStack(spacing: 10) {
-                    UfuqSearchField(title: "Search title or organisation", text: $search)
-                    Button {
-                        readOnly = false
-                        editing = nil
-                        editorID = UUID()
-                        showEditor = true
-                    } label: {
-                        Image(systemName: "plus").font(.headline)
-                            .foregroundStyle(UfuqTheme.action)
-                            .frame(width: 48, height: 48).glassControl()
-                    }
-                    .accessibilityLabel("Create opportunity")
-                    .disabled(busy)
-                }
-                UfuqFilterBar(
-                    label: "Listing status", selection: $filter, options: [nil, .draft, .published, .closed],
-                    title: { status in
-                        let label = status?.rawValue.capitalized ?? "All"
-                        guard !loading, error == nil || !listings.isEmpty else { return label }
-                        let count = status.map { value in searched.filter { $0.status == value }.count } ?? searched.count
-                        return "\(label) \(count)"
-                    }, symbol: { status in
-                        switch status {
-                        case nil: "tray"
-                        case .draft: "square.and.pencil"
-                        case .published: "megaphone"
-                        case .closed: "lock"
+                UfuqSearchFilters {
+                    HStack(spacing: UfuqTheme.compactSpacing) {
+                        UfuqSearchField(title: "Search title or organisation", text: $search)
+                        Button {
+                            readOnly = false
+                            editing = nil
+                            editorID = UUID()
+                            showEditor = true
+                        } label: {
+                            UfuqFilterIcon(symbol: "plus", selected: true)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Create opportunity")
+                        .disabled(busy)
                     }
-                )
+                    UfuqFilterBar(
+                        label: "Listing status", selection: $filter, options: [nil, .draft, .published, .closed],
+                        title: { status in
+                            let label = status?.rawValue.capitalized ?? "All"
+                            guard !loading, error == nil || !listings.isEmpty else { return label }
+                            let count = status.map { value in searched.filter { $0.status == value }.count } ?? searched.count
+                            return "\(label) \(count)"
+                        }, symbol: { status in
+                            switch status {
+                            case nil: "tray"
+                            case .draft: "square.and.pencil"
+                            case .published: "megaphone"
+                            case .closed: "lock"
+                            }
+                        }
+                    )
+                }
                 if let notice { Text(notice).font(.subheadline).foregroundStyle(UfuqTheme.action) }
                 if let error {
                     UfuqGlassCard {
@@ -155,7 +156,7 @@ struct PublishingView: View {
                                                color: OpportunityPalette.status(listing.status))
                     }
                     Text(listing.organizationName.isEmpty ? "Organisation not set" : listing.organizationName)
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     Text("\(listing.location.isEmpty ? "Location not set" : listing.location) · \(listing.arrangement == .onsite ? "On-site" : listing.arrangement.rawValue.capitalized)")
                         .font(.subheadline)
                     if listing.status == .draft {

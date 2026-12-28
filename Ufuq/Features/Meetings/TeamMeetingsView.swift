@@ -44,10 +44,10 @@ struct TeamMeetingRow: View {
                     .font(.subheadline.weight(.medium))
                 Text(meeting.organizerID == uid ? "Organised by you" :
                      "Organised by \(meeting.displayName(meeting.organizerID, project: project, names: names, uid: uid))")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 HStack {
                     MeetingStateBadge(state: state, rescheduling: meeting.rescheduleStartsAt != nil)
-                    Text(meeting.mode == .teams ? "· Microsoft Teams" : "· On campus").foregroundStyle(.secondary)
+                    Text(meeting.mode == .teams ? "· Microsoft Teams" : "· On campus").foregroundStyle(UfuqTheme.secondaryText)
                 }.font(.footnote)
                 if meeting.organizerID == uid && state != .allDeclined &&
                     meeting.canAddTeamsLink(uid: uid, project: project, at: .now) {
@@ -56,7 +56,7 @@ struct TeamMeetingRow: View {
                 }
             }
             Spacer()
-            Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
+            Image(systemName: "chevron.right").foregroundStyle(UfuqTheme.secondaryText).font(.caption)
         }
         .padding(.vertical, 14)
         .contentShape(Rectangle())
@@ -108,7 +108,7 @@ struct TeamMeetingDetails: View {
                 }.padding(.horizontal, 20).padding(.top, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    MeetingSummary(name: identity, project: project.title, startsAt: meeting.startsAt,
+                    MeetingSummary(userID: others.count == 1 ? others.first : nil, name: identity, project: project.title, startsAt: meeting.startsAt,
                                    mode: meeting.mode, agenda: meeting.agenda, group: others.count != 1) { statusBanner }
                     MeetingAttendanceView(meeting: .team(meeting), project: project, names: names)
                     section("Participants") {
@@ -117,7 +117,7 @@ struct TeamMeetingDetails: View {
                                 Text(meeting.displayName(id, project: project, names: names, uid: uid))
                                 Spacer(minLength: 8)
                                 Text(id == meeting.organizerID ? "Organiser" : meeting.responses[id]?.rawValue.capitalized ?? "Unavailable")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(UfuqTheme.secondaryText)
                             }
                             .accessibilityElement(children: .combine)
                             if id != meeting.participantIDs.last { Divider() }
@@ -129,7 +129,7 @@ struct TeamMeetingDetails: View {
                                 .font(.title3.bold())
                             if project.status == .active && meeting.canRespondToReschedule(uid: uid, at: .now) {
                                 Text("Accept the new time, or decline it to keep the current meeting time.")
-                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                                 Button(action == .reschedule(.accepted) ? "Accepting…" : "Accept new time") {
                                     Task { await respondToReschedule(.accepted) }
                                 }.buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
@@ -138,10 +138,10 @@ struct TeamMeetingDetails: View {
                                 }.frame(maxWidth: .infinity, minHeight: 44)
                             } else if project.status == .active && meeting.startsAt > .now && !meeting.cancelled {
                                 Text("Waiting for the other participants to respond.")
-                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                             } else {
                                 Text("This proposal is no longer actionable.")
-                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                             }
                         }
                     } else if project.status == .active && meeting.canProposeReschedule(uid: uid, at: .now, studentIDs: project.studentIDs) {
@@ -176,7 +176,7 @@ struct TeamMeetingDetails: View {
                             } else if canAddLink {
                                 if shouldPromptForLink {
                                     Text("Add the Teams meeting link so participants can join.")
-                                        .font(.footnote).foregroundStyle(.secondary)
+                                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                                 }
                                 TextField("Paste a Teams meeting link", text: $link)
                                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
@@ -191,7 +191,7 @@ struct TeamMeetingDetails: View {
                                     .buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
                                     .disabled(MeetingRequest.teamsURL(linkValue) == nil)
                             } else {
-                                Text("No Teams link was provided.").foregroundStyle(.secondary)
+                                Text("No Teams link was provided.").foregroundStyle(UfuqTheme.secondaryText)
                             }
                         }
                     }
@@ -230,7 +230,7 @@ struct TeamMeetingDetails: View {
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title.uppercased()).font(.footnote.bold()).foregroundStyle(.secondary)
+            Text(title.uppercased()).font(.footnote.bold()).foregroundStyle(UfuqTheme.secondaryText)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)

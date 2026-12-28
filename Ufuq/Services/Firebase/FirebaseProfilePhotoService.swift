@@ -13,9 +13,25 @@ actor FirebaseProfilePhotoService {
 
     func remove(uid: String) async throws {
         guard Auth.auth().currentUser?.uid == uid else { throw failure("Sign in again before removing your photo.") }
-        try await Firestore.firestore().collection("users").document(uid).updateData([
-            "avatar": FieldValue.delete(), "updatedAt": FieldValue.serverTimestamp()
-        ])
+        let db = Firestore.firestore()
+        let batch = db.batch()
+        batch.updateData(["avatar": FieldValue.delete(), "updatedAt": FieldValue.serverTimestamp()],
+                         forDocument: db.collection("users").document(uid))
+        batch.setData(["avatar": NSNull()], forDocument: db.collection("profilePhotos").document(uid))
+        try await batch.commit()
+    }
+
+    /// Mirrors an existing photo without exposing or changing account identity.
+    func synchronizeProjection(uid: String) async throws {
+        guard Auth.auth().currentUser?.uid == uid else { return }
+        let db = Firestore.firestore()
+        let account = try await db.collection("users").document(uid).getDocument(source: .server)
+        guard let avatar = account.data()?["avatar"] as? [String: Any] else { return }
+        let ref = db.collection("profilePhotos").document(uid)
+        let projection = try await ref.getDocument(source: .server)
+        if let saved = projection.data()?["avatar"] as? [String: Any], NSDictionary(dictionary: saved).isEqual(to: avatar) { return }
+        guard Auth.auth().currentUser?.uid == uid else { return }
+        try await ref.setData(["avatar": avatar])
     }
 
     func uploadAndSave(_ source: Data, uid: String, role: UserRole) async throws -> CloudinaryImage {
@@ -73,10 +89,13 @@ actor FirebaseProfilePhotoService {
             throw failure("The photo preset returned an unsupported image. Check its public ID and JPEG settings.")
         }
         guard Auth.auth().currentUser?.uid == uid else { throw failure("Sign in again before saving your photo.") }
-        try await Firestore.firestore().collection("users").document(uid).updateData([
-            "avatar": try Firestore.Encoder().encode(image),
-            "updatedAt": FieldValue.serverTimestamp()
-        ])
+        let db = Firestore.firestore()
+        let avatar = try Firestore.Encoder().encode(image)
+        let batch = db.batch()
+        batch.updateData(["avatar": avatar, "updatedAt": FieldValue.serverTimestamp()],
+                         forDocument: db.collection("users").document(uid))
+        batch.setData(["avatar": avatar], forDocument: db.collection("profilePhotos").document(uid))
+        try await batch.commit()
         return image
     }
 }

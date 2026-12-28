@@ -31,7 +31,7 @@ struct LaunchChecklistView: View {
                     Label("Profile not set up yet", systemImage: "person.crop.circle.badge.questionmark")
                         .font(.headline)
                     Text("Your student profile has not been created yet.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             } else {
                 summaryCard
@@ -104,7 +104,7 @@ struct LaunchChecklistView: View {
     private func readinessTitle(ready: Int, total: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Ready to apply").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            Text("\(ready) of \(total) complete").font(.subheadline).foregroundStyle(.secondary)
+            Text("\(ready) of \(total) complete").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -171,7 +171,7 @@ struct LaunchChecklistView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(stepTitle(step.kind)).font(.headline)
                 Text(step.isReady ? "Ready" : stepDetail(step.kind, profile: profile))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 if step.kind == .cvReview, profile.cv != nil {
                     NavigationLink {
                         CVChecklistView(viewModel: viewModel)

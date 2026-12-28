@@ -83,7 +83,7 @@ struct UfuqDashboardKPICard: View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
             Image(systemName: symbol)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
             Text(value)
                 .font(.title2.bold())
@@ -92,7 +92,7 @@ struct UfuqDashboardKPICard: View {
                 .foregroundStyle(color)
             Text(title)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }

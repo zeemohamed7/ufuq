@@ -11,7 +11,7 @@ struct SkillConstellationsView: View {
         WorkspacePage(title: "Employability skills") {
             Text("Eight skills developed through your CLP evidence.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
 
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(snapshot.competencies) { summary in
@@ -26,7 +26,7 @@ struct SkillConstellationsView: View {
                                     .foregroundStyle(UfuqTheme.ink)
                                 Text(summary.constellationStatusText)
                                     .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(UfuqTheme.secondaryText)
                             }
                             Spacer(minLength: 8)
                             if summary.isGrowthArea {
@@ -39,7 +39,9 @@ struct SkillConstellationsView: View {
                             }
                         }
                         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                        .contentShape(Rectangle())
+                        .padding(16)
+                        .ufuqGlass(radius: 20, interactive: true)
+                        .contentShape(RoundedRectangle(cornerRadius: 20))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(summary.skill.horizonTitle), \(summary.constellationStatusText)")

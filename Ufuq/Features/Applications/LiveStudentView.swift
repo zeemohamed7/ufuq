@@ -33,7 +33,7 @@ struct LiveStudentView: View {
             if let error = store.error {
                 Section {
                     Label("Unable to Load Opportunities", systemImage: "exclamationmark.triangle").font(.headline)
-                    Text(error).foregroundStyle(.secondary)
+                    Text(error).foregroundStyle(UfuqTheme.secondaryText)
                     Button("Retry") { Task { await store.load() } }
                 }
             } else {
@@ -205,10 +205,10 @@ struct LiveApplicationForm: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(opportunity.title).font(.title2.bold())
             Text("\(opportunity.arrangement.rawValue.capitalized) · \(opportunity.location)")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             if let deadline = opportunity.applicationDeadline {
                 Label("Apply by \(deadline.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
             HStack(spacing: 4) {
                 Capsule().fill(UfuqTheme.action).frame(height: 4)
@@ -233,7 +233,7 @@ struct LiveApplicationForm: View {
                 } else {
                     Label("Upload your CV to continue",
                           systemImage: "doc.text")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 if !reviewing {
                     Button {
@@ -247,13 +247,13 @@ struct LiveApplicationForm: View {
                     }
                     .buttonStyle(.plain)
                     Text("PDF · Up to 10 MiB · Updates your profile CV")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     if let cvError {
                         Label(cvError, systemImage: "exclamationmark.circle")
                             .font(.footnote)
                         if let pending = store.pendingCV {
                             Text("Pending upload · \(pending.fileName)")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                             Button("Retry saving CV") {
                                 Task { await retryCVSave() }
                             }.frame(minHeight: 44)
@@ -263,7 +263,7 @@ struct LiveApplicationForm: View {
             } else {
                 Text(store.account.displayName).font(.subheadline)
                 Text("Complete your student profile before applying.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -316,7 +316,7 @@ struct LiveApplicationForm: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                     Text("I meet the eligibility requirements").font(.subheadline.weight(.semibold))
-                    Text("I can commit to the placement dates.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("I can commit to the placement dates.").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -338,7 +338,7 @@ struct LiveApplicationForm: View {
                 Text(experience)
             }
             Label("Eligibility confirmed", systemImage: "checkmark.circle")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 

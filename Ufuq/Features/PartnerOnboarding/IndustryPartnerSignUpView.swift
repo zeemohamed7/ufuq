@@ -70,14 +70,14 @@ struct IndustryPartnerSignUpView: View {
                     }
                 }
                 if let message = draft.validationMessage, !draft.contactName.isEmpty {
-                    Text(message).font(.footnote).foregroundStyle(.secondary)
+                    Text(message).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 if let error = authentication.errorMessage {
                     Label(error, systemImage: "exclamationmark.circle").font(.footnote)
                 }
                 if editing == nil {
                     Text("A coordinator will review your registration before you can access Ufuq.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 footer
             }
@@ -102,7 +102,7 @@ struct IndustryPartnerSignUpView: View {
             Label(editing == nil ? "Coordinator approval" : "Registration details", systemImage: editing == nil ? "clock" : "person.crop.circle")
                 .font(.headline)
             Text(editing == nil ? "Submit your company details for approval before accessing partner tools." : "Changes remain pending until reviewed by a coordinator.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         .ufuqGlass(radius: 16, tint: UfuqTheme.accent.opacity(0.10))
@@ -172,7 +172,7 @@ struct IndustryPartnerSignUpView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .padding(.horizontal, 14)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(UfuqTheme.secondaryText)
             .background(UfuqTheme.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
             .overlay {
                 RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
