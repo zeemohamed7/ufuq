@@ -226,7 +226,7 @@ public enum CompetencyProgressBuilder {
         reviews: [SubmissionReview],
         meetingRequests: [MeetingRequest],
         teamMeetings: [ProjectMeeting],
-        achievements: [EarnedAchievement] = [],
+        attendanceByMeeting: [String: MeetingAttendance] = [:],
         profile: StudentProfile? = nil,
         now: Date = .now
     ) -> HorizonProgressSnapshot {
@@ -312,78 +312,32 @@ public enum CompetencyProgressBuilder {
             )
         }
 
-        // 3. Supervisor 1:1 meeting records -> Communication.
-        for request in meetingRequests where request.status == .accepted {
-            let project = projectsByID[request.projectID]
-            if project?.status == .cancelled && request.startsAt > now { continue }
-            let isVerified = request.startsAt <= now
-            let agenda = trimmed(request.agenda)
-            let modeLabel = request.mode == .teams ? "Teams" : "On campus"
-            let title = isVerified ? "Supervisor meeting record" : "Scheduled supervisor meeting"
-            let detail = agenda.isEmpty ? "\(modeLabel) check-in" : "\(modeLabel) · \(agenda)"
-            append(
-                SkillEvidenceItem(
-                    id: "meeting_\(request.id)",
-                    skill: .communication,
-                    title: title,
-                    detail: detail,
-                    projectTitle: project?.title ?? "CLP Project",
-                    stageLabel: nil,
-                    status: isVerified ? .verified : .pending,
-                    source: .meeting,
-                    recordedAt: request.startsAt
-                )
-            )
-        }
-
-        // 4. Accepted team meetings -> Teamwork.
-        for meeting in teamMeetings where !meeting.cancelled {
-            let studentConfirmed: Bool
-            if let studentID {
-                studentConfirmed = (meeting.organizerID == studentID && meeting.responses.values.contains(.accepted)) ||
-                    meeting.responses[studentID] == .accepted
-            } else {
-                studentConfirmed = meeting.responses.values.contains(.accepted)
+        // Attendance and awards alone never verify a skill.
+        let meetings = meetingRequests.map(AttendanceMeeting.individual) + teamMeetings.map(AttendanceMeeting.team)
+        for meeting in meetings {
+            guard let studentID, let project = projectsByID[meeting.projectID],
+                  meeting.students(in: project, at: now).contains(studentID),
+                  let record = attendanceByMeeting[meeting.id], record.status == .attended,
+                  record.recordedBy != studentID else { continue }
+            let title: String
+            switch meeting {
+            case .individual(let request):
+                guard request.supervisorID == record.recordedBy else { continue }
+                title = "Supervisor meeting"
+            case .team(let team):
+                guard team.participantIDs.contains(record.recordedBy), team.canJoin(uid: record.recordedBy),
+                      project.supervisorIDs.contains(record.recordedBy) else { continue }
+                title = "Team meeting"
             }
-            guard studentConfirmed else { continue }
-            let project = projectsByID[meeting.projectID]
-            if project?.status == .cancelled && meeting.startsAt > now { continue }
-            let isVerified = meeting.startsAt <= now
-            let agenda = trimmed(meeting.agenda)
-            let title = isVerified ? "Team meeting record" : "Scheduled team meeting"
-            let detail = agenda.isEmpty ? "Group project collaboration meeting" : agenda
-            append(
-                SkillEvidenceItem(
-                    id: "team_meeting_\(meeting.id)",
-                    skill: .teamwork,
-                    title: title,
-                    detail: detail,
-                    projectTitle: project?.title ?? "CLP Project",
-                    stageLabel: nil,
-                    status: isVerified ? .verified : .pending,
-                    source: .meeting,
-                    recordedAt: meeting.startsAt
-                )
-            )
-        }
-
-        // 5. Earned achievements persisted in users/{uid}/achievements.
-        for achievement in achievements {
-            let project = projectsByID[achievement.projectID]
-            let (skill, title, detail) = achievementMetadata(for: achievement.kind)
-            append(
-                SkillEvidenceItem(
-                    id: "achievement_\(achievement.id)",
-                    skill: skill,
-                    title: title,
-                    detail: detail,
-                    projectTitle: project?.title ?? "CLP Project",
-                    stageLabel: nil,
-                    status: .verified,
-                    source: .achievement,
-                    recordedAt: achievement.awardedAt
-                )
-            )
+            for skill in record.verifiedSkills {
+                append(SkillEvidenceItem(
+                    id: "\(meeting.id)/\(studentID)/\(skill.rawValue)",
+                    skill: skill, title: title,
+                    detail: "Verified by your supervisor for the meeting on \(meeting.startsAt.formatted(date: .abbreviated, time: .shortened)).",
+                    projectTitle: project.title, stageLabel: nil, status: .verified,
+                    source: .meeting, recordedAt: record.recordedAt
+                ))
+            }
         }
 
         // Build ordered summaries for all 8 employability skills.
@@ -458,20 +412,5 @@ public enum CompetencyProgressBuilder {
             return customTitle
         }
         return stageDisplayName(for: milestone.stage)
-    }
-
-    private static func achievementMetadata(for kind: AchievementKind) -> (SkillCluster, String, String) {
-        switch kind {
-        case .firstProjectCompleted:
-            (.initiativeAndEnterprise, "Project completed", "Completed your CLP placement project.")
-        case .researchContributor:
-            (.learning, "Research contributor", "Demonstrated sustained inquiry and reflection.")
-        case .industryExperience:
-            (.communication, "Industry collaboration", "Completed industry engagement milestones.")
-        case .teamCollaborator:
-            (.teamwork, "Team collaborator", "Contributed actively to collaborative team milestones.")
-        case .milestoneMaster:
-            (.selfManagement, "Milestone consistency", "Delivered milestones consistently across the CLP journey.")
-        }
     }
 }

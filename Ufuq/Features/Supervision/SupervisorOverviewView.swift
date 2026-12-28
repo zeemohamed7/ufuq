@@ -18,6 +18,9 @@ struct SupervisorOverviewView: View {
     @State private var selectedFilter: QueueFilter = .all
     @State private var selectedItem: SupervisorQueueItem?
     @State private var fullQueueSelectedItem: SupervisorQueueItem?
+    @State private var attendance: [AttendanceFollowUp]?
+    @State private var selectedAttendance: AttendanceFollowUp?
+    @State private var fullQueueAttendance: AttendanceFollowUp?
     @State private var meetingCounts: MeetingDashboardCounts?
     @State private var meetingCountError = false
     @State private var meetingRequestID = UUID()
@@ -41,9 +44,11 @@ struct SupervisorOverviewView: View {
     private enum QueueEntry: Identifiable {
         case milestone(SupervisorQueueItem)
         case blocker(BlockerQueueItem)
+        case attendance(AttendanceFollowUp)
 
         var id: String {
             switch self {
+            case .attendance(let item): item.id
             case .milestone(let item): "milestone/\(item.id)"
             case .blocker(let item): "blocker/\(item.id)"
             }
@@ -57,17 +62,18 @@ struct SupervisorOverviewView: View {
     }
 
     private var filteredItems: [QueueEntry] {
+        let followUps = (attendance ?? []).map(QueueEntry.attendance)
         switch selectedFilter {
         case .all:
             // The blocker store already sorts by urgency, then newest first.
             let open = blockerStore.openItems
             let urgent = open.prefix { $0.report.urgency == .high }
             return urgent.map(QueueEntry.blocker) + queueItems.map(QueueEntry.milestone)
-                + open.dropFirst(urgent.count).map(QueueEntry.blocker)
+                + open.dropFirst(urgent.count).map(QueueEntry.blocker) + followUps
         case .review:
             return queueItems.filter { $0.category == .review }.map(QueueEntry.milestone)
         case .followUp:
-            return queueItems.filter { $0.category == .followUp }.map(QueueEntry.milestone)
+            return queueItems.filter { $0.category == .followUp }.map(QueueEntry.milestone) + followUps
         case .blockers:
             return blockerStore.openItems.map(QueueEntry.blocker)
         }
@@ -120,6 +126,9 @@ struct SupervisorOverviewView: View {
             await load()
         }
         .task(id: sessionTaskKey) { await loadMeetings() }
+        .onReceive(NotificationCenter.default.publisher(for: MeetingAttendanceService.changed)) { _ in
+            Task { await loadMeetings() }
+        }
         .task(id: sessionTaskKey) { await loadBlockers() }
         .refreshable {
             await load()
@@ -191,13 +200,21 @@ struct SupervisorOverviewView: View {
         let request = UUID()
         meetingRequestID = request
         meetingCounts = nil
+        attendance = nil
         meetingCountError = false
         guard !isDemo, let uid = authentication.account?.id, authentication.role == .supervisor else { return }
         do {
-            let count = try await FirebaseMeetingService().dashboardCounts(uid: uid, role: .supervisor)
+            let service = FirebaseMeetingService()
+            let inbox = try await service.load(uid: uid, role: .supervisor)
+            let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid)
+            let count = service.dashboardCounts(uid: uid, role: .supervisor, inbox: inbox, team: team)
             guard !Task.isCancelled, meetingRequestID == request,
                   authentication.account?.id == uid, authentication.role == .supervisor else { return }
             meetingCounts = count
+            let pending = try await MeetingAttendanceService.followUps(inbox: inbox, team: team, uid: uid)
+            guard !Task.isCancelled, meetingRequestID == request,
+                  authentication.account?.id == uid, authentication.role == .supervisor else { return }
+            attendance = pending
         } catch {
             guard !Task.isCancelled, meetingRequestID == request,
                   authentication.account?.id == uid, authentication.role == .supervisor else { return }
@@ -238,6 +255,7 @@ struct SupervisorOverviewView: View {
                 .refreshable {
                     await load()
                     await loadBlockers()
+                    await loadMeetings()
                 }
                 .sheet(item: $fullQueueSelectedItem) { item in
                     studentDetails(item)
@@ -258,7 +276,11 @@ struct SupervisorOverviewView: View {
             let includesMilestones = selectedFilter != .blockers
             let waitingForBlockers = includesBlockers && blockerStore.openCount == nil
             let waitingForMilestones = includesMilestones && snapshot == nil
+            let waitingForAttendance = !isDemo && attendance == nil && (selectedFilter == .all || selectedFilter == .followUp)
             let entries = filteredItems
+            if waitingForAttendance && meetingCountError {
+                queueError("Couldn’t check meeting attendance.") { await loadMeetings() }
+            }
 
             if waitingForMilestones, let errorMessage {
                 queueError(errorMessage) { await load() }
@@ -266,7 +288,8 @@ struct SupervisorOverviewView: View {
             if waitingForBlockers, let error = blockerStore.error {
                 queueError(error) { await loadBlockers() }
             }
-            if (waitingForMilestones && isLoading) || (waitingForBlockers && blockerStore.loading) {
+            if (waitingForMilestones && isLoading) || (waitingForBlockers && blockerStore.loading) ||
+                (waitingForAttendance && !meetingCountError) {
                 UfuqLoadingView("Loading supervision queue…")
             }
 
@@ -276,6 +299,8 @@ struct SupervisorOverviewView: View {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         if index > 0 { Divider() }
                         switch item {
+                        case .attendance(let task):
+                            attendanceRow(task, full: full)
                         case .milestone(let milestone):
                             queueRow(milestone, full: full)
                         case .blocker(let blocker):
@@ -285,16 +310,44 @@ struct SupervisorOverviewView: View {
                         }
                     }
                 }
-            } else if !waitingForMilestones && !waitingForBlockers {
+            } else if !waitingForMilestones && !waitingForBlockers && !waitingForAttendance {
                 UfuqEmptyActionQueue(message: selectedFilter == .all
-                    ? "No submissions, checkpoints or blockers need your attention."
+                    ? "You’re all caught up."
                     : selectedFilter == .blockers ? "No open blockers." : "There are no items in this category.")
+            }
+        }
+        .sheet(item: full ? $fullQueueAttendance : $selectedAttendance) { task in
+            NavigationStack {
+                WorkspacePage(title: "Record attendance") {
+                    Text(task.project.title).font(.headline)
+                    Text(task.meeting.startsAt, format: .dateTime.day().month().year().hour().minute())
+                    MeetingAttendanceView(meeting: task.meeting, project: task.project, names: task.names)
+                }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { selectedAttendance = nil; fullQueueAttendance = nil }
+                    }
+                }
             }
         }
         .sheet(item: full ? $fullQueueBlocker : $selectedBlocker, onDismiss: {
             Task { await loadBlockers() }
         }) { item in
             ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
+        }
+    }
+
+    private func attendanceRow(_ task: AttendanceFollowUp, full: Bool) -> some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Label("Attendance unconfirmed", systemImage: "calendar.badge.clock")
+                .font(.subheadline.bold()).foregroundStyle(UfuqTheme.action)
+            Text(task.project.title).font(.headline)
+            Text(task.meeting.startsAt, format: .dateTime.day().month().year().hour().minute())
+                .font(.subheadline).foregroundStyle(.secondary)
+            Button("Record attendance") {
+                if full { fullQueueAttendance = task } else { selectedAttendance = task }
+            }
+            .buttonStyle(UfuqPrimaryButtonStyle())
         }
     }
 
@@ -325,14 +378,17 @@ struct SupervisorOverviewView: View {
 
     private func filterLabel(_ filter: QueueFilter) -> String {
         let blockers = isDemo ? 0 : blockerStore.openCount
+        let pending = isDemo ? 0 : attendance?.count
         let count: Int?
         switch filter {
         case .all:
-            count = snapshot == nil ? nil : blockers.map { queueItems.count + $0 }
+            guard let pending, let blockers, snapshot != nil else { return filter.rawValue }
+            count = queueItems.count + blockers + pending
         case .review:
             count = snapshot?.queueItems.filter { $0.category == .review }.count
         case .followUp:
-            count = snapshot?.queueItems.filter { $0.category == .followUp }.count
+            guard let pending else { return filter.rawValue }
+            count = snapshot.map { $0.queueItems.filter { $0.category == .followUp }.count + pending }
         case .blockers:
             count = blockers
         }

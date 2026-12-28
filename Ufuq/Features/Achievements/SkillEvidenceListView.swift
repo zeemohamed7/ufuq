@@ -120,11 +120,11 @@ struct SkillEvidenceListView: View {
     private var emptyMessage: String {
         switch filter {
         case .all:
-            "Skills your supervisor verifies, meetings and awards will appear here."
+            "Skills your supervisor verifies during reviews and meetings will appear here."
         case .verified:
-            "Verified skills from submission reviews, meetings and awards appear here."
+            "Your supervisor can verify skills during submission reviews and meetings."
         case .pending:
-            "Skill reflections awaiting review and upcoming confirmed meetings appear here."
+            "Skill reflections awaiting supervisor review appear here."
         }
     }
 }

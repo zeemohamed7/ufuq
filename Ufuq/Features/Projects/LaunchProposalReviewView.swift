@@ -63,27 +63,8 @@ struct LaunchProposalReviewView: View {
         CheckpointProgressSection(title: "Skills demonstrated") {
             Text("Select any skills shown in this submission. Only approval verifies them in Horizon.")
                 .font(.subheadline).foregroundStyle(.secondary)
-            VStack(spacing: 0) {
-                ForEach(SkillCluster.allCases, id: \.self) { skill in
-                    let selected = selectedSkills.contains(skill)
-                    Button {
-                        if selected { selectedSkills.remove(skill) } else { selectedSkills.insert(skill) }
-                    } label: {
-                        HStack {
-                            Text(skill.horizonTitle).font(.subheadline.weight(.medium))
-                            Spacer()
-                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(selected ? UfuqTheme.action : Color.secondary)
-                                .accessibilityHidden(true)
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-            .disabled(saving)
+            SupervisorSkillPicker(selectedSkills: $selectedSkills)
+                .disabled(saving)
         }
     }
 
@@ -122,6 +103,33 @@ struct LaunchProposalReviewView: View {
             await onReviewed()
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+struct SupervisorSkillPicker: View {
+    @Binding var selectedSkills: Set<SkillCluster>
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(SkillCluster.allCases, id: \.self) { skill in
+                let selected = selectedSkills.contains(skill)
+                Button {
+                    if selected { selectedSkills.remove(skill) } else { selectedSkills.insert(skill) }
+                } label: {
+                    HStack {
+                        Text(skill.horizonTitle).font(.subheadline.weight(.medium))
+                        Spacer()
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(selected ? UfuqTheme.action : Color.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
         }
     }
 }

@@ -313,8 +313,26 @@ demonstrated in that submission. The review stores unique skill identifiers
 in `verifiedSkills`. Revision requests always store an empty array.
 Horizon counts one evidence item per selected skill per approved review.
 Stage names, approval alone and revision numbers grant no skills. Older approvals
-with empty selections still count toward Journey completion. Meeting and
-achievement evidence follow their own rules.
+with empty selections still count toward Journey completion. Awards appear independently in the Awards tab and never verify a skill.
+
+## Meeting attendance
+
+Each confirmed student has an optional record at
+`projects/{projectID}/{meetingRequests|teamMeetings}/{meetingID}/attendance/{studentID}`.
+A missing record means unconfirmed. Once the scheduled start passes, the
+participating supervisor can record `attended` or `absent` for each eligible
+student on an active project. The record includes `recordedBy`, a server
+`recordedAt` timestamp and `verifiedSkills`. Only the original recorder can
+correct a record while they retain access. Students can read only their own
+record. The supervisor Follow-up queue lists a meeting once while any eligible
+student still needs an attendance decision.
+
+A supervisor may explicitly select skills for an attending student. Changing
+attendance to absent clears the selections. Neither an invitation, an RSVP,
+elapsed time nor attendance alone contributes a skill. For group meetings
+without an invited project supervisor, the organising coordinator or a
+participating industry partner may record attendance with an empty skills list.
+The updated rules must be published before using attendance against live data.
 
 ## Biweekly reflections
 
@@ -384,3 +402,15 @@ After an offer is accepted, the student app withdraws the student's other open
 applications that existed at acceptance. Each withdrawal records an event and
 releases a pending offer's reserved seat in the same transaction. Firestore
 checks that the referenced accepted offer belongs to the same student.
+
+### Horizon awards
+
+On open or refresh, Awards combines owner-only achievement records with a read-only view of server-loaded projects and the student's own journey. No student writes an award. Derived awards depend on continued access to the records. The earliest known date wins per kind. Missing dates stay blank.
+
+- Team collaborator requires an approved milestone on a multi-student project.
+- Research contributor requires approval of Final Orbit (thesis and reflection).
+- Milestone master requires a complete published journey with at least one applicable stage and all applicable stages approved.
+- First project completed requires a completed project or complete published journey.
+- Industry experience uses the same completion check and requires an industry partner.
+
+Cancelled projects are excluded. Awards never contribute skill evidence.

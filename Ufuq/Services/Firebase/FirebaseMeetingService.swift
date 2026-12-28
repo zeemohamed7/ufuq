@@ -32,6 +32,10 @@ struct FirebaseMeetingService {
     func dashboardCounts(uid: String, role: UserRole, projects: [Project]) async throws -> MeetingDashboardCounts {
         let inbox = try await loadInbox(uid: uid, role: role, projects: projects, resolveNames: false)
         let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid, coordinator: role == .coordinator)
+        return dashboardCounts(uid: uid, role: role, inbox: inbox, team: team)
+    }
+
+    func dashboardCounts(uid: String, role: UserRole, inbox: Inbox, team: [ProjectMeeting]) -> MeetingDashboardCounts {
         let now = Date()
         let states = inbox.requests.map {
             $0.listState(uid: uid, role: role, active: inbox.active($0), at: now)

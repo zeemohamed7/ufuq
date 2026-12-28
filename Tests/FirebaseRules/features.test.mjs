@@ -894,3 +894,44 @@ test('academic chat works before placement and separates assignment histories', 
   await no(read('s',msg));
   await no(send('t','revoked'));
 });
+
+test('attendance is per confirmed student and only participating supervisors verify skills', async()=>{
+ const root='projects/attendance';
+ const group={organizerID:'s',participantIDs:['s','other','t','ip'],responses:{other:'declined',t:'accepted',ip:'accepted'},startsAt:stamp,cancelled:false};
+ const single={studentID:'s',supervisorID:'t',status:'accepted',startsAt:stamp};
+ await seed({
+  [root]:{status:'active',cohortID:'cohort1',studentIDs:['s','other'],supervisorIDs:['t'],industryPartnerIDs:['ip']},
+  [root+'/meetingRequests/one']:single,
+  [root+'/meetingRequests/pending']:{...single,status:'pending'},
+  [root+'/teamMeetings/group']:group,
+  [root+'/teamMeetings/future']:{...group,startsAt:Timestamp.fromMillis(Date.now()+3600000)},
+  [root+'/teamMeetings/cancelled']:{...group,cancelled:true},
+  [root+'/teamMeetings/partner']:{...group,participantIDs:['ip','s'],responses:{ip:'accepted'}},
+  [root+'/teamMeetings/coord']:{organizerID:'c',coordinatorOrganized:true,participantIDs:['s','c'],responses:{s:'accepted'},startsAt:stamp,cancelled:false},
+  'coordinatorAccess/c':{cohortIDs:['cohort1']}
+ });
+ const path=(meeting,student='s')=>root+'/'+meeting+'/attendance/'+student;
+ const save=(uid,meeting,verifiedSkills=[],status='attended',student='s')=>setDoc(doc(db(uid),path(meeting,student)),
+  {recordedBy:uid,recordedAt:serverTimestamp(),status,verifiedSkills});
+ for(const meeting of ['meetingRequests/pending','teamMeetings/future','teamMeetings/cancelled','teamMeetings/partner'])
+  await no(save('t',meeting));
+ const g='teamMeetings/group';
+ await no(save('s',g,['communication']));
+ await no(save('t',g,[],'attended','other'));
+ await no(save('t',g,['teamwork'],'absent'));
+ await no(save('t',g,['invented']));
+ await no(save('t',g,['technology','technology']));
+ await ok(save('t',g,['communication','technology']));
+ await ok(read('s',path(g)));
+ await no(read('other',path(g)));
+ await no(read('ip',path(g)));
+ await ok(save('t','meetingRequests/one',[],'absent'));
+ await ok(save('t','meetingRequests/one',['learning']));
+ await no(save('ip','teamMeetings/partner',['technology']));
+ await ok(save('ip','teamMeetings/partner'));
+ await no(save('c','teamMeetings/coord',['technology']));
+ await ok(save('c','teamMeetings/coord'));
+ await seed({[root]:{status:'active',cohortID:'cohort1',studentIDs:['s'],supervisorIDs:[],industryPartnerIDs:[]}});
+ await no(read('t',path(g)));
+ await no(save('t',g,['communication']));
+});

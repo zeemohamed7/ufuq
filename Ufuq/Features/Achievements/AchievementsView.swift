@@ -25,7 +25,7 @@ private struct HorizonView: View {
     @State private var profile: StudentProfile?
     @State private var section = Section.progress
     @State private var records: [Record] = []
-    @State private var awards: [EarnedAchievement] = []
+    @State private var awards: [HorizonAward] = []
     @State private var loading = true
     @State private var failed = false
     @State private var visibleCount = 10
@@ -239,7 +239,7 @@ private struct HorizonView: View {
                 .font(.title3.bold())
                 .foregroundStyle(UfuqTheme.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text("Built through your project evidence.")
+            Text("Verified by your supervisor during reviews and meetings.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -310,15 +310,20 @@ private struct HorizonView: View {
     @ViewBuilder private var awardList: some View {
         if awards.isEmpty {
             ContentUnavailableView("No awards yet", systemImage: "medal",
-                description: Text("Awards will appear here when they’re issued."))
+                description: Text("Earn awards through approved milestones and completed projects."))
         } else {
             LazyVStack(spacing: UfuqTheme.contentSpacing) {
                 ForEach(awards.prefix(visibleCount)) { award in
                     UfuqGlassCard {
                         Label(award.kind.title, systemImage: "medal.fill")
                             .font(.headline).foregroundStyle(UfuqTheme.action)
-                        Text("Awarded \(award.awardedAt.formatted(date: .abbreviated, time: .omitted))")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                        if let record = records.first(where: { $0.id == award.projectID }) {
+                            Text(record.project.title).font(.subheadline)
+                        }
+                        if let date = award.date {
+                            Text("Awarded \(date.formatted(date: .abbreviated, time: .omitted))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 pagination(awards.count)
@@ -347,10 +352,6 @@ private struct HorizonView: View {
                 guard request == requestID, selected == section, !Task.isCancelled else { return }
                 snapshot = result.snapshot
                 profile = result.profile
-            } else if selected == .awards {
-                let result = try await service.achievements(uid: uid)
-                guard request == requestID, selected == section, !Task.isCancelled else { return }
-                awards = result
             } else {
                 let projects = try await service.projects(uid: uid, role: .student)
                 var result: [Record] = []
@@ -360,6 +361,12 @@ private struct HorizonView: View {
                     result.append(Record(project: project, timeline: timeline))
                 }
                 guard request == requestID, selected == section, !Task.isCancelled else { return }
+                if selected == .awards {
+                    let issued = try await service.achievements(uid: uid)
+                    guard request == requestID, selected == section, !Task.isCancelled else { return }
+                    awards = HorizonAward.earned(studentID: uid, issued: issued,
+                        journeys: result.map { ($0.project, $0.timeline) })
+                }
                 records = result
             }
         } catch {

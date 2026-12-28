@@ -1925,6 +1925,40 @@ service cloud.firestore {
           validRequestCore(incoming(), existing().requestCount + 1);
         allow delete: if false;
       }
+      match /{kind}/{meetingID}/attendance/{studentID} {
+        function confirmed(m, uid) {
+          return uid in m.participantIDs &&
+            (m.organizerID == uid || m.responses.get(uid, '') == 'accepted');
+        }
+        function teamRecorder(p, m, teacher) {
+          let coordinator = m.get('coordinatorOrganized', false) && m.organizerID == actorID() && cohort(p.cohortID);
+          return confirmed(m, actorID()) && (teacher ||
+            (!m.participantIDs.hasAny(p.supervisorIDs) && (filePartner(p) || coordinator)));
+        }
+        function attendanceAccess(p, m, writing) {
+          let teacher = actorID() in p.supervisorIDs && activeSupervisorCohort(p.cohortID);
+          let selfRead = !writing && actorID() == studentID && activeStudentCohort(p.cohortID);
+          return m.startsAt <= request.time && studentID in p.studentIDs &&
+            (kind == 'teamMeetings'
+              ? !m.cancelled && confirmed(m, studentID) && 'accepted' in m.responses.values() &&
+                (selfRead || teamRecorder(p, m, teacher))
+              : m.status == 'accepted' && m.studentID == studentID &&
+                (selfRead || (teacher && actorID() == m.supervisorID))) &&
+            (!writing || (p.status == 'active' && !(actorID() in p.studentIDs) &&
+              (incoming().verifiedSkills == [] || (teacher && incoming().status == 'attended' &&
+                validVerifiedSkills(incoming().verifiedSkills)))));
+        }
+        function permitted(writing) {
+          return active() && kind in ['meetingRequests', 'teamMeetings'] &&
+            attendanceAccess(getProjectsData(id),
+              get(/databases/$(database)/documents/projects/$(id)/$(kind)/$(meetingID)).data, writing);
+        }
+        allow get: if permitted(false);
+        allow create, update: if incoming().keys().hasOnly(['status','recordedBy','recordedAt','verifiedSkills']) &&
+          incoming().recordedBy == actorID() && incoming().recordedAt == request.time &&
+          incoming().status in ['attended','absent'] && permitted(true) &&
+          (resource == null || existing().recordedBy == actorID());
+      }
       match /meetingRequests/{meetingID} {
         function projectData() {
           return getProjectsData(id);

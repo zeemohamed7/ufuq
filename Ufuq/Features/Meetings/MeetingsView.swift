@@ -160,7 +160,7 @@ struct MeetingsView: View {
         }
         .sheet(item: $selected) { request in
             if let account = session.account, let role = session.role {
-                MeetingDetailSheet(request: request, uid: account.id, role: role,
+                MeetingDetailSheet(request: request, uid: account.id, role: role, project: inbox.project(request.projectID),
                                    title: inbox.project(request.projectID)?.title ?? "",
                                    participant: participant(request), active: inbox.active(request)) {
                     selected = nil
@@ -725,6 +725,7 @@ private struct MeetingDetailSheet: View {
     let request: MeetingRequest
     let uid: String
     let role: UserRole
+    let project: Project?
     let title: String
     let participant: String
     let active: Bool
@@ -760,6 +761,10 @@ private struct MeetingDetailSheet: View {
                 VStack(alignment: .leading, spacing: 24) {
                     MeetingSummary(name: participant, project: title, startsAt: request.startsAt,
                                    mode: request.mode, agenda: request.agenda) { statusBanner }
+                    if let project {
+                        MeetingAttendanceView(meeting: .individual(request), project: project,
+                                              names: [request.studentID: participant])
+                    }
                     if let proposed = request.rescheduleStartsAt {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("PROPOSED NEW TIME").font(.footnote.bold()).foregroundStyle(.secondary)

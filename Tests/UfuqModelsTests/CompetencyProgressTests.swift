@@ -98,7 +98,7 @@ private func makeProfile(
     #expect(teamwork.isGrowthArea)
 }
 
-@Test func milestoneStatusDoesNotAwardSkillsButMeetingsStillCount() {
+@Test func onlyExplicitMeetingSkillsCountForAnAttendingStudent() {
     let project = makeProject()
     let launch = makeMilestone(id: "m-launch", stage: .launch, status: .approved, approvedAt: refDate.addingTimeInterval(-7200))
     let firstContact = makeMilestone(id: "m-fc", stage: .firstContact, status: .pendingReview)
@@ -157,27 +157,28 @@ private func makeProfile(
         now: refDate
     )
 
-    #expect(snapshot.verifiedCompetencyCount == 2)
-    #expect(snapshot.totalVerifiedEvidenceCount == 2)
-    #expect(snapshot.totalPendingEvidenceCount == 0)
-
-    let planning = snapshot.competencies.first { $0.skill == .planningAndOrganization }!
-    #expect(planning.verifiedCount == 0)
-    #expect(planning.evidence.isEmpty)
-
-    let communication = snapshot.competencies.first { $0.skill == .communication }!
-    #expect(communication.verifiedCount == 1)
-    #expect(communication.pendingCount == 0)
-    #expect(communication.evidence.first?.source == .meeting)
-    #expect(communication.evidenceCountText == "1 evidence item")
-
-    let teamwork = snapshot.competencies.first { $0.skill == .teamwork }!
-    #expect(teamwork.verifiedCount == 1)
-
-    let problemSolving = snapshot.competencies.first { $0.skill == .problemSolving }!
-    #expect(problemSolving.verifiedCount == 0)
-    #expect(problemSolving.pendingCount == 0)
-    #expect(problemSolving.nextGoal == SkillCluster.problemSolving.defaultNextGoal)
+    #expect(snapshot.allEvidence.isEmpty)
+    let one = AttendanceMeeting.individual(pastMeeting)
+    let group = AttendanceMeeting.team(pastTeamMeeting)
+    #expect(group.canRecord(uid: "t1", role: .supervisor, project: project, at: refDate))
+    #expect(!group.canRecord(uid: "s1", role: .student, project: project, at: refDate))
+    #expect(!one.canRecord(uid: "t1", role: .supervisor, project: project, at: refDate.addingTimeInterval(-7200)))
+    func evidence(_ status: MeetingAttendance.Status, _ skills: [SkillCluster], by uid: String = "t1") -> [SkillEvidenceItem] {
+        let record = MeetingAttendance(status: status, recordedBy: uid, recordedAt: refDate, verifiedSkills: skills)
+        return CompetencyProgressBuilder.build(
+            studentID: "s1", projects: [project], timelinesByProjectID: [project.id: timeline],
+            submissions: [], reviews: [], meetingRequests: [pastMeeting], teamMeetings: [pastTeamMeeting],
+            attendanceByMeeting: [one.id: record, group.id: record], now: refDate
+        ).allEvidence
+    }
+    #expect(evidence(.attended, []).isEmpty)
+    #expect(evidence(.absent, [.communication]).isEmpty)
+    #expect(evidence(.attended, [.communication], by: "s1").isEmpty)
+    #expect(evidence(.attended, [.communication], by: "ip1").isEmpty)
+    let verified = evidence(.attended, [.technology, .learning])
+    #expect(verified.count == 4)
+    #expect(Set(verified.map(\.skill)) == [.technology, .learning])
+    #expect(verified.allSatisfy { $0.status == .verified && $0.source == .meeting })
 }
 
 @Test func onlySupervisorSelectionsVerifySubmissionSkillsEvenAfterRevisions() {
