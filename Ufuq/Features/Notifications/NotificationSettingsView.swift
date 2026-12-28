@@ -72,12 +72,14 @@ struct NotificationSettingsView: View {
                     .padding(.horizontal, 4)
             }
 
+            SystemNotificationStatusCard()
+
             if !preferenceFilter.allEnabled(for: authentication.role) {
                 Button("Turn all updates on") { enableAll() }
                     .buttonStyle(WorkspaceActionStyle())
             }
 
-            Text("Disabled categories are hidden from your in-app Notifications list on this device. Manage system push permissions in your phone's Settings.")
+            Text("Disabled categories hide alerts from your inbox and pause banner or reminder delivery on this device. Banners show while Ufuq is open, and upcoming CLP deadlines and confirmed meetings also remind you outside the app. Instant alerts from other users while the app is fully closed require push server delivery.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
