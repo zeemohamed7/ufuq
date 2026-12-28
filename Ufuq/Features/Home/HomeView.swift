@@ -134,7 +134,6 @@ private struct StudentDashboard: View {
                     HStack {
                         Text("\(timeline.approvedCount) of \(timeline.applicableCount) approved")
                         Spacer()
-                        Text("Tap a planet").foregroundStyle(UfuqTheme.action).accessibilityHidden(true)
                     }
                     .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 }
