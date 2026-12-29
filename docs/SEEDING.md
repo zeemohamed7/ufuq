@@ -150,7 +150,19 @@ Use the [team testing plan](TESTING.md) for individual assignments, negative cas
 <a id="a1"></a>
 ### A1 · Real-time messaging
 
-**Zainab** · `zainab`, `jude`, `hamed`, `noora`, `ali`
+**Developer — Zainab.** Start on a fresh seed. Open **Chat → All**, choose a group and tap its header. Each admin already owns a different group, so nobody needs to transfer ownership to start the demo.
+
+| Group | Sign in as admin | Compare with a member | Test on a fresh seed |
+| --- | --- | --- | --- |
+| Traffic analysis | zainab@ufuq.test | Jude | Add Hamed, verify history, then remove him. |
+| Reflection clinic | noora@ufuq.test | Zainab | Rename as Noora. Check the title updates for Zainab and she cannot rename it. |
+| Partner handover | hamed@ufuq.test | Noora | Add Zainab. Transfer admin to Noora and check Hamed loses the controls. |
+| Campus route planning | coordinator@ufuq.test | Dana | Add Eng. Fatima from Palm Digital Studio. Confirm unrelated project members are absent. |
+| Placement advice | ali@ufuq.test | Noora or Ghassan | Open **Group info** and rename as Ali. This pre-placement group has fixed membership. Check that the private CV chat with Noora stays separate. |
+
+**Quick comparison** — Sign in as Zainab. Compare **Traffic analysis** with **Reflection clinic**. The same three people are in both, but Zainab only manages the first. Direct chats and the whole-project discussion have no admin controls.
+
+**Full walkthrough**
 
 1. As Zainab, open **Chat → Traffic analysis**. Send a mention to Jude. Have Jude open and reply, then check read receipts, search, edit and delete on your own message.
 2. Tap the header. **Admin** appears beside Zainab in Participants. Hamed belongs to the project but starts outside this group. Rename the group, add Hamed, refresh his inbox and check earlier messages. Remove him and verify access is lost. Transfer admin to Noora last and check the controls switch accounts.

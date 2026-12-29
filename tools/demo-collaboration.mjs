@@ -19,6 +19,23 @@ export function collaboration({create,names,day,coordinator}){
   message(group,'scope','noora','Which samples should we compare?',-4);
   message(group,'samples','jude','I have two weeks of anonymised data.',-2);
   message(group,'reply','zainab','Let us compare weekday peaks with the weekend.',-1);
+  // Independent rooms let each role demonstrate admin controls without a prior transfer.
+  const review=network+'/rooms/group_review';
+  create(review,{adminID:'noora',memberIDs:['jude','noora','zainab'],title:'Reflection clinic',createdAt:day(-5)});
+  message(review,'invite','noora','Bring one example of a decision you made during testing.',-2);
+  const handover=network+'/rooms/group_handover';
+  create(handover,{adminID:'hamed',memberIDs:['hamed','jude','noora'],title:'Partner handover',createdAt:day(-4)});
+  message(handover,'checklist','hamed','Can we agree which charts to include in the handover?',-1);
+  const support=campus+'/rooms/group_routes';
+  create(support,{adminID:coordinator,coordinatorID:coordinator,coordinatorName:names[coordinator],
+    memberIDs:[coordinator,'dana','leena'],title:'Campus route planning',createdAt:day(-3)});
+  message(support,'meeting',coordinator,'Please confirm which campus routes we should review together.',-1);
+  // Academic support uses the student as admin and a fixed roster, separate from Ali's DM.
+  const academic='academicGroups/placement_advice';
+  create(academic,{studentID:'ali',supervisorID:'noora',coordinatorID:coordinator,cohortID:'spring',
+    memberIDs:['ali','noora',coordinator],title:'Placement advice',createdAt:day(-4)});
+  message(academic,'question','ali','What should I prepare before accepting a placement?',-2);
+  message(academic,'reply','noora','Bring your CV and a list of the skills you want to develop.',-1);
   const direct=network+'/rooms/dm_5_hamedzainab';
   create(direct,{memberIDs:['hamed','zainab'],title:'',createdAt:day(-3)});
   message(direct,'data','hamed','The sample logs are ready in the lab.',-2);

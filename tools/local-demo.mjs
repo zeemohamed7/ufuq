@@ -352,6 +352,32 @@ async function verify(){
     ['coordinator','studentEnrollments/mariam_biz'],['coordinator','projects/opportunity_maps'],
     ['coordinator','journeyTemplates/spring_v2'],['noora','projects/opportunity_maps/messages/intro',403]
   ];
+  const adminCases = [
+    ['projects/opportunity_network/rooms/group_traffic','zainab','jude','hamed'],
+    ['projects/opportunity_network/rooms/group_review','noora','zainab','hamed'],
+    ['projects/opportunity_network/rooms/group_handover','hamed','noora','zainab'],
+    ['projects/opportunity_campus/rooms/group_routes','coordinator','dana','eng-fatima'],
+    ['academicGroups/placement_advice','ali','coordinator','jude']
+  ];
+  for(const [path,admin,member,outsider] of adminCases){
+    const room=records.get(path);
+    assert.equal(room.adminID ?? room.studentID,admin,path);
+    assert(room.memberIDs.includes(admin) && room.memberIDs.includes(member),path);
+    const message=[...records.keys()].find(key=>key.startsWith(path+'/messages/'));
+    assert(message,path);
+    checks.push([admin,message],[member,message],[outsider,message,403]);
+    // Exercise the real write rules only in the isolated smoke test, never in a shared demo.
+    if(process.argv[2]==='--check'){
+      const url='http://'+firestoreHost+'/v1/projects/'+projectId+'/databases/(default)/documents/'+path+'?updateMask.fieldPaths=title';
+      for(const [uid,title,status] of [[member,'Unauthorised rename',403],[admin,'Test rename',200],[admin,room.title,200]]){
+        const response=await fetch(url,{method:'PATCH',redirect:'error',
+          headers:{Authorization:'Bearer '+tokens.get(uid),'Content-Type':'application/json'},
+          body:JSON.stringify({fields:{title:{stringValue:title}}})});
+        assert.equal(response.status,status,uid+' renaming '+path+' returned '+response.status);
+        await response.arrayBuffer();
+      }
+    }
+  }
   for(const [student,listing,supervisor,current,state] of journeys){
     const projectID='opportunity_'+listing;
     const applicationID=student+'_'+listing;
