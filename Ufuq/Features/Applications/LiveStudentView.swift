@@ -37,7 +37,8 @@ struct LiveStudentView: View {
                     Button("Retry") { Task { await store.load() } }
                 }
             } else {
-                let published = store.opportunities.filter { $0.status == .published }
+                let now = Date()
+                let published = store.opportunities.filter { $0.isOpenForApplications(at: now) }
                 if !store.busy && published.isEmpty {
                     ContentUnavailableView("No Opportunities Yet", systemImage: "safari",
                         description: Text("Published opportunities will appear here."))

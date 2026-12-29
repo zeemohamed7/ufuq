@@ -42,7 +42,8 @@ private struct LiveDiscoveryContent: View {
     }
 
     private var opportunities: [Opportunity] {
-        store.opportunities.filter { $0.status == .published }
+        let now = Date()
+        return store.opportunities.filter { $0.isOpenForApplications(at: now) }
     }
 
     private var filteredOpportunities: [Opportunity] {
@@ -66,7 +67,7 @@ private struct LiveDiscoveryContent: View {
 
     private var savedOpportunitiesCount: Int {
         let ids = savedStore.savedIDs
-        return store.opportunities.filter { ids.contains($0.id) }.count
+        return opportunities.filter { ids.contains($0.id) }.count
     }
 
     private var savedLinkButton: some View {
@@ -714,7 +715,7 @@ private struct LiveOpportunityDetail: View {
             .buttonStyle(UfuqPrimaryButtonStyle())
         } else if loaded {
             TimelineView(.periodic(from: .now, by: 60)) { context in
-                if opportunity.status != .published || (opportunity.applicationDeadline ?? .distantFuture) <= context.date {
+                if !opportunity.isOpenForApplications(at: context.date) {
                     Label("Applications closed", systemImage: "lock.fill")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 48)

@@ -47,9 +47,8 @@ public enum RecommendationMatcher {
         var scored: [(match: RecommendationMatch, opportunity: Opportunity)] = []
 
         for opportunity in opportunities {
-            guard opportunity.status == .published,
-                  !excluded.contains(opportunity.id),
-                  opportunity.applicationDeadline.map({ $0 > now }) ?? true
+            guard opportunity.isOpenForApplications(at: now),
+                  !excluded.contains(opportunity.id)
             else { continue }
 
             var score = 0
