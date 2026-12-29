@@ -512,3 +512,28 @@ test('cleanup cannot reject unexpired or accepted offers; legacy expiry does not
  await application('cleanup-legacy','offered',{offer:{...offer,responseDeadline:stamp},offerSeatReserved:false});
  await ok(rejectExpired('cleanup-legacy',{seat:false}));
 });
+
+
+test('acceptance preserves fractional published timestamps exactly', async()=>{
+ const opportunityID='fractional-placement', id='student_'+opportunityID;
+ const fractional=Timestamp.fromMillis(1800000000988);
+ const preciseStages=stages.map(s=>({...s,dueDate:fractional}));
+ await seed({
+  ['opportunities/'+opportunityID]:{id:opportunityID,publisherID:'publisher',title,status:'published',capacity:1},
+  'journeyTemplates/A_v1':{id:'A_v1',version:1,publishedAt:stamp,cohortID:'A',stages:preciseStages}
+ });
+ await application(id,'offered',{opportunityID,offer,offerSeatReserved:true});
+ const original=stages.map(s=>s.dueDate);
+ try {
+  // A Date round-trip can move a timestamp by a fraction of a microsecond.
+  stages.forEach(s=>{s.dueDate=new Timestamp(fractional.seconds,fractional.nanoseconds-84)});
+  await no(respond(id,'accepted',{opportunityID}));
+  stages.forEach(s=>{s.dueDate=fractional});
+  await ok(respond(id,'accepted',{opportunityID}));
+  const milestone=(await read('student','milestones/'+id+'_stage_0')).data();
+  assert.ok(milestone.dueAt.isEqual(fractional));
+ } finally {
+  stages.forEach((s,i)=>{s.dueDate=original[i]});
+  await seed({'journeyTemplates/A_v1':{id:'A_v1',version:1,publishedAt:stamp,cohortID:'A',stages}});
+ }
+});
