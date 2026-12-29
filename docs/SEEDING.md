@@ -49,7 +49,7 @@ Use the [team testing plan](TESTING.md) for individual assignments, negative cas
 
 **Sara → Widad** (developer → tester) · `reema` or `ali`
 
-1. Open **Profile**. Show the CV, skills, interests, goal, experience and portfolio links. Reema's CV includes Figma and Illustrator.
+1. Open **Profile**. Show the CV, interests, experience and portfolio links. Open Horizon to show earned skills. Reema's CV includes Figma and Illustrator.
 2. Edit a profile field, save and reopen it. Check the saved value survives signing out and back in. Cancel a second edit and check it is discarded.
 3. Preview a CV before applying. Test a replacement with a synthetic PDF after [10](#f10). Check an unsupported file is filtered out or rejected and the previous CV remains available.
 
