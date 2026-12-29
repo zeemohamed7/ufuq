@@ -35,16 +35,7 @@ struct JourneyMilestonesView: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(project.title).font(.title.bold()).accessibilityAddTraits(.isHeader)
-                        HStack(spacing: 6) {
-                            Circle().fill(project.status == .active ? UfuqTheme.success : .secondary).frame(width: 8, height: 8)
-                            Text(project.status.rawValue.capitalized).bold()
-                                .foregroundStyle(project.status == .active ? UfuqTheme.success : UfuqTheme.ink)
-                            Text("· Started \(project.createdAt.formatted(.dateTime.day().month(.abbreviated).year()))")
-                                .foregroundStyle(UfuqTheme.secondaryText)
-                        }.font(.subheadline)
-                    }
+                    ProjectMissionHeader(project: project)
                     if progressStudentID != nil && project.studentIDs.count > 1 { progressPicker }
                     if isCoordinator {
                         group("Progress") { journey }
@@ -297,9 +288,9 @@ struct JourneyMilestonesView: View {
     }
 
     private var team: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        UfuqGlassCard {
             HStack {
-                heading("Team")
+                Label("Your crew", systemImage: "person.2").font(.headline).foregroundStyle(UfuqTheme.action)
                 Spacer()
                 let s = project.studentIDs.count
                 let t = project.supervisorIDs.count

@@ -69,6 +69,9 @@ struct LaunchMilestoneView: View {
         NavigationStack {
             WorkspacePage(title: "Stage details") {
                 stageHeader
+                if openForSubmission {
+                    StageRequirementsCard(requirements: configuredRequirements, legacy: milestone.requiredEvidence)
+                }
                 if milestone.stage == .launch || milestone.stage == .landing {
                     Label(milestone.stage == .launch
                           ? "Your project’s industry partner can view this proposal and record their approval."
@@ -153,15 +156,6 @@ struct LaunchMilestoneView: View {
 
     private var submissionForm: some View {
         VStack(alignment: .leading, spacing: 32) {
-            if !milestone.requiredEvidence.isEmpty {
-                VStack(alignment: .leading, spacing: 22) {
-                    formHeading("What to submit")
-                    ForEach(milestone.requiredEvidence, id: \.self) { evidence in
-                        Label(evidence, systemImage: "doc.text")
-                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
-                    }
-                }
-            }
             VStack(alignment: .leading, spacing: 22) {
                 formHeading("Your submission")
                 Text(evidenceTitle).font(.subheadline.weight(.semibold))
@@ -223,9 +217,12 @@ struct LaunchMilestoneView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: UfuqTheme.contentSpacing) {
                 VStack(alignment: .leading, spacing: 8) {
+                    if let node {
+                        Text("MISSION \(node.index + 1) · \(milestone.stage.workspaceName.uppercased())")
+                            .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+                    }
                     Text(node?.title ?? milestone.stage.workspaceTitle)
                         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Text(milestone.stage.workspaceName).font(.subheadline).foregroundStyle(UfuqTheme.action)
                     CheckpointStatusLabel(
                         title: displayedMilestone.status == .approved ? "Approved by supervisor"
                             : displayedMilestone.status == .pendingReview ? "Awaiting review"
@@ -246,11 +243,11 @@ struct LaunchMilestoneView: View {
                     .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
             if openForSubmission && !milestone.instructions.isEmpty {
-                Text(milestone.instructions.replacingOccurrences(of: " in Moodle.", with: " in Ufuq."))
-                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText).textSelection(.enabled)
+                StageMissionBriefing(text: milestone.instructions.replacingOccurrences(of: " in Moodle.", with: " in Ufuq."))
             }
         }
-        .padding(.bottom, UfuqTheme.contentSpacing)
+        .padding(16)
+        .ufuqGlass(tint: UfuqTheme.accent.opacity(0.08))
     }
 
     private var configuredForm: some View {

@@ -1,4 +1,5 @@
 import SwiftUI
+import UfuqModels
 
 /// Local Figma tokens; existing screens retain their approved shared styling.
 enum WorkspaceStyle {
@@ -116,7 +117,12 @@ struct WorkspaceActionTile: View {
                             .accessibilityLabel("\(badge) unread")
                     }
                 }
-            Text(title).font(.system(size: labelSize, weight: .medium, design: .default))
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.system(size: labelSize, weight: .semibold, design: .default))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.secondaryText).accessibilityHidden(true)
+            }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -130,11 +136,11 @@ struct ProjectCollaborationTiles: View {
 
     var body: some View {
         NavigationLink { MeetingsView(projectID: projectID) } label: {
-            WorkspaceActionTile(title: "Meetings", icon: "calendar", tint: .teal)
+            WorkspaceActionTile(title: "Meetings", icon: "calendar", tint: UfuqTheme.action)
         }
         ProjectDiscussionCard(projectID: projectID, tile: true)
         NavigationLink { ProjectFilesView(projectID: projectID) } label: {
-            WorkspaceActionTile(title: "Shared files", icon: "doc", tint: .indigo)
+            WorkspaceActionTile(title: "Shared files", icon: "doc", tint: UfuqTheme.action)
         }
     }
 }
@@ -146,5 +152,35 @@ struct WorkspaceQuickActions<Content: View>: View {
         WorkspaceSection(title: "Quick Actions") {
             WorkspaceActionGrid(content: content)
         }
+    }
+}
+
+
+struct ProjectMissionHeader: View {
+    let project: Project
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("MISSION CONTROL", systemImage: "sparkles")
+                    .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+                Text(project.title).font(.title2.bold())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Label(project.status.rawValue.capitalized,
+                      systemImage: project.status == .active ? "circle.fill" : project.status == .completed ? "checkmark.circle" : "xmark.circle")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(project.status == .active ? UfuqTheme.success : UfuqTheme.action)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !typeSize.isAccessibilitySize {
+                JourneyPlanetArtwork(asset: "JourneyOrbit", showsOrbit: true)
+                    .frame(width: 76, height: 76)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .ufuqGlass(tint: UfuqTheme.action.opacity(0.07))
     }
 }
