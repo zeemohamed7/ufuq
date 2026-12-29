@@ -41,7 +41,7 @@ struct PlacementOfferComposer: View {
                         TextField("Describe the placement terms", text: $terms, axis: .vertical)
                             .lineLimit(4...10)
                             .padding(UfuqTheme.contentSpacing)
-                            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                            .ufuqGlass(radius: UfuqTheme.controlRadius)
                             .accessibilityLabel("Offer terms")
                         if offer.terms.unicodeScalars.count > PlacementOffer.maximumTermsLength {
                             Text("Keep the terms within 5,000 characters.")

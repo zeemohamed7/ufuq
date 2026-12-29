@@ -173,7 +173,7 @@ struct IndustryPartnerSignUpView: View {
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .padding(.horizontal, 14)
             .foregroundStyle(UfuqTheme.secondaryText)
-            .background(UfuqTheme.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+            .ufuqGlass(radius: UfuqTheme.controlRadius)
             .overlay {
                 RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
                     .strokeBorder(UfuqTheme.border).allowsHitTesting(false)

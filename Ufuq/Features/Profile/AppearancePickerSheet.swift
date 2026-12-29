@@ -32,12 +32,12 @@ struct AppearancePickerSheet: View {
                         }
                         .accessibilityValue(selected == option ? "Selected" : "Not selected")
                     }
-                    .listRowBackground(UfuqTheme.surface)
+                    .listRowBackground(Color.clear.ufuqGlass(radius: UfuqTheme.controlRadius))
                 }
                 Section {
                     Text("Applies to the whole app on this device. System follows your iPhone setting.")
                         .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
-                        .listRowBackground(UfuqTheme.surface)
+                        .listRowBackground(Color.clear.ufuqGlass(radius: UfuqTheme.controlRadius))
                 }
             }
             .scrollContentBackground(.hidden)

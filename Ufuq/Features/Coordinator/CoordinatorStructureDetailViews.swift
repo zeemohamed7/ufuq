@@ -8,6 +8,7 @@
 import SwiftUI
 import UfuqModels
 
+
 struct StructureDateField: View {
     let title: String
     @Binding var date: Date?
@@ -220,11 +221,6 @@ struct StructureStageEditorSheet: View {
                 UfuqTheme.background.opacity(0.65),
                 in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
             )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
             .onChange(of: instructions) { _, _ in
                 validationMessage = nil
             }
@@ -292,11 +288,6 @@ struct StructureStageEditorSheet: View {
                         UfuqTheme.background.opacity(0.65),
                         in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
                     )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                            .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                            .allowsHitTesting(false)
-                    }
 
                 Button("Add") {
                     appendEvidenceItem()
@@ -573,47 +564,11 @@ struct StructurePublishReviewView: View {
 struct DraftSavedConfirmationOverlay: View {
     let onContinueEditing: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        ZStack {
-            Color.black
-                .opacity(colorScheme == .dark ? 0.66 : 0.48)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
+        UfuqConfirmationOverlay(title: "Draft saved",
+                                message: "Your work is saved and has not been submitted or published.",
+                                actionTitle: "Continue Editing", action: onContinueEditing)
 
-            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                Text("Draft saved")
-                    .font(.title3.bold())
-                    .foregroundStyle(UfuqTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
-
-                Text("Your work is saved and has not been submitted or published.")
-                    .font(.subheadline)
-                    .foregroundStyle(UfuqTheme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Button(action: onContinueEditing) {
-                    Text("Continue Editing")
-                }
-                .buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
-                .padding(.top, UfuqTheme.compactSpacing)
-            }
-            .padding(UfuqTheme.spacing)
-            .frame(maxWidth: 360, alignment: .leading)
-            .background(
-                UfuqTheme.surface,
-                in: RoundedRectangle(cornerRadius: UfuqTheme.radius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .padding(.horizontal, UfuqTheme.spacing)
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
-        }
     }
 }
 
@@ -623,49 +578,13 @@ struct StructurePublishedConfirmationOverlay: View {
     var failedNotifications = 0
     let onDone: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        ZStack {
-            Color.black
-                .opacity(colorScheme == .dark ? 0.66 : 0.48)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
+        UfuqConfirmationOverlay(title: "CLP structure published",
+                                message: failedNotifications > 0
+                                    ? "The changes are live. Couldn’t confirm delivery of \(failedNotifications) \(failedNotifications == 1 ? "notification" : "notifications"). Let the cohort know separately."
+                                    : "The updated milestone structure is live.",
+                                actionTitle: "Done", action: onDone)
 
-            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                Text("CLP structure published")
-                    .font(.title3.bold())
-                    .foregroundStyle(UfuqTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
-
-                if failedNotifications > 0 {
-                    UfuqFeedback(kind: .warning, message:
-                        "The changes are live. Couldn’t confirm delivery of \(failedNotifications) \(failedNotifications == 1 ? "notification" : "notifications"). Let the cohort know separately.")
-                } else {
-                    UfuqFeedback(kind: .success, message: "The updated milestone structure is live.")
-                }
-
-                Button(action: onDone) {
-                    Text("Done")
-                }
-                .buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
-                .padding(.top, UfuqTheme.compactSpacing)
-            }
-            .padding(UfuqTheme.spacing)
-            .frame(maxWidth: 360, alignment: .leading)
-            .background(
-                UfuqTheme.surface,
-                in: RoundedRectangle(cornerRadius: UfuqTheme.radius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .padding(.horizontal, UfuqTheme.spacing)
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
-        }
     }
 }
 

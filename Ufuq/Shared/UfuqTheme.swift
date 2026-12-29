@@ -23,6 +23,11 @@ enum UfuqTheme {
     static let decorativeGold = adaptive(light: 0xE7B53E, dark: 0xF3C969)
     static let success = adaptive(light: 0x17633F, dark: 0x83D9AA)
     static let info = adaptive(light: 0x00637D, dark: 0x75D5FF)
+    // Muted category accents share a similar visual weight on management lists.
+    static let managementPeriwinkle = adaptive(light: 0x465294, dark: 0xAEBBF5)
+    static let managementSand = adaptive(light: 0x705128, dark: 0xDAC49C)
+    static let managementSage = adaptive(light: 0x365E55, dark: 0xA4C8BB)
+    static let managementRose = adaptive(light: 0x82435F, dark: 0xDAADC4)
     static let spacing: CGFloat = 20
     static let radius: CGFloat = 24
 
@@ -54,16 +59,7 @@ struct WorkspaceBackground: View {
 struct UfuqCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) { content }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(UfuqTheme.spacing)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .foregroundStyle(UfuqTheme.ink)
+        UfuqGlassCard { content }
     }
 }
 

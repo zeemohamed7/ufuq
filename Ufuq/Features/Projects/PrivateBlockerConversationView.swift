@@ -37,7 +37,7 @@ struct PrivateBlockerConversationsView: View {
                                 Image(systemName: "chevron.right").foregroundStyle(UfuqTheme.secondaryText)
                             }
                             .padding(UfuqTheme.spacing)
-                            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
+                            .ufuqGlass(radius: UfuqTheme.radius)
                         }.buttonStyle(.plain)
                     }
                 }

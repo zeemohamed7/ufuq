@@ -1399,7 +1399,7 @@ final class SupervisorDashboardService {
         return parts.joined(separator: " · ")
     }
 
-    private static func makeSubmissionSummary(_ submission: ProgressSubmission?) -> ProgressSubmissionSummary? {
+    static func makeSubmissionSummary(_ submission: ProgressSubmission?) -> ProgressSubmissionSummary? {
         guard let submission, let submittedAt = submission.submittedAt else { return nil }
         return ProgressSubmissionSummary(
             id: submission.id,

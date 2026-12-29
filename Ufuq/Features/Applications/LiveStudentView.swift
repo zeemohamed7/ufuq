@@ -48,7 +48,7 @@ struct LiveStudentView: View {
                         LiveApplicationForm(store: store, opportunity: opportunity)
                     } label: {
                         OpportunityRow(opportunity: opportunity)
-                    }.listRowBackground(UfuqTheme.surface)
+                    }.listRowBackground(Color.clear.ufuqGlass(radius: UfuqTheme.controlRadius))
                 }
             }
         }
@@ -299,7 +299,7 @@ struct LiveApplicationForm: View {
             .focused($focusedApplicationField, equals: focus)
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+            .ufuqGlass(radius: 12)
             .overlay {
                 RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(focusedApplicationField == focus ? UfuqTheme.action : UfuqTheme.border,

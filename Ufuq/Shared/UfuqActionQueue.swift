@@ -24,11 +24,29 @@ struct UfuqEmptyActionQueue: View {
     let message: String
 
     var body: some View {
-        ContentUnavailableView {
-            Label(title, systemImage: "checkmark.circle")
-        } description: {
-            Text(message)
+        HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
+            Image(systemName: "checkmark.circle")
+                .font(.title2)
+                .foregroundStyle(UfuqTheme.action)
+                .padding(8)
+                .background(UfuqTheme.action.opacity(0.1), in: Circle())
+                .overlay {
+                    Ellipse().stroke(UfuqTheme.action.opacity(0.45), lineWidth: 1)
+                        .frame(width: 46, height: 24).rotationEffect(.degrees(-30))
+                }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title == "No pending actions" ? "All systems clear" : title).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.ink)
+                Text(message).font(.footnote)
+                    .foregroundStyle(UfuqTheme.secondaryText)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .ufuqGlass(radius: 16)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -40,8 +58,7 @@ struct UfuqActionQueueCard: View {
     var subtitle: String? = nil
 
     var body: some View {
-        UfuqGlassCard {
-            HStack(spacing: UfuqTheme.contentSpacing) {
+        HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
                 Image(systemName: symbol)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(tint)
@@ -50,17 +67,21 @@ struct UfuqActionQueueCard: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(status).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
-                    Text(title).font(.headline)
+                    Text(title).font(.subheadline.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
                     if let subtitle {
-                        Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text(subtitle).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.caption.bold())
                     .foregroundStyle(.secondary).accessibilityHidden(true)
-            }
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .ufuqGlass(radius: 18, interactive: true)
         .contentShape(Rectangle())
     }
 }

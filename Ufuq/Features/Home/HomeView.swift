@@ -355,20 +355,20 @@ private enum StudentTask: Hashable {
         }
     }
 
-    var row: UfuqManagementRow {
+    var row: UfuqActionQueueCard {
         switch self {
         case .revision(let name):
-            UfuqManagementRow(title: "Revise submission", symbol: "pencil", color: .orange, subtitle: name)
+            UfuqActionQueueCard(symbol: "pencil", tint: UfuqTheme.destructive, status: "Revise submission", title: name)
         case .overdue(let name):
-            UfuqManagementRow(title: "Overdue milestone", symbol: "clock", color: UfuqTheme.destructive, subtitle: name)
+            UfuqActionQueueCard(symbol: "clock", tint: UfuqTheme.destructive, status: "Overdue milestone", title: name)
         case .due(let name):
-            UfuqManagementRow(title: "Milestone due soon", symbol: "calendar", color: UfuqTheme.gold, subtitle: name)
+            UfuqActionQueueCard(symbol: "calendar", tint: UfuqTheme.gold, status: "Milestone due soon", title: name)
         case .offer(_, let title):
-            UfuqManagementRow(title: "Respond to offer", symbol: "envelope.open", color: .green, subtitle: title)
+            UfuqActionQueueCard(symbol: "envelope.open", tint: UfuqTheme.action, status: "Respond to offer", title: title)
         case .meetings(let count):
-            UfuqManagementRow(title: "Respond to meetings", symbol: "calendar", color: .indigo, count: count)
+            UfuqActionQueueCard(symbol: "calendar", tint: UfuqTheme.action, status: "Respond to meetings", title: "\(count) awaiting response")
         case .profile:
-            UfuqManagementRow(title: "Complete your profile", symbol: "person", color: UfuqTheme.action)
+            UfuqActionQueueCard(symbol: "person", tint: UfuqTheme.action, status: "Complete your profile", title: "Review your profile")
         }
     }
 }
@@ -405,7 +405,7 @@ private struct StudentQueue: View {
                 Text("Some actions couldn’t be checked. Refresh Home to try again.")
                     .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             } else {
-                UfuqEmptyActionQueue(message: items.isEmpty ? "You’re up to date." : "Nothing needs attention in this filter.")
+                UfuqEmptyActionQueue(title: items.isEmpty ? "All systems clear" : "Nothing in this category", message: items.isEmpty ? "You’re up to date." : "Nothing needs attention in this filter.")
             }
         } else {
             VStack(spacing: UfuqTheme.contentSpacing) {
@@ -414,8 +414,6 @@ private struct StudentQueue: View {
                         item.destination(account: account, project: project)
                     } label: {
                         item.row
-                            .padding(.horizontal, UfuqTheme.contentSpacing)
-                            .ufuqGlass()
                     }
                 }
             }

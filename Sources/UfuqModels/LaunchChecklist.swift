@@ -1,7 +1,7 @@
 import Foundation
 
 public enum LaunchStepKind: String, CaseIterable, Sendable {
-    case profile, skillsAndInterests, cv, cvReview
+    case profile, interests, cv, cvReview
 }
 
 public struct LaunchStep: Identifiable, Equatable, Sendable {
@@ -19,8 +19,8 @@ public struct LaunchChecklist: Equatable, Sendable {
         steps = [
             LaunchStep(kind: .profile,
                        isReady: profile.contactEmail.contains("@") && !introduction.isEmpty),
-            LaunchStep(kind: .skillsAndInterests,
-                       isReady: !profile.skills.isEmpty && !profile.interests.isEmpty),
+            LaunchStep(kind: .interests,
+                       isReady: profile.interests.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
             LaunchStep(kind: .cv, isReady: hasCV),
             LaunchStep(kind: .cvReview, isReady: hasCV && cvReviewed)
         ]

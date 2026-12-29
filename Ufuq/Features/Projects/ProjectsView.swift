@@ -243,15 +243,10 @@ private struct StaffProjectWorkspaceView: View {
 
     private var staffWorkspace: some View {
         WorkspacePage(title: "Project Workspace") {
-            Text(project.title).font(.headline)
+            ProjectMissionHeader(project: project)
             if authentication.role == .industryPartner {
-                UfuqGlassCard {
-                    Label("Shared project workspace", systemImage: "person.3.sequence.fill")
-                        .font(.headline).foregroundStyle(UfuqTheme.action)
-                    Text(project.status.rawValue.capitalized).font(.subheadline)
-                    Text("Discuss the project, arrange meetings and share files with your team.")
-                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
-                }
+                Text("Discuss the project, arrange meetings and share files with your crew.")
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             } else {
                 UfuqGlassCard {
                     if loading {
@@ -292,7 +287,17 @@ private struct StaffProjectWorkspaceView: View {
                     }
                 }
             }
-            WorkspaceSection(title: "Your Team") {
+            WorkspaceSection(title: "Quick Actions") {
+                WorkspaceActionGrid {
+                    ProjectCollaborationTiles(projectID: project.id)
+                    if authentication.role == .industryPartner {
+                        NavigationLink { PartnerProjectApprovalsView(project: project) } label: {
+                            WorkspaceActionTile(title: "Partner approvals", icon: "checkmark.seal", tint: UfuqTheme.action)
+                        }
+                    }
+                }
+            }
+            WorkspaceSection(title: "Your crew") {
                 UfuqGlassCard {
                     if teamLoading {
                         UfuqLoadingView("Loading team…")
@@ -313,16 +318,6 @@ private struct StaffProjectWorkspaceView: View {
                                     Text(member.role).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }
-            }
-            WorkspaceSection(title: "Quick Actions") {
-                WorkspaceActionGrid {
-                    ProjectCollaborationTiles(projectID: project.id)
-                    if authentication.role == .industryPartner {
-                        NavigationLink { PartnerProjectApprovalsView(project: project) } label: {
-                            WorkspaceActionTile(title: "Partner approvals", icon: "checkmark.seal", tint: UfuqTheme.action)
                         }
                     }
                 }

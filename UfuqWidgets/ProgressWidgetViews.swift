@@ -190,80 +190,68 @@ private struct MediumProgressWidgetView: View {
                 }
             }
 
-            Spacer(minLength: 6)
+            Text(snapshot.projectTitle)
+                .padding(.top, 8)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            Text(snapshot.mediumSubtitleText)
+                .padding(.top, 3)
+                .font(.caption)
+                .foregroundStyle(palette.muted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(snapshot.projectTitle)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(palette.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+            if snapshot.status == .active, snapshot.totalCount > 0 {
+                WidgetJourney(stageCount: snapshot.totalCount, palette: palette)
+                    .frame(height: 42)
+                    .padding(.top, 8)
 
-                Text(snapshot.mediumSubtitleText)
-                    .font(.system(size: 13))
-                    .foregroundStyle(palette.muted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
             }
 
-            Spacer(minLength: 10)
 
-            actionRow
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .widgetURL(snapshot.viewProgressURL)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(snapshot.projectTitle). \(snapshot.fractionText) milestones approved. \(snapshot.mediumSubtitleText)")
     }
+}
 
-    @ViewBuilder
-    private var actionRow: some View {
-        if snapshot.status == .active {
-            HStack(spacing: 10) {
-                Link(destination: snapshot.viewProgressURL) {
-                    Text("View progress")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(palette.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                        .background(palette.secondaryButtonFill, in: Capsule())
-                        .overlay {
-                            Capsule().strokeBorder(palette.secondaryButtonBorder, lineWidth: 1)
-                        }
-                }
-                .accessibilityLabel("View progress for \(snapshot.projectTitle)")
 
-                Link(destination: snapshot.addUpdateURL) {
-                    Text(snapshot.canAddUpdate ? "Add update" : "View milestone")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(snapshot.canAddUpdate ? palette.primaryButtonText : palette.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                        .background(
-                            snapshot.canAddUpdate ? palette.primaryButtonFill : palette.secondaryButtonFill,
-                            in: Capsule()
-                        )
-                        .overlay {
-                            if !snapshot.canAddUpdate {
-                                Capsule().strokeBorder(palette.secondaryButtonBorder, lineWidth: 1)
-                            }
-                        }
+private struct WidgetJourney: View {
+    let stageCount: Int
+    let palette: WidgetPalette
+    private let planets = ["Launch", "Orbit", "FirstContact", "Checkpoint", "Alignment", "FinalOrbit", "Landing"]
+
+    var body: some View {
+        GeometryReader { geometry in
+            let inset: CGFloat = 12
+            let width = max(0, geometry.size.width - inset * 2)
+            let baseline = geometry.size.height - 12
+            let rise = max(0, geometry.size.height - 24)
+            ZStack {
+                Path { path in
+                    path.move(to: CGPoint(x: inset, y: baseline))
+                    path.addQuadCurve(to: CGPoint(x: inset + width, y: baseline),
+                                      control: CGPoint(x: geometry.size.width / 2, y: baseline - 2 * rise))
                 }
-                .widgetAccentable()
-                .accessibilityLabel(snapshot.canAddUpdate ? "Add update for \(snapshot.currentStageShortName ?? "milestone")" : "View milestone status")
+                .stroke(palette.track, style: StrokeStyle(lineWidth: 1.5, dash: [3, 4]))
+                ForEach(0..<min(stageCount, 12), id: \.self) { index in
+                    let fraction = stageCount == 1 ? 0.5 : CGFloat(index) / CGFloat(min(stageCount, 12) - 1)
+                    Image("Journey" + planets[index % planets.count])
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 24, height: 24)
+                        .position(x: inset + width * fraction,
+                                  y: baseline - 4 * rise * fraction * (1 - fraction))
+                }
             }
-        } else {
-            Link(destination: snapshot.viewProgressURL) {
-                Text(snapshot.status == .signedOut ? "Sign in to Ufuq" : "View projects")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(palette.primaryButtonText)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, minHeight: 38)
-                    .background(palette.primaryButtonFill, in: Capsule())
-            }
-            .widgetAccentable()
         }
+        .accessibilityHidden(true)
     }
 }
 

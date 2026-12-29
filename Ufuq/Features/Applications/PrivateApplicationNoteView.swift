@@ -16,7 +16,7 @@ struct PrivateApplicationNoteView: View {
                 TextField("Add a note", text: $store.text, axis: .vertical)
                     .lineLimit(4...8).font(.subheadline)
                     .padding(UfuqTheme.contentSpacing)
-                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                    .ufuqGlass(radius: UfuqTheme.controlRadius)
                     .accessibilityLabel("Private reviewer note")
                     .disabled(!store.loaded || store.loading || store.saving)
                 if store.text.count > ApplicationReview.maximumNoteLength {
