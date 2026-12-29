@@ -361,7 +361,7 @@ struct CoordinatorView: View {
                 }
             } else if !assignmentsLoading && !blockersLoading && !assignmentsFailed && !blockersFailed {
                 UfuqEmptyActionQueue(
-                    title: selectedFilter == .all ? emptyQueueTitle : "No pending actions",
+                    title: selectedFilter == .all ? emptyQueueTitle : "Nothing in this category",
                     message: selectedFilter == .all
                         ? "No assignments or escalated blockers need your attention."
                         : "There are no items in this category."

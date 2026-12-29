@@ -228,7 +228,7 @@ struct IndustryPartnerDashboardView: View {
                 }
             }
             if queue.isEmpty && !approvalError {
-                UfuqEmptyActionQueue(message: queueFilter == .all
+                UfuqEmptyActionQueue(title: queueFilter == .all ? "All systems clear" : "Nothing in this category", message: queueFilter == .all
                     ? "No applications or project approvals need your attention."
                     : "There are no items in this category.")
             } else if !queue.isEmpty {

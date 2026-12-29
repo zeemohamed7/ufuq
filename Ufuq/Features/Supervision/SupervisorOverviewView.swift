@@ -313,7 +313,7 @@ struct SupervisorOverviewView: View {
                     }
                 }
             } else if !waitingForMilestones && !waitingForBlockers && !waitingForAttendance {
-                UfuqEmptyActionQueue(message: selectedFilter == .all
+                UfuqEmptyActionQueue(title: selectedFilter == .all ? "All systems clear" : "Nothing in this category", message: selectedFilter == .all
                     ? "You’re all caught up."
                     : selectedFilter == .blockers ? "No open blockers." : "There are no items in this category.")
             }
