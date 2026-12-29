@@ -32,7 +32,7 @@ struct CoordinatorView: View {
     @State private var projectCount: Int?
     @State private var supervisorCount: Int?
     @State private var partnerCount: Int?
-    @State private var isLoading = false
+    @State private var isLoading = true
     @State private var isLoadingCounts = true
     @State private var errorMessage: String?
     @State private var countsError: String?
@@ -76,38 +76,29 @@ struct CoordinatorView: View {
     // MARK: - Body
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                statisticsSection
+        DashboardPage(loading: isLoading && snapshot == nil) {
+            statisticsSection
 
-                if let countsError {
-                    HStack {
-                        Label(countsError, systemImage: "exclamationmark.triangle")
-                            .font(.subheadline)
-                        Spacer()
-                        Button("Retry") { Task { await loadCounts() } }
-                            .frame(minHeight: 44)
-                    }
+            if let countsError {
+                HStack {
+                    Label(countsError, systemImage: "exclamationmark.triangle")
+                        .font(.subheadline)
+                    Spacer()
+                    Button("Retry") { Task { await loadCounts() } }
+                        .frame(minHeight: 44)
                 }
-
-                if let snapshot, !snapshot.warnings.isEmpty {
-                    warningsBanner(snapshot.warnings)
-                }
-
-                actionQueueSection
-
-                CoordinatorManagementSection(isPreview: isPreview, refreshID: managementRefreshID,
-                                             blockerStore: blockerStore)
             }
-            .padding(UfuqTheme.spacing)
-            .padding(.bottom, UfuqTheme.spacing)
-            .foregroundStyle(UfuqTheme.ink)
+
+            if let snapshot, !snapshot.warnings.isEmpty {
+                warningsBanner(snapshot.warnings)
+            }
+
+            actionQueueSection
+
+            CoordinatorManagementSection(isPreview: isPreview, refreshID: managementRefreshID,
+                                         blockerStore: blockerStore)
+                .padding(.bottom, UfuqTheme.spacing)
         }
-        .background {
-            WorkspaceBackground()
-                .ignoresSafeArea()
-        }
-        .workspaceScreenTitle("Home", presentation: .root)
         .task(id: sessionTaskKey) {
             await load()
         }

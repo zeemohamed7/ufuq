@@ -84,7 +84,7 @@ struct PublishingView: View {
                         Button("Refresh listings") { Task { await load() } }.disabled(busy)
                     }
                 }
-                if loading { UfuqLoadingView("Loading your opportunities…").frame(maxWidth: .infinity) }
+                if loading { UfuqPageLoadingView("Loading your opportunities…").frame(maxWidth: .infinity) }
                 else if results.isEmpty && error == nil {
                     if listings.isEmpty {
                         ContentUnavailableView("No postings yet", systemImage: "doc.text",

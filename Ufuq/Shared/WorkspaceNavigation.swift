@@ -45,3 +45,47 @@ extension View {
             .navigationBarTitleDisplayMode(presentation == .root ? .large : .inline)
     }
 }
+
+/// The greeting scrolls away with the dashboard. The compact title identifies the tab.
+struct DashboardPage<Content: View>: View {
+    @Environment(AuthenticatedSession.self) private var session
+    @State private var greetingVisible = true
+    var inset: CGFloat = UfuqTheme.spacing
+    var loading = false
+    @ViewBuilder var content: Content
+
+    private var greeting: String {
+        let parts = session.account?.displayName.split(whereSeparator: \.isWhitespace) ?? []
+        guard let first = parts.first, !first.contains("@") else { return "Home" }
+        let prefix = first.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        if ["dr", "prof", "eng", "mr", "mrs", "ms"].contains(prefix),
+           let name = parts.dropFirst().first, !name.contains("@") {
+            return "Hi, \(first) \(name)"
+        }
+        return "Hi, \(first)"
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+                Text(greeting)
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                    .onScrollVisibilityChange(threshold: 0.15) { greetingVisible = $0 }
+                if loading {
+                    UfuqPageLoadingView("Loading your dashboard…")
+                } else {
+                    content
+                }
+            }
+            .padding(.horizontal, inset)
+            .padding(.vertical, 16)
+            .frame(maxWidth: 650, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .background { WorkspaceBackground().ignoresSafeArea() }
+        .foregroundStyle(UfuqTheme.ink)
+        .navigationTitle(greetingVisible ? "" : "Home")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

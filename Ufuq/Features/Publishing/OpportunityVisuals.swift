@@ -24,7 +24,7 @@ struct OpportunityCoverImage: View {
     var height: CGFloat = 160
 
     var body: some View {
-        AsyncImage(url: image.secureURL.scheme == "https" ? image.secureURL : nil) { phase in
+        UfuqRemoteImage(url: image.secureURL.scheme == "https" ? image.secureURL : nil) { phase in
             switch phase {
             case .success(let loaded):
                 loaded.resizable().scaledToFill()

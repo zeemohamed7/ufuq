@@ -23,3 +23,24 @@ struct UfuqLoadingView: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+/// Initial page loads use the same visual treatment across roles.
+struct UfuqPageLoadingView: View {
+    let message: String
+
+    init(_ message: String) {
+        self.message = message
+    }
+
+    var body: some View {
+        VStack(spacing: UfuqTheme.spacing) {
+            JourneyPlanetArtwork(asset: "JourneyOrbit")
+                .frame(width: 100, height: 100)
+            UfuqLoadingView(message)
+                .tint(UfuqTheme.action)
+                .foregroundStyle(UfuqTheme.secondaryText)
+        }
+        .frame(maxWidth: .infinity, minHeight: 240)
+        .padding(.vertical, UfuqTheme.spacing)
+    }
+}

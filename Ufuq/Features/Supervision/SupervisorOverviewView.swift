@@ -29,7 +29,7 @@ struct SupervisorOverviewView: View {
     @State private var blockerStore = SupervisorBlockerStore()
     @State private var requestID = UUID()
     @State private var snapshot: SupervisionSnapshot?
-    @State private var isLoading = false
+    @State private var isLoading = true
     @State private var errorMessage: String?
 
     // MARK: - Filters
@@ -101,29 +101,17 @@ struct SupervisorOverviewView: View {
     // MARK: - Main View
 
     var body: some View {
-        ScrollView {
-            VStack(
-                alignment: .leading,
-                spacing: UfuqTheme.spacing
-            ) {
-                if isDemo {
-                    Label("Preview data", systemImage: "eye")
-                        .font(.caption)
-                        .foregroundStyle(UfuqTheme.action)
-                }
-                statisticsSection
-                if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
-                actionQueueSection
-                projectToolsSection
+        DashboardPage(loading: isLoading && snapshot == nil) {
+            if isDemo {
+                Label("Preview data", systemImage: "eye")
+                    .font(.caption)
+                    .foregroundStyle(UfuqTheme.action)
             }
-            .padding(UfuqTheme.spacing)
-            .foregroundStyle(UfuqTheme.ink)
+            statisticsSection
+            if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
+            actionQueueSection
+            projectToolsSection
         }
-        .background {
-            WorkspaceBackground()
-                .ignoresSafeArea()
-        }
-        .workspaceScreenTitle("Home", presentation: .root)
         .modifier(SupervisorNameUpdates(snapshot: $snapshot, enabled: !isDemo && !isLoading))
         .task(id: sessionTaskKey) {
             await load()

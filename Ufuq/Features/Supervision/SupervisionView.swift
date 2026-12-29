@@ -185,9 +185,7 @@ struct SupervisionView: View {
     @ViewBuilder
     private func studentsContentSection(_ students: [Entry], hasEntries: Bool) -> some View {
         if isLoading && snapshot == nil {
-            UfuqCard {
-                UfuqLoadingView("Loading assigned students…")
-            }
+            UfuqPageLoadingView("Loading assigned students…")
         } else if let errorMessage, snapshot == nil {
             UfuqCard {
                 Label("Unable to Load Assigned Students", systemImage: "exclamationmark.triangle")
@@ -386,7 +384,7 @@ private struct SupervisorContactView: View {
                 }
                 DirectoryEmailButton(entry: contact)
             } else if loading {
-                ProgressView("Loading student details")
+                UfuqPageLoadingView("Loading student details…")
             } else {
                 Text(name).font(.title2.bold())
                 UfuqGlassCard { placement }

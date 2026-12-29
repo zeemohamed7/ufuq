@@ -123,7 +123,7 @@ struct ReviewsView: View {
 
             let incomplete = snapshot?.warnings.isEmpty == false || snapshot?.isLoadingDetails == true
             if isLoading {
-                UfuqLoadingView("Loading submission reviews…")
+                UfuqPageLoadingView("Loading submission reviews…")
             } else if let errorMessage {
                 UfuqFeedback(kind: .error, message: errorMessage) { Task { await load() } }
             } else if incomplete {

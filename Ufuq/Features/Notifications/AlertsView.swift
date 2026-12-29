@@ -231,7 +231,7 @@ private struct RoleNotificationsView: View {
                 }
             }
 
-            if store.loading { UfuqLoadingView("Loading notifications…") }
+            if store.loading { UfuqPageLoadingView("Loading notifications…") }
             if let error = store.errorMessage {
                 UfuqFeedback(kind: .error, message: error) { Task { await store.load() } }
             }

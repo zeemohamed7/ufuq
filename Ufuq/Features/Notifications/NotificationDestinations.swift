@@ -23,7 +23,7 @@ struct PublisherResponseDestination: View {
                     retry: { Task { await load() } }
                 )
             } else {
-                UfuqLoadingView("Loading application…")
+                UfuqPageLoadingView("Loading application…")
             }
         }
         .task { await load() }
@@ -49,7 +49,7 @@ struct ProjectNotificationDestination: View {
     var body: some View {
         Group {
             if loading && project == nil {
-                UfuqLoadingView("Loading project…")
+                UfuqPageLoadingView("Loading project…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage, project == nil {
                 NotificationDestinationErrorView(
@@ -228,7 +228,7 @@ struct MilestoneNotificationDestination: View {
     var body: some View {
         Group {
             if loading && milestone == nil {
-                UfuqLoadingView("Loading milestone…")
+                UfuqPageLoadingView("Loading milestone…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage, milestone == nil {
                 NotificationDestinationErrorView(
@@ -430,7 +430,7 @@ struct OpportunityNotificationDestination: View {
     var body: some View {
         Group {
             if loading && opportunity == nil {
-                UfuqLoadingView("Loading opportunity…")
+                UfuqPageLoadingView("Loading opportunity…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let opportunity {
                 OpportunityDetailView(opportunity: opportunity, savedStore: nil)
@@ -489,7 +489,7 @@ struct CLPStructureNotificationDestination: View {
     var body: some View {
         Group {
             if loading && template == nil {
-                UfuqLoadingView("Loading CLP structure…")
+                UfuqPageLoadingView("Loading CLP structure…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let template {
                 structureBody(template)

@@ -95,7 +95,7 @@ struct IndustryPartnerDashboardView: View {
     }
 
     var body: some View {
-        ScrollView {
+        DashboardPage(loading: current == nil && error == nil) {
             LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 if let error {
                     UfuqFeedback(kind: .error, message: "Couldn’t refresh your overview. \(error)") {
@@ -120,8 +120,6 @@ struct IndustryPartnerDashboardView: View {
                         }
                         actionQueueContent(current, full: false)
                     }
-                } else if error == nil {
-                    metrics(nil).redacted(reason: .placeholder).disabled(true).accessibilityHidden(true)
                 }
 
                 management
@@ -145,21 +143,9 @@ struct IndustryPartnerDashboardView: View {
                             }
                         }
                     }
-                } else if error == nil {
-                    UfuqManagementList(title: "UPCOMING DEADLINES") {
-                        UfuqManagementRow(title: "Opportunity name", symbol: "calendar", color: deadlineTint,
-                                          subtitle: "Closing date")
-                            .redacted(reason: .placeholder).accessibilityHidden(true)
-                    }
                 }
             }
-            .padding(UfuqTheme.spacing)
-            .frame(maxWidth: 650)
-            .frame(maxWidth: .infinity)
         }
-        .background { WorkspaceBackground().ignoresSafeArea() }
-        .foregroundStyle(UfuqTheme.ink)
-        .workspaceScreenTitle("Home", presentation: .root)
         .navigationDestination(for: Destination.self) { route in
             switch route {
             case .posting(let id):

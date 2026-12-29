@@ -45,48 +45,38 @@ private struct StudentDashboard: View {
             meetings == nil
     }
 
-    private var greeting: String {
-        guard let first = account.displayName.split(whereSeparator: \.isWhitespace).first,
-              !first.contains("@") else { return "Home" }
-        return "Hi, \(first)"
-    }
-
     var body: some View {
-        WorkspacePage(title: greeting, presentation: .root) {
-            if loading {
-                UfuqLoadingView("Loading your dashboard…").frame(maxWidth: .infinity)
-            } else {
-                if let project {
-                    TimelineView(.periodic(from: .now, by: 60)) { context in
-                        currentProject(project, at: context.date)
-                    }
-                }
-                if incomplete || horizonFailed {
-                    UfuqFeedback(kind: .warning, message: incomplete
-                        ? "Some dashboard information is unavailable."
-                        : "Couldn’t load your Horizon progress.") {
-                        Task { await load() }
-                    }
-                }
-                if let profile, !profile.cohortID.isEmpty {
-                    AcademicSupervisorRow(studentID: account.id, cohortID: profile.cohortID)
-                        .id(profile.cohortID)
-                }
+        DashboardPage(inset: WorkspaceStyle.inset, loading: loading) {
+            if let project {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
-                    let items = actions(at: context.date)
-                    VStack(spacing: UfuqTheme.contentSpacing) {
-                        UfuqActionQueueHeader {
-                            WorkspacePage(title: "Action queue") {
-                                StudentQueue(account: account, items: items, project: project, incomplete: incomplete, full: true)
-                            }
-                        }
-                        StudentQueue(account: account, items: items, project: project, incomplete: incomplete)
-                    }
+                    currentProject(project, at: context.date)
                 }
-                if project == nil && !projectFailed { placementPrompt }
-                if project != nil { followUp }
-                opportunities
             }
+            if incomplete || horizonFailed {
+                UfuqFeedback(kind: .warning, message: incomplete
+                    ? "Some dashboard information is unavailable."
+                    : "Couldn’t load your Horizon progress.") {
+                    Task { await load() }
+                }
+            }
+            if let profile, !profile.cohortID.isEmpty {
+                AcademicSupervisorRow(studentID: account.id, cohortID: profile.cohortID)
+                    .id(profile.cohortID)
+            }
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                let items = actions(at: context.date)
+                VStack(spacing: UfuqTheme.contentSpacing) {
+                    UfuqActionQueueHeader {
+                        WorkspacePage(title: "Action queue") {
+                            StudentQueue(account: account, items: items, project: project, incomplete: incomplete, full: true)
+                        }
+                    }
+                    StudentQueue(account: account, items: items, project: project, incomplete: incomplete)
+                }
+            }
+            if project == nil && !projectFailed { placementPrompt }
+            if project != nil { followUp }
+            opportunities
         }
         .sheet(item: $selectedStage) { stage in
             if let project, let timeline {

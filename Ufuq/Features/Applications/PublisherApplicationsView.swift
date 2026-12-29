@@ -44,7 +44,7 @@ struct PublisherApplicationsView: View {
                 }
             }
 
-            if store.loading { UfuqLoadingView("Loading applications…") }
+            if store.loading { UfuqPageLoadingView("Loading applications…") }
             if let error = store.errorMessage {
                 UfuqGlassCard {
                     Label("Unable to refresh applicants", systemImage: "exclamationmark.triangle").font(.headline)

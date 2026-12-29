@@ -150,7 +150,7 @@ struct ProjectDiscussionView: View {
     @ViewBuilder
     private func conversation(proxy: ScrollViewProxy) -> some View {
         if viewModel.isLoading && viewModel.messages.isEmpty {
-            UfuqLoadingView("Loading discussion…")
+            UfuqPageLoadingView("Loading discussion…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let error = viewModel.loadError, viewModel.messages.isEmpty {
             VStack(spacing: UfuqTheme.contentSpacing) {

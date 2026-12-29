@@ -112,7 +112,7 @@ struct PartnerProfileView: View {
                     .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
             }
         } else {
-            UfuqLoadingView("Loading profile…").frame(maxWidth: .infinity)
+            UfuqPageLoadingView("Loading profile…").frame(maxWidth: .infinity)
         }
     }
 

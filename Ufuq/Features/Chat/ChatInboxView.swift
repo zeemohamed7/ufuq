@@ -94,7 +94,7 @@ struct ChatInboxView: View {
             .listRowBackground(Color.clear)
 
             if store.loading && store.rows.isEmpty {
-                UfuqLoadingView("Loading conversations…").frame(maxWidth: .infinity)
+                UfuqPageLoadingView("Loading conversations…").frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
             } else if visibleRows.isEmpty && store.error == nil {
                 ContentUnavailableView(
@@ -550,7 +550,7 @@ struct AcademicConversationView: View {
                     PrivateMessageList(messages: messages, uid: session.account?.id, names: chat.participantLabels)
                 }
             } else if checking || inbox?.loading == true {
-                ProgressView("Loading messages…")
+                UfuqPageLoadingView("Loading messages…")
             } else {
                 ContentUnavailableView {
                     Label("Chat unavailable", systemImage: "lock")
