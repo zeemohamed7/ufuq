@@ -36,6 +36,7 @@ All feature access requires an active `users/{uid}` record. Roles are read from 
 | projectSupervisorAssignmentOperations | None | Immutable create only with a matching cohort-scoped project assignment change |
 | projectMemberships, milestones, progressSubmissions | Own student records in assigned project; assigned staff | None |
 | submissionReviews | Same access as referenced submission | None |
+| partnerProjectDecisions | Individual receipt gets by the student, assigned project staff and scoped coordinator; other students denied | Assigned partner creates an immutable decision for the current Launch/Landing revision only; cannot update academic status |
 | journeyTemplates | Published templates | None |
 | users/{uid}/savedOpportunities | Owner | Owner student create/delete |
 | users/{uid}/notifications | Owner | Matching atomic publisher-decision notification create; recipient readAt only |
@@ -49,7 +50,7 @@ Acceptance/capacity, project and milestone provisioning, opportunity publication
 
 An active student with an existing trusted `users/{Auth UID}` account can create their own `studentProfiles/{Auth UID}` on first use; no separate staff profile-provisioning flow is required. Create with `setData`, all required StudentProfile fields, and `FieldValue.serverTimestamp()` for updatedAt. The id must equal the Auth UID. Student ID (`studentNumber`), programme and cohortID must be nonempty strings (maximum 120, 200 and 200 characters respectively). These initial values are student-supplied, not staff-verified. Unknown fields are rejected.
 
-After creation, id, studentNumber, programme and cohortID are immutable to the client; display the academic fields read-only in the UI. Profile deletion is denied, so students cannot reset this protection by deleting and recreating. Save later edits via `updateData`, changing only contactEmail, introduction, interests, skills, developmentGoal, cv, recommendationConsent and updatedAt. Use a server timestamp for updatedAt and the SkillCluster enum raw values. Required editable fields and CV metadata are validated on both create and update. Account roles/status are normally developer-managed. The only academic exception is an active coordinator's rules-validated transaction for a UID whose immutable registry entry permits that exact academic role; the transaction also validates cohort scope and matching records.
+After creation, id, studentNumber, programme and cohortID are immutable to the client; display the academic fields read-only in the UI. Profile deletion is denied, so students cannot reset this protection by deleting and recreating. Save later edits via `updateData`, changing only introduction, interests, skills, developmentGoal, cv, recommendationConsent, githubURL, linkedInURL and updatedAt. Contact email is immutable after creation. Use a server timestamp for updatedAt and the SkillCluster enum raw values. Required editable fields and CV metadata are validated on both create and update. Account roles/status are normally developer-managed. The only academic exception is an active coordinator's rules-validated transaction for a UID whose immutable registry entry permits that exact academic role; the transaction also validates cohort scope and matching records.
 
 Coordinators receive trusted `coordinatorAccess/{uid}` documents containing `cohortIDs: [String]` and optional `programmeIDs`. A coordinator role alone gives no global access. New cohort creation appends only the newly created cohort to that coordinator's access record in one transaction. Student enrollment and supervisor participation are distinct records; participation does not assign a supervisor to a project. Publishers see submitted applicant snapshots, not private profiles.
 
@@ -191,3 +192,92 @@ All 16 owner-profile and opportunity-posting permission tests passed against
 the exact candidate. The fetched release source matched it after publication.
 This remains a scoped live patch; unrelated branch CLP notification changes
 were not deployed.
+
+
+### Partner proposal approval and final sign-off (26 December 2026)
+
+Assigned active industry partners may get only the current submitted Launch and
+Landing `progressSubmissions` and corresponding `launchProposalPDFs`. This is a
+narrow exception to the older submission access matrix above; submission listing,
+private reflections, Thesis evidence and academic `submissionReviews` stay denied.
+Target student membership and active enrollment are checked on evidence reads and
+decision writes. Decisions preserve the student, exact revision, signer and server
+time. Final sign-off additionally checks academic Landing approval and partner
+approval of the same student's current Launch revision. Decisions never write
+milestones, project completion or achievements. See `DATA_MODEL.md` for the fields.
+Local emulator validation does not deploy these rules or change live permissions.
+
+
+### Stage field validation and editing locks
+
+The immutable-submission create policy resolves configured requirements from the project's pinned template and immutable milestone `stageIndex`. Explicit required/optional flags apply per text/PDF field; clients cannot override them. Submitted labels, types, count and bounded text must match the template; required PDFs retain encrypted-file validation. Older templates without explicit flags retain legacy validation.
+
+Students can create a linked revision while awaiting review or after requested changes. Submitted records cannot be updated or deleted. A supervisor-approved milestone or a partner decision for its current submission blocks a further revision. Client transactions read both approval sources; server rules enforce the same lock. Approval of an obsolete revision is rejected. These rules require deployment before the new form/editing flows work live.
+
+Prerequisite checks use actual supervisor feedback, independently of revision count. A validated `feedbackRecorded` marker persists across new revisions; legacy pending revisions can use the prior submission’s review. Students cannot forge this marker or unlock later stages simply by editing an unreviewed submission.
+
+
+Exact review reads use the existing record’s `submissionID` for legacy compatibility; when no review exists, `submissionReviews/{submissionID}` is authorised through that immutable submission. This lets an authorised student or assigned academic reviewer check for feedback during revision saves without a null-resource error. Review-list queries retain record-based scope checks; industry partners and unrelated students cannot read academic reviews or use missing-review checks to bypass those boundaries.
+
+
+## Live baseline reconciliation on 26 December 2026
+
+The local Firestore rules now start from the active `ufuq-afa76` release
+`26052e08-f780-45e9-bf12-51b3c0591765`, updated at 19:15:31 Bahrain time.
+The fetched baseline SHA-256 is
+`c1b1b077966ef1caff7bcdfbf4afd7386fa9e257af02b0c99b2af79d22afb456`.
+Partner decisions, configured optional fields, pre-approval revisions and missing-review reads were merged into that baseline. Existing live helpers, nullable-reviewer support, requested-change lists and verified-skill approvals were preserved; all other original top-level rules/functions were checked byte-for-byte against the fetched source.
+
+Firebase's compiler test endpoint accepted the combined source with no issues; this did not create or update a release. The full local permission suite passed 203 of 204 tests. The discussion-listener revocation test timed out both on the merged candidate and, in isolation, on the unchanged live baseline. No permissions were deployed by this reconciliation.
+
+### Profile identity editing
+
+Self-service profile updates cannot change account display names or emails, or a
+student profile's contact email. Coordinator descriptions remain editable without
+renaming the account or rewriting academic directory projections. Registry-backed
+account provisioning remains separate from profile editing.
+
+### Photo-only avatar lookups
+
+`profilePhotos/{uid}` allows direct reads by active signed-in accounts, and denies
+collection listing and anonymous/suspended reads. Each document contains only
+`avatar` (validated Cloudinary metadata or null). Only its active owner may create
+or update it, and the value must equal `users/{uid}.avatar` after the write.
+Upload/replacement/removal uses an atomic batch; legacy owners may mirror an
+already saved photo without modifying their account. Clients cannot delete the
+projection, forge another UID's image, or include names, emails, roles or other
+fields. Existing private-account read boundaries remain unchanged. Older photos are mirrored when their owner next signs in.
+
+Profile-photo deployment reconciliation (27 Dec 2026): compared with live release
+`84fd26c9-2b76-4685-940f-c969b46c42c0` (15:20 Bahrain). Kept the live project
+shared-file permissions and unrelated permission behavior; added the photo
+projection and pending profile/submission policies. Equivalent shared lookup
+helpers keep the compiled executable under Firebase’s size limit. Expanding
+those helpers reproduces the tested pre-compaction rule expressions exactly.
+
+### Preparing a deployable rules copy
+
+The full rules exceed Firebase's 256,000-byte compiled-executable limit when
+published with descriptive internal function names. Keep editing the readable
+`firestore.rules`. The local preparation tool shortens only function declarations
+and calls, preserves quoted strings, map methods and comments, and verifies that
+reversing the aliases reproduces the source byte-for-byte. The deployment copy
+includes the reversible name map in its header. No access conditions are removed.
+
+After reconciling current live permissions and running the permission tests:
+
+```sh
+node functions/prepare-firestore-rules.cjs /tmp/ufuq-firestore-deploy.rules
+firebase deploy --only firestore:rules --project ufuq-afa76 --config /tmp/ufuq-firestore-deploy.rules.firebase.json
+```
+
+This generated configuration deploys only Firestore rules. It does not deploy
+Storage rules, indexes, or Functions. Test the prepared copy using
+`UFUQ_FIRESTORE_RULES_PATH=/tmp/ufuq-firestore-deploy.rules` as well as the readable
+source. The existing enrolment-revocation message-listener timeout reproduces on
+the unchanged live baseline; direct permission-revocation checks remain tested.
+
+Verified deployment: 27 Dec 2026 at 20:13 Bahrain, ruleset
+`188e3b29-c5a5-4b96-85ae-da84c898d4dc` in `ufuq-afa76`.
+The retrieved deployed source matches the generated deployment copy's SHA-256
+`66895c4463c98b3b58b3f05459afcd4fa78bb234f00aac7897fedff7eac05ea8`.

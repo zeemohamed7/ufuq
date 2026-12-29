@@ -15,6 +15,8 @@ struct LaunchProposalReviewView: View {
     @State private var saveError: String?
     @State private var saving = false
     @State private var decision: ReviewDecision?
+    @State private var showingReviewConfirmation = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         WorkspacePage(title: title) {
@@ -24,17 +26,15 @@ struct LaunchProposalReviewView: View {
                 CheckpointProgressSection(title: "Revision \(submission.version)") {
                     if let submittedAt = submission.submittedAt {
                         Text("Submitted \(submittedAt.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     }
-                    if isReflection { ReflectionResponses(submission: submission) }
+                    if isReflection || submission.fieldResponses != nil { ReflectionResponses(submission: submission) }
                     if let pdf {
-                        Label(submission.evidence.first?.fileName ?? "Supporting evidence", systemImage: "doc.text")
-                            .font(.subheadline.weight(.semibold))
-                        CVPDFView(document: pdf)
-                            .frame(minHeight: 380)
-                            .clipShape(RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                        ExpandablePDFPreview(document: pdf,
+                            fileName: submission.evidence.first?.fileName ?? "Supporting evidence")
                     }
                 }
+                PartnerMilestoneDecisionStatus(milestoneID: milestoneID)
                 CheckpointProgressSection(title: "Supervisor feedback") {
                     TextField("Feedback", text: $feedback, axis: .vertical)
                         .lineLimit(3...6)
@@ -51,7 +51,7 @@ struct LaunchProposalReviewView: View {
                         .font(.footnote).foregroundStyle(UfuqTheme.destructive)
                 } else if missingFeedback {
                     Text("Add feedback to request a revision.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 VStack(spacing: UfuqTheme.contentSpacing) {
                     Button("Approve submission") { Task { await save(.approved, submission: submission) } }
@@ -76,6 +76,15 @@ struct LaunchProposalReviewView: View {
             Text(saveError ?? "")
         }
         .task(id: milestoneID) { await load() }
+        .alert(decision == .approved ? "Submission approved" : "Revision requested",
+               isPresented: $showingReviewConfirmation) {
+            Button("OK") {
+                dismiss()
+                Task { await onReviewed() }
+            }
+        } message: {
+            Text(decision == .approved ? "Your approval has been recorded." : "Your revision request has been recorded.")
+        }
     }
 
     private var skillSelection: some View {
@@ -120,7 +129,7 @@ struct LaunchProposalReviewView: View {
             try await LaunchProposalService.review(submission, decision: decision, feedback: feedback,
                                                    selectedSkills: selectedSkills ?? [])
             self.decision = decision
-            await onReviewed()
+            showingReviewConfirmation = true
         } catch {
             saveError = error.localizedDescription
         }

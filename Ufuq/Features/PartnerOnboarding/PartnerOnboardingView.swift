@@ -17,7 +17,7 @@ struct PartnerOnboardingView: View {
                                   systemImage: request.status == .rejected ? "xmark.circle" : "clock")
                                 .font(.title2.weight(.semibold))
                             Text(request.organizationName).font(.headline)
-                            Text(request.email).font(.subheadline).foregroundStyle(.secondary)
+                            Text(request.email).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                             if let reason = request.rejectionReason, request.status == .rejected {
                                 Text(reason).font(.subheadline)
                             }
@@ -37,7 +37,7 @@ struct PartnerOnboardingView: View {
                                     verificationSent = await authentication.resendVerification()
                                 }
                             }.buttonStyle(WorkspaceActionStyle(pill: true)).disabled(authentication.busy)
-                            if verificationSent { Text("Verification email sent.").font(.footnote).foregroundStyle(.secondary) }
+                            if verificationSent { Text("Verification email sent.").font(.footnote).foregroundStyle(UfuqTheme.secondaryText) }
                         }
                         if let error = authentication.errorMessage {
                             Label(error, systemImage: "exclamationmark.circle").font(.footnote)

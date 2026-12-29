@@ -18,17 +18,17 @@ struct SupervisorMoodleSubmissionView: View {
         WorkspacePage(title: "Submission") {
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.studentLabel).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Text(item.projectTitle).font(.subheadline).foregroundStyle(.secondary)
+                Text(item.projectTitle).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
             CheckpointProgressSection(title: item.milestoneTitle) {
-                Text(item.stageName).font(.subheadline).foregroundStyle(.secondary)
+                Text(item.stageName).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 Text(item.statusHeadline).font(.subheadline.weight(.semibold))
             }
             if let submission = item.submission {
                 SupervisorSubmissionCard(submission: submission)
             } else {
                 CheckpointProgressSection(title: "Evidence") {
-                    Text("Nothing submitted yet.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Nothing submitted yet.").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
             if let moodleURL = item.moodleURL {
@@ -81,13 +81,10 @@ struct SupervisorStudentProgressView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 HStack(spacing: 14) {
-                    let initials = student.studentLabel.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
-                    Text(String(initials).uppercased()).font(.title3.bold()).foregroundStyle(UfuqTheme.action)
-                        .frame(width: 58, height: 58).background(UfuqTheme.accent.opacity(0.22), in: Circle())
-                        .accessibilityHidden(true)
+                    UserAvatar(userID: student.studentID, name: student.studentLabel, size: 58)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(student.studentLabel).font(.title.bold()).accessibilityAddTraits(.isHeader)
-                        Text(student.projectTitle).font(.subheadline).foregroundStyle(.secondary)
+                        Text(student.projectTitle).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
                 checkpoint
@@ -109,7 +106,7 @@ struct SupervisorStudentProgressView: View {
                 if expanded { milestones }
                 if !isDemo {
                     WorkspaceQuickActions {
-                        ProjectDiscussionCard(projectID: student.projectID, studentID: student.studentID, asTile: true)
+                        ProjectDiscussionCard(projectID: student.projectID, studentID: student.studentID, tile: true)
                         NavigationLink { ProjectFilesView(projectID: student.projectID) } label: {
                             WorkspaceActionTile(title: "Shared files", icon: "folder", tint: UfuqTheme.action)
                         }
@@ -167,6 +164,10 @@ struct SupervisorStudentProgressView: View {
                     Text(node.milestone?.stageStatusTitle(dueDate: node.dueDate) ?? "Awaiting assignment")
                     if let date = node.dueDate { Text("Due \(date.formatted(date: .abbreviated, time: .omitted))") }
                     if let date = node.milestone?.approvedAt { Text("Approved \(date.formatted(date: .abbreviated, time: .omitted))") }
+                    if let milestone = node.milestone,
+                       milestone.stage == .launch || milestone.stage == .landing {
+                        PartnerMilestoneDecisionStatus(milestoneID: milestone.id)
+                    }
                 }.font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(16).ufuqGlass(radius: 20)
             }
         } else if failed {
@@ -197,8 +198,17 @@ struct SupervisorSubmissionCard: View {
 
             Text("Submitted \(submission.submittedAt.formatted(date: .abbreviated, time: .shortened))")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
 
+            if let fields = submission.fieldResponses {
+                ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
+                    if field.type == .text {
+                        Text(field.title).font(.subheadline.weight(.semibold))
+                        Text(field.text.isEmpty ? "Not provided" : field.text)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                    }
+                }
+            } else {
             if !submission.completedWork.isEmpty {
                 Text(submission.completedWork)
                     .font(.subheadline)
@@ -207,13 +217,15 @@ struct SupervisorSubmissionCard: View {
             if !submission.individualContribution.isEmpty {
                 Text("Individual contribution: \(submission.individualContribution)")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
 
             if !submission.nextAction.isEmpty {
                 Text("Next action: \(submission.nextAction)")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
+            }
+
             }
 
             if !submission.evidenceFiles.isEmpty {

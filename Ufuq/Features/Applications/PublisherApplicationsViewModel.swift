@@ -58,6 +58,16 @@ final class PublisherApplicationsViewModel {
                     received.append(application)
                 }
             }
+            // Keep fetched records visible if cleanup needs a retry or newer rules.
+            listings = owned
+            applications = received.sorted { ($0.submittedAt ?? $0.createdAt) > ($1.submittedAt ?? $1.createdAt) }
+            for listing in owned {
+                let changed = try await closeFinishedApplications(listing: listing, candidates: received)
+                for saved in changed {
+                    received.removeAll { $0.id == saved.id }
+                    received.append(saved)
+                }
+            }
             listings = owned
             applications = received.sorted { ($0.submittedAt ?? $0.createdAt) > ($1.submittedAt ?? $1.createdAt) }
         } catch {
@@ -86,7 +96,7 @@ final class PublisherApplicationsViewModel {
         defer { decidingIDs.remove(original.id) }
         let uid = account.id
         if action == .offer {
-            try await releaseExpiredOffers(opportunityID: original.opportunityID)
+            try await cleanupBeforeOffer(opportunityID: original.opportunityID)
         }
         let db = Firestore.firestore()
         let reference = db.collection("applications").document(original.id)
@@ -171,40 +181,79 @@ final class PublisherApplicationsViewModel {
         }
     }
 
-    private func releaseExpiredOffers(opportunityID: String) async throws {
+    private func cleanupBeforeOffer(opportunityID: String) async throws {
         let db = Firestore.firestore()
+        let listing = try await db.collection("opportunities").document(opportunityID)
+            .getDocument(source: .server).data(as: Opportunity.self)
         let records = try await db.collection("applications")
             .whereField("opportunityID", isEqualTo: opportunityID)
-            .whereField("status", isEqualTo: ApplicationStatus.offered.rawValue)
+            .whereField("status", in: ["submitted", "reviewing", "shortlisted", "offered", "accepted"])
             .getDocuments(source: .server)
-        let seats = db.collection("offerSeatCounts").document(opportunityID)
-        for record in records.documents {
-            let offer = try record.data(as: Application.self)
-            guard offer.offerSeatReserved == true,
-                  let deadline = offer.offer?.responseDeadline, deadline <= Date() else { continue }
+        let candidates = try records.documents.map { try $0.data(as: Application.self) }
+        let changed = try await closeFinishedApplications(listing: listing, candidates: candidates)
+        for saved in changed {
+            applications.removeAll { $0.id == saved.id }
+            applications.append(saved)
+        }
+    }
 
-            // Re-read in the transaction so a concurrent response or cleanup cannot release twice.
-            let reference = record.reference
-            _ = try await Firestore.firestore().runTransaction { @Sendable transaction, errorPointer in
+    private func closeFinishedApplications(listing: Opportunity, candidates: [Application]) async throws -> [Application] {
+        guard listing.publisherID == account.id, listing.status != .draft else { return [] }
+        let relevant = candidates.filter { $0.opportunityID == listing.id }
+        let acceptedCount = relevant.filter { $0.status == .accepted }.count
+        let db = Firestore.firestore()
+        let uid = account.id
+        var changed: [Application] = []
+        for candidate in relevant where ApplicationCleanup.shouldReject(candidate, capacity: listing.capacity,
+                                                                        acceptedCount: acceptedCount, now: Date()) {
+            let reference = db.collection("applications").document(candidate.id)
+            let seats = db.collection("offerSeatCounts").document(listing.id)
+            let listingReference = db.collection("opportunities").document(listing.id)
+            let eventID = candidate.id + "_rejected"
+            let event = db.collection("applicationEvents").document(eventID)
+            let note = db.collection("users").document(candidate.studentID).collection("notifications").document(eventID)
+            _ = try await db.runTransaction { @Sendable transaction, errorPointer in
                 do {
                     let current = try transaction.getDocument(reference).data(as: Application.self)
-                    guard current.id == reference.documentID, current.opportunityID == opportunityID,
-                          current.status == .offered, current.offerSeatReserved == true,
-                          let deadline = current.offer?.responseDeadline, deadline <= Date() else { return nil }
-                    transaction.updateData([
-                        "offerSeatReserved": false, "updatedAt": FieldValue.serverTimestamp()
-                    ], forDocument: reference)
-                    transaction.setData([
-                        "applicationID": current.id, "count": FieldValue.increment(Int64(-1)),
-                        "updatedAt": FieldValue.serverTimestamp()
-                    ], forDocument: seats, merge: true)
+                    let currentListing = try transaction.getDocument(listingReference).data(as: Opportunity.self)
+                    guard current.id == candidate.id, current.studentID == candidate.studentID,
+                          current.opportunityID == listing.id, current.studentID != uid,
+                          currentListing.id == listing.id, currentListing.publisherID == uid,
+                          currentListing.status != .draft, currentListing.capacity == listing.capacity,
+                          ApplicationCleanup.shouldReject(current, capacity: currentListing.capacity,
+                                                          acceptedCount: acceptedCount, now: Date()) else { return nil }
+                    // Accepted applications are terminal; recheck the candidate so concurrent
+                    // acceptance, withdrawal and cleanup can never be overwritten.
+                    let reserved = current.status == .offered && current.offerSeatReserved == true
+                    var count = 0
+                    if reserved {
+                        count = try transaction.getDocument(seats).data()?["count"] as? Int ?? 0
+                        guard count > 0 else { throw Self.failure("The placement seat count needs reconciliation.") }
+                    }
+                    var updates: [String: Any] = ["status": "rejected", "updatedAt": FieldValue.serverTimestamp()]
+                    if current.status == .offered { updates["offerSeatReserved"] = false }
+                    transaction.updateData(updates, forDocument: reference)
+                    if reserved {
+                        transaction.setData(["applicationID": current.id, "count": count - 1,
+                                             "updatedAt": FieldValue.serverTimestamp()], forDocument: seats, merge: true)
+                    }
+                    transaction.setData(["id": eventID, "applicationID": current.id, "actorID": uid,
+                                         "status": "rejected", "studentVisibleMessage": PublisherApplicationAction.reject.eventMessage,
+                                         "createdAt": FieldValue.serverTimestamp()], forDocument: event)
+                    transaction.setData(["id": eventID, "recipientID": current.studentID,
+                                         "title": PublisherApplicationAction.reject.notificationTitle,
+                                         "message": PublisherApplicationAction.reject.notificationMessage(opportunityTitle: currentListing.title),
+                                         "destination": NotificationDestination.application.rawValue, "recordID": current.id,
+                                         "createdAt": FieldValue.serverTimestamp(), "readAt": NSNull()], forDocument: note)
                     return nil
                 } catch {
                     errorPointer?.pointee = error as NSError
                     return nil
                 }
             }
+            changed.append(try await reference.getDocument(source: .server).data(as: Application.self))
         }
+        return changed
     }
 
     nonisolated private static func failure(_ message: String) -> NSError {

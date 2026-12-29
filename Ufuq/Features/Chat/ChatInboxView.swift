@@ -55,16 +55,18 @@ struct ChatInboxView: View {
     var body: some View {
         List {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                UfuqSearchField(title: "Search conversations", text: $search)
-                UfuqFilterBar(label: "Conversation filter", selection: $filter, options: filters,
-                              title: { $0.rawValue }, symbol: { option in
-                    switch option {
-                    case .all: "tray"
-                    case .unread: "envelope.badge"
-                    case .projects: "folder"
-                    case .privateChats: "lock"
-                    }
-                })
+                UfuqSearchFilters {
+                    UfuqSearchField(title: "Search conversations", text: $search)
+                    UfuqFilterBar(label: "Conversation filter", selection: $filter, options: filters,
+                                  title: { $0.rawValue }, symbol: { option in
+                        switch option {
+                        case .all: "tray"
+                        case .unread: "envelope.badge"
+                        case .projects: "folder"
+                        case .privateChats: "lock"
+                        }
+                    })
+                }
                 let saved = store.rows.filter(\.archived)
                 if archived || !saved.isEmpty {
                     Button {
@@ -158,7 +160,7 @@ struct ChatInboxView: View {
             if !room.isDirect {
                 Button { pending = PendingAction(row: row, action: .leave) } label: {
                     Label("Leave group", systemImage: "rectangle.portrait.and.arrow.right")
-                }.tint(.orange)
+                }.tint(UfuqTheme.gold)
             }
         }
     }
@@ -176,17 +178,20 @@ struct ChatInboxView: View {
         }
     }
 
+    private func avatarUserID(_ row: ChatInboxRow) -> String? {
+        guard let uid = authentication.account?.id else { return nil }
+        if let photoUserID = row.photoUserID { return photoUserID }
+        switch row.id {
+        case .academic(let chat): return chat.studentID == uid ? chat.supervisorID : chat.studentID
+        case .room(_, let room): return room.isDirect ? room.memberIDs.first { $0 != uid } : nil
+        case .blocker(_, _, let coordinatorID): return coordinatorID != uid ? coordinatorID : nil
+        case .project: return nil
+        }
+    }
+
     private func conversationRow(_ row: ChatInboxRow) -> some View {
         HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
-            Text(row.title.split(separator: " ").prefix(2).map { String($0.prefix(1)) }.joined().uppercased())
-                .font(.headline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .foregroundStyle(UfuqTheme.action)
-                .frame(width: 44, height: 44)
-                .background(UfuqTheme.action.opacity(0.15), in: Circle())
-                .overlay(Circle().stroke(UfuqTheme.action.opacity(0.3)))
-                .accessibilityHidden(true)
+            UserAvatar(userID: avatarUserID(row), name: row.title, size: 44)
             VStack(alignment: .leading, spacing: 6) {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline) {
@@ -206,7 +211,7 @@ struct ChatInboxView: View {
                     if row.mentioned { Text("@You").foregroundStyle(UfuqTheme.action) }
                     Text(row.title == row.projectTitle ? "Project discussion" : row.projectTitle).lineLimit(2)
                 }
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 HStack {
                     Text(row.message?.text ?? "Start the conversation")
                         .font(.subheadline)
@@ -242,7 +247,7 @@ struct ChatInboxView: View {
                     Text(date, style: .date)
                 }
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 }
@@ -310,7 +315,7 @@ private struct NewMessageView: View {
                     Text("Group name").font(.headline)
                     TextField("Enter a group name", text: $title)
                         .padding(14).glassControl()
-                    Text("\(title.count) / 60").font(.caption).foregroundStyle(.secondary)
+                    Text("\(title.count) / 60").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     Text("Participants · \(selected.count)").font(.headline)
                     ForEach(selected) { contact in contactLabel(contact) }
                 } else {
@@ -328,12 +333,12 @@ private struct NewMessageView: View {
                         Text(contacts.first?.academic != nil
                             ? "Select your supervisor and coordinator"
                             : "Choose 2–19 people from this project · \(selected.count) selected")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                         if !selected.isEmpty { selectedPeople }
                     }
                     let results = matches
                     if results.isEmpty {
-                        Text("No matching contacts").foregroundStyle(.secondary)
+                        Text("No matching contacts").foregroundStyle(UfuqTheme.secondaryText)
                     }
                     ForEach(results) { contact in
                         let checked = selected.contains { $0.id == contact.id }
@@ -415,13 +420,10 @@ private struct NewMessageView: View {
 
     private func contactLabel(_ contact: Contact) -> some View {
         HStack(spacing: 12) {
-            Text(String(contact.member.name.split(separator: " ").prefix(2).compactMap(\.first)).uppercased())
-                .font(.headline).foregroundStyle(UfuqTheme.action)
-                .frame(width: 44, height: 44).background(UfuqTheme.action.opacity(0.15), in: Circle())
-                .accessibilityHidden(true)
+            UserAvatar(userID: contact.member.id, name: contact.member.name, size: 44)
             VStack(alignment: .leading, spacing: 4) {
                 Text(contact.member.name).font(.headline)
-                Text("\(contact.member.role) · \(contact.projectTitle)").font(.caption).foregroundStyle(.secondary)
+                Text("\(contact.member.role) · \(contact.projectTitle)").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             }
         }.multilineTextAlignment(.leading)
     }
@@ -539,7 +541,7 @@ struct AcademicConversationView: View {
                     }.font(.subheadline).frame(minHeight: 44)
                 } else {
                     Label("Private · Academic supervision", systemImage: "lock")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 if messages.isEmpty {
                     ContentUnavailableView("No messages yet", systemImage: "bubble.left",

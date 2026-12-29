@@ -106,7 +106,7 @@ struct ReviewsView: View {
 
                 Text("Priority first")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
 
             UfuqFilterBar(
@@ -180,7 +180,7 @@ struct ReviewsView: View {
 
             Text(item.detailsText)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
 
             Divider()
 
@@ -327,7 +327,7 @@ struct ReviewsView: View {
 
                         Text(student.projectTitle)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
 
                         SupervisionStatusBadge(
                             text: student.statusLabel,
@@ -337,11 +337,11 @@ struct ReviewsView: View {
                         if student.applicableMilestonesCount > 0 {
                             Text("\(student.approvedMilestonesCount) of \(student.applicableMilestonesCount) milestones approved")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         } else {
                             Text("No applicable stages")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
 
@@ -352,11 +352,11 @@ struct ReviewsView: View {
                             .font(.subheadline.weight(.semibold))
                         Text(student.supportingText)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                         if !student.currentInstructions.isEmpty {
                             Text(student.currentInstructions)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                 }

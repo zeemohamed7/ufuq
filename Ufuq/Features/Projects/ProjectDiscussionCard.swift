@@ -19,13 +19,13 @@ enum DiscussionReadState {
 struct ProjectDiscussionCard: View {
     let projectID: String
     var studentID: String?
-    var asTile = false
+    var tile = false
     @Environment(AuthenticatedSession.self) private var authentication
 
     var body: some View {
         if let id = authentication.account?.id, let role = authentication.role,
            role == .supervisor || role == .student || role == .industryPartner {
-            DiscussionPreview(projectID: projectID, accountID: id, role: role, studentID: studentID, asTile: asTile)
+            DiscussionPreview(projectID: projectID, accountID: id, role: role, studentID: studentID, tile: tile)
                 .id(DiscussionReadState.key(projectID: projectID, accountID: id))
         }
     }
@@ -36,19 +36,19 @@ private struct DiscussionPreview: View {
     let accountID: String
     let role: UserRole
     let studentID: String?
-    let asTile: Bool
+    let tile: Bool
     @State private var model = ProjectDiscussionViewModel()
     @State private var readPosition: MessageReadPosition?
     @State private var markerLoaded = false
     @State private var markerError = false
     @State private var markerListener: ListenerRegistration?
 
-    init(projectID: String, accountID: String, role: UserRole, studentID: String?, asTile: Bool) {
+    init(projectID: String, accountID: String, role: UserRole, studentID: String?, tile: Bool) {
         self.projectID = projectID
         self.accountID = accountID
         self.role = role
         self.studentID = studentID
-        self.asTile = asTile
+        self.tile = tile
     }
 
     private var preview: String {
@@ -70,15 +70,14 @@ private struct DiscussionPreview: View {
         NavigationLink {
             ProjectDiscussionView(projectID: projectID, studentID: studentID)
         } label: {
-            let badge = model.loadError == nil && markerLoaded && !markerError ? unread : 0
-            let time = model.loadError == nil ? model.messages.last?.createdAt : nil
-            if asTile {
+            if tile {
                 WorkspaceActionTile(title: "Project discussion", icon: "bubble.left", tint: UfuqTheme.action,
-                                    subtitle: preview, badge: badge)
-                    .accessibilityValue(time?.formatted(date: .abbreviated, time: .shortened) ?? "")
+                                    badge: model.loadError == nil && markerLoaded && !markerError ? unread : 0)
             } else {
                 ProjectProgressRow(title: "Project discussion", subtitle: preview,
-                                   icon: "bubble.left", tint: UfuqTheme.action, time: time, badge: badge)
+                                   icon: "bubble.left", tint: UfuqTheme.action,
+                                   time: model.loadError == nil ? model.messages.last?.createdAt : nil,
+                                   badge: model.loadError == nil && markerLoaded && !markerError ? unread : 0)
             }
         }
         .buttonStyle(.plain)
@@ -146,14 +145,14 @@ struct ProjectProgressRow: View {
                     if let time {
                         Text("· \(time.formatted(date: .omitted, time: .shortened))").fixedSize()
                     }
-                }.font(.footnote).foregroundStyle(.secondary)
+                }.font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }.frame(maxWidth: .infinity, alignment: .leading)
             if badge > 0 {
-                Text("\(badge)").font(.caption.bold()).foregroundStyle(.black)
+                Text("\(badge)").font(.caption.bold()).foregroundStyle(UfuqTheme.onAction)
                     .padding(.horizontal, 7).padding(.vertical, 2).background(UfuqTheme.gold, in: Capsule())
                     .accessibilityLabel("\(badge) unread")
             }
-            if let chevron { Image(systemName: chevron).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true) }
+            if let chevron { Image(systemName: chevron).font(.caption).foregroundStyle(UfuqTheme.secondaryText).accessibilityHidden(true) }
         }
         .multilineTextAlignment(.leading)
         .padding(.vertical, typeSize.isAccessibilitySize ? 12 : 0)

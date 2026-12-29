@@ -15,7 +15,7 @@ struct CVDocumentView: View {
                 UfuqCard {
                     Label("CV problem", systemImage: "exclamationmark.triangle")
                         .font(.headline)
-                    Text(message).font(.subheadline).foregroundStyle(.secondary)
+                    Text(message).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     if viewModel.pendingCV != nil {
                         Button("Retry saving") {
                             Task { await viewModel.savePendingCV() }
@@ -65,7 +65,7 @@ struct CVDocumentView: View {
                 Label(cv.fileName, systemImage: "doc.text")
                     .font(.headline)
                 Text("Uploaded \(cv.uploadedAt.formatted(date: .abbreviated, time: .omitted)) · \(ByteCountFormatter.string(fromByteCount: Int64(cv.byteCount), countStyle: .file))")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 Button("Preview CV") {
                     preview = CVPreviewSource(document: cv)
                 }
@@ -76,7 +76,7 @@ struct CVDocumentView: View {
                 Label("No CV uploaded yet", systemImage: "doc.badge.plus")
                     .font(.headline)
                 Text("Upload a PDF so you can apply to opportunities that need a CV.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }

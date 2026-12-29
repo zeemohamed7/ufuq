@@ -93,9 +93,9 @@ extension ApplicationStatus {
         switch self {
         case .draft, .declined, .withdrawn: .secondary
         case .submitted: .blue
-        case .reviewing: .orange
+        case .reviewing: UfuqTheme.gold
         case .shortlisted: UfuqTheme.action
-        case .offered, .accepted: .green
+        case .offered, .accepted: UfuqTheme.success
         case .rejected: UfuqTheme.destructive
         }
     }
@@ -114,6 +114,7 @@ extension ApplicationStatus {
 struct ApplicationStatusLine<DateLabel: View>: View {
     let status: ApplicationStatus
     let title: String
+    var tint: Color? = nil
     @ViewBuilder let dateLabel: () -> DateLabel
 
     var body: some View {
@@ -132,6 +133,73 @@ struct ApplicationStatusLine<DateLabel: View>: View {
     }
 
     private var badge: some View {
-        SupervisionStatusBadge(text: title, color: status.indicatorColor)
+        SupervisionStatusBadge(text: title, color: tint ?? status.indicatorColor)
+    }
+}
+
+extension PlacementOfferOutcome {
+    var studentTint: Color {
+        switch self {
+        case .accepted: UfuqTheme.success
+        case .awaitingResponse: UfuqTheme.action
+        default: UfuqTheme.secondaryText
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .awaitingResponse: "Offer received"
+        case .accepted: "Accepted"
+        case .declined: "Offer declined"
+        case .expired: "Offer expired"
+        case .notSelected: "Not selected"
+        case .withdrawn: "Application withdrawn"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .awaitingResponse: "envelope.open"
+        case .accepted: "checkmark.circle.fill"
+        case .declined: "envelope.badge"
+        case .expired: "clock"
+        case .notSelected: "envelope"
+        case .withdrawn: "arrow.uturn.backward"
+        }
+    }
+
+    var explanation: String? {
+        switch self {
+        case .expired: "The response deadline has passed. You can explore other opportunities when you’re ready."
+        case .notSelected: "You weren’t selected for this placement. There are other opportunities to explore."
+        case .declined: "You declined this offer. You can explore other opportunities when you’re ready."
+        case .withdrawn: "This application has been withdrawn."
+        default: nil
+        }
+    }
+}
+
+/// Gentle next step shared by application details and the offer passport.
+struct StudentOfferOutcomeNotice: View {
+    let outcome: PlacementOfferOutcome
+    let canExplore: Bool
+    @Environment(AppTabController.self) private var tabs
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        if let explanation = outcome.explanation {
+            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                Text(explanation).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                if canExplore && outcome != .withdrawn {
+                    Button("Explore opportunities", systemImage: "safari") {
+                        dismiss()
+                        tabs.open(.explore)
+                    }
+                    .buttonStyle(DirectoryGlassButtonStyle())
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }

@@ -287,7 +287,7 @@ private struct RoleNotificationsView: View {
                 if !groupEntries.isEmpty {
                     Text(group.rawValue)
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                     ForEach(groupEntries) { entry in
                         entryRow(entry)
                     }
@@ -356,7 +356,7 @@ private struct RoleNotificationsView: View {
     private var hiddenNoticeText: some View {
         Text("\(hiddenCount) \(hiddenCount == 1 ? "notification" : "notifications") hidden by preferences")
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(UfuqTheme.secondaryText)
     }
 
     private var settingsNoticeLink: some View {
@@ -385,7 +385,7 @@ private struct RoleNotificationsView: View {
             Text(!conversations.isEmpty ? "Other alerts (\(unreadCount) unread)" : unreadCount == 0 ? "All caught up" : "\(unreadCount) unread")
                 .font(.subheadline)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
 
             Spacer()
 

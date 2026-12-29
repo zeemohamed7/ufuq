@@ -53,28 +53,29 @@ struct ManageCohortsView: View {
                 UfuqDashboardKPICard(title: "Total", symbol: "person.3",
                                      value: countValue(scopedCohorts.count), color: UfuqTheme.action)
                 UfuqDashboardKPICard(title: "Active", symbol: "checkmark.circle",
-                                     value: countValue(scopedCohorts.filter(\.isActive).count), color: .green)
+                                     value: countValue(scopedCohorts.filter(\.isActive).count), color: UfuqTheme.success)
                 UfuqDashboardKPICard(title: "Inactive", symbol: "pause.circle",
                                      value: countValue(scopedCohorts.filter { !$0.isActive }.count), color: .gray)
             }
 
-            UfuqSearchField(title: "Search cohorts", text: $search)
+            UfuqSearchFilters {
+                UfuqSearchField(title: "Search cohorts", text: $search)
 
-            AcademicFilterRow(programmes: (catalogue?.programmes ?? []).sorted {
-                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }, programmeID: $programmeID)
+                AcademicFilterRow(programmes: (catalogue?.programmes ?? []).sorted {
+                    $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                }, programmeID: $programmeID)
 
-            UfuqFilterBar(label: "Cohort status", selection: $status, options: Status.allCases,
-                          title: { $0.rawValue }, symbol: { value in
-                switch value {
-                case .all: "person.3"
-                case .active: "checkmark.circle"
-                case .inactive: "pause.circle"
-                }
-            })
-
+                UfuqFilterBar(label: "Cohort status", selection: $status, options: Status.allCases,
+                              title: { $0.rawValue }, symbol: { value in
+                    switch value {
+                    case .all: "person.3"
+                    case .active: "checkmark.circle"
+                    case .inactive: "pause.circle"
+                    }
+                })
+            }
             if let success {
-                Label(success, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(.green)
+                Label(success, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(UfuqTheme.success)
             }
             if loading {
                 UfuqLoadingView("Loading cohorts…")
@@ -137,22 +138,22 @@ struct ManageCohortsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(cohort.name).font(.subheadline.weight(.bold))
                 Text("\(programmeName(cohort.programmeID)) · \(cohort.academicYear)")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 if let count = counts[cohort.id] {
                     Text("\(count.students) active students · \(count.supervisors) active supervisors")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 } else if unavailableCounts.contains(cohort.id) {
-                    Text("Member counts unavailable").font(.caption).foregroundStyle(.secondary)
+                    Text("Member counts unavailable").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 } else {
-                    Text("Loading member counts…").font(.caption).foregroundStyle(.secondary)
+                    Text("Loading member counts…").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
             Spacer(minLength: 4)
             Text(cohort.isActive ? "Active" : "Inactive")
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(cohort.isActive ? .green : .orange)
+                .foregroundStyle(cohort.isActive ? UfuqTheme.success : UfuqTheme.gold)
             Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary).accessibilityHidden(true)
+                .foregroundStyle(UfuqTheme.secondaryText).accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
         .padding(.horizontal, UfuqTheme.spacing)
@@ -287,12 +288,12 @@ private struct CohortManagementDetailView: View {
     private var cohortHeader: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
             Text(cohort.name).font(.title.bold()).accessibilityAddTraits(.isHeader)
-            Text(programme?.name ?? cohort.programmeID).foregroundStyle(.secondary)
+            Text(programme?.name ?? cohort.programmeID).foregroundStyle(UfuqTheme.secondaryText)
             HStack(spacing: UfuqTheme.contentSpacing) {
                 DirectoryStatusBadge(title: cohort.isActive ? "Active" : "Inactive",
                                      tone: cohort.isActive ? .approved : .neutral)
                 Label(cohort.academicYear, systemImage: "calendar")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
             .font(.subheadline.weight(.medium))
             .padding(.top, 4)
@@ -342,7 +343,7 @@ private struct CohortManagementDetailView: View {
             Text(count.map { String($0) } ?? "—").monospacedDigit()
             Image(systemName: "chevron.right")
                 .font(.caption.bold())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
         }
         .font(.subheadline.weight(.semibold))
@@ -389,7 +390,7 @@ private struct CohortManagementDetailView: View {
             let version = structure?.publishedTemplate.map { "Published · v\($0.version)" } ?? "Not published"
             VStack(alignment: .leading, spacing: 8) {
                 Text(version + (structure?.lastSavedAt == nil ? "" : " · Draft available"))
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 if !stages.isEmpty {
                     DisclosureGroup("\(stages.count) \(stages.count == 1 ? "stage" : "stages")") {
                         ForEach(Array(stages.enumerated()), id: \.offset) { index, stage in
@@ -411,7 +412,7 @@ private struct CohortManagementDetailView: View {
     private var statusControl: some View {
         VStack(spacing: UfuqTheme.compactSpacing) {
             if let success {
-                Label(success, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(.green)
+                Label(success, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(UfuqTheme.success)
             }
             if let actionError {
                 Label(actionError, systemImage: "exclamationmark.triangle")
@@ -565,7 +566,7 @@ private struct CohortFormSheet: View {
                     Text("Programme").font(.subheadline.bold())
                     Label(programmes.first { $0.id == cohort.programmeID }?.name ?? cohort.programmeID,
                           systemImage: "lock")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
             } else {
                 AcademicProgrammeField(programmes: programmes.filter(\.isActive).sorted {

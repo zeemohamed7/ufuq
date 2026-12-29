@@ -294,7 +294,7 @@ struct StructureView: View {
             Text(title)
                 .font(.subheadline.weight(isSelected ? .bold : .semibold))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(isSelected ? Color.black : UfuqTheme.ink.opacity(0.82))
+                .foregroundStyle(isSelected ? UfuqTheme.onAction : UfuqTheme.ink.opacity(0.82))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -332,7 +332,7 @@ struct StructureView: View {
                     .font(.headline)
                 Text("Start with the draft for this cohort.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
             .padding(.top, UfuqTheme.contentSpacing)
             .fixedSize(horizontal: false, vertical: true)
@@ -378,7 +378,7 @@ struct StructureView: View {
 
                 Text(saveStatusMessage)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
         }
 
@@ -415,11 +415,11 @@ struct StructureView: View {
         if hasLocalEdits {
             Text("Unsaved changes")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
         } else if let lastSavedAt {
             Text("Saved \(lastSavedAt.formatted(date: .abbreviated, time: .shortened))")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 
@@ -474,7 +474,7 @@ struct StructureView: View {
                                     Text("\(scope.programmeName) · \(scope.cohortName)")
                                     Text(scope.academicYear.isEmpty ? (scope.isActive ? "Active" : "Inactive") : "\(scope.academicYear) · \(scope.isActive ? "Active" : "Inactive")")
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(UfuqTheme.secondaryText)
                                 }
                                 Spacer()
                                 if scope.cohortID == snapshot?.primaryCohortID { Image(systemName: "checkmark") }
@@ -526,7 +526,7 @@ struct StructureView: View {
     private func structureStat(_ value: String, _ label: String, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value).font(.title3.bold()).foregroundStyle(colorScheme == .dark ? tint : UfuqTheme.ink)
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
@@ -554,7 +554,7 @@ struct StructureView: View {
 
             Text(diff.draftChangesCardSummary)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -582,7 +582,7 @@ struct StructureView: View {
 
             Text(diff.publicationReviewCardSummary)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -692,7 +692,7 @@ struct StructureView: View {
                             .foregroundStyle(stageColor(number: index + 1))
                         Text(stageSubtitle(for: stageDef))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                             .multilineTextAlignment(.leading)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -876,7 +876,7 @@ struct StructureView: View {
 
             Text(message)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
 
             Button("Try again") {
                 Task { await load(resetLocalEdits: false) }
@@ -907,7 +907,7 @@ struct StructureView: View {
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -1070,7 +1070,7 @@ private struct StructureStageSwipeRow<Content: View>: View {
                     Label("Delete", systemImage: "trash")
                         .labelStyle(.iconOnly)
                         .font(.title3)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(UfuqTheme.onAction)
                         .frame(width: 72)
                         .frame(height: 56)
                         .background(UfuqTheme.destructive, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))

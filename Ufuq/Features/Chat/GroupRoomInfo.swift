@@ -7,11 +7,11 @@ struct ChatParticipantLabel: View {
 
     var body: some View {
         HStack {
-            Image(systemName: "person.crop.circle").font(.title).foregroundStyle(UfuqTheme.action)
+            UserAvatar(userID: person.id, name: person.name)
                 .accessibilityHidden(true)
             VStack(alignment: .leading) {
                 Text(person.name + (isMe ? " · You" : "")).bold()
-                Text(person.role).font(.subheadline).foregroundStyle(.secondary)
+                Text(person.role).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }

@@ -12,9 +12,9 @@ struct UfuqTextArea: View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
             HStack(spacing: 5) {
                 Text(label).font(.subheadline.bold())
-                if optional { Text("Optional").font(.caption).foregroundStyle(.secondary) }
+                if optional { Text("Optional").font(.caption).foregroundStyle(UfuqTheme.secondaryText) }
             }
-            TextField(prompt, text: $text, axis: .vertical)
+            TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(UfuqTheme.secondaryText), axis: .vertical)
                 .textFieldStyle(.plain)
                 .focused(focus)
                 .accessibilityLabel(label)

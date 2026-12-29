@@ -62,7 +62,7 @@ struct SignInView: View {
 
                             Text("Sign in to continue your journey.")
                                 .font(.body)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                                 .padding(.top, 4)
                         }
 
@@ -73,10 +73,10 @@ struct SignInView: View {
 
                                 HStack(spacing: 12) {
                                     Image(systemName: "envelope")
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(UfuqTheme.secondaryText)
                                         .accessibilityHidden(true)
 
-                                    TextField("name@ufuq.com", text: $email)
+                                    TextField("name@ufuq.com", text: $email, prompt: Text(verbatim: "name@ufuq.com").foregroundStyle(UfuqTheme.secondaryText))
                                         .accessibilityLabel("Email")
                                         .focused($focusedField, equals: .email)
                                         .submitLabel(.next)
@@ -106,14 +106,14 @@ struct SignInView: View {
 
                                 HStack(spacing: 12) {
                                     Image(systemName: "lock")
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(UfuqTheme.secondaryText)
                                         .accessibilityHidden(true)
 
                                     Group {
                                         if showsPassword {
-                                            TextField("Password", text: $password)
+                                            TextField("Password", text: $password, prompt: Text("Password").foregroundStyle(UfuqTheme.secondaryText))
                                         } else {
-                                            SecureField("Password", text: $password)
+                                            SecureField("Password", text: $password, prompt: Text("Password").foregroundStyle(UfuqTheme.secondaryText))
                                         }
                                     }
                                     .accessibilityLabel("Password")
@@ -128,7 +128,7 @@ struct SignInView: View {
                                         showsPassword.toggle()
                                     } label: {
                                         Image(systemName: showsPassword ? "eye.slash" : "eye")
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(UfuqTheme.secondaryText)
                                             .frame(minWidth: 44, minHeight: 44)
                                             .contentShape(Rectangle())
                                     }
@@ -199,7 +199,7 @@ struct SignInView: View {
                             if FirebaseBootstrap.status != .ready {
                                 Text("Sign-in is unavailable because Firebase is not configured. Contact your coordinator.")
                                     .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(UfuqTheme.secondaryText)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
 
@@ -235,7 +235,7 @@ struct SignInView: View {
 
                             HStack(spacing: 5) {
                                 Text("Need access?")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(UfuqTheme.secondaryText)
                                 Text("Contact your coordinator")
                                     .fontWeight(.semibold)
                                     .foregroundStyle(UfuqTheme.action)

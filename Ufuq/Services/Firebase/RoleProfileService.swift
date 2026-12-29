@@ -26,15 +26,11 @@ enum RoleProfileService {
         )
     }
 
-    /// Saves the contact name and organisation details together, or not at all.
-    static func savePartner(uid: String, displayName: String,
+    /// Account identity remains read-only; only organisation details are updated.
+    static func savePartner(uid: String,
                             organization: PartnerOrganization) async throws {
         let db = Firestore.firestore()
         let batch = db.batch()
-        batch.updateData([
-            "displayName": displayName,
-            "updatedAt": FieldValue.serverTimestamp()
-        ], forDocument: db.collection("users").document(uid))
         batch.updateData([
             "organizationName": organization.organizationName,
             "jobTitle": organization.jobTitle,

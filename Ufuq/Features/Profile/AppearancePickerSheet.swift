@@ -36,7 +36,7 @@ struct AppearancePickerSheet: View {
                 }
                 Section {
                     Text("Applies to the whole app on this device. System follows your iPhone setting.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                         .listRowBackground(UfuqTheme.surface)
                 }
             }

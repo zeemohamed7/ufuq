@@ -171,7 +171,7 @@ extension JourneyStageDefinition {
             dueDate: dueDate,
             title: title?.trimmingCharacters(in: .whitespacesAndNewlines),
             submissionRequirements: submissionRequirements?.map {
-                StageSubmissionRequirement(title: $0.title.trimmingCharacters(in: .whitespacesAndNewlines), type: $0.type)
+                StageSubmissionRequirement(title: $0.title.trimmingCharacters(in: .whitespacesAndNewlines), type: $0.type, isRequired: $0.isRequired)
             }.filter { !$0.title.isEmpty }
         )
     }
@@ -950,6 +950,11 @@ final class CoordinatorStructureService {
             throw CoordinatorStructureError.emptyStages
         }
         for stageDef in stages {
+            if let fields = stageDef.submissionRequirements, fields.first?.isRequired != nil,
+               fields.count > 8 || fields.contains(where: { $0.title.count > 200 }) {
+                throw NSError(domain: "CLPStructure", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "Use at most 8 fields with labels of 200 characters or fewer."])
+            }
             let trimmedInstructions = stageDef.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmedInstructions.isEmpty else {
                 throw CoordinatorStructureError.emptyStageInstructions(stageTitle: stageDef.structureTitle)

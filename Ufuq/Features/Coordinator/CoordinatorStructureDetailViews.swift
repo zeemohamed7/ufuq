@@ -133,7 +133,7 @@ struct StructureStageEditorSheet: View {
             reviewerRole: payload.stageDefinition.reviewerRole,
             dueDate: dueDate,
             title: stageTitle == payload.stageDefinition.stage.structureTitle ? nil : stageTitle,
-            submissionRequirements: evidenceItems
+            submissionRequirements: evidenceItems.map { StageSubmissionRequirement(title: $0.title, type: $0.type, isRequired: $0.isRequired ?? true) }
         ).normalizedCopy()
     }
 
@@ -156,7 +156,7 @@ struct StructureStageEditorSheet: View {
                                 .font(.subheadline.weight(.semibold))
                             Text(validationMessage)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                 }
@@ -219,7 +219,7 @@ struct StructureStageEditorSheet: View {
                     }
                     Text(scheduleSummaryLine)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 JourneyPlanetArtwork(asset: planetAsset, phase: Double(payload.index), showsOrbit: true)
@@ -270,7 +270,7 @@ struct StructureStageEditorSheet: View {
             if evidenceItems.isEmpty {
                 Text("No specific evidence items listed yet.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             } else {
                 ForEach(Array(evidenceItems.enumerated()), id: \.offset) { index, item in
                     if index > 0 {
@@ -285,6 +285,8 @@ struct StructureStageEditorSheet: View {
                                 Text("PDF").tag(StageSubmissionType.pdf)
                             }
                             .pickerStyle(.segmented)
+                            Toggle("Optional field", isOn: $evidenceItems[index].optional)
+                                .font(.subheadline)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -332,9 +334,11 @@ struct StructureStageEditorSheet: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(UfuqTheme.action)
                 .frame(minWidth: 48, minHeight: 44)
-                .disabled(newEvidenceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(newEvidenceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || evidenceItems.count >= 8)
             }
             .padding(.top, 4)
+            Text("Up to 8 fields. PDF requirements are supplied together in one PDF.")
+                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 
@@ -358,18 +362,18 @@ struct StructureStageEditorSheet: View {
 
             Text(payload.stageDefinition.instructions)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
 
             if !payload.stageDefinition.requiredEvidence.isEmpty {
                 Divider()
 
-                Text("Required evidence")
+                Text("Submission fields")
                     .font(.subheadline.weight(.semibold))
 
                 ForEach(Array(payload.stageDefinition.resolvedSubmissionRequirements.enumerated()), id: \.offset) { _, requirement in
-                    Label("\(requirement.title) · \(requirement.type == .pdf ? "PDF" : "Text")", systemImage: requirement.type == .pdf ? "doc" : "text.alignleft")
+                    Label("\(requirement.title) · \(requirement.type == .pdf ? "PDF" : "Text") · \(requirement.optional ? "Optional" : "Required")", systemImage: requirement.type == .pdf ? "doc" : "text.alignleft")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
         }
@@ -377,7 +381,7 @@ struct StructureStageEditorSheet: View {
 
     private func appendEvidenceItem() {
         let trimmed = newEvidenceText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, evidenceItems.count < 8 else { return }
         evidenceItems.append(StageSubmissionRequirement(title: trimmed, type: newEvidenceType))
         newEvidenceText = ""
     }
@@ -385,6 +389,10 @@ struct StructureStageEditorSheet: View {
     private func applyChanges() {
         appendEvidenceItem()
         let cleaned = workingDefinition
+        guard cleaned.resolvedSubmissionRequirements.count <= 8 else {
+            validationMessage = "Use at most 8 submission fields."
+            return
+        }
         guard !stageTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             validationMessage = "Enter a stage title."
             return
@@ -441,7 +449,7 @@ struct StructurePublishReviewView: View {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 Text(diff.versionTransitionLabel)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 updateSummaryCard
 
@@ -454,7 +462,7 @@ struct StructurePublishReviewView: View {
 
                         Text(publishErrorMessage)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
 
@@ -507,7 +515,7 @@ struct StructurePublishReviewView: View {
 
                 Text(!diff.hasChanges && hasPublishableChanges ? "Semester start changed." : diff.reviewWhatChangesSummary)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
             .padding(.top, 4)
 
@@ -517,11 +525,11 @@ struct StructurePublishReviewView: View {
 
                 Text(diff.applyToHeadline)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 Text(diff.applyToDescription)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
             .padding(.top, 4)
 
@@ -531,7 +539,7 @@ struct StructurePublishReviewView: View {
 
                 Text(diff.impactDescription)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
             .padding(.top, 4)
         }
@@ -551,7 +559,7 @@ struct StructurePublishReviewView: View {
 
                 Text("I reviewed the affected cohort and publication scope.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -612,7 +620,7 @@ struct DraftSavedConfirmationOverlay: View {
 
                 Text("Your work is saved and has not been submitted or published.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button(action: onContinueEditing) {

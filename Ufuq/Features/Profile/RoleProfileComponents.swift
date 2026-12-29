@@ -33,7 +33,7 @@ struct ProfileMenuRow: View {
             Text(title).font(.subheadline.weight(.medium))
             Spacer(minLength: UfuqTheme.compactSpacing)
             if let value {
-                Text(value).font(.footnote).foregroundStyle(.secondary)
+                Text(value).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
             if checked {
                 Image(systemName: "checkmark")
@@ -43,7 +43,7 @@ struct ProfileMenuRow: View {
             if showsChevron {
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .accessibilityHidden(true)
             }
         }
@@ -146,7 +146,7 @@ struct ProfileErrorCard: View {
         UfuqGlassCard {
             Label("Unable to complete the account action", systemImage: "exclamationmark.triangle")
                 .font(.headline)
-            Text(message).font(.subheadline).foregroundStyle(.secondary)
+            Text(message).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 }

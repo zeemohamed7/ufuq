@@ -121,7 +121,6 @@ struct CohortsView: View {
                         .foregroundStyle(UfuqTheme.action)
                 }
                 searchSection
-                filterBarSection
 
                 if let snapshot, !snapshot.warnings.isEmpty {
                     warningsBanner(snapshot.warnings)
@@ -189,7 +188,7 @@ struct CohortsView: View {
     // MARK: - Search
 
     private var searchSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+        UfuqSearchFilters {
             StudentListSearchBar(search: $searchText, sort: $selectedSort, includesStudentID: true,
                                  hasScope: selectedProgrammeID != nil || selectedCohortID != nil) {
                 selectedProgrammeID = nil
@@ -198,6 +197,7 @@ struct CohortsView: View {
             }
             AcademicFilterRow(programmes: availableProgrammes, programmeID: $selectedProgrammeID,
                               cohorts: filteredAvailableCohorts, cohortID: $selectedCohortID)
+            filterBarSection
         }
         .onChange(of: selectedProgrammeID) { _, _ in
             selectedCohortID = nil
@@ -248,7 +248,7 @@ struct CohortsView: View {
             ForEach(warnings, id: \.self) { warning in
                 Text(warning)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -269,7 +269,6 @@ struct CohortsView: View {
                     ) {
                         HStack(spacing: UfuqTheme.contentSpacing) {
                             Text("Progress")
-                            Text("Details")
                         }
                         .font(.subheadline.weight(.semibold))
                         .frame(minHeight: 44)
@@ -288,7 +287,7 @@ struct CohortsView: View {
 
                 Text(errorMessage)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 Button("Try again") {
                     Task { await load() }
@@ -542,7 +541,7 @@ struct CoordinatorCohortStudentCard: View {
 
     var body: some View {
         StudentProgressCard(
-            name: record.student.label,
+            userID: record.student.id, name: record.student.label,
             identifier: record.student.displayIdentifier,
             onViewStudent: onViewStudent,
             status: shortStatus,

@@ -117,7 +117,7 @@ struct StudentProfileView: View {
             UfuqCard {
                 Label("Unable to load your profile", systemImage: "exclamationmark.triangle")
                     .font(.headline)
-                Text(message).font(.subheadline).foregroundStyle(.secondary)
+                Text(message).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 Button("Retry") { Task { await viewModel.load() } }
                     .buttonStyle(WorkspaceActionStyle())
             }
@@ -127,7 +127,7 @@ struct StudentProfileView: View {
                     Label("Profile not set up yet", systemImage: "person.crop.circle.badge.questionmark")
                         .font(.headline)
                     Text("Your student profile has not been created yet.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
         }
@@ -143,8 +143,8 @@ struct StudentProfileView: View {
                 LaunchChecklistView(viewModel: viewModel)
             }
             Divider()
-            menuRow("Skills", symbol: "sparkles") {
-                SkillsView(viewModel: viewModel)
+            menuRow("Horizon", symbol: "sparkles") {
+                AchievementsView()
             }
         }
     }
@@ -187,10 +187,10 @@ struct StudentProfileView: View {
                     Text("Appearance")
                         .font(.subheadline.weight(.medium))
                     Spacer(minLength: UfuqTheme.compactSpacing)
-                    Text(appearance.title).font(.footnote).foregroundStyle(.secondary)
+                    Text(appearance.title).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                         .accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -220,7 +220,7 @@ struct StudentProfileView: View {
                 Spacer(minLength: UfuqTheme.compactSpacing)
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -275,9 +275,9 @@ struct StudentProfileView: View {
         UfuqCard {
             Label("Unable to complete the account action", systemImage: "exclamationmark.triangle")
                 .font(.headline)
-            Text(error).font(.subheadline).foregroundStyle(.secondary)
+            Text(error).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             Text("Try the action again. Contact your coordinator if the problem continues.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 

@@ -12,6 +12,7 @@ struct ChatInboxRow: Identifiable {
     let unreadCount: Int
     let mentioned: Bool
     let archived: Bool
+    var photoUserID: String? = nil
 }
 
 @MainActor
@@ -23,6 +24,7 @@ final class ChatInboxStore {
         let title: String
         let projectTitle: String
         let isPrivate: Bool
+        var photoUserID: String? = nil
     }
 
     private struct Feed {
@@ -287,7 +289,8 @@ final class ChatInboxStore {
                             .studentDisplayName(projectID: project.id, studentID: report.studentID)
                         result.append(Conversation(
                             id: .blocker(projectID: project.id, blockerID: report.id, coordinatorID: uid),
-                            cohort: project.cohortID, title: name ?? "Student", projectTitle: project.title, isPrivate: true
+                            cohort: project.cohortID, title: name ?? "Student", projectTitle: project.title, isPrivate: true,
+                            photoUserID: report.studentID
                         ))
                     }
                 } catch {
@@ -468,7 +471,7 @@ final class ChatInboxStore {
                                 isPrivate: feed.conversation.isPrivate, message: latest,
                                 unreadCount: unread.count,
                                 mentioned: unread.contains { $0.mentionIDs?.contains(uid) == true },
-                                archived: preference?.archived == true)
+                                archived: preference?.archived == true, photoUserID: feed.conversation.photoUserID)
         }.sorted {
             let left = $0.message?.createdAt ?? .distantPast
             let right = $1.message?.createdAt ?? .distantPast

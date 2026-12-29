@@ -425,7 +425,7 @@ struct SupervisorOverviewView: View {
 
             Text(item.detailsText)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 
@@ -441,7 +441,7 @@ struct SupervisorOverviewView: View {
                         VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                             UfuqGlassCard {
                                 Text(item.studentLabel).font(.title2.bold())
-                                Text(item.projectTitle).foregroundStyle(.secondary)
+                                Text(item.projectTitle).foregroundStyle(UfuqTheme.secondaryText)
                                 Text(item.milestoneTitle).font(.headline)
                                 studentStatus(item)
                                 CheckpointApprovalProgress(approved: item.approvedMilestonesCount,
@@ -538,7 +538,7 @@ struct SupervisorOverviewView: View {
                 HStack {
                     Label("Some counts unavailable", systemImage: "exclamationmark.triangle")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                     Spacer()
                     Button("Retry") {
                         Task {

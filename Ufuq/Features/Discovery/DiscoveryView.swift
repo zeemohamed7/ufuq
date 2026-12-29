@@ -109,12 +109,14 @@ private struct LiveDiscoveryContent: View {
             if !loading && store.error == nil {
                 radar
             }
-            UfuqSearchField(title: "Search opportunities", text: $searchText)
-            filters
+            UfuqSearchFilters {
+                UfuqSearchField(title: "Search opportunities", text: $searchText)
+                filters
+            }
             HStack {
                 if !loading && store.error == nil {
                     Text(results.count == 1 ? "1 result" : "\(results.count) results")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 if hasActiveFilters {
                     Button("Reset") { resetFilters() }
@@ -130,7 +132,7 @@ private struct LiveDiscoveryContent: View {
             } else if let error = store.error ?? savedStore.errorMessage {
                 UfuqGlassCard {
                     Label("Couldn’t refresh Explore", systemImage: "exclamationmark.triangle").font(.headline)
-                    Text(error).font(.subheadline).foregroundStyle(.secondary)
+                    Text(error).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     Button("Retry") { Task { await reload() } }
                         .buttonStyle(DirectoryGlassButtonStyle())
                         .disabled(store.busy || savedStore.loading)
@@ -177,38 +179,27 @@ private struct LiveDiscoveryContent: View {
     }
 
     private var filters: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                Button { showProgrammePicker = true } label: {
-                    UfuqFilterChip(label: "Programme", value: selectedProgramme == "All" ? nil : selectedProgramme,
-                                   fallback: "Programme")
-                }
-                .buttonStyle(.plain)
-                Menu {
-                    Picker("Location", selection: $selectedLocation) {
-                        Text("All locations").tag("All")
-                        Text("Manama").tag("Manama")
-                        Text("On campus").tag("On campus")
-                        Text("Remote").tag("Remote")
-                    }
-                } label: {
-                    UfuqFilterChip(label: "Location", value: selectedLocation == "All" ? nil : selectedLocation,
-                                   fallback: "Location")
-                }
-                Menu {
-                    Picker("Sort by", selection: $sortByClosingSoon) {
-                        Text("Default order").tag(false)
-                        Text("Closing soon").tag(true)
-                    }
-                } label: {
-                    UfuqFilterChip(label: "Sort by", value: sortByClosingSoon ? "Closing soon" : nil,
-                                   fallback: "Sort by")
+        UfuqFilterRow {
+            Button { showProgrammePicker = true } label: {
+                UfuqFilterChip(label: "Programme", value: selectedProgramme == "All" ? nil : selectedProgramme,
+                               fallback: "Programme")
+            }
+            .buttonStyle(.plain)
+            UfuqFilterMenu(label: "Location", value: selectedLocation == "All" ? nil : selectedLocation, fallback: "Location") {
+                Picker("Location", selection: $selectedLocation) {
+                    Text("All locations").tag("All")
+                    Text("Manama").tag("Manama")
+                    Text("On campus").tag("On campus")
+                    Text("Remote").tag("Remote")
                 }
             }
-            .fixedSize(horizontal: true, vertical: false)
+            UfuqFilterMenu(label: "Sort by", value: sortByClosingSoon ? "Closing soon" : nil, fallback: "Sort by") {
+                Picker("Sort by", selection: $sortByClosingSoon) {
+                    Text("Default order").tag(false)
+                    Text("Closing soon").tag(true)
+                }
+            }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .scrollClipDisabled()
     }
 
     private var radar: some View {
@@ -227,7 +218,7 @@ private struct LiveDiscoveryContent: View {
                 HStack {
                     Text("Orbit Radar").font(.headline)
                     Spacer()
-                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(UfuqTheme.secondaryText)
                         .accessibilityHidden(true)
                 }
                 OrbitRadarScan(count: highlights.count)
@@ -240,7 +231,7 @@ private struct LiveDiscoveryContent: View {
                     }
                 }
                 Text(radarSummary(profile: profile, count: matches.count))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
             .contentShape(Rectangle())
         }
@@ -262,7 +253,7 @@ private struct OrbitRadarScan: View {
     @State private var visible = false
 
     static func tint(_ index: Int) -> Color {
-        index == 0 ? UfuqTheme.gold : UfuqTheme.action
+        index == 0 ? UfuqTheme.decorativeGold : UfuqTheme.action
     }
 
     // Decorative planets stay clear of the middle ring reserved for actual matches.
@@ -390,15 +381,18 @@ struct OpportunityPhotoBanner: View {
     let coverImage: CloudinaryImage?
     let height: CGFloat
     let cornerRadius: CGFloat
+    var showsPlaceholderIcon: Bool = true
 
-    init(opportunity: Opportunity, height: CGFloat, cornerRadius: CGFloat) {
-        self.init(coverImage: opportunity.coverImage, height: height, cornerRadius: cornerRadius)
+    init(opportunity: Opportunity, height: CGFloat, cornerRadius: CGFloat, showsPlaceholderIcon: Bool = true) {
+        self.init(coverImage: opportunity.coverImage, height: height, cornerRadius: cornerRadius,
+                  showsPlaceholderIcon: showsPlaceholderIcon)
     }
 
-    init(coverImage: CloudinaryImage?, height: CGFloat, cornerRadius: CGFloat) {
+    init(coverImage: CloudinaryImage?, height: CGFloat, cornerRadius: CGFloat, showsPlaceholderIcon: Bool = true) {
         self.coverImage = coverImage
         self.height = height
         self.cornerRadius = cornerRadius
+        self.showsPlaceholderIcon = showsPlaceholderIcon
     }
 
     var body: some View {
@@ -441,62 +435,199 @@ struct OpportunityPhotoBanner: View {
                 )
                 .frame(height: height)
 
-            Image(systemName: "briefcase")
-                .font(.title)
-                .foregroundStyle(UfuqTheme.onAction.opacity(0.9))
-                .padding(14)
+            if showsPlaceholderIcon {
+                Image(systemName: "briefcase")
+                    .font(.title)
+                    .foregroundStyle(UfuqTheme.onAction.opacity(0.9))
+                    .padding(14)
+            }
         }
+    }
+}
+
+/// Immersive header with native navigation restored once the image scrolls away.
+struct OpportunityDetailPage<Footer: View>: View {
+    let title: String
+    let draft: OpportunityDraft
+    @ViewBuilder let footer: () -> Footer
+    @State private var imageBehindHeader = true
+    @State private var headerTravel: CGFloat = 280
+
+    var body: some View {
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+                    OpportunityDetailContent(draft: draft, headerTopInset: geometry.safeAreaInsets.top,
+                        onHeaderHeight: { headerTravel = max(0, $0 - geometry.safeAreaInsets.top) })
+                    footer()
+                        .frame(maxWidth: 602)
+                        .frame(maxWidth: .infinity)
+                }
+                .padding(.horizontal, WorkspaceStyle.inset)
+                .padding(.vertical, 16)
+            }
+            .onScrollGeometryChange(for: Bool.self) { scroll in
+                scroll.contentOffset.y + scroll.contentInsets.top < headerTravel
+            } action: { _, behind in
+                imageBehindHeader = behind
+            }
+            .ignoresSafeArea(.container, edges: .top)
+            .background { WorkspaceBackground() }
+        }
+        .foregroundStyle(UfuqTheme.ink)
+        .navigationTitle(imageBehindHeader || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                         ? title : draft.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(imageBehindHeader ? .hidden : .visible, for: .navigationBar)
+        .toolbarColorScheme(imageBehindHeader ? .dark : nil, for: .navigationBar)
+        .tint(imageBehindHeader ? .white : UfuqTheme.action)
     }
 }
 
 struct OpportunityDetailContent: View {
     let draft: OpportunityDraft
-
-    private var duration: String? {
-        let start = draft.startDate?.formatted(date: .abbreviated, time: .omitted)
-        let end = draft.endDate?.formatted(date: .abbreviated, time: .omitted)
-        switch (start, end) {
-        case let (start?, end?): return "\(start) – \(end)"
-        case let (start?, nil): return "Starts \(start)"
-        case let (nil, end?): return "Ends \(end)"
-        default: return nil
-        }
-    }
+    var contentInset: CGFloat = WorkspaceStyle.inset
+    var topInset: CGFloat = 16
+    var headerTopInset: CGFloat = 0
+    var onHeaderHeight: ((CGFloat) -> Void)? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-            OpportunityPhotoBanner(coverImage: draft.coverImage, height: 185, cornerRadius: 14)
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Text(draft.title.isEmpty ? "Untitled opportunity" : draft.title)
-                    .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                if !draft.organizationName.isEmpty {
-                    Label(draft.organizationName, systemImage: "building.2")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            placementDetails
-            roleDetails
-            requirements
+            imageHeader
+            placementDetails.frame(maxWidth: 602).frame(maxWidth: .infinity)
+            roleDetails.frame(maxWidth: 602).frame(maxWidth: .infinity)
+            requirements.frame(maxWidth: 602).frame(maxWidth: .infinity)
         }
     }
 
+    private var imageHeader: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Text(draft.title.isEmpty ? "Untitled opportunity" : draft.title)
+                .font(.title.bold())
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if !draft.organizationName.isEmpty {
+                Label(draft.organizationName, systemImage: "building.2")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.95))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(contentInset)
+        .padding(.top, headerTopInset)
+        .frame(maxWidth: .infinity, minHeight: 280 + headerTopInset, alignment: .bottomLeading)
+        .background {
+            GeometryReader { geometry in
+                OpportunityPhotoBanner(coverImage: draft.coverImage, height: geometry.size.height,
+                                       cornerRadius: 0, showsPlaceholderIcon: false)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+                    .overlay {
+                        LinearGradient(stops: [.init(color: .black.opacity(0.65), location: 0),
+                                               .init(color: .black.opacity(0.15), location: 0.4),
+                                               .init(color: .black.opacity(0.5), location: 0.65),
+                                               .init(color: .black.opacity(0.88), location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                    }
+                    .accessibilityHidden(true)
+            }
+        }
+        .clipped()
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeaderHeight?($0) }
+        .padding(.horizontal, -contentInset)
+        .padding(.top, -topInset)
+    }
+
     private var placementDetails: some View {
+        VStack(spacing: UfuqTheme.contentSpacing) {
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top),
+                                count: typeSize.isAccessibilitySize || Int(draft.capacityText) == nil ? 1 : 2)
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+                quickFact("Location", icon: "location.circle.fill",
+                          value: draft.location.isEmpty ? "To be confirmed" : draft.location,
+                          detail: draft.arrangement == .onsite ? "On-site" : draft.arrangement.rawValue.capitalized)
+                if let capacity = Int(draft.capacityText) {
+                    quickFact("Places", icon: "person.2.circle.fill", value: String(capacity),
+                              detail: capacity == 1 ? "Placement place" : "Placement places")
+                }
+            }
+            if draft.startDate != nil || draft.endDate != nil { placementTimeline }
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                deadlineCard(now: context.date)
+            }
+        }
+    }
+
+    private func quickFact(_ title: String, icon: String, value: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center) {
+                Text(title).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                Spacer(minLength: 4)
+                Image(systemName: icon).font(.headline).foregroundStyle(UfuqTheme.action).accessibilityHidden(true)
+            }
+            Text(value).font(.headline).fixedSize(horizontal: false, vertical: true)
+            Text(detail).font(.caption.weight(.medium)).foregroundStyle(UfuqTheme.action)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(UfuqTheme.action.opacity(0.12), in: Capsule())
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .ufuqGlass(radius: 16)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var placementTimeline: some View {
         UfuqGlassCard {
-            let mode = draft.arrangement == .onsite ? "On-site" : draft.arrangement.rawValue.capitalized
-            DirectoryDetailRow("Location", [mode, draft.location].filter { !$0.isEmpty }.joined(separator: " · "),
-                               symbol: "mappin.and.ellipse")
-            if let duration {
-                Divider()
-                DirectoryDetailRow("Placement dates", duration, symbol: "calendar")
+            Label("Placement timeline", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+            HStack(spacing: 8) {
+                Circle().fill(UfuqTheme.action).frame(width: 10, height: 10)
+                Capsule().fill(UfuqTheme.action.opacity(0.3)).frame(height: 2)
+                Image(systemName: "sparkle").font(.caption).foregroundStyle(UfuqTheme.action)
+                Capsule().fill(UfuqTheme.action.opacity(0.3)).frame(height: 2)
+                Circle().strokeBorder(UfuqTheme.action, lineWidth: 2).frame(width: 10, height: 10)
             }
-            if let capacity = Int(draft.capacityText) {
-                Divider()
-                DirectoryDetailRow("Capacity", capacity == 1 ? "1 place" : "\(capacity) places", symbol: "person.2")
+            .accessibilityHidden(true)
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+            layout {
+                timelineDate("Starts", date: draft.startDate)
+                timelineDate("Finishes", date: draft.endDate, trailing: !typeSize.isAccessibilitySize)
             }
-            Divider()
-            DirectoryDetailRow("Application deadline",
-                               draft.applicationDeadline?.formatted(date: .abbreviated, time: .shortened) ?? "No deadline set",
-                               symbol: "clock")
+        }
+    }
+
+    private func timelineDate(_ title: String, date: Date?, trailing: Bool = false) -> some View {
+        VStack(alignment: trailing ? .trailing : .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+            Text(date?.formatted(date: .abbreviated, time: .omitted) ?? "To be confirmed")
+                .font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+        }
+        .multilineTextAlignment(trailing ? .trailing : .leading)
+        .frame(maxWidth: .infinity, alignment: trailing ? .trailing : .leading)
+    }
+
+    private func deadlineCard(now: Date) -> some View {
+        UfuqGlassCard {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Label("Apply by", systemImage: "clock")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+                Spacer(minLength: 4)
+                if let date = draft.applicationDeadline {
+                    let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: now),
+                                                              to: Calendar.current.startOfDay(for: date)).day ?? 0
+                    let closed = date <= now
+                    Text(closed ? "Closed" : days == 0 ? "Today" : "\(days) \(days == 1 ? "day" : "days") left")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(closed ? UfuqTheme.secondaryText : days <= 3 ? UfuqTheme.gold : UfuqTheme.action)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Text(draft.applicationDeadline?.formatted(date: .abbreviated, time: .shortened) ?? "No deadline set")
+                .font(.headline).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -567,8 +698,9 @@ private struct LiveOpportunityDetail: View {
     }
 
     var body: some View {
-        WorkspacePage(title: previewOnly ? "Opportunity preview" : "Opportunity details") {
-            OpportunityDetailContent(draft: OpportunityDraft(opportunity: opportunity))
+        OpportunityDetailPage(title: previewOnly ? "Opportunity preview" : "Opportunity details",
+                              draft: OpportunityDraft(opportunity: opportunity)) {
+            EmptyView()
         }
         .toolbar(.visible, for: .tabBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {

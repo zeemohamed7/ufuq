@@ -249,7 +249,7 @@ These have local Auth credentials but do not all start with workspace access. Te
 - **Local files** include selectable-text CVs, submission PDFs, encrypted shared briefs and encrypted blocker evidence. Local Auth, Firestore and Storage use ports 9099, 8080 and 9199. A loopback server on port 9376 serves only generated demo assets. Use the updated Debug build on the same Mac. Sample GitHub and LinkedIn links are illustrative.
 - **AI** runs on a supported device with Apple Intelligence available. The simulator can show profile-based recommendations even when AI evidence is unavailable. The seed does not precompute AI results or provide remote access to the Mac’s file server.
 - **External services** remain external. Newly uploaded files or photos can reach Cloudinary and survive resets. Use synthetic files only. The Teams demo has no live call link. No real password emails are delivered by the Auth emulator.
-- **Partner approvals** for proposal, acceptance form and final sign-off have no corresponding workflow in this checkout. The seed demonstrates applicant decisions, project participation and completed journeys. It does not invent sign-off records.
+- **Partner approvals** — The seed includes submissions without pre-recorded partner decisions. As the project’s industry partner, open the action queue and approve the latest proposal. For final sign-off, use a student with an academically approved Demo & viva voce and an approved current proposal. Check that both decisions appear against the correct submissions.
 
 ## Troubleshooting
 

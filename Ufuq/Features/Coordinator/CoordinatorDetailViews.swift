@@ -87,7 +87,7 @@ struct CoordinatorAssignSupervisorView: View {
                         supervisorSelection
                     } else {
                         Label("This cohort is inactive. New assignments are paused.", systemImage: "pause.circle")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
 
                     if let assignmentErrorMessage {
@@ -96,7 +96,7 @@ struct CoordinatorAssignSupervisorView: View {
                                 .font(.headline)
                             Text(assignmentErrorMessage)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
 
@@ -193,7 +193,7 @@ struct CoordinatorAssignSupervisorView: View {
                     .accessibilityHidden(true)
                 Text("\(studentNames) · \(cohortName ?? (cohortNameUnavailable ? "Cohort name unavailable" : "Loading cohort…"))")
             }
-            .font(.subheadline).foregroundStyle(.secondary)
+            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             if studentNamesUnavailable || cohortNameUnavailable {
                 UfuqFeedback(kind: .warning, message: studentNamesUnavailable
                     ? "Some student names are unavailable." : "Couldn’t load the cohort name.") {
@@ -209,7 +209,7 @@ struct CoordinatorAssignSupervisorView: View {
                 Text("Supervisors").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if !loadingSupervisors && supervisorLoadError == nil {
-                    Text("\(eligible.count)").font(.subheadline).foregroundStyle(.secondary)
+                    Text("\(eligible.count)").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                         .accessibilityLabel("\(eligible.count) available supervisors")
                 }
             }
@@ -220,7 +220,7 @@ struct CoordinatorAssignSupervisorView: View {
             } else if eligible.isEmpty {
                 Text("No other assigned supervisors are available. Check Student Details for pending assignments.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             } else {
                 UfuqGlassCard {
                     ForEach(Array(eligible.enumerated()), id: \.element.id) { index, candidate in
@@ -233,7 +233,7 @@ struct CoordinatorAssignSupervisorView: View {
                                 supervisorAvatar(candidate)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(candidate.displayName).font(.subheadline.weight(.semibold))
-                                    Text(workload(candidate)).font(.caption).foregroundStyle(.secondary)
+                                    Text(workload(candidate)).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                                 }
                                 Spacer(minLength: UfuqTheme.compactSpacing)
                                 Image(systemName: selectedSupervisorID == candidate.id ? "checkmark.circle.fill" : "circle")
@@ -254,14 +254,7 @@ struct CoordinatorAssignSupervisorView: View {
     }
 
     private func supervisorAvatar(_ candidate: CoordinatorSupervisorCandidate) -> some View {
-        let initials = candidate.displayName.split(whereSeparator: \.isWhitespace).prefix(2)
-            .compactMap(\.first).map(String.init).joined().uppercased()
-        return Text(initials)
-            .font(.caption.bold())
-            .foregroundStyle(UfuqTheme.action)
-            .frame(width: 40, height: 40)
-            .background(UfuqTheme.action.opacity(0.15), in: Circle())
-            .accessibilityHidden(true)
+        UserAvatar(userID: candidate.id, name: candidate.displayName)
     }
 
     private func workload(_ candidate: CoordinatorSupervisorCandidate) -> String {
@@ -348,3 +341,81 @@ struct CoordinatorAssignSupervisorView: View {
         }
     }
 }
+
+// MARK: - Supervisor Assignment Confirmation Overlay
+
+struct SupervisorAssignmentConfirmationOverlay: View {
+    let confirmation: SupervisorAssignmentConfirmation
+    let onDone: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ZStack {
+            Color.black
+                .opacity(colorScheme == .dark ? 0.66 : 0.48)
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                Text("Project access granted")
+                    .font(.title3.bold())
+                    .foregroundStyle(UfuqTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
+
+                Text(confirmation.message)
+                    .font(.subheadline)
+                    .foregroundStyle(UfuqTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button(action: onDone) {
+                    Text("Done")
+                }
+                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                .padding(.top, UfuqTheme.compactSpacing)
+            }
+            .padding(UfuqTheme.spacing)
+            .frame(maxWidth: 360, alignment: .leading)
+            .background(
+                UfuqTheme.surface,
+                in: RoundedRectangle(cornerRadius: UfuqTheme.radius)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: UfuqTheme.radius)
+                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .padding(.horizontal, UfuqTheme.spacing)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+        }
+    }
+}
+
+// MARK: - Confirmation Dialog Previews
+
+#if DEBUG
+#Preview("Supervisor Assignment Confirmation — Light") {
+    SupervisorAssignmentConfirmationOverlay(
+        confirmation: .make(
+            supervisorName: "Dr Sara",
+            studentLabel: "Dana Yusuf",
+            projectTitle: "Community archive"
+        ),
+        onDone: {}
+    )
+    .preferredColorScheme(.light)
+}
+
+#Preview("Supervisor Assignment Confirmation — Dark") {
+    SupervisorAssignmentConfirmationOverlay(
+        confirmation: .make(
+            supervisorName: "Dr Sara",
+            studentLabel: "Dana Yusuf",
+            projectTitle: "Community archive"
+        ),
+        onDone: {}
+    )
+    .preferredColorScheme(.dark)
+}
+#endif

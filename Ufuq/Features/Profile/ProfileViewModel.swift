@@ -60,7 +60,6 @@ final class ProfileViewModel {
 
     static let introductionLimit = 300
 
-    var draftEmail = ""
     var draftIntroduction = ""
     var draftInterests = ""            // typed like "Mobile apps, Accessibility"
     var draftSkills: Set<SkillCluster> = []
@@ -87,14 +86,9 @@ final class ProfileViewModel {
             .filter { !$0.isEmpty }
     }
 
-    private var trimmedEmail: String {
-        draftEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
     var canSave: Bool {
         !saving && profile != nil
             && draftIntroduction.count <= Self.introductionLimit
-            && trimmedEmail.contains("@") && trimmedEmail.count <= 254
             && parsedInterests.count <= 30
             && githubError == nil && linkedInError == nil
         
@@ -103,7 +97,6 @@ final class ProfileViewModel {
     // Copy the saved profile into the form fields.
     func startEditing() {
         guard let profile else { return }
-        draftEmail = profile.contactEmail
         draftIntroduction = profile.introduction
         draftInterests = profile.interests.joined(separator: ", ")
         draftSkills = Set(profile.skills)
@@ -121,11 +114,9 @@ final class ProfileViewModel {
         saveError = nil
         defer { saving = false }
 
-        let email = trimmedEmail
         let interests = parsedInterests
         let skills = SkillCluster.allCases.filter { draftSkills.contains($0) }
         var fields: [String: Any] = [
-            "contactEmail": email,
             "introduction": draftIntroduction,
             "interests": interests,
             "skills": skills.map(\.rawValue),
@@ -152,7 +143,6 @@ final class ProfileViewModel {
             try await Firestore.firestore().collection("studentProfiles")
                 .document(account.id).updateData(fields)
             // Show what was saved without reloading.
-            profile?.contactEmail = email
             profile?.introduction = draftIntroduction
             profile?.interests = interests
             profile?.skills = skills

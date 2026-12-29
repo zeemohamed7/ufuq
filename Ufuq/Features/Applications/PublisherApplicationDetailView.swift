@@ -19,7 +19,7 @@ struct PublisherApplicationDetailView: View {
             if let application {
                 let listing = store.listings.first { $0.id == application.opportunityID }
                 let snapshot = application.snapshot
-                DirectoryPersonSummary(name: snapshot?.displayName ?? "Applicant details unavailable") {
+                DirectoryPersonSummary(userID: application.studentID, name: snapshot?.displayName ?? "Applicant details unavailable") {
                     SupervisionStatusBadge(text: application.status.publisherTitle, color: application.status.indicatorColor)
                 } details: {
                     DirectoryDetailRow("Opportunity", listing?.title ?? "Opportunity unavailable", symbol: "briefcase")
@@ -36,7 +36,7 @@ struct PublisherApplicationDetailView: View {
                         }
                     } else {
                         Text("The submitted profile snapshot is unavailable. An offer requires a submitted CV.")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     Divider()
                     DirectoryDetailRow("Motivation", application.motivation.isEmpty ? "No motivation recorded." : application.motivation,
@@ -74,10 +74,10 @@ struct PublisherApplicationDetailView: View {
                     .ufuqGlass()
                 }
                 if let error = store.errorMessage {
-                    Text("Refresh failed: \(error)").font(.footnote).foregroundStyle(.secondary)
+                    Text("Refresh failed: \(error)").font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 if application.studentID == store.account.id {
-                    Text("You cannot review your own application.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("You cannot review your own application.").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 } else if canReview {
                     decisionActions(application)
                 }
