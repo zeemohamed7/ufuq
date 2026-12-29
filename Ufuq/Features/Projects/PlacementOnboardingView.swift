@@ -12,6 +12,10 @@ struct PlacementOnboardingView: View {
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var passOpened = false
+    @State private var routeProgress: CGFloat = 0
     @State private var opportunity: Opportunity?
     @State private var timeline = JourneyTimeline(milestones: [])
     @State private var loadingPreview = true
@@ -159,6 +163,22 @@ struct PlacementOnboardingView: View {
         .task(id: "\(project.id)/\(project.journeyTemplateID)/\(authentication.account?.id ?? "")") {
             await loadPreview()
         }
+        .task(id: loadingPreview) {
+            guard !loadingPreview, !passOpened else { return }
+            guard !reduceMotion, scenePhase == .active else {
+                passOpened = true; routeProgress = 1; return
+            }
+            do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+            withAnimation(.easeOut(duration: 0.45)) { passOpened = true }
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            withAnimation(.easeInOut(duration: 0.9)) { routeProgress = 1 }
+        }
+        .onChange(of: reduceMotion) { _, reduced in
+            if reduced { passOpened = true; routeProgress = 1 }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { passOpened = true; routeProgress = 1 }
+        }
     }
 
     private var hero: some View {
@@ -245,6 +265,8 @@ struct PlacementOnboardingView: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .ufuqGlass()
+        .rotation3DEffect(.degrees(passOpened || reduceMotion ? 0 : -14), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.35)
+        .opacity(passOpened || reduceMotion ? 1 : 0.35)
         .accessibilityElement(children: .contain)
     }
 
@@ -333,11 +355,8 @@ struct PlacementOnboardingView: View {
                     .font(.subheadline)
                     .foregroundStyle(UfuqTheme.secondaryText)
             } else {
-                JourneyPlanetarySummary(timeline: timeline)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Your Journey")
-                    .accessibilityValue("\(timeline.nodes.count) stages")
                 if let stage = firstApplicableStage {
+                    FirstStageBoardingRoute(node: stage, progress: reduceMotion ? 1 : routeProgress)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("First applicable milestone")
                             .font(.caption.weight(.semibold))

@@ -6,6 +6,8 @@ struct CLPCompletionView: View {
     let timeline: JourneyTimeline
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
+    @State private var stampLanded = false
+    @Environment(\.scenePhase) private var scenePhase
 
     private var completed: Bool { timeline.isComplete }
     private var stages: [JourneyTimeline.Node] { timeline.nodes.filter { $0.milestone != nil } }
@@ -36,6 +38,18 @@ struct CLPCompletionView: View {
         }
         .onAppear {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { appeared = true }
+        }
+        .task(id: completed) {
+            guard completed, !stampLanded else { return }
+            guard !reduceMotion, scenePhase == .active else { stampLanded = true; return }
+            do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.64)) { stampLanded = true }
+        }
+        .onChange(of: reduceMotion) { _, reduced in
+            if reduced { stampLanded = true }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { stampLanded = true }
         }
     }
 
@@ -96,9 +110,10 @@ struct CLPCompletionView: View {
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(lineWidth: 2) }
             .padding(4)
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(lineWidth: 1) }
-            .rotationEffect(.degrees(reduceMotion ? 0 : -6))
-            .scaleEffect(appeared || reduceMotion ? 1 : 0.97)
-            .opacity(appeared || reduceMotion ? 1 : 0)
+            .rotationEffect(.degrees(reduceMotion ? 0 : completed && !stampLanded ? -14 : -6))
+            .scaleEffect(reduceMotion || !completed || stampLanded ? 1 : 1.18)
+            .offset(y: reduceMotion || !completed || stampLanded ? 0 : -12)
+            .opacity(reduceMotion || (completed ? stampLanded : appeared) ? 1 : 0)
     }
 
     private func milestoneRow(_ node: JourneyTimeline.Node, index: Int) -> some View {
