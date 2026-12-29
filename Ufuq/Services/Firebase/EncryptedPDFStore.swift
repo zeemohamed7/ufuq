@@ -18,8 +18,9 @@ enum EncryptedPDFStore {
     static func download(url: URL, id: String, folder: Folder, key: Data, byteCount: Int) async throws -> Data {
         guard key.count == 32, (1...maximumSize).contains(byteCount), validAssetURL(url, id: id, folder: folder)
         else { throw Failure("The PDF is unavailable.") }
-        let (stream, response) = try await URLSession.shared.bytes(from: url)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.url == url else {
+        let source = DemoAsset.source(for: url)
+        let (stream, response) = try await URLSession.shared.bytes(from: source)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.url == source else {
             throw Failure("Cloudinary could not deliver the PDF.")
         }
         let encryptedSize = byteCount + 28

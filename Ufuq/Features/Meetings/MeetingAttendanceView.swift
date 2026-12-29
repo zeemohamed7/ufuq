@@ -36,7 +36,7 @@ private struct AttendanceRow: View {
     let canRecord: Bool
     @State private var record: MeetingAttendance?
     @State private var status: MeetingAttendance.Status?
-    @State private var skills: Set<SkillCluster> = []
+    @State private var skills: Set<SkillCluster>?
     @State private var loading = true
     @State private var saving = false
     @State private var editing = false
@@ -64,11 +64,14 @@ private struct AttendanceRow: View {
                     Text("Absent").tag(Optional(MeetingAttendance.Status.absent))
                 }
                 .pickerStyle(.segmented)
+                .onChange(of: status) { _, newStatus in
+                    if newStatus != .attended { skills = nil }
+                }
                 if status == .attended && role == .supervisor {
-                    Text("Skills demonstrated (optional)").font(.subheadline.bold())
-                    Text("Only the skills you select will be verified in Horizon.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    SupervisorSkillPicker(selectedSkills: $skills)
+                    SupervisorSkillSelection(
+                        selection: $skills,
+                        guidance: "Select the skills to verify in Horizon when you save attendance."
+                    )
                 }
                 if saveFailed {
                     Text("Couldn’t save attendance. Refresh and try again.").foregroundStyle(UfuqTheme.destructive)
@@ -84,7 +87,8 @@ private struct AttendanceRow: View {
                 if canRecord && (record == nil || record?.recordedBy == uid) {
                     Button(record == nil ? "Record attendance" : "Edit attendance") {
                         status = record?.status
-                        skills = Set(record?.verifiedSkills ?? [])
+                        let verified = Set(record?.verifiedSkills ?? [])
+                        skills = verified.isEmpty ? nil : verified
                         saveFailed = false
                         editing = true
                     }.buttonStyle(DirectoryGlassButtonStyle())
@@ -110,7 +114,7 @@ private struct AttendanceRow: View {
         defer { saving = false }
         do {
             try await MeetingAttendanceService.save(meeting, studentID: student, uid: uid, role: role,
-                                                    project: project, status: status, selected: skills)
+                                                    project: project, status: status, selected: skills ?? [])
             editing = false
             await load()
         } catch { saveFailed = true }

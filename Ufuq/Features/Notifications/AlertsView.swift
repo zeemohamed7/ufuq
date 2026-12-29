@@ -207,31 +207,35 @@ private struct RoleNotificationsView: View {
                 Text("Unread chats").font(.subheadline.bold())
                 ForEach(conversations) { row in
                     Button { selectedChat = row.id } label: {
-                        HStack {
-                            Image(systemName: row.mentioned ? "at" : "bubble.left.fill")
-                                .foregroundStyle(UfuqTheme.action)
-                            VStack(alignment: .leading) {
-                                Text(row.title).font(.headline)
-                                Text(row.mentioned ? "You were mentioned" : "New messages")
-                                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
-                            }
-                            Spacer()
-                            Text("\(row.unreadCount)").monospacedDigit()
-                            Image(systemName: "chevron.right").font(.caption)
-                        }.frame(minHeight: 44).contentShape(Rectangle())
+                        notificationCard(
+                            symbol: row.mentioned ? "at" : "bubble.left.fill",
+                            title: row.title,
+                            message: row.mentioned ? "You were mentioned" : "New messages"
+                        ) {
+                            Text("\(row.unreadCount)").font(.caption.bold()).monospacedDigit()
+                                .foregroundStyle(UfuqTheme.background)
+                                .padding(.horizontal, 7).frame(minWidth: 22, minHeight: 22)
+                                .background(UfuqTheme.accent, in: Capsule())
+                        }
                     }.buttonStyle(.plain)
                 }
             }
-            if conversations.isEmpty || !preferredEntries.isEmpty { summaryRow }
+            if !store.loading && store.errorMessage == nil && (conversations.isEmpty || !preferredEntries.isEmpty) {
+                summaryRow
+            }
+            if store.retryingReads || markingAll {
+                UfuqLoadingView("Updating read status…")
+            } else if !store.failedReads.isEmpty {
+                UfuqFeedback(kind: .warning, message: "Couldn’t mark some alerts as read.") {
+                    Task { await store.retryFailedReads() }
+                }
+            }
 
             if store.loading { UfuqLoadingView("Loading notifications…") }
             if let error = store.errorMessage {
-                UfuqCard {
-                    Label("Notification Update Problem", systemImage: "exclamationmark.triangle").font(.headline)
-                    Text(error).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
-                    Button("Retry") { Task { await store.load() } }.frame(minHeight: 44)
-                }
-            } else if conversations.isEmpty && !store.loading && allEntries.isEmpty {
+                UfuqFeedback(kind: .error, message: error) { Task { await store.load() } }
+            }
+            if store.errorMessage == nil && conversations.isEmpty && !store.loading && allEntries.isEmpty {
                 ContentUnavailableView {
                     Label("No Notifications Yet", systemImage: "bell")
                 } description: {
@@ -245,7 +249,7 @@ private struct RoleNotificationsView: View {
                         .frame(minHeight: 44)
                     }
                 }
-            } else if conversations.isEmpty && !store.loading && preferredEntries.isEmpty {
+            } else if store.errorMessage == nil && conversations.isEmpty && !store.loading && preferredEntries.isEmpty {
                 ContentUnavailableView {
                     Label("Notifications hidden by preferences", systemImage: "line.3.horizontal.decrease.circle")
                 } description: {
@@ -264,7 +268,7 @@ private struct RoleNotificationsView: View {
                     .buttonStyle(.bordered)
                     .frame(minHeight: 44)
                 }
-            } else if conversations.isEmpty && !preferredEntries.isEmpty && visibleEntries.isEmpty {
+            } else if store.errorMessage == nil && conversations.isEmpty && !store.loading && !preferredEntries.isEmpty && visibleEntries.isEmpty {
                 ContentUnavailableView {
                     Label("No unread notifications", systemImage: "bell.slash")
                 } description: {
@@ -333,7 +337,7 @@ private struct RoleNotificationsView: View {
     }
 
     private var hiddenByPreferencesBanner: some View {
-        UfuqCard {
+        UfuqGlassCard {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: UfuqTheme.contentSpacing) {
                     hiddenNoticeText
@@ -390,7 +394,7 @@ private struct RoleNotificationsView: View {
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(unreadCount > 0 ? UfuqTheme.ink : .secondary)
-            .disabled(unreadCount == 0 || markingAll)
+            .disabled(unreadCount == 0 || markingAll || store.retryingReads)
             .frame(minHeight: 44)
         }
     }
@@ -401,6 +405,31 @@ private struct RoleNotificationsView: View {
         Calendar.current.isDateInToday(date)
             ? date.formatted(date: .omitted, time: .shortened)
             : date.formatted(.dateTime.day().month(.abbreviated))
+    }
+
+    private func notificationCard<Trailing: View>(
+        symbol: String, title: String, message: String, @ViewBuilder trailing: @escaping () -> Trailing
+    ) -> some View {
+        UfuqGlassCard {
+            HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
+                Image(systemName: symbol)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.action)
+                    .frame(width: 40, height: 40)
+                    .background(UfuqTheme.accent.opacity(0.18), in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(title).font(.subheadline.weight(.semibold))
+                        Spacer(minLength: 0)
+                        trailing()
+                    }
+                    Text(message).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.leading)
+            }
+        }
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -417,46 +446,13 @@ private struct RoleNotificationsView: View {
                     }
                 }
         } label: {
-            HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
-                ZStack {
-                    Circle()
-                        .fill(UfuqTheme.accent.opacity(0.18))
-                        .frame(width: 40, height: 40)
-                    Image(systemName: entry.systemImage)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(UfuqTheme.action)
+            notificationCard(symbol: entry.systemImage, title: entry.title, message: entry.message) {
+                Text(timeText(for: entry.sortDate))
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                if unread {
+                    Circle().fill(UfuqTheme.gold).frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
                 }
-                .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(entry.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(UfuqTheme.ink)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 8)
-                        Text(timeText(for: entry.sortDate))
-                            .font(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(UfuqTheme.secondaryText)
-                        if unread {
-                            Circle()
-                                .fill(UfuqTheme.gold)
-                                .frame(width: 8, height: 8)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    Text(entry.message)
-                        .font(.subheadline)
-                        .foregroundStyle(UfuqTheme.secondaryText)
-                        .multilineTextAlignment(.leading)
-                }
-            }
-            .padding(UfuqTheme.spacing)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius).strokeBorder(UfuqTheme.border, lineWidth: 1)
             }
         }
         .buttonStyle(.plain)

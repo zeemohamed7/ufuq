@@ -7,6 +7,7 @@ struct PartnerEditProfileView: View {
     let onSaved: (PartnerOrganization) -> Void
 
     @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(\.showSuccess) private var showSuccess
     @Environment(\.dismiss) private var dismiss
     @State private var organizationName: String
     @State private var jobTitle: String
@@ -154,6 +155,7 @@ struct PartnerEditProfileView: View {
                 try await RoleProfileService.savePartner(
                     uid: account.id, organization: details)
                 onSaved(details)
+                showSuccess("Profile updated")
                 dismiss()
             } catch {
                 errorMessage = RoleProfileService.message(for: error)

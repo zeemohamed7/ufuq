@@ -51,14 +51,13 @@ struct SupervisorProgressSummaryCard: View {
 
     var body: some View {
         UfuqGlassCard {
-            Text(student.studentLabel)
-                .font(.title2.bold())
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text(student.projectTitle)
-                .font(.callout)
-                .foregroundStyle(secondaryInk)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 14) {
+                UserAvatar(userID: student.studentID, name: student.studentLabel, size: 58)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(student.studentLabel).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text(student.projectTitle).font(.subheadline).foregroundStyle(secondaryInk)
+                }
+            }
 
             SupervisionStatusBadge(text: student.detailStatusLabel, color: statusColor)
 
@@ -80,15 +79,8 @@ struct SupervisorProgressSummaryCard: View {
                 }
             }
 
-            if student.applicableMilestonesCount > 0 {
-                Text("\(student.approvedMilestonesCount) of \(student.applicableMilestonesCount) Journey stages approved")
-                    .font(.subheadline)
-                    .foregroundStyle(secondaryInk)
-            } else {
-                Text("No applicable stages")
-                    .font(.subheadline)
-                    .foregroundStyle(secondaryInk)
-            }
+            CheckpointApprovalProgress(approved: student.approvedMilestonesCount,
+                                       applicable: student.applicableMilestonesCount)
 
             if let summaryNoteText {
                 Text(summaryNoteText)
@@ -556,7 +548,7 @@ struct SupervisorReviewDecisionCard: View {
     @State private var feedbackText: String
     @State private var requestedChanges: [String]
     @State private var pendingChangeText = ""
-    @State private var selectedSkills: Set<SkillCluster>
+    @State private var selectedSkills: Set<SkillCluster>?
     @State private var validationError: SupervisorReviewValidationError?
     @State private var isSubmitting = false
     @State private var submissionErrorMessage: String?
@@ -577,7 +569,7 @@ struct SupervisorReviewDecisionCard: View {
         self._feedbackText = State(initialValue: initialFeedback)
         self._requestedChanges = State(initialValue: initialRequestedChanges)
         self._selectedSkills = State(
-            initialValue: initialDecision == .approved ? Set(initialSelectedSkills) : []
+            initialValue: initialDecision == .approved && !initialSelectedSkills.isEmpty ? Set(initialSelectedSkills) : nil
         )
         self._validationError = State(initialValue: initialValidationError)
     }
@@ -736,7 +728,7 @@ struct SupervisorReviewDecisionCard: View {
         decision = newDecision
         if newDecision == .changesRequested {
             // Clear verified skills when requesting changes.
-            selectedSkills.removeAll()
+            selectedSkills = nil
         }
         validationError = nil
         showingBackendUnavailable = false
@@ -882,71 +874,8 @@ struct SupervisorReviewDecisionCard: View {
     // MARK: - Verified Skills Selection (Approve Milestone Only)
 
     private var verifiedSkillsSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-            Text("Verified skills (optional)")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            LazyVGrid(
-                columns: Array(
-                    repeating: GridItem(.flexible(), spacing: UfuqTheme.compactSpacing),
-                    count: dynamicTypeSize.isAccessibilitySize ? 1 : 2
-                ),
-                spacing: UfuqTheme.compactSpacing
-            ) {
-                ForEach(SkillCluster.allCases, id: \.self) { cluster in
-                    skillChip(cluster)
-                }
-            }
-        }
-    }
-
-    private func skillChip(_ cluster: SkillCluster) -> some View {
-        let isSelected = selectedSkills.contains(cluster)
-        return Button {
-            if isSelected {
-                selectedSkills.remove(cluster)
-            } else {
-                selectedSkills.insert(cluster)
-            }
-            showingBackendUnavailable = false
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.caption)
-                    .foregroundStyle(isSelected ? UfuqTheme.action : .secondary)
-                    .accessibilityHidden(true)
-
-                Text(cluster.displayName)
-                    .font(.caption.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? UfuqTheme.action : UfuqTheme.ink)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                    .fill(
-                        isSelected
-                            ? UfuqTheme.action.opacity(colorScheme == .dark ? 0.20 : 0.12)
-                            : UfuqTheme.background.opacity(colorScheme == .dark ? 0.50 : 0.65)
-                    )
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                    .strokeBorder(
-                        isSelected ? UfuqTheme.action.opacity(0.45) : UfuqTheme.border,
-                        lineWidth: 1
-                    )
-                    .allowsHitTesting(false)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+        SupervisorSkillSelection(selection: $selectedSkills,
+            guidance: "Select the skills to verify in Horizon when you approve this submission.")
     }
 
     // MARK: - Validation & Submission
@@ -959,7 +888,7 @@ struct SupervisorReviewDecisionCard: View {
             rawFeedback: feedbackText,
             rawRequestedChanges: requestedChanges,
             pendingChangeInput: pendingChangeText,
-            selectedSkills: Array(selectedSkills)
+            selectedSkills: Array(selectedSkills ?? [])
         )
 
         switch result {
@@ -971,8 +900,8 @@ struct SupervisorReviewDecisionCard: View {
             if decision == .changesRequested {
                 requestedChanges = validatedDraft.requestedChanges
                 pendingChangeText = ""
-                selectedSkills.removeAll()
-            } else {
+                selectedSkills = nil
+            } else if selectedSkills != nil {
                 selectedSkills = Set(validatedDraft.verifiedSkills)
             }
             validationError = nil

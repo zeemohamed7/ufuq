@@ -192,6 +192,7 @@ struct AppTabs: View {
             .environment(chatStore)
         }
         .environment(chatStore)
+        .modifier(UfuqSuccessHost(sessionKey: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")"))
         .onDisappear { chatStore.stop(); studentPlacement.stop() }
     }
 

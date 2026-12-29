@@ -12,6 +12,7 @@ before(async()=>{
   for(const [uid,role,status] of [['student','student','active'],['coordinator','coordinator','active'],['other','student','active'],['supervisor','supervisor','active'],['partner','industryPartner','active'],['blocked','student','suspended']]) {
    await setDoc(doc(ctx.firestore(),'users',uid),{id:uid,roles:[role],status,displayName:'Original name',email:`${uid}@example.test`});
   }
+  await setDoc(doc(ctx.firestore(),'industryPartnerProfiles/partner'),{id:'partner'});
  });
 });
 after(async()=>{await env?.cleanup()});
@@ -131,4 +132,22 @@ test('supervisor and partner replacements and removals keep photo projections in
   await ok(batch.commit());
   await no(setDoc(projection,{avatar:replacement}));
  }
+});
+
+test('partner can edit organisation details while account identity stays locked',async()=>{
+ const db=env.authenticatedContext('partner').firestore();
+ const profile=doc(db,'industryPartnerProfiles/partner');
+ const fields={organizationName:'Pearl',jobTitle:'Engineer',phone:'',website:'https://example.com',
+  organizationDescription:'Industry placement provider',updatedAt:serverTimestamp()};
+ const batch=writeBatch(db);
+ batch.update(doc(db,'users/partner'),{displayName:'Contact',updatedAt:serverTimestamp()});
+ batch.update(profile,fields);
+ await no(batch.commit());
+ await ok(updateDoc(profile,fields));
+ await ok(updateDoc(profile,{...fields,website:''}));
+ for(const change of [{id:'other'},{status:'approved'},{organizationName:' '},{jobTitle:''},
+  {website:'http://example.com'},{phone:'1'.repeat(41)},{organizationDescription:'a'.repeat(2001)},{updatedAt:null}])
+  await no(updateDoc(profile,{...fields,...change}));
+ for(const uid of ['coordinator','supervisor','student','other-partner'])
+  await no(updateDoc(doc(env.authenticatedContext(uid).firestore(),'industryPartnerProfiles/partner'),fields));
 });

@@ -28,42 +28,6 @@ private extension ProjectMeeting {
     }
 }
 
-struct TeamMeetingRow: View {
-    let meeting: ProjectMeeting
-    let project: Project
-    let uid: String
-    let names: [String: String]
-    let state: MeetingListState
-
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(meeting.agenda).font(.headline).lineLimit(2)
-                Text(project.title).font(.subheadline)
-                Text(meeting.startsAt, format: .dateTime.day().month().year().hour().minute())
-                    .font(.subheadline.weight(.medium))
-                Text(meeting.organizerID == uid ? "Organised by you" :
-                     "Organised by \(meeting.displayName(meeting.organizerID, project: project, names: names, uid: uid))")
-                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
-                HStack {
-                    MeetingStateBadge(state: state, rescheduling: meeting.rescheduleStartsAt != nil)
-                    Text(meeting.mode == .teams ? "· Microsoft Teams" : "· On campus").foregroundStyle(UfuqTheme.secondaryText)
-                }.font(.footnote)
-                if meeting.organizerID == uid && state != .allDeclined &&
-                    meeting.canAddTeamsLink(uid: uid, project: project, at: .now) {
-                    Label("Add a Teams link", systemImage: "link")
-                        .font(.footnote.weight(.medium)).foregroundStyle(UfuqTheme.action)
-                }
-            }
-            Spacer()
-            Image(systemName: "chevron.right").foregroundStyle(UfuqTheme.secondaryText).font(.caption)
-        }
-        .padding(.vertical, 14)
-        .contentShape(Rectangle())
-        .multilineTextAlignment(.leading)
-    }
-}
-
 struct TeamMeetingDetails: View {
     private enum Action: Equatable {
         case respond(ProjectMeeting.Response), cancel, addLink, propose, reschedule(MeetingRequest.RescheduleResponse)

@@ -3,6 +3,7 @@ import UfuqModels
 
 struct EditProfileView: View {
     @Bindable var viewModel: ProfileViewModel
+    @Environment(\.showSuccess) private var showSuccess
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: String?
 
@@ -109,7 +110,10 @@ struct EditProfileView: View {
             Button {
                 focused = nil
                 Task {
-                    if await viewModel.save() { dismiss() }
+                    if await viewModel.save() {
+                        showSuccess("Profile updated")
+                        dismiss()
+                    }
                 }
             } label: {
                 if viewModel.saving {

@@ -14,6 +14,8 @@ struct SupervisorProfileView: View {
     @Environment(AuthenticatedSession.self) private var authentication
     @State private var showingReviews = false
     @State private var showingEditProfile = false
+    @State private var countsUnavailable = false
+    @State private var countAttempt = 0
     @State private var studentCount: Int?
     @State private var pendingReviews: Int?
 
@@ -42,6 +44,11 @@ struct SupervisorProfileView: View {
                 }
                 .padding(.top, UfuqTheme.contentSpacing)
 
+                if countsUnavailable {
+                    UfuqFeedback(kind: .warning, message: "Some profile counts are unavailable.") {
+                        countAttempt += 1
+                    }
+                }
                 ProfileRoleSwitcher(account: account)
                     .padding(.top, UfuqTheme.contentSpacing)
                 ProfileSettingsGroup()
@@ -51,7 +58,7 @@ struct SupervisorProfileView: View {
                 ProfileErrorCard(message: error)
             }
         }
-        .task { await loadCounts() }
+        .task(id: "\(authentication.account?.id ?? "")/\(countAttempt)") { await loadCounts() }
         .navigationDestination(isPresented: $showingReviews) {
             ReviewsView(isDemo: false)
         }
@@ -62,11 +69,21 @@ struct SupervisorProfileView: View {
         }
     }
 
-    /// Quiet background load: if it fails, the rows simply show no number.
     private func loadCounts() async {
-        guard let account = authentication.account, authentication.role == .supervisor,
-              let snapshot = try? await SupervisorDashboardService().fetchSnapshot(uid: account.id) else { return }
-        studentCount = snapshot.assignedStudentCount
-        pendingReviews = snapshot.pendingReviewCount
+        studentCount = nil
+        pendingReviews = nil
+        countsUnavailable = false
+        guard let account = authentication.account, authentication.role == .supervisor else { return }
+        do {
+            let snapshot = try await SupervisorDashboardService().fetchSnapshot(uid: account.id)
+            guard !Task.isCancelled, authentication.account?.id == account.id else { return }
+            studentCount = snapshot.roster?.count
+            if snapshot.warnings.isEmpty && !snapshot.isLoadingDetails {
+                pendingReviews = snapshot.pendingReviewCount
+            }
+            countsUnavailable = studentCount == nil || pendingReviews == nil
+        } catch {
+            if !Task.isCancelled { countsUnavailable = true }
+        }
     }
 }

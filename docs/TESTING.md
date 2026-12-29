@@ -1,0 +1,93 @@
+# Ufuq team testing plan
+
+Section 05 · Group 01 · Use with the [seed setup and demo routes](SEEDING.md#start-or-reset).
+
+**Start here.** Find your name, run your assigned cases, then complete your integration checks. These are proposed test responsibilities for rehearsal. The developer and tester assignments follow the final feature list. A box means **to test**. Only tick it after checking the result.
+
+All logins below use `@ufuq.test` and the local password `123456`. For example, `noora` means `noora@ufuq.test`. Use **Ufuq Local** in Debug. Use synthetic files. Run each person's cases from a fresh seed when possible. Two simulators on one Mac share changes.
+
+## Who tests what
+
+| Tester | Feature cases | Appearance and device | Integration focus |
+| --- | --- | --- | --- |
+| Sara Alsobah | 02a, 04 | Light · compact iPhone | Form validation for applications and offers, discovery, keyboard |
+| Zainab Mohamed | 02b, 06, 08 | Light · standard iPhone | Form validation for submissions and CLP, notifications, role boundaries |
+| Dana Alajmi | 05, 09, 11 | Light · large iPhone with larger text | Navigation, onboarding permissions, workspace and Horizon |
+| Shahad Mohammed | 03, 07 | Dark · compact iPhone | Small-screen layout, publishing and supervision |
+| Widad Mohammed | 01, 10 | Dark · standard iPhone and supported AI device if available | Profile and AI evidence, settings and accessibility |
+
+**Sign-off rule** — Demonstrate the expected result and a failure or blocked path. A working seed record alone is insufficient. If a device, service or build is missing, record **Blocked** with the reason. Save before/after screenshots and the build commit for any failure.
+
+## Feature tests
+
+### Sara · Light
+
+- [ ] **[02a Discovery](SEEDING.md#f02)** — As Ali, check 15 published listings before edits. Each of the five programme areas returns three. Combine ICT with a title search, then a conflicting location. Clear filters to recover the results. Verify closed listings and Hamed's draft stay out of Explore.
+- [ ] **[04 Applications](SEEDING.md#f04)** — Resume Mariam's Sales forecasting draft. Leave required fields or consent blank. Submission must stay blocked. Correct them and submit once. Reopen as Eng. Fatima and verify a single matching applicant. Check the submitted CV and private note visibility with Ali.
+- [ ] **04 Decisions** — As Eng. Fatima, try an invalid offer deadline, then offer Ali the single iOS seat. As Ali, check the terms and accept. Confirm placement access. As Noor, decline the checkout offer and confirm no new placement. Verify another partner cannot see Palm's applicant notes.
+- [ ] **Keyboard** — With the software keyboard open, edit the last application field and offer terms. Scroll to the error, dismiss, correct and submit. Check saved draft text after returning.
+
+### Zainab · Light
+
+- [ ] **[02b Bookmarks and alerts](SEEDING.md#f02)** — As Ali, add and remove a bookmark and check Saved after relaunch. Open Noor's unread offer from the bell, verify the correct record and badge change. Check a read alert stays read. Repeat deep links with Leena, Ghassan and Hamed. Test notification preferences.
+- [ ] **[06 Deliverables](SEEDING.md#f06)** — Start with Reflection 2 locked for Zainab. Try missing evidence where required and an unsupported file. Submit a valid Reflection 1. Confirm the next stage unlocks and the supervisor sees one submission. Check Jude's version history and Omar's exemption. Track proposal approval, acceptance form and final partner sign-off separately if the build provides them.
+- [ ] **[08 Monitoring and CLP](SEEDING.md#f08)** — Filter overdue students. Inspect Fatima's attachment, reply privately, resolve and verify both accounts. In a fresh CLP draft try blank titles and invalid dates where applicable. Edit, reorder, remove and preview allowed stages. Publish, reopen and confirm existing project versions stay unchanged.
+- [ ] **Keyboard** — Edit the final stage instructions and a long private reply. Confirm the cursor, error and save/send controls remain reachable. Cancel and reopen to check unsaved changes.
+
+### Dana · Light
+
+- [ ] **[05 Workspace](SEEDING.md#f05)** — Compare Zainab and Jude on the same team. Confirm shared files and discussion, different progress and private blocker visibility. Open every quick action and return to the same project. Check Hamed cannot approve academic evidence.
+- [ ] **[09 Horizon](SEEDING.md#f09)** — Check Maryam's eight verified skills, five awards and evidence links. Record Sarah's attendance as Leena. With demonstrated skills off, check no skill is verified by attendance alone. Reset and repeat with one selected skill. Check evidence appears under the correct student only.
+- [ ] **[11 Accounts and cohorts](SEEDING.md#f11)** — Test a duplicate email, an unknown address, a successful grant, automatic assignment and the unassigned Business case. Revoke and restore a test account. Confirm access after signing back in. Check Sami's project list before and after the Bus journey planner assignment.
+- [ ] **Keyboard** — Paste multiple addresses into onboarding with larger text enabled. Scroll to the last address, edit it, dismiss and review. Confirm the counts and button remain readable.
+
+### Shahad · Dark
+
+- [ ] **[03 Posting](SEEDING.md#f03)** — Preview Hamed's draft. Verify an invalid capacity or deadline cannot publish. Publish and edit with valid data, confirm Explore updates, then close. Check a supervisor cannot publish. To check closure alerts use Data visualisation internship and Ali on a fresh seed.
+- [ ] **[07 Supervision](SEEDING.md#f07)** — Check overdue and revision states. Attempt a revision without feedback, add feedback and send. Confirm Sarah can see it and resubmit. Test Dana's blocker escalation. Confirm an unrelated supervisor cannot open the case.
+- [ ] **Keyboard** — Edit long posting requirements and revision feedback on the smallest available simulator. Keep the keyboard open while scrolling to the last line and switching fields. Check submit, cancel and back remain reachable.
+
+### Widad · Dark
+
+- [ ] **[01 Profile and CV](SEEDING.md#f01)** — Check Reema's saved profile, portfolio links and CV preview. Test a malformed link, a cancelled edit and a valid change. Check persistence after sign-in. Replace the CV only after testing recommendations.
+- [ ] **[10 AI recommendations](SEEDING.md#f10)** — Compare Reema's consent-on matches with Mariam's consent-off state. Check fallback messaging when AI is unavailable. On a supported device compare quoted evidence word for word with a reachable synthetic CV. Record partner ranking as a separate check. Do not pass either AI check using profile scores alone.
+- [ ] **Keyboard** — Edit a multiline bio and a URL. Move focus between fields, dismiss and reopen the keyboard, then save. Check long URLs and validation feedback at larger text sizes.
+
+## Extra workflows and shared access
+
+These pairings cover integration. They do not change the feature-list assignments.
+
+| Done | Lead and partner | Handoff and expected result |
+| --- | --- | --- |
+| [ ] | Dana + Widad · Shared access | Try a wrong password, retry correctly, request a reset and check the local Auth output. Switch between all four roles. Previous data and restricted actions must disappear. |
+| [ ] | Shahad + Sara · [A1 Messaging](SEEDING.md#a1) | As Zainab, confirm the Admin label under Traffic analysis. Test a mention, read receipt, edit and delete. Add Hamed, remove him, then transfer to Noora. Verify Hamed loses access and only Noora has admin controls. |
+| [ ] | Shahad + Sara · A1 Admin by role | Use the [five seeded groups](SEEDING.md#a1). Compare Zainab’s permissions in Traffic analysis and Reflection clinic. Check Noora, Hamed and Ghassan each control their own project group. In Placement advice, only Ali can rename and nobody can change the roster. |
+| [ ] | Shahad + Sara · A1 Scope | Before accepting a placement, Ali should see Noora and the cohort coordinator only. Create that group and exchange messages with both. Verify Ali's private Noora chat stays separate. As Zainab, verify Jude, Noora, Pearl Systems and the coordinator are eligible and Dana is absent. Switching projects must clear selections. |
+| [ ] | Widad + Dana · [A2 Meetings](SEEDING.md#a2) | Check Leena's response badge, accept Dana's request and compare both calendars. Have Noora respond to Jude's proposed time. Verify individual replies and separately displayed cards. Test date and time pickers, participant search and the agenda with the keyboard open. |
+| [ ] | Zainab + Shahad · [A3 Partner registration](SEEDING.md#a3) | As Aisha, verify pending status blocks posting. As Ghassan, approve and confirm posting access. Reset and reject with a reason. Check Aisha still cannot post. |
+
+## Integration board checklist
+
+| Task | Owner | Evidence to collect |
+| --- | --- | --- |
+| Test all user role permissions | Dana + Zainab | Student, supervisor, partner and coordinator each perform an allowed action and fail to access a restricted one. Include the account switch. |
+| Test all navigation flows | Dana coordinates, everyone runs their routes | Open every assigned route from Home or a tab, then try the related alert where available. Check Back, Done, Cancel, sheet dismissal and return to the original tab. |
+| Test form validation | Sara + Zainab | Capture invalid and corrected states, retained input, disabled duplicate submission and success after retry. |
+| Test mobile responsiveness | Shahad + Dana | Compare compact and large screens with long names, large text, safe areas, sheets, scrolling and visible controls. |
+| Test end-to-end user workflows | All five | Run the handoffs below and capture both sides of each change. |
+| Check app in light mode | Sara, Zainab and Dana | Check glass cards, borders, placeholders, selected filters, badges, disabled buttons, errors and success feedback on each assigned route. |
+| Keyboard testing | All five | Complete the keyboard case under your name with the on-screen keyboard visible. In Simulator use **I/O → Keyboard → Toggle Software Keyboard** if needed. Repeat with hardware input where available. |
+| README | Widad, cross-checked by Sara | Follow [README](../README.md) and [local setup](SEEDING.md#start-or-reset) from a clean checkout. Check commands, plist location, links, current limitations and all four sign-ins. Report any missing step. |
+
+### Rehearse these handoffs
+
+1. **Recruitment** — Hamed publishes → Ali finds and applies → Hamed reviews and offers → Ali accepts → check the workspace. Use the existing iOS shortlist with Eng. Fatima if time is short.
+2. **Evidence** — Student submits → assigned supervisor requests changes → student resubmits → supervisor approves with a selected skill → student checks feedback and Horizon.
+3. **Support** — Dana reports → Leena escalates → Ghassan replies and resolves → Dana checks the private outcome. Use Fatima's existing escalation to start halfway.
+4. **Access** — Ghassan enrols Laila → Laila checks supervision → Ghassan revokes access → Laila retries → Ghassan restores and Laila signs back in.
+
+### Copy one row per result
+
+| Case | Tester | Commit, device, iOS, mode | Accounts and steps | Expected | Actual | Pass / Fail / Blocked | Screenshot or issue | Retest |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | | |

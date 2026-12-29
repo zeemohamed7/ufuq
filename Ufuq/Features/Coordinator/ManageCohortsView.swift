@@ -156,8 +156,9 @@ struct ManageCohortsView: View {
                 .foregroundStyle(UfuqTheme.secondaryText).accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-        .padding(.vertical, 8)
-        .overlay(alignment: .bottom) { Rectangle().fill(UfuqTheme.border).frame(height: 1) }
+        .padding(.horizontal, UfuqTheme.spacing)
+        .padding(.vertical, UfuqTheme.contentSpacing)
+        .ufuqGlass(radius: 20)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

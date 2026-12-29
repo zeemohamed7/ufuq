@@ -44,11 +44,9 @@ struct CoordinatorView: View {
     @State private var selectedBlocker: BlockerQueueItem?
     @State private var fullQueueBlocker: BlockerQueueItem?
     @State private var fullQueueAssignment: CoordinatorUnassignedProjectItem?
-    @State private var fullQueueConfirmation: SupervisorAssignmentConfirmation?
 
     @State private var assigningSupervisor: CoordinatorUnassignedProjectItem?
     @State private var selectedStudentItem: CoordinatorOverdueCheckpointItem?
-    @State private var assignmentConfirmation: SupervisorAssignmentConfirmation?
 
     init(previewMode: PreviewMode = .none) {
         self.previewMode = previewMode
@@ -128,10 +126,7 @@ struct CoordinatorView: View {
         .sheet(item: $assigningSupervisor) { item in
             CoordinatorAssignSupervisorView(
                 item: item,
-                observedSupervisors: snapshot?.observedSupervisors ?? [],
-                onAssigned: { confirmation in
-                    assignmentConfirmation = confirmation
-                }
+                observedSupervisors: snapshot?.observedSupervisors ?? []
             )
         }
         .navigationDestination(item: $selectedStudentItem) { item in
@@ -139,14 +134,6 @@ struct CoordinatorView: View {
         }
         .sheet(item: $selectedBlocker, onDismiss: { Task { await loadBlockers() } }) { item in
             ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
-        }
-        .overlay {
-            if let assignmentConfirmation {
-                SupervisorAssignmentConfirmationOverlay(
-                    confirmation: assignmentConfirmation,
-                    onDone: { self.assignmentConfirmation = nil }
-                )
-            }
         }
     }
 
@@ -302,20 +289,11 @@ struct CoordinatorView: View {
                 }
                 .sheet(item: $fullQueueAssignment) { item in
                     CoordinatorAssignSupervisorView(
-                        item: item, observedSupervisors: snapshot?.observedSupervisors ?? [],
-                        onAssigned: { fullQueueConfirmation = $0 }
+                        item: item, observedSupervisors: snapshot?.observedSupervisors ?? []
                     )
                 }
                 .sheet(item: $fullQueueBlocker, onDismiss: { Task { await loadBlockers() } }) { item in
                     ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
-                }
-                .overlay {
-                    if let fullQueueConfirmation {
-                        SupervisorAssignmentConfirmationOverlay(
-                            confirmation: fullQueueConfirmation,
-                            onDone: { self.fullQueueConfirmation = nil }
-                        )
-                    }
                 }
             }
             actionQueueContent(full: false)
@@ -375,15 +353,11 @@ struct CoordinatorView: View {
                     .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
             if !blockers.isEmpty || !projects.isEmpty {
-                UfuqGlassCard {
-                    ForEach(Array(blockers.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 { Divider() }
-                        blockerAction(item, full: full)
-                    }
-                    ForEach(Array(projects.enumerated()), id: \.element.id) { index, item in
-                        if !blockers.isEmpty || index > 0 { Divider() }
-                        unassignedProjectCard(item, full: full)
-                    }
+                ForEach(blockers, id: \.id) { item in
+                    blockerAction(item, full: full)
+                }
+                ForEach(projects, id: \.id) { item in
+                    unassignedProjectCard(item, full: full)
                 }
             } else if !assignmentsLoading && !blockersLoading && !assignmentsFailed && !blockersFailed {
                 UfuqEmptyActionQueue(
@@ -424,36 +398,19 @@ struct CoordinatorView: View {
     private func unassignedProjectCard(_ item: CoordinatorUnassignedProjectItem, full: Bool) -> some View {
         let assignmentColor = SupervisionToneStyle.color(for: .review, colorScheme: colorScheme)
         let studentNames = item.students.isEmpty ? "No students assigned" : item.students.map(\.label).joined(separator: ", ")
-        return HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
-            actionIcon("person.badge.plus", color: assignmentColor)
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Text("Supervisor access pending").font(.subheadline.weight(.semibold)).foregroundStyle(assignmentColor)
-                Text(studentNames).font(.headline)
-                Text("Project created \(item.createdAt.formatted(date: .abbreviated, time: .omitted))")
-                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
-                Button("Grant project access") {
-                    if full { fullQueueAssignment = item } else { assigningSupervisor = item }
-                }
-                    .buttonStyle(UfuqPrimaryButtonStyle())
-                    .accessibilityLabel("Grant project access for \(studentNames)")
-            }
-            Spacer(minLength: 0)
+        return Button {
+            if full { fullQueueAssignment = item } else { assigningSupervisor = item }
+        } label: {
+            UfuqActionQueueCard(symbol: "person.badge.plus", tint: assignmentColor,
+                                status: "Supervisor access pending", title: studentNames)
         }
+        .buttonStyle(.plain)
     }
 
     private func blockerAction(_ item: BlockerQueueItem, full: Bool) -> some View {
         BlockerActionRow(item: item, presentation: .dashboard) {
             if full { fullQueueBlocker = item } else { selectedBlocker = item }
         }
-    }
-
-    private func actionIcon(_ symbol: String, color: Color) -> some View {
-        Image(systemName: symbol)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(color)
-            .frame(width: 40, height: 40)
-            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-            .accessibilityHidden(true)
     }
 
     // MARK: - Overdue Checkpoint Card

@@ -98,10 +98,8 @@ struct IndustryPartnerDashboardView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 if let error {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Couldn’t refresh your overview.").font(.subheadline.bold())
-                        Text(error).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
-                        Button("Try again") { Task { await load() } }.buttonStyle(.bordered)
+                    UfuqFeedback(kind: .error, message: "Couldn’t refresh your overview. \(error)") {
+                        Task { await load() }
                     }
                 }
 
@@ -136,13 +134,13 @@ struct IndustryPartnerDashboardView: View {
                                 .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                         }
                     } else {
-                        UfuqManagementList(title: "UPCOMING DEADLINES") {
-                            ForEach(Array(current.deadlines.prefix(3).enumerated()), id: \.element.id) { index, listing in
+                        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                            Text("UPCOMING DEADLINES").font(.caption.bold()).foregroundStyle(.secondary)
+                            ForEach(Array(current.deadlines.prefix(3))) { listing in
                                 if let due = listing.applicationDeadline {
                                     NavigationLink(value: Destination.posting(listing.id)) {
-                                        deadlineTimelineRow(listing, due: due, first: index == 0,
-                                                            last: index == min(current.deadlines.count, 3) - 1)
-                                    }
+                                        UfuqGlassCard { deadlineRow(listing, due: due) }
+                                    }.buttonStyle(.plain)
                                 }
                             }
                         }
@@ -188,7 +186,7 @@ struct IndustryPartnerDashboardView: View {
         }
     }
 
-    private func deadlineTimelineRow(_ listing: Opportunity, due: Date, first: Bool, last: Bool) -> some View {
+    private func deadlineRow(_ listing: Opportunity, due: Date) -> some View {
         HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
             VStack(spacing: 2) {
                 Text(due.formatted(.dateTime.day())).font(.title3.bold()).monospacedDigit()
@@ -198,18 +196,8 @@ struct IndustryPartnerDashboardView: View {
             .frame(width: 44)
             .accessibilityHidden(true)
 
-            VStack(spacing: 0) {
-                Rectangle().fill(deadlineTint.opacity(0.3)).frame(width: 1)
-                    .opacity(first ? 0 : 1)
-                Circle().fill(deadlineTint).frame(width: 8, height: 8)
-                Rectangle().fill(deadlineTint.opacity(0.3)).frame(width: 1)
-                    .opacity(last ? 0 : 1)
-            }
-            .frame(width: 12)
-            .accessibilityHidden(true)
-
             Text(listing.title).font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .padding(.vertical, 4)
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.secondaryText)
@@ -244,13 +232,10 @@ struct IndustryPartnerDashboardView: View {
                     ? "No applications or project approvals need your attention."
                     : "There are no items in this category.")
             } else if !queue.isEmpty {
-                UfuqGlassCard {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 { Divider() }
-                        switch item {
-                        case .applicants(let listing, let count): queueRow(listing, count: count)
-                        case .approval(let approval): approvalRow(approval)
-                        }
+                ForEach(items, id: \.id) { item in
+                    switch item {
+                    case .applicants(let listing, let count): queueRow(listing, count: count)
+                    case .approval(let approval): approvalRow(approval)
                     }
                 }
             }
@@ -258,28 +243,16 @@ struct IndustryPartnerDashboardView: View {
     }
 
     private func approvalRow(_ item: PartnerProjectApprovalService.QueueItem) -> some View {
-        HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
-            Image(systemName: item.review.kind == .proposalApproval ? "doc.text.magnifyingglass" : "checkmark.seal")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(UfuqTheme.action)
-                .frame(width: 40, height: 40)
-                .background(UfuqTheme.action.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Text(item.review.title).font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.action)
-                Text(item.project.title).font(.headline)
-                Text(item.studentName).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
-                NavigationLink {
-                    PartnerProjectReviewView(item: item.review, studentName: item.studentName)
-                        .onDisappear { Task { await load() } }
-                } label: {
-                    Text(item.review.kind == .proposalApproval ? "Review proposal" : "Review final sign-off")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(UfuqPrimaryButtonStyle())
-                .accessibilityLabel("\(item.review.title) for \(item.studentName), \(item.project.title)")
-            }
+        NavigationLink {
+            PartnerProjectReviewView(item: item.review, studentName: item.studentName)
+                .onDisappear { Task { await load() } }
+        } label: {
+            UfuqActionQueueCard(
+                symbol: item.review.kind == .proposalApproval ? "doc.text.magnifyingglass" : "checkmark.seal",
+                tint: UfuqTheme.action, status: item.review.title, title: item.project.title,
+                subtitle: item.studentName)
         }
+        .buttonStyle(.plain)
     }
 
     private func queueRow(_ listing: Opportunity, count: Int) -> some View {
@@ -289,24 +262,13 @@ struct IndustryPartnerDashboardView: View {
         case .review: "Review applications"
         case .followUp: "Follow up"
         }
-        return HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
-            Image(systemName: queueFilter.symbol)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tint)
-                .frame(width: 40, height: 40)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Text("\(count) \(count == 1 ? "application" : "applications")")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(tint)
-                Text(listing.title).font(.headline)
-                NavigationLink(value: Destination.applicants(listing.id, queueFilter.applicantFilter)) {
-                    Text(action).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(UfuqPrimaryButtonStyle())
-                .accessibilityLabel("\(action) for \(listing.title)")
-            }
+        return NavigationLink(value: Destination.applicants(listing.id, queueFilter.applicantFilter)) {
+            UfuqActionQueueCard(symbol: queueFilter.symbol, tint: tint,
+                                status: "\(count) \(count == 1 ? "application" : "applications")",
+                                title: listing.title)
         }
+        .buttonStyle(.plain)
+        .accessibilityHint(action)
     }
 
     @ViewBuilder private func applicants(_ filter: ApplicantFilter) -> some View {

@@ -79,7 +79,7 @@ final class FirebaseCVService {
             guard document.isValidCloudinaryCV(cloudName: config.cloudName) else {
                 throw failure("This Cloudinary CV link is invalid.")
             }
-            data = try await perform(URLRequest(url: url))
+            data = try await perform(URLRequest(url: DemoAsset.source(for: url)))
         } else {
             // Public submitted links may be previewed by their authenticated recipient.
             // Legacy private objects still require owner access.

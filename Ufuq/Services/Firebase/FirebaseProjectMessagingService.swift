@@ -180,6 +180,7 @@ struct ProjectRoom: Identifiable, Hashable, Sendable {
     let title: String
     var coordinatorID: String? = nil
     var coordinatorName: String? = nil
+    var adminID: String? = nil
     var isDirect: Bool { id.hasPrefix("dm_") }
 
     static func collection(_ project: String) -> CollectionReference {
@@ -189,28 +190,53 @@ struct ProjectRoom: Identifiable, Hashable, Sendable {
     static func load(project: String, uid: String) async throws -> [Self] {
         let docs = try await collection(project).whereField("memberIDs", arrayContains: uid)
             .getDocuments(source: .server)
-        return docs.documents.compactMap { doc in
-            guard let members = doc.get("memberIDs") as? [String], members.contains(uid),
-                  let title = doc.get("title") as? String else { return nil }
-            return Self(id: doc.documentID, memberIDs: members, title: title,
-                        coordinatorID: doc.get("coordinatorID") as? String,
-                        coordinatorName: doc.get("coordinatorName") as? String)
-        }
+        return docs.documents.compactMap { decode($0, uid: uid) }
     }
 
-    static func open(project: String, members: Set<String>, title: String, coordinator: UserAccount? = nil) async throws -> Self {
+    static func decode(_ doc: DocumentSnapshot, uid: String) -> Self? {
+        guard let members = doc.get("memberIDs") as? [String], members.contains(uid),
+              let title = doc.get("title") as? String else { return nil }
+        return Self(id: doc.documentID, memberIDs: members, title: title,
+                    coordinatorID: doc.get("coordinatorID") as? String,
+                    coordinatorName: doc.get("coordinatorName") as? String,
+                    adminID: doc.get("adminID") as? String)
+    }
+
+    enum Edit {
+        case rename(String), add(String), remove(String), transfer(String)
+    }
+
+    func update(projectID: String, edit: Edit) async throws {
+        guard !isDirect, let adminID, Auth.auth().currentUser?.uid == adminID else {
+            throw FirebaseProjectMessagingService.ServiceError.accessUnavailable
+        }
+        let fields: [String: Any]
+        switch edit {
+        case .rename(let title): fields = ["title": title.trimmingCharacters(in: .whitespacesAndNewlines)]
+        case .add(let uid): fields = ["memberIDs": FieldValue.arrayUnion([uid])]
+        case .remove(let uid): fields = ["memberIDs": FieldValue.arrayRemove([uid])]
+        case .transfer(let uid): fields = ["adminID": uid]
+        }
+        try await Self.collection(projectID).document(id).updateData(fields)
+    }
+
+    static func open(project: String, members: Set<String>, title: String, coordinator: UserAccount? = nil, invitedCoordinator: String? = nil) async throws -> Self {
         let ids = members.sorted()
         guard (2...20).contains(ids.count) else { throw FirebaseProjectMessagingService.ServiceError.invalidRecord }
+        guard let creator = Auth.auth().currentUser?.uid, members.contains(creator) else {
+            throw FirebaseProjectMessagingService.ServiceError.accessUnavailable
+        }
         let direct = ids.count == 2
         let key = direct ? "dm_\(ids[0].count)_\(ids.joined())" : "group_\(UUID().uuidString)"
         let ref = collection(project).document(key)
         let name = direct ? "" : title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let room = Self(id: key, memberIDs: ids, title: name, coordinatorID: coordinator?.id,
-                        coordinatorName: coordinator?.displayName)
+        let room = Self(id: key, memberIDs: ids, title: name, coordinatorID: coordinator?.id ?? invitedCoordinator,
+                        coordinatorName: coordinator?.displayName ?? invitedCoordinator.map { _ in "Cohort coordinator" }, adminID: direct ? nil : creator)
         var fields: [String: Any] = ["memberIDs": ids, "title": name, "createdAt": FieldValue.serverTimestamp()]
-        if let coordinator {
-            fields["coordinatorID"] = coordinator.id
-            fields["coordinatorName"] = coordinator.displayName
+        if !direct { fields["adminID"] = creator }
+        if let id = room.coordinatorID, let label = room.coordinatorName {
+            fields["coordinatorID"] = id
+            fields["coordinatorName"] = label
         }
         do {
             try await ref.setData(fields)

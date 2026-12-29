@@ -31,6 +31,7 @@ private struct StudentDashboard: View {
     @State private var timeline: JourneyTimeline?
     @State private var selectedStage: Milestone?
     @State private var projectFailed = false
+    @State private var horizonFailed = false
     @State private var horizonSnapshot: HorizonProgressSnapshot?
     @State private var profile: StudentProfile?
     @State private var applications: [Application]?
@@ -60,11 +61,11 @@ private struct StudentDashboard: View {
                         currentProject(project, at: context.date)
                     }
                 }
-                if incomplete {
-                    HStack {
-                        Text("Some dashboard information is unavailable.").font(.subheadline)
-                        Spacer()
-                        Button("Retry") { Task { await load() } }.foregroundStyle(UfuqTheme.action)
+                if incomplete || horizonFailed {
+                    UfuqFeedback(kind: .warning, message: incomplete
+                        ? "Some dashboard information is unavailable."
+                        : "Couldn’t load your Horizon progress.") {
+                        Task { await load() }
                     }
                 }
                 if let profile, !profile.cohortID.isEmpty {
@@ -258,6 +259,7 @@ private struct StudentDashboard: View {
         offerTitles = Dictionary(catalogue.opportunities.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         meetings = projects == nil ? nil : totals
         loading = false
+        horizonFailed = false
         horizonSnapshot = nil
         guard let projects else { return }
         if let active, let progress {
@@ -271,6 +273,7 @@ private struct StudentDashboard: View {
             uid: account.id, preloadedProjects: projects, preloadedProfile: profile)
         guard !Task.isCancelled, requestID == id else { return }
         horizonSnapshot = horizon
+        horizonFailed = horizon == nil
     }
 }
 
@@ -337,9 +340,8 @@ private struct StudentQueue: View {
                 UfuqEmptyActionQueue(message: items.isEmpty ? "You’re up to date." : "Nothing needs attention in this filter.")
             }
         } else {
-            VStack(spacing: 0) {
+            VStack(spacing: UfuqTheme.contentSpacing) {
                 ForEach(results.prefix(full ? results.count : 3), id: \.self) { item in
-                    if item != results.first { UfuqManagementDivider() }
                     NavigationLink {
                         switch item {
                         case .meetings: MeetingsView()
@@ -351,12 +353,14 @@ private struct StudentQueue: View {
                                 PlacementOnboardingView.PlacementJourneyEntryView(project: project)
                             }
                         }
-                    } label: { item.row }
+                    } label: {
+                        item.row
+                            .padding(.horizontal, UfuqTheme.contentSpacing)
+                            .ufuqGlass()
+                    }
                 }
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, UfuqTheme.contentSpacing)
-            .ufuqGlass()
         }
     }
 }
