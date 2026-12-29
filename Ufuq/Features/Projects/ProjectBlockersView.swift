@@ -123,7 +123,7 @@ struct ProjectBlockersView: View {
                 }
                 if !showingForm {
                     if loading && reports.isEmpty {
-                        UfuqLoadingView("Loading reports…").frame(maxWidth: .infinity)
+                        UfuqPageLoadingView("Loading reports…").frame(maxWidth: .infinity)
                     } else if let project {
                         queue(project)
                     }

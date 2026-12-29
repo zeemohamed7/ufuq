@@ -32,7 +32,7 @@ struct CoordinatorView: View {
     @State private var projectCount: Int?
     @State private var supervisorCount: Int?
     @State private var partnerCount: Int?
-    @State private var isLoading = false
+    @State private var isLoading = true
     @State private var isLoadingCounts = true
     @State private var errorMessage: String?
     @State private var countsError: String?
@@ -73,41 +73,54 @@ struct CoordinatorView: View {
         "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isPreview)-\(CoordinatorRefreshCenter.shared.revision)"
     }
 
+    @ViewBuilder private func coordinatorGreeting(_ greeting: String) -> some View {
+        let blocker = blockerStore.openItems.first
+        let assignment = actionItems.min { $0.createdAt < $1.createdAt }
+        let prompt = blocker.map { "\($0.studentName) needs your help with an escalated blocker." }
+            ?? assignment.map { "Let’s set up supervisor access for \($0.projectTitle)." }
+        let label = CrewGreeting(role: .control, greeting: greeting, count: totalActions, prompt: prompt,
+                                 incomplete: errorMessage != nil || blockerStore.failed || snapshot?.warnings.isEmpty == false)
+        if let blocker {
+            Button { selectedBlocker = blocker } label: { label }.buttonStyle(.plain)
+        } else if let assignment {
+            Button { assigningSupervisor = assignment } label: { label }.buttonStyle(.plain)
+        } else {
+            label
+        }
+    }
+
     // MARK: - Body
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                statisticsSection
+        DashboardPage(loading: isLoading && snapshot == nil, header: { greeting in
+            coordinatorGreeting(greeting)
+        }) {
+            statisticsSection
 
-                if let countsError {
-                    HStack {
-                        Label(countsError, systemImage: "exclamationmark.triangle")
-                            .font(.subheadline)
-                        Spacer()
-                        Button("Retry") { Task { await loadCounts() } }
-                            .frame(minHeight: 44)
-                    }
+            if let countsError {
+                HStack {
+                    Label(countsError, systemImage: "exclamationmark.triangle")
+                        .font(.subheadline)
+                    Spacer()
+                    Button("Retry") { Task { await loadCounts() } }
+                        .frame(minHeight: 44)
                 }
-
-                if let snapshot, !snapshot.warnings.isEmpty {
-                    warningsBanner(snapshot.warnings)
-                }
-
-                actionQueueSection
-
-                CoordinatorManagementSection(isPreview: isPreview, refreshID: managementRefreshID,
-                                             blockerStore: blockerStore)
             }
-            .padding(UfuqTheme.spacing)
-            .padding(.bottom, UfuqTheme.spacing)
-            .foregroundStyle(UfuqTheme.ink)
+
+            if let snapshot, !snapshot.warnings.isEmpty {
+                warningsBanner(snapshot.warnings)
+            }
+
+            actionQueueSection
+
+            CoordinatorManagementSection(isPreview: isPreview, refreshID: managementRefreshID,
+                                         blockerStore: blockerStore)
+
+            if let snapshot, !snapshot.isLoadingDetails {
+                StudentStageChart(stages: snapshot.stageDistribution)
+                    .padding(.bottom, UfuqTheme.spacing)
+            }
         }
-        .background {
-            WorkspaceBackground()
-                .ignoresSafeArea()
-        }
-        .workspaceScreenTitle("Home", presentation: .root)
         .task(id: sessionTaskKey) {
             await load()
         }
@@ -273,29 +286,37 @@ struct CoordinatorView: View {
 
     // MARK: - Action Queue
 
+    private var totalActions: Int? {
+        guard let snapshot, !snapshot.isLoadingDetails, snapshot.warnings.isEmpty,
+              isPreview || (blockerStore.hasLoaded && !blockerStore.failed) else { return nil }
+        return actionItems.count + blockerStore.openItems.count
+    }
+
+    private var fullQueue: some View {
+        ScrollView {
+            actionQueueContent(full: true)
+                .padding(UfuqTheme.spacing)
+                .foregroundStyle(UfuqTheme.ink)
+        }
+        .background { WorkspaceBackground().ignoresSafeArea() }
+        .workspaceScreenTitle("Action queue", presentation: .pushed)
+        .refreshable {
+            await load()
+            await loadBlockers()
+        }
+        .sheet(item: $fullQueueAssignment) { item in
+            CoordinatorAssignSupervisorView(
+                item: item, observedSupervisors: snapshot?.observedSupervisors ?? []
+            )
+        }
+        .sheet(item: $fullQueueBlocker, onDismiss: { Task { await loadBlockers() } }) { item in
+            ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
+        }
+    }
+
     private var actionQueueSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            UfuqActionQueueHeader {
-                ScrollView {
-                    actionQueueContent(full: true)
-                        .padding(UfuqTheme.spacing)
-                        .foregroundStyle(UfuqTheme.ink)
-                }
-                .background { WorkspaceBackground().ignoresSafeArea() }
-                .workspaceScreenTitle("Action queue", presentation: .pushed)
-                .refreshable {
-                    await load()
-                    await loadBlockers()
-                }
-                .sheet(item: $fullQueueAssignment) { item in
-                    CoordinatorAssignSupervisorView(
-                        item: item, observedSupervisors: snapshot?.observedSupervisors ?? []
-                    )
-                }
-                .sheet(item: $fullQueueBlocker, onDismiss: { Task { await loadBlockers() } }) { item in
-                    ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
-                }
-            }
+            UfuqActionQueueHeader { fullQueue }
             actionQueueContent(full: false)
         }
     }

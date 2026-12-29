@@ -58,7 +58,7 @@ private struct HorizonView: View {
                 }
                 skills
             } else if loading {
-                UfuqLoadingView("Loading \(section.rawValue.lowercased())…").frame(maxWidth: .infinity)
+                UfuqPageLoadingView("Loading \(section.rawValue.lowercased())…").frame(maxWidth: .infinity)
             } else if failed {
                 UfuqGlassCard {
                     Label("Couldn’t load \(section.rawValue.lowercased())", systemImage: "exclamationmark.triangle")

@@ -11,9 +11,18 @@ struct FirebaseProjectFileService {
     }
     private var files: CollectionReference { project.collection("files") }
 
-    func list() async throws -> [ProjectFile] {
-        let snapshot = try await files.order(by: "uploadedAt", descending: true).getDocuments(source: .server)
-        return try snapshot.documents.map { doc in
+    struct Page {
+        let files: [ProjectFile]
+        let next: DocumentSnapshot?
+    }
+
+    func list(after cursor: DocumentSnapshot? = nil) async throws -> Page {
+        let pageSize = 10
+        var query = files.order(by: "uploadedAt", descending: true).limit(to: pageSize + 1)
+        if let cursor { query = query.start(afterDocument: cursor) }
+        let records = try await query.getDocuments(source: .server).documents
+        let visible = records.prefix(pageSize)
+        let items = try visible.map { doc in
             let data = doc.data()
             guard let name = data["fileName"] as? String, ProjectFile.validName(name),
                   let size = data["byteCount"] as? Int, let uid = data["uploadedBy"] as? String,
@@ -23,6 +32,7 @@ struct FirebaseProjectFileService {
             return ProjectFile(id: doc.documentID, fileName: name, byteCount: size, uploadedBy: uid,
                                uploaderName: author, uploadedAt: date.dateValue())
         }
+        return Page(files: items, next: records.count > pageSize ? visible.last : nil)
     }
 
     func upload(url: URL, account: UserAccount, role: UserRole) async throws {

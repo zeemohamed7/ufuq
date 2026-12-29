@@ -29,7 +29,7 @@ struct SupervisorOverviewView: View {
     @State private var blockerStore = SupervisorBlockerStore()
     @State private var requestID = UUID()
     @State private var snapshot: SupervisionSnapshot?
-    @State private var isLoading = false
+    @State private var isLoading = true
     @State private var errorMessage: String?
 
     // MARK: - Filters
@@ -46,6 +46,22 @@ struct SupervisorOverviewView: View {
         case milestone(SupervisorQueueItem)
         case blocker(BlockerQueueItem)
         case attendance(AttendanceFollowUp)
+
+        var prompt: String {
+            switch self {
+            case .blocker(let item):
+                return item.report.urgency == .high ? "\(item.studentName) needs urgent help with a blocker." :
+                    "\(item.studentName) needs help with a blocker."
+            case .attendance(let task):
+                return "Let’s record attendance for \(task.project.title)."
+            case .milestone(let item):
+                switch item.kind {
+                case .needsReview: return "\(item.studentLabel) is waiting for your review."
+                case .revision: return "Check in with \(item.studentLabel) about the revision."
+                case .overdue: return "\(item.studentLabel) missed a deadline. Let’s check in."
+                }
+            }
+        }
 
         var id: String {
             switch self {
@@ -98,32 +114,52 @@ struct SupervisorOverviewView: View {
         "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isDemo)-\(SupervisorRefreshCenter.shared.revision)"
     }
 
+    // Use the full set of tasks even when the dashboard has a narrower filter.
+    private var greetingEntry: QueueEntry? {
+        let blocker = blockerStore.openItems.first
+        if let blocker, blocker.report.urgency == .high { return .blocker(blocker) }
+        if let overdue = queueItems.first(where: { $0.kind == .overdue }) { return .milestone(overdue) }
+        if let review = queueItems.first(where: { $0.kind == .needsReview }) { return .milestone(review) }
+        if let blocker { return .blocker(blocker) }
+        if let revision = queueItems.first { return .milestone(revision) }
+        return attendance?.first.map(QueueEntry.attendance)
+    }
+
+    @ViewBuilder private func supervisorGreeting(_ greeting: String) -> some View {
+        let entry = greetingEntry
+        let label = CrewGreeting(role: .guide, greeting: greeting, count: totalActions, prompt: entry?.prompt,
+                                 incomplete: errorMessage != nil || meetingCountError || blockerStore.error != nil ||
+                                     snapshot?.warnings.isEmpty == false)
+        if let entry {
+            Button {
+                switch entry {
+                case .blocker(let item): selectedBlocker = item
+                case .milestone(let item): selectedItem = item
+                case .attendance(let item): selectedAttendance = item
+                }
+            } label: { label }
+            .buttonStyle(.plain)
+        } else {
+            label
+        }
+    }
+
     // MARK: - Main View
 
     var body: some View {
-        ScrollView {
-            VStack(
-                alignment: .leading,
-                spacing: UfuqTheme.spacing
-            ) {
-                if isDemo {
-                    Label("Preview data", systemImage: "eye")
-                        .font(.caption)
-                        .foregroundStyle(UfuqTheme.action)
-                }
-                statisticsSection
-                if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
-                actionQueueSection
-                projectToolsSection
+        DashboardPage(loading: isLoading && snapshot == nil, header: { greeting in
+            supervisorGreeting(greeting)
+        }) {
+            if isDemo {
+                Label("Preview data", systemImage: "eye")
+                    .font(.caption)
+                    .foregroundStyle(UfuqTheme.action)
             }
-            .padding(UfuqTheme.spacing)
-            .foregroundStyle(UfuqTheme.ink)
+            statisticsSection
+            if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
+            actionQueueSection
+            projectToolsSection
         }
-        .background {
-            WorkspaceBackground()
-                .ignoresSafeArea()
-        }
-        .workspaceScreenTitle("Home", presentation: .root)
         .modifier(SupervisorNameUpdates(snapshot: $snapshot, enabled: !isDemo && !isLoading))
         .task(id: sessionTaskKey) {
             await load()
@@ -245,25 +281,33 @@ struct SupervisorOverviewView: View {
 
     // MARK: - Action Queue
 
+    private var totalActions: Int? {
+        guard verifiedSnapshot != nil, let blockers = isDemo ? 0 : blockerStore.openCount,
+              let pending = isDemo ? 0 : attendance?.count else { return nil }
+        return queueItems.count + blockers + pending
+    }
+
+    private var fullQueue: some View {
+        ScrollView {
+            actionQueueContent(full: true)
+                .padding(UfuqTheme.spacing)
+                .foregroundStyle(UfuqTheme.ink)
+        }
+        .background { WorkspaceBackground().ignoresSafeArea() }
+        .workspaceScreenTitle("Action queue", presentation: .pushed)
+        .refreshable {
+            await load()
+            await loadBlockers()
+            await loadMeetings()
+        }
+        .sheet(item: $fullQueueSelectedItem) { item in
+            studentDetails(item)
+        }
+    }
+
     private var actionQueueSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            UfuqActionQueueHeader {
-                ScrollView {
-                    actionQueueContent(full: true)
-                        .padding(UfuqTheme.spacing)
-                        .foregroundStyle(UfuqTheme.ink)
-                }
-                .background { WorkspaceBackground().ignoresSafeArea() }
-                .workspaceScreenTitle("Action queue", presentation: .pushed)
-                .refreshable {
-                    await load()
-                    await loadBlockers()
-                    await loadMeetings()
-                }
-                .sheet(item: $fullQueueSelectedItem) { item in
-                    studentDetails(item)
-                }
-            }
+            UfuqActionQueueHeader { fullQueue }
             actionQueueContent(full: false)
         }
     }
@@ -377,8 +421,7 @@ struct SupervisorOverviewView: View {
         let count: Int?
         switch filter {
         case .all:
-            guard let pending, let blockers, snapshot != nil else { return filter.rawValue }
-            count = queueItems.count + blockers + pending
+            count = totalActions
         case .missed:
             count = snapshot?.queueItems.filter { $0.kind == .overdue }.count
         case .review:

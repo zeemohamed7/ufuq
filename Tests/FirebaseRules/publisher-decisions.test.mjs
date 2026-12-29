@@ -512,3 +512,15 @@ test('cleanup cannot reject unexpired or accepted offers; legacy expiry does not
  await application('cleanup-legacy','offered',{offer:{...offer,responseDeadline:stamp},offerSeatReserved:false});
  await ok(rejectExpired('cleanup-legacy',{seat:false}));
 });
+
+test('Home reads only the signed-in student’s offered applications', async () => {
+  await application('home-offer', 'offered', {offer});
+  await application('home-pending', 'submitted');
+  await application('home-other', 'offered', {studentID: 'another-student', offer});
+  const applications = collection(db('student'), 'applications');
+  const offers = uid => query(applications, where('studentID', '==', uid), where('status', '==', 'offered'));
+  const result = await ok(getDocs(offers('student')));
+  assert.ok(result.docs.some(d => d.id === 'home-offer'));
+  assert.ok(result.docs.every(d => d.data().status === 'offered' && d.data().studentID === 'student'));
+  await no(getDocs(offers('another-student')));
+});

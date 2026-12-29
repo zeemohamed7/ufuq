@@ -132,7 +132,11 @@ struct CoordinatorCohortStudentRecord: Identifiable, Hashable {
     let statusTone: SupervisionTone
     let projectID: String?
     let projectTitle: String?
-    let currentStageName: String
+    var stageOrder: [JourneyStage] = JourneyStage.defaults
+    let currentStage: JourneyStage?
+    var currentStageName: String {
+        currentStage?.workspaceName ?? (projectID == nil ? "Awaiting project placement" : "Journey")
+    }
     let currentMilestoneTitle: String
     let currentDueAt: Date?
     let approvedMilestonesCount: Int
@@ -265,6 +269,28 @@ struct CoordinatorOverviewSnapshot {
     var warnings: [String] = []
     var isLoadingDetails = false
     var previewCheckIns: [String] = []
+
+    // Different cohorts can have different CLP structures. Compare positions, not stage IDs.
+    var stageDistribution: [StudentStageBucket] {
+        var buckets: [StudentStageBucket] = []
+        for student in cohortStudents where student.statusKind != .statusUnavailable {
+            guard student.applicableMilestonesCount > 0, let current = student.currentStage else { continue }
+            for (index, stage) in student.stageOrder.enumerated() {
+                if index == buckets.count {
+                    buckets.append(StudentStageBucket(stage: stage))
+                } else if buckets[index].stage != stage {
+                    buckets[index].stage = nil
+                }
+                if stage == current { buckets[index].count += 1 }
+            }
+        }
+        return buckets
+    }
+}
+
+struct StudentStageBucket {
+    var stage: JourneyStage?
+    var count = 0
 }
 
 // MARK: - Coordinator Dashboard Service
@@ -793,7 +819,7 @@ final class CoordinatorDashboardService {
                     statusTone: .neutral,
                     projectID: nil,
                     projectTitle: nil,
-                    currentStageName: "Awaiting project placement",
+                    currentStage: nil,
                     currentMilestoneTitle: "No project assigned yet",
                     currentDueAt: nil,
                     approvedMilestonesCount: 0,
@@ -836,7 +862,11 @@ final class CoordinatorDashboardService {
             let applicable = studentMilestones.filter { $0.status != .notApplicable }
             let approved = applicable.filter { $0.status == .approved }
 
-            let focusMilestone = selectCurrentMilestone(from: studentMilestones, now: now)
+            let orderedStages = Self.orderedStages(studentMilestones)
+            let focusMilestone = orderedStages.first {
+                [.inProgress, .pendingReview, .changesRequested].contains($0.status)
+            } ?? orderedStages.first { $0.status == .upcoming }
+              ?? orderedStages.last { $0.status == .approved }
             let isProjectUnverified = loadingProjectIDs.contains(primaryProject.id)
                 || unavailableProjectIDs.contains(primaryProject.id)
 
@@ -896,7 +926,8 @@ final class CoordinatorDashboardService {
                 statusTone: statusTone,
                 projectID: primaryProject.id,
                 projectTitle: primaryProject.title,
-                currentStageName: focusMilestone?.stage.workspaceName ?? "Journey",
+                stageOrder: orderedStages.map(\.stage),
+                currentStage: focusMilestone?.stage,
                 currentMilestoneTitle: focusMilestone?.stage.workspaceTitle ?? "No milestones assigned",
                 currentDueAt: (allOverdueForStudent.first?.1 ?? focusMilestone)?.dueAt,
                 approvedMilestonesCount: approved.count,
@@ -925,10 +956,19 @@ final class CoordinatorDashboardService {
         }
     }
 
-    private func selectCurrentMilestone(from milestones: [Milestone], now: Date) -> Milestone? {
-        JourneyTimeline(milestones: milestones).current
-            ?? milestones.last(where: { $0.status == .approved })
-            ?? milestones.first
+    private static func orderedStages(_ milestones: [Milestone]) -> [Milestone] {
+        // Use the assigned CLP order. Legacy records may only have deadlines or standard stage IDs.
+        let indexed = milestones.allSatisfy { $0.stageIndex != nil }
+        let dated = milestones.allSatisfy { $0.dueAt != nil }
+        let sorted = milestones.sorted { lhs, rhs in
+            if indexed, let a = lhs.stageIndex, let b = rhs.stageIndex, a != b { return a < b }
+            if dated, let a = lhs.dueAt, let b = rhs.dueAt, a != b { return a < b }
+            let a = JourneyStage.defaults.firstIndex(of: lhs.stage) ?? Int.max
+            let b = JourneyStage.defaults.firstIndex(of: rhs.stage) ?? Int.max
+            return a == b ? lhs.id < rhs.id : a < b
+        }
+        var seen = Set<JourneyStage>()
+        return sorted.filter { seen.insert($0.stage).inserted }
     }
 
     private func makeProgressDetailItem(
@@ -1301,7 +1341,7 @@ extension CoordinatorOverviewSnapshot {
                 statusTone: .attention,
                 projectID: unassignedItem1.projectID,
                 projectTitle: unassignedItem1.projectTitle,
-                currentStageName: "First Contact",
+                currentStage: .firstContact,
                 currentMilestoneTitle: "Biweekly reflection 2",
                 currentDueAt: nextCheckpoint,
                 approvedMilestonesCount: 0,
@@ -1320,7 +1360,7 @@ extension CoordinatorOverviewSnapshot {
                 statusTone: .attention,
                 projectID: overdueDetails[0].projectID,
                 projectTitle: overdueDetails[0].projectTitle,
-                currentStageName: "Checkpoint",
+                currentStage: .checkpoint,
                 currentMilestoneTitle: overdueDetails[0].milestoneTitle,
                 currentDueAt: overdueDetails[0].dueAt,
                 approvedMilestonesCount: 3,
@@ -1339,7 +1379,7 @@ extension CoordinatorOverviewSnapshot {
                 statusTone: .attention,
                 projectID: unassignedItem2.projectID,
                 projectTitle: unassignedItem2.projectTitle,
-                currentStageName: "First Contact",
+                currentStage: .firstContact,
                 currentMilestoneTitle: "Biweekly reflection 2",
                 currentDueAt: nextCheckpoint,
                 approvedMilestonesCount: 1,
@@ -1362,7 +1402,7 @@ extension CoordinatorOverviewSnapshot {
                     statusTone: .attention,
                     projectID: detail.projectID,
                     projectTitle: detail.projectTitle,
-                    currentStageName: detail.stageName,
+                    currentStage: .checkpoint,
                     currentMilestoneTitle: detail.milestoneTitle,
                     currentDueAt: detail.dueAt,
                     approvedMilestonesCount: detail.approvedMilestonesCount,
@@ -1419,7 +1459,7 @@ extension CoordinatorOverviewSnapshot {
                     statusTone: .approved,
                     projectID: detail.projectID,
                     projectTitle: projectTitle,
-                    currentStageName: "Checkpoint",
+                    currentStage: .checkpoint,
                     currentMilestoneTitle: "Biweekly reflection 3",
                     currentDueAt: nextCheckpoint,
                     approvedMilestonesCount: 3,

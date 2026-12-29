@@ -241,7 +241,7 @@ struct PlacementOnboardingView: View {
 
     @ViewBuilder private var opportunityImage: some View {
         if let url = opportunity?.coverImage?.secureURL, url.scheme == "https" {
-            AsyncImage(url: url) { phase in
+            UfuqRemoteImage(url: url) { phase in
                 if let image = phase.image {
                     image.resizable().scaledToFill()
                 } else {
@@ -308,7 +308,7 @@ struct PlacementOnboardingView: View {
                 }
             }
             if loadingPreview {
-                UfuqLoadingView("Loading your Journey…")
+                UfuqPageLoadingView("Loading your Journey…")
                     .frame(maxWidth: .infinity, minHeight: 44)
             } else if let journeyError {
                 VStack(alignment: .leading, spacing: 8) {

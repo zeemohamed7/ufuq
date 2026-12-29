@@ -94,7 +94,7 @@ struct PartnerProjectReviewView: View {
                 }
             }
             if loading {
-                UfuqLoadingView("Loading submission…")
+                UfuqPageLoadingView("Loading submission…")
             } else if let decision {
                 PartnerDecisionSummary(decision: decision)
             }

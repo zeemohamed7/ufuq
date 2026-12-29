@@ -16,6 +16,8 @@ enum UfuqTheme {
     static let controlRadius: CGFloat = 12
     // Functional colors must remain readable on both solid and glass surfaces.
     static let secondaryText = adaptive(light: 0x526077, dark: 0xBCC5D9)
+    // Paired with at least 70% surface behind text on dashboard glass.
+    static let glassCaption = adaptive(light: 0x283552, dark: 0xE2E7F4)
     static let gold = adaptive(light: 0x795000, dark: 0xF3C969)
     // Decorative artwork only; functional gold text uses the contrasting token above.
     static let decorativeGold = adaptive(light: 0xE7B53E, dark: 0xF3C969)

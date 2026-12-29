@@ -10,7 +10,7 @@ struct PublisherApplicantProfileView: View {
 
     var body: some View {
         WorkspacePage(title: "Applicant Profile") {
-            if profileStore.loading { UfuqLoadingView("Loading profile…") }
+            if profileStore.loading { UfuqPageLoadingView("Loading profile…") }
             if let profile = profileStore.profile, let student = profileStore.student {
                 DirectoryPersonSummary(userID: student.id, name: student.displayName, avatarURL: student.avatar?.secureURL) {
                     if let application = store.applications.first(where: { $0.id == applicationID }) {

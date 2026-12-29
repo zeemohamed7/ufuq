@@ -4,7 +4,11 @@ import UfuqModels
 @MainActor
 @Observable
 final class AuthenticatedSession {
-    private(set) var account: UserAccount?
+    private(set) var account: UserAccount? {
+        didSet {
+            if oldValue?.id != account?.id { UfuqImageCache.shared.clear() }
+        }
+    }
     private(set) var role: UserRole?
     private(set) var busy = false
     private(set) var signingIn = false
