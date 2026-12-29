@@ -705,7 +705,7 @@ private struct CoordinatorManagementSection: View {
                 NavigationLink {
                     AcademicDirectoryView(role: .supervisor)
                 } label: {
-                    UfuqManagementRow(title: "Academic supervisors", symbol: "person.badge.shield.checkmark", color: .blue)
+                    UfuqManagementRow(title: "Academic supervisors", symbol: "person.badge.shield.checkmark", color: UfuqTheme.managementPeriwinkle)
                 }
                 UfuqManagementDivider()
                 NavigationLink {
@@ -713,20 +713,20 @@ private struct CoordinatorManagementSection: View {
                         .onDisappear { Task { await loadPendingCounts() } }
                 } label: {
                     UfuqManagementRow(title: "Industry partners", symbol: "building.2.crop.circle",
-                                      color: SupervisionToneStyle.color(for: .review, colorScheme: colorScheme),
+                                      color: UfuqTheme.managementSand,
                                       count: registrationCount)
                 }
                 UfuqManagementDivider()
                 NavigationLink {
                     ManageCohortsView()
                 } label: {
-                    UfuqManagementRow(title: "Cohorts", symbol: "person.3", color: .blue.opacity(0.7))
+                    UfuqManagementRow(title: "Cohorts", symbol: "person.3", color: UfuqTheme.managementSage)
                 }
                 UfuqManagementDivider()
                 NavigationLink {
                     StructureView(presentation: .pushed)
                 } label: {
-                    UfuqManagementRow(title: "CLP structure", symbol: "list.bullet.indent", color: .indigo)
+                    UfuqManagementRow(title: "CLP structure", symbol: "list.bullet.indent", color: UfuqTheme.managementRose)
                 }
             }
 

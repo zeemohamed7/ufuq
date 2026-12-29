@@ -57,6 +57,9 @@ for appearance in ('light', 'dark'):
     for name in ('ink', 'secondaryText', 'action', 'gold', 'success', 'info', 'destructive'):
         for surface, background in surfaces.items():
             check(f'{appearance}/{name}/{surface}', color[name], background)
+    for name in ('managementPeriwinkle', 'managementSand', 'managementSage', 'managementRose'):
+        for surface, background in surfaces.items():
+            check(f'{appearance}/{name}/{surface} icon tile', color[name], blend(color[name], background, .12))
     for fill in ('action', 'gold', 'destructive'):
         check(f'{appearance}/onAction/{fill}', color['onAction'], color[fill])
     for asset in ('JourneyMuted', 'JourneyAccent'):
