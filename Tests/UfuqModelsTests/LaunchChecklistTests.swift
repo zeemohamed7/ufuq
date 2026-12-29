@@ -39,3 +39,21 @@ private func makeProfile(email: String = "student@example.com",
     #expect(everything.readyCount == 4)
     #expect(everything.next == nil)
 }
+
+
+@Test func earnedSkillsAreNotRequiredForLaunchReadiness() {
+    let checklist = LaunchChecklist(profile: makeProfile(skills: []), cvReviewed: true)
+    #expect(checklist.readyCount == 4)
+    #expect(checklist.next == nil)
+}
+
+@Test func legacySkillsDoNotReplaceMissingInterests() {
+    let checklist = LaunchChecklist(profile: makeProfile(interests: [], skills: [.technology]), cvReviewed: true)
+    #expect(checklist.next == .interests)
+    #expect(checklist.steps.first { $0.kind == .interests }?.isReady == false)
+}
+
+@Test func whitespaceOnlyInterestsAreNotLaunchReady() {
+    let checklist = LaunchChecklist(profile: makeProfile(interests: ["  ", "\n"], skills: []), cvReviewed: true)
+    #expect(checklist.next == .interests)
+}
