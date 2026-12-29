@@ -208,10 +208,24 @@ struct JourneyMilestonesView: View {
             }
         } label: {
             let index = project.studentIDs.firstIndex(of: progressStudentID ?? "") ?? 0
-            Label(names[progressStudentID ?? ""] ?? "Student \(index + 1)", systemImage: "person")
-                .font(.headline)
-            Image(systemName: "chevron.up.chevron.down")
+            let name = names[progressStudentID ?? ""] ?? "Student \(index + 1)"
+            HStack(spacing: 12) {
+                UserAvatar(userID: progressStudentID, name: name, size: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Student progress").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                    Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.down").font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.action).accessibilityHidden(true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .ufuqGlass(radius: 16, interactive: true)
         }
+        .buttonStyle(.plain)
         .tint(UfuqTheme.action)
         .accessibilityHint("Choose a student to view their progress")
     }

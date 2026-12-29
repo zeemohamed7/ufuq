@@ -81,6 +81,7 @@ struct WorkspaceActionTile: View {
     let tint: Color
     var subtitle: String? = nil
     var badge = 0
+    var badgeLabel = "unread"
     @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .title2) private var iconSize: CGFloat = 22
     @ScaledMetric(relativeTo: .title2) private var iconBox: CGFloat = 26
@@ -114,7 +115,7 @@ struct WorkspaceActionTile: View {
                             .foregroundStyle(UfuqTheme.onAction)
                             .padding(.horizontal, 7).padding(.vertical, 3)
                             .background(UfuqTheme.action, in: Capsule())
-                            .accessibilityLabel("\(badge) unread")
+                            .accessibilityLabel("\(badge) \(badgeLabel)")
                     }
                 }
             HStack(alignment: .firstTextBaseline) {

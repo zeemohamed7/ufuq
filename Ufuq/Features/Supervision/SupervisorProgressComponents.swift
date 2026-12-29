@@ -23,6 +23,7 @@ struct SupervisorProgressSummaryCard: View {
     let statusColor: Color
     let latestFeedback: SubmissionReviewSummary?
     var timeline: JourneyTimeline? = nil
+    var onSelectStage: ((Milestone) -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -81,8 +82,7 @@ struct SupervisorProgressSummaryCard: View {
             }
 
             if let timeline, !timeline.nodes.isEmpty {
-                JourneyPlanetarySummary(timeline: timeline)
-                    .accessibilityHidden(true)
+                JourneyPlanetarySummary(timeline: timeline, onSelect: onSelectStage)
                 Text("\(timeline.approvedCount) of \(timeline.applicableCount) milestones approved")
                     .font(.caption).foregroundStyle(secondaryInk)
             } else {
@@ -102,15 +102,15 @@ struct SupervisorProgressSummaryCard: View {
 
 // MARK: - 2. Evidence & Read-Only Feedback Card
 
-struct SupervisorProgressEvidenceCard: View {
-    let student: AssignedStudentRecord
+struct SupervisorSubmissionEvidenceCard: View {
+    let submission: ProgressSubmissionSummary?
     let feedbackState: SupervisorReviewFeedbackState
     let isDemo: Bool
     let onRetryFeedback: () -> Void
 
     var body: some View {
         UfuqGlassCard {
-            if let submission = student.latestSubmission {
+            if let submission {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Label("Submission", systemImage: "tray.and.arrow.down")
                         .font(.headline).accessibilityAddTraits(.isHeader)
@@ -157,6 +157,13 @@ struct SupervisorProgressEvidenceCard: View {
                 if !submission.individualContribution.isEmpty { answer("Individual contribution", text: submission.individualContribution) }
                 if !submission.nextAction.isEmpty { answer("Next steps", text: submission.nextAction) }
             }
+            if let cluster = submission.skillCluster {
+                Label(cluster.displayName, systemImage: "sparkles")
+                    .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+            }
+            if let reflection = submission.skillReflection, !reflection.isEmpty {
+                answer("Skill reflection", text: reflection)
+            }
         }
     }
 
@@ -179,30 +186,11 @@ struct SupervisorProgressEvidenceCard: View {
         case .loading:
             Divider()
             UfuqLoadingView("Loading supervisor feedback…")
-        case .loaded(let reviews):
+        case .loaded:
             Divider()
             Label("Supervisor feedback", systemImage: "bubble.left.and.text.bubble.right")
                 .font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            if let latest = reviews.first {
-                Label(latest.decisionLabel, systemImage: latest.decision == .approved ? "checkmark.circle" : "arrow.trianglehead.clockwise")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(latest.decision == .approved ? UfuqTheme.success : UfuqTheme.action)
-                if !latest.feedback.isEmpty {
-                    Text(latest.feedback).font(.subheadline).lineSpacing(3).textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !isDemo {
-                    ForEach(Array(latest.requestedChanges.enumerated()), id: \.offset) { _, change in
-                        Label(change, systemImage: "arrow.turn.down.right")
-                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Text("Reviewed \(latest.createdAt.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
-            } else {
-                Text("Awaiting supervisor feedback.").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
-            }
+            SupervisorFeedbackHistoryContent(feedbackState: feedbackState, onRetry: onRetryFeedback)
         case .permissionDenied:
             Divider()
             Label("Supervisor feedback is unavailable.", systemImage: "lock")
@@ -1223,8 +1211,8 @@ extension SupervisorCheckInInfo {
         VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
             Text("Populated Evidence & Feedback (Live Layout)")
                 .font(.headline)
-            SupervisorProgressEvidenceCard(
-                student: sampleStudent,
+            SupervisorSubmissionEvidenceCard(
+                submission: sampleStudent.latestSubmission,
                 feedbackState: .loaded(sampleStudent.previewFeedback),
                 isDemo: false,
                 onRetryFeedback: {}
@@ -1232,8 +1220,8 @@ extension SupervisorCheckInInfo {
 
             Text("No Feedback Recorded Yet")
                 .font(.headline)
-            SupervisorProgressEvidenceCard(
-                student: sampleStudent,
+            SupervisorSubmissionEvidenceCard(
+                submission: sampleStudent.latestSubmission,
                 feedbackState: .loaded([]),
                 isDemo: false,
                 onRetryFeedback: {}
@@ -1241,8 +1229,8 @@ extension SupervisorCheckInInfo {
 
             Text("Feedback Permission Unavailable")
                 .font(.headline)
-            SupervisorProgressEvidenceCard(
-                student: sampleStudent,
+            SupervisorSubmissionEvidenceCard(
+                submission: sampleStudent.latestSubmission,
                 feedbackState: .permissionDenied,
                 isDemo: false,
                 onRetryFeedback: {}
@@ -1250,8 +1238,8 @@ extension SupervisorCheckInInfo {
 
             Text("Feedback Load Error")
                 .font(.headline)
-            SupervisorProgressEvidenceCard(
-                student: sampleStudent,
+            SupervisorSubmissionEvidenceCard(
+                submission: sampleStudent.latestSubmission,
                 feedbackState: .failed("Network connection lost."),
                 isDemo: false,
                 onRetryFeedback: {}

@@ -129,8 +129,19 @@ struct SupervisorMoodleSubmissionView: View {
                 }
 
                 if let submission = activeSubmission {
-                    progressUpdateSection(submission)
-                    submittedEvidenceSection(submission)
+                    SupervisorSubmissionEvidenceCard(submission: submission,
+                        feedbackState: feedbackState, isDemo: isDemo,
+                        onRetryFeedback: { feedbackReloadToken += 1 })
+                    if !isDemo, item.milestoneID != nil,
+                       submission.evidenceFiles.contains(where: { $0.shortFileTypeLabel == "PDF" }) {
+                        Button {
+                            showingPDFSheet = true
+                            Task { await loadSubmittedPDF(for: submission) }
+                        } label: {
+                            Label("Preview submitted PDF", systemImage: "doc.richtext")
+                        }
+                        .buttonStyle(WorkspaceActionStyle())
+                    }
                 } else {
                     emptySubmissionCard
                 }
@@ -138,8 +149,6 @@ struct SupervisorMoodleSubmissionView: View {
                 if item.revisions.count > 1 {
                     previousRevisionsSection
                 }
-
-                supervisorFeedbackSection
 
                 reviewDecisionSection
             }
@@ -629,8 +638,6 @@ struct SupervisorStudentProgressView: View {
     @State private var isLoadingBlockers = false
     @State private var blockersErrorMessage: String?
     @State private var blockersReloadToken = 0
-    @State private var projectSupervisorIDs: Set<String> = []
-    @State private var selectedBlockerForDetail: ProjectBlocker?
     @State private var showingEscalateSheet = false
     @State private var showingEscalatedConfirmation = false
     private let hasInitialRequestStateOverride: Bool
@@ -704,24 +711,18 @@ struct SupervisorStudentProgressView: View {
                     student: student,
                     statusColor: statusColor,
                     latestFeedback: latestFeedback,
-                    timeline: timeline
+                    timeline: timeline,
+                    onSelectStage: { selectedJourneyMilestone = $0 }
                 )
 
-                if !student.currentInstructions.isEmpty {
-                    CheckpointProgressSection(title: "What to do") {
-                        Text(student.currentInstructions).font(.subheadline)
-                    }
-                }
+                quickActionsSection
+
                 if let url = student.moodleURL {
                     Link("Open Moodle", destination: url)
                 }
                 requestProgressUpdateSection
 
-                evidenceSection
-
                 approvedMilestonesSection
-
-                blockersAndEscalationsSection
 
                 workspaceToolsSection
 
@@ -753,18 +754,14 @@ struct SupervisorStudentProgressView: View {
         .task(id: journeyTaskKey) {
             await loadJourneyTimeline()
         }
-        .sheet(item: $selectedJourneyMilestone) { milestone in
-            if let timeline, let loadedProject {
-                WorkspaceMilestonesPreview(
-                    project: loadedProject,
-                    milestones: [milestone],
-                    timeline: timeline,
-                    isStudentStage: false
-                )
+        .navigationDestination(isPresented: Binding(
+            get: { selectedJourneyMilestone != nil },
+            set: { if !$0 { selectedJourneyMilestone = nil } }
+        )) {
+            if let milestone = selectedJourneyMilestone {
+                SupervisorStageReviewDestination(milestone: milestone, student: student, isDemo: isDemo,
+                    title: timeline?.title(for: milestone.stage) ?? milestone.stage.workspaceTitle)
             }
-        }
-        .sheet(item: $selectedBlockerForDetail, onDismiss: { blockersReloadToken += 1 }) { report in
-            ProjectBlockersView(projectID: student.projectID, initialReportID: report.id)
         }
         .sheet(isPresented: $showingEscalateSheet) {
             SupervisorEscalateConcernSheet(
@@ -910,23 +907,6 @@ struct SupervisorStudentProgressView: View {
         }
     }
 
-    private var evidenceSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            Text("Evidence")
-                .font(.title3.bold())
-                .accessibilityAddTraits(.isHeader)
-
-            SupervisorProgressEvidenceCard(
-                student: student,
-                feedbackState: feedbackState,
-                isDemo: isDemo,
-                onRetryFeedback: {
-                    feedbackReloadToken += 1
-                }
-            )
-        }
-    }
-
     private var approvedMilestonesSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
             Text("Approved Journey stages")
@@ -966,21 +946,52 @@ struct SupervisorStudentProgressView: View {
                 }
             }
 
+
+        }
+    }
+
+    @ViewBuilder private var quickActionsSection: some View {
             if !isDemo {
                 WorkspaceQuickActions {
                     ProjectDiscussionCard(projectID: student.projectID, studentID: student.studentID, tile: true)
                     NavigationLink { ProjectFilesView(projectID: student.projectID) } label: {
                         WorkspaceActionTile(title: "Shared files", icon: "folder", tint: UfuqTheme.action)
                     }
-                    NavigationLink { ProjectBlockersView(projectID: student.projectID, studentID: student.studentID) } label: {
-                        WorkspaceActionTile(title: "Project blockers", icon: "flag", tint: UfuqTheme.destructive)
+                    NavigationLink {
+                        ProjectBlockersView(projectID: student.projectID, studentID: student.studentID)
+                            .onDisappear { blockersReloadToken += 1 }
+                    } label: {
+                        WorkspaceActionTile(title: "Project blockers", icon: "flag", tint: UfuqTheme.destructive,
+                            badge: !isLoadingBlockers && blockersErrorMessage == nil
+                                ? studentBlockers.filter { $0.status == .open }.count : 0,
+                            badgeLabel: "unresolved blockers")
                     }
-                    NavigationLink { ReviewsView(isDemo: isDemo) } label: {
-                        WorkspaceActionTile(title: "Submission reviews", icon: "doc.text.magnifyingglass", tint: UfuqTheme.gold)
+                    .contextMenu {
+                        Button("Escalate concern", systemImage: "exclamationmark.bubble") {
+                            showingEscalateSheet = true
+                        }
+                        .disabled(hasExistingSupervisorEscalation)
+                    }
+                    NavigationLink {
+                        if let milestone = timeline?.milestones.first(where: { $0.id == student.currentMilestoneID }) {
+                            SupervisorStageReviewDestination(milestone: milestone, student: student, isDemo: isDemo,
+                                title: timeline?.title(for: milestone.stage) ?? milestone.stage.workspaceTitle)
+                        } else {
+                            SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(student: student), isDemo: isDemo)
+                        }
+                    } label: {
+                        WorkspaceActionTile(title: "Review submission", icon: "doc.text.magnifyingglass", tint: UfuqTheme.action)
+                    }
+                }
+                if blockersErrorMessage != nil {
+                    HStack {
+                        Label("Blocker count unavailable", systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                        Button("Retry") { blockersReloadToken += 1 }
+                            .font(.caption.weight(.semibold)).frame(minHeight: 44)
                     }
                 }
             }
-        }
     }
 
     @ViewBuilder
@@ -1127,136 +1138,6 @@ struct SupervisorStudentProgressView: View {
         }
     }
 
-    private var blockersAndEscalationsSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            HStack {
-                Text("Blockers & escalations")
-                    .font(.title3.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                if !isDemo && session.role == .supervisor {
-                    Button {
-                        showingEscalateSheet = true
-                    } label: {
-                        Label("Escalate concern", systemImage: "exclamationmark.bubble")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .disabled(hasExistingSupervisorEscalation)
-                    .foregroundStyle(hasExistingSupervisorEscalation ? .secondary : UfuqTheme.action)
-                    .frame(minHeight: 44)
-                }
-            }
-
-            if isDemo {
-                UfuqGlassCard {
-                    Text("Live blockers and coordinator escalations appear here when signed in.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            } else if isLoadingBlockers && studentBlockers.isEmpty {
-                UfuqGlassCard {
-                    HStack(spacing: UfuqTheme.contentSpacing) {
-                        ProgressView()
-                        Text("Loading student blockers…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            } else if let blockersErrorMessage, studentBlockers.isEmpty {
-                UfuqGlassCard {
-                    Label("Unable to load blockers", systemImage: "exclamationmark.triangle")
-                        .font(.subheadline.weight(.semibold))
-                    Text(blockersErrorMessage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Button("Try again") { blockersReloadToken += 1 }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(UfuqTheme.action)
-                        .frame(minHeight: 44, alignment: .leading)
-                }
-            } else if studentBlockers.isEmpty {
-                UfuqGlassCard {
-                    Text("No blockers or escalations recorded for this student.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                VStack(spacing: UfuqTheme.compactSpacing) {
-                    ForEach(studentBlockers.prefix(5)) { report in
-                        Button {
-                            selectedBlockerForDetail = report
-                        } label: {
-                            UfuqGlassCard {
-                                HStack(spacing: 8) {
-                                    SupervisionStatusBadge(
-                                        text: report.status == .resolved ? "Resolved" : (report.isEscalated ? "Escalated" : "Open"),
-                                        color: SupervisionToneStyle.color(
-                                            for: report.status == .resolved ? .approved : (report.isEscalated ? .attention : .review),
-                                            colorScheme: colorScheme
-                                        )
-                                    )
-                                    if report.isSupervisorInitiated {
-                                        Text("Supervisor escalation")
-                                            .font(.footnote.weight(.semibold))
-                                            .foregroundStyle(UfuqTheme.action)
-                                    }
-                                    Spacer(minLength: 0)
-                                    Text(report.createdAt.formatted(.dateTime.day().month(.abbreviated)))
-                                        .font(.footnote)
-                                        .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
-                                }
-
-                                Text(report.text)
-                                    .font(.callout)
-                                    .foregroundStyle(UfuqTheme.ink)
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .lineLimit(4)
-
-                                if report.status == .resolved {
-                                    Divider()
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(blockerResolverLabel(for: report))
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(SupervisionToneStyle.color(for: .approved, colorScheme: colorScheme))
-                                        if let resolvedAt = report.resolvedAt {
-                                            Text("Resolved \(resolvedAt.formatted(date: .abbreviated, time: .shortened))")
-                                                .font(.subheadline)
-                                                .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
-                                        }
-                                        if let note = report.resolutionNote, !note.isEmpty {
-                                            Text(note)
-                                                .font(.subheadline)
-                                                .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
-                                                .multilineTextAlignment(.leading)
-                                                .fixedSize(horizontal: false, vertical: true)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-
-            if !isDemo && hasExistingSupervisorEscalation {
-                Text("An escalation is already open for this stage.")
-                    .font(.subheadline)
-                    .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
-                    .padding(.horizontal, 4)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func blockerResolverLabel(for report: ProjectBlocker) -> String {
-        guard let resolverID = report.resolvedBy else { return "Resolved" }
-        if resolverID == session.account?.id { return "Resolved by you" }
-        if projectSupervisorIDs.contains(resolverID) { return "Resolved by supervisor" }
-        return "Resolved by coordinator"
-    }
-
     private var nextCheckInSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
             Text("Next check-in")
@@ -1300,9 +1181,6 @@ struct SupervisorStudentProgressView: View {
             guard !Task.isCancelled else { return }
 
             let now = Date()
-            if let project = inbox.project(student.projectID) {
-                projectSupervisorIDs = Set(project.supervisorIDs)
-            }
 
             let individualCandidates: [SupervisorCheckInInfo] = inbox.requests.compactMap { req in
                 guard req.studentID == student.studentID,
