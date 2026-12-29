@@ -31,6 +31,9 @@ struct CLPCompletionView: View {
             .padding(16)
             .ufuqGlass()
         }
+        .overlay {
+            if completed { JourneyStarConfetti() }
+        }
         .onAppear {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { appeared = true }
         }
@@ -135,5 +138,43 @@ struct CLPCompletionView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+
+private struct JourneyStarConfetti: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var falling = false
+    @State private var finished = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            if !finished, !reduceMotion, scenePhase == .active {
+                ForEach(0..<28, id: \.self) { index in
+                    let fraction = CGFloat((index * 37 + 13) % 100) / 100
+                    let delay = Double(index % 7) * 0.08
+                    Image(systemName: index.isMultiple(of: 3) ? "sparkle" : "star.fill")
+                        .font(.system(size: CGFloat(8 + index % 7)))
+                        .foregroundStyle(index.isMultiple(of: 3) ? UfuqTheme.gold : UfuqTheme.action)
+                        .rotationEffect(.degrees(falling ? Double(index * 31 + 140) : Double(index * 13)))
+                        .position(x: geometry.size.width * fraction,
+                                  y: falling ? geometry.size.height + 24 : -24 - CGFloat(index % 5) * 18)
+                        .offset(x: falling ? CGFloat(index.isMultiple(of: 2) ? 24 : -24) : 0)
+                        .opacity(falling ? 0 : 0.95)
+                        .animation(.easeIn(duration: 2.8 + Double(index % 4) * 0.2).delay(delay), value: falling)
+                }
+            }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task {
+            guard !reduceMotion else { return }
+            do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+            falling = true
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            finished = true
+        }
     }
 }
