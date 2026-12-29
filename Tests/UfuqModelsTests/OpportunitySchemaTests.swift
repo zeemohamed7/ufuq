@@ -20,3 +20,26 @@ import UfuqModels
     #expect(fields["type"] == nil)
     #expect(fields["title"] as? String == "Placement")
 }
+
+@Test func openForApplicationsExcludesDraftClosedAndExpiredListings() {
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    func listing(status: OpportunityStatus = .published, deadline: Date? = nil) -> Opportunity {
+        Opportunity(
+            id: "opp", publisherID: "publisher", title: "Placement",
+            organizationName: "Partner", description: "Description",
+            location: "Bahrain", arrangement: .onsite,
+            startDate: nil, endDate: nil, applicationDeadline: deadline,
+            capacity: nil, eligibility: "Students", cvRequired: false,
+            supervisorID: nil, skillClusters: [], coverImage: nil,
+            status: status, createdAt: now, updatedAt: now
+        )
+    }
+
+    #expect(listing().isOpenForApplications(at: now))
+    #expect(listing(deadline: now.addingTimeInterval(60)).isOpenForApplications(at: now))
+    #expect(!listing(deadline: now).isOpenForApplications(at: now))
+    #expect(!listing(deadline: now.addingTimeInterval(-60)).isOpenForApplications(at: now))
+    #expect(!listing(status: .closed).isOpenForApplications(at: now))
+    #expect(!listing(status: .closed, deadline: now.addingTimeInterval(3_600)).isOpenForApplications(at: now))
+    #expect(!listing(status: .draft, deadline: now.addingTimeInterval(3_600)).isOpenForApplications(at: now))
+}

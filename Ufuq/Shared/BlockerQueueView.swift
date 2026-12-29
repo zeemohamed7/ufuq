@@ -16,6 +16,14 @@ struct BlockerActionRow: View {
     let open: () -> Void
     @Environment(\.colorScheme) private var scheme
 
+    @Environment(AuthenticatedSession.self) private var session
+
+    private var resolutionLabel: String {
+        guard let uid = item.report.resolvedBy else { return "Resolved" }
+        if uid == session.account?.id { return "Resolved by you" }
+        return item.project.supervisorIDs.contains(uid) ? "Resolved by supervisor" : "Resolved by coordinator"
+    }
+
     private var actionTitle: String {
         resolved || presentation == .student ? "View report" : "Review blocker"
     }
@@ -24,10 +32,11 @@ struct BlockerActionRow: View {
         resolved ? SupervisionToneStyle.color(for: .approved, colorScheme: scheme) : UfuqTheme.destructive
     }
     private var statusTitle: String {
-        if resolved { return "Resolved" }
+        if resolved { return presentation == .reported ? resolutionLabel : "Resolved" }
         switch presentation {
         case .dashboard: return "Escalated blocker"
         case .supervisorDashboard: return item.report.isEscalated ? "Escalated blocker" : "Reported blocker"
+        case .reported: return item.report.isEscalated ? "Escalated" : "Open"
         default: return "Open"
         }
     }
@@ -64,7 +73,10 @@ struct BlockerActionRow: View {
                 if presentation != .student {
                     Text(item.studentName).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
-                if presentation == .student, item.report.isEscalated {
+                if presentation == .reported, item.report.isSupervisorInitiated {
+                    Label("Escalated by supervisor", systemImage: "person.badge.shield.checkmark")
+                        .font(.caption).foregroundStyle(UfuqTheme.action)
+                } else if presentation == .student, item.report.isEscalated {
                     Label("Escalated to coordinator", systemImage: "arrow.up.circle")
                         .font(.footnote.weight(.medium)).foregroundStyle(UfuqTheme.destructive)
                 } else if presentation != .reported, let escalator = item.report.escalatedBy, escalator != item.report.studentID {
@@ -79,6 +91,15 @@ struct BlockerActionRow: View {
                     Text(metadata).font(.caption.weight(.medium)).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 Text(item.report.text).font(.subheadline).lineLimit(2)
+                if presentation == .reported, resolved {
+                    if let date = item.report.resolvedAt {
+                        Text("Resolved \(date.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                    }
+                    if let note = item.report.resolutionNote, !note.isEmpty {
+                        Text(note).font(.caption).foregroundStyle(UfuqTheme.secondaryText).lineLimit(2)
+                    }
+                }
                 Button(actionTitle, action: open)
                     .buttonStyle(UfuqPrimaryButtonStyle())
                     .accessibilityLabel("\(actionTitle) for \(item.project.title), \(item.studentName)")
@@ -149,13 +170,14 @@ struct BlockerQueueList: View {
     let items: [BlockerQueueItem]
     let open: (BlockerQueueItem) -> Void
     @State private var visibleCount = 10
-    private enum Filter: CaseIterable { case all, open, resolved }
+    private enum Filter: CaseIterable { case all, open, escalated, resolved }
     @State private var filter: Filter = .all
 
     private var reports: [BlockerQueueItem] {
         switch filter {
         case .all: items
         case .open: items.filter { $0.report.status == .open }
+        case .escalated: items.filter { $0.report.isEscalated }
         case .resolved: items.filter { $0.report.status != .open }
         }
     }
@@ -165,17 +187,19 @@ struct BlockerQueueList: View {
             let filtered = reports
             let openCount = items.filter { $0.report.status == .open }.count
             UfuqFilterBar(
-                label: "Blocker status", selection: $filter, options: Filter.allCases,
+                label: "Blocker status", selection: $filter, options: presentation == .reported ? Filter.allCases : [.all, .open, .resolved],
                 title: { option in
                     switch option {
                     case .all: "All \(items.count)"
                     case .open: "Open \(openCount)"
+                    case .escalated: "Escalated \(items.filter { $0.report.isEscalated }.count)"
                     case .resolved: "Resolved \(items.count - openCount)"
                     }
                 }, symbol: { option in
                     switch option {
                     case .all: "tray"
                     case .open: "flag"
+                    case .escalated: "arrow.up.circle"
                     case .resolved: "checkmark.circle"
                     }
                 }

@@ -36,6 +36,7 @@ struct SupervisorOverviewView: View {
 
     private enum QueueFilter: String, CaseIterable {
         case all = "All"
+        case missed = "Missed"
         case review = "Review"
         case followUp = "Follow-up"
         case blockers = "Blockers"
@@ -70,6 +71,8 @@ struct SupervisorOverviewView: View {
             let urgent = open.prefix { $0.report.urgency == .high }
             return urgent.map(QueueEntry.blocker) + queueItems.map(QueueEntry.milestone)
                 + open.dropFirst(urgent.count).map(QueueEntry.blocker) + followUps
+        case .missed:
+            return queueItems.filter { $0.kind == .overdue }.map(QueueEntry.milestone)
         case .review:
             return queueItems.filter { $0.category == .review }.map(QueueEntry.milestone)
         case .followUp:
@@ -92,7 +95,7 @@ struct SupervisorOverviewView: View {
     }
 
     private var sessionTaskKey: String {
-        "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isDemo)"
+        "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isDemo)-\(SupervisorRefreshCenter.shared.revision)"
     }
 
     // MARK: - Main View
@@ -359,6 +362,7 @@ struct SupervisorOverviewView: View {
             title: filterLabel, symbol: { filter in
                 switch filter {
                 case .all: "tray"
+                case .missed: "exclamationmark.circle"
                 case .review: "doc.text.magnifyingglass"
                 case .followUp: "clock.arrow.circlepath"
                 case .blockers: "flag"
@@ -375,6 +379,8 @@ struct SupervisorOverviewView: View {
         case .all:
             guard let pending, let blockers, snapshot != nil else { return filter.rawValue }
             count = queueItems.count + blockers + pending
+        case .missed:
+            count = snapshot?.queueItems.filter { $0.kind == .overdue }.count
         case .review:
             count = snapshot?.queueItems.filter { $0.category == .review }.count
         case .followUp:
@@ -387,12 +393,16 @@ struct SupervisorOverviewView: View {
         return "\(filter.rawValue) \(count)"
     }
 
+    private var secondaryInk: Color {
+        UfuqTheme.ink.opacity(colorScheme == .dark ? 0.80 : 0.72)
+    }
+
     private func queueRow(_ item: SupervisorQueueItem, full: Bool) -> some View {
         let tint = SupervisionToneStyle.color(for: item.statusTone, colorScheme: colorScheme)
         let status: (symbol: String, title: String) = switch item.kind {
         case .needsReview: ("doc.text.magnifyingglass", "Submission awaiting review")
         case .revision: ("clock.arrow.circlepath", "Revision requested")
-        case .overdue: ("calendar.badge.exclamationmark", "Overdue checkpoint")
+        case .overdue: ("calendar.badge.exclamationmark", "Missed update")
         }
         return Button {
             if full { fullQueueSelectedItem = item } else { selectedItem = item }
@@ -401,13 +411,6 @@ struct SupervisorOverviewView: View {
                                 title: item.studentLabel, subtitle: item.milestoneTitle)
         }
         .buttonStyle(.plain)
-    }
-
-    private func inAppReviewStage(_ item: SupervisorQueueItem) -> JourneyStage? {
-        guard !isDemo, item.category == .review,
-              let stage = JourneyStage.defaults.first(where: { $0.workspaceName == item.stageName }),
-              stage.supportsInAppSubmission else { return nil }
-        return stage
     }
 
     // MARK: - Student Details Sheet
@@ -424,8 +427,9 @@ struct SupervisorOverviewView: View {
             SupervisionStatusBadge(text: item.statusLabel, color: statusColor)
 
             Text(item.detailsText)
-                .font(.caption2)
-                .foregroundStyle(UfuqTheme.secondaryText)
+                .font(.subheadline)
+                .foregroundStyle(secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -455,10 +459,9 @@ struct SupervisorOverviewView: View {
                             if let submission = item.submission {
                                 SupervisorSubmissionCard(submission: submission)
                             }
-                            if let stage = inAppReviewStage(item) {
+                            if item.submission != nil || !item.revisions.isEmpty {
                                 NavigationLink {
-                                    LaunchProposalReviewView(milestoneID: item.id, title: item.milestoneTitle,
-                                        isReflection: stage.isBiweeklyReflection, onReviewed: { await load() })
+                                    SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(queueItem: item), isDemo: isDemo)
                                 } label: {
                                     Text("Review submission")
                                 }
@@ -485,7 +488,7 @@ struct SupervisorOverviewView: View {
                         .padding(UfuqTheme.spacing)
                     }
                     .background { WorkspaceBackground() }
-                    .navigationTitle(inAppReviewStage(item) == nil ? "Moodle" : "Submission details")
+                    .navigationTitle("Submission details")
                     .navigationBarTitleDisplayMode(.inline)
                 }
             }

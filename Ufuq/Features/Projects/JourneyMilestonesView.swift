@@ -530,8 +530,10 @@ private struct PlanetCenters: PreferenceKey {
     }
 }
 
-private struct JourneyStageTimeline: View {
+struct JourneyStageTimeline: View {
     let timeline: JourneyTimeline
+    var showsApprovalDate = false
+    var showsPartnerDecision = false
     let onSelect: (Milestone) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var rowHeight = 148.0
@@ -627,6 +629,15 @@ private struct JourneyStageTimeline: View {
                 Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
                     .font(JourneyAppearance.font(12, relativeTo: .caption))
                     .foregroundStyle(JourneyAppearance.muted)
+            }
+            if showsApprovalDate, let approved = node.milestone?.approvedAt {
+                Text("Approved \(approved.formatted(date: .abbreviated, time: .omitted))")
+                    .font(JourneyAppearance.font(12, relativeTo: .caption))
+                    .foregroundStyle(JourneyAppearance.muted)
+            }
+            if showsPartnerDecision, let milestone = node.milestone,
+               milestone.stage == .launch || milestone.stage == .landing {
+                PartnerMilestoneDecisionStatus(milestoneID: milestone.id)
             }
             if let milestone = node.milestone, milestone.status == .notApplicable, let reason = milestone.exemptionReason, !reason.isEmpty {
                 Text(reason).font(JourneyAppearance.font(12, relativeTo: .caption)).foregroundStyle(JourneyAppearance.muted)

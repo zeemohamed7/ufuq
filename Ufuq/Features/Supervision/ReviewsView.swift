@@ -55,7 +55,7 @@ struct ReviewsView: View {
     }
 
     private var sessionTaskKey: String {
-        "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isDemo)"
+        "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isDemo)-\(SupervisorRefreshCenter.shared.revision)"
     }
 
     // MARK: - Body
@@ -193,26 +193,13 @@ struct ReviewsView: View {
         switch item.kind {
         case .needsReview:
             let stage = JourneyStage.defaults.first { $0.workspaceName == item.stageName }
-            if !isDemo, let stage, stage.supportsInAppSubmission {
-                NavigationLink {
-                    LaunchProposalReviewView(milestoneID: item.id, title: item.milestoneTitle,
-                                             isReflection: stage.isBiweeklyReflection, onReviewed: { await load() })
-                } label: {
-                    Text(stage == .launch ? "Review proposal" : "Review submission")
-                }
-                .buttonStyle(DirectoryGlassButtonStyle())
-            } else {
-                NavigationLink {
-                    SupervisorMoodleSubmissionView(
-                        item: SupervisorMoodleItem(queueItem: item),
-                        isDemo: isDemo
-                    )
-                } label: {
-                    Text("Go to Moodle")
-                }
-                .buttonStyle(DirectoryGlassButtonStyle())
-                .accessibilityLabel("Go to Moodle submission for \(item.studentLabel)")
+            NavigationLink {
+                SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(queueItem: item), isDemo: isDemo)
+            } label: {
+                Text(stage == .launch ? "Review proposal" : "Review submission")
             }
+            .buttonStyle(DirectoryGlassButtonStyle())
+            .accessibilityLabel("Review submission for \(item.studentLabel), \(item.milestoneTitle)")
 
         case .revision:
             if dynamicTypeSize.isAccessibilitySize {
@@ -246,10 +233,10 @@ struct ReviewsView: View {
                 isDemo: isDemo
             )
         } label: {
-            Text("Go to Moodle")
+            Text("View submission")
         }
         .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: false))
-        .accessibilityLabel("Go to Moodle submission for \(item.studentLabel)")
+        .accessibilityLabel("View submission for \(item.studentLabel)")
 
         NavigationLink {
             SupervisorStudentProgressView(
@@ -321,7 +308,7 @@ struct ReviewsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                    UfuqCard {
+                    UfuqGlassCard {
                         Text(student.studentLabel)
                             .font(.title2.bold())
 
@@ -345,7 +332,7 @@ struct ReviewsView: View {
                         }
                     }
 
-                    UfuqCard {
+                    UfuqGlassCard {
                         Text("Current Checkpoint")
                             .font(.headline)
                         Text(student.currentMilestoneTitle)

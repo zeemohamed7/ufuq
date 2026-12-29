@@ -40,8 +40,11 @@ private struct SavedContent: View {
     private var results: [Opportunity] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let ids = savedStore.savedIDs
+        let now = Date()
         let matches = catalogue.opportunities.filter { opportunity in
-            ids.contains(opportunity.id) && opportunity.matchesDiscoverySearch(query)
+            ids.contains(opportunity.id) &&
+                opportunity.isOpenForApplications(at: now) &&
+                opportunity.matchesDiscoverySearch(query)
         }
         switch sort {
         case .closingSoon:

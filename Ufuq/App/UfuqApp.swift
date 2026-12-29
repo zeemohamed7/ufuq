@@ -9,6 +9,7 @@ struct UfuqApp: App {
     @AppStorage(AppearancePreference.storageKey) private var appearanceRawValue = AppearancePreference.defaultValue.rawValue
     init() {
         FirebaseBootstrap.configure()
+        SystemNotificationService.shared.configure()
     }
 
     var body: some Scene {
@@ -37,6 +38,7 @@ struct UfuqApp: App {
             }
             .environment(authentication)
             .environment(widgetRouter)
+            .environment(SystemNotificationService.shared)
             .tint(UfuqTheme.action)
             .preferredColorScheme(AppearancePreference(rawValue: appearanceRawValue)?.colorScheme)
             .onOpenURL { url in
