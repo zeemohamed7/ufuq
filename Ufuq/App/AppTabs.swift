@@ -88,6 +88,8 @@ private final class StudentPlacementTabStore {
 struct AppTabs: View {
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(WidgetNavigationRouter.self) private var widgetRouter
+    @Environment(SystemNotificationService.self) private var systemNotifications
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var tabController = AppTabController()
     private var selectedTab: AppTab {
@@ -100,6 +102,7 @@ struct AppTabs: View {
     @State private var projectToOpenFromLaunch: String?
     @State private var submissionRouteToOpen: WidgetRoute?
     @State private var openProjectsFromWidget = false
+    @State private var showingSystemAlerts = false
     @State private var chatStore = ChatInboxStore()
 
     private struct StudentLaunchState {
@@ -152,11 +155,41 @@ struct AppTabs: View {
             if projectID == nil, selectedTab == .journey { selectedTab = .explore }
         }
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") {
+            showingSystemAlerts = false
             guard let uid = authentication.account?.id, let role = authentication.role else {
                 chatStore.stop()
+                systemNotifications.stop()
                 return
             }
             chatStore.start(uid: uid, role: role)
+            await systemNotifications.start(uid: uid, role: role)
+            if systemNotifications.consumePendingAlertsOpen() {
+                showingSystemAlerts = true
+            }
+        }
+        .onChange(of: chatStore.chatAlerts.count) { _, unreadChats in
+            systemNotifications.updateChatUnreadCount(unreadChats)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                Task { await systemNotifications.handleAppDidBecomeActive() }
+            }
+        }
+        .onChange(of: systemNotifications.pendingAlertsOpen) { _, pending in
+            if pending, systemNotifications.consumePendingAlertsOpen() {
+                showingSystemAlerts = true
+            }
+        }
+        .sheet(isPresented: $showingSystemAlerts) {
+            NavigationStack {
+                AlertsView()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showingSystemAlerts = false }
+                        }
+                    }
+            }
+            .environment(chatStore)
         }
         .environment(chatStore)
         .onDisappear { chatStore.stop(); studentPlacement.stop() }
