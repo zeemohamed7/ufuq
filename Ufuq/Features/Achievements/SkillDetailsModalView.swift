@@ -26,6 +26,10 @@ struct SkillDetailsModalView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var revealStep = 20
+    @State private var badgeRevealed = false
 
     @State private var appeared = false
     @State private var expandedEvidenceID: String?
@@ -56,13 +60,31 @@ struct SkillDetailsModalView: View {
                 appeared = true
             }
         }
+        .task(id: "\(authentication.account?.id ?? "")/\(competency.skill.rawValue)") {
+            await revealEarnedSkill()
+        }
+        .onChange(of: reduceMotion) { _, reduced in
+            if reduced { revealStep = 20; badgeRevealed = true }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { revealStep = 20; badgeRevealed = true }
+        }
     }
 
     private var cardContent: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 12) {
-                SkillConstellationEmblem(skill: competency.skill, size: 46)
+                SkillConstellationEmblem(skill: competency.skill, size: competency.verifiedCount > 0 ? 64 : 46,
+                                         revealStep: revealStep)
                 Spacer(minLength: 0)
+                if competency.verifiedCount > 0 {
+                    Label("Skill earned", systemImage: "checkmark.seal.fill")
+                        .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(UfuqTheme.action.opacity(0.12), in: Capsule())
+                        .opacity(badgeRevealed ? 1 : 0)
+                        .scaleEffect(reduceMotion || badgeRevealed ? 1 : 0.96)
+                }
                 if competency.isGrowthArea {
                     Text("Growth area")
                         .font(.caption.weight(.semibold))
@@ -95,6 +117,29 @@ struct SkillDetailsModalView: View {
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { close() }
+    }
+
+    @MainActor private func revealEarnedSkill() async {
+        guard competency.verifiedCount > 0, let accountID = authentication.account?.id else { return }
+        let key = "horizon.skillReveal.\(accountID).\(competency.skill.rawValue)"
+        guard !UserDefaults.standard.bool(forKey: key), !reduceMotion, scenePhase == .active else {
+            revealStep = 20; badgeRevealed = true
+            UserDefaults.standard.set(true, forKey: key)
+            return
+        }
+        revealStep = 0
+        badgeRevealed = false
+        for step in 1...20 {
+            do { try await Task.sleep(for: .milliseconds(65)) } catch { return }
+            guard authentication.account?.id == accountID else { return }
+            if reduceMotion || scenePhase != .active { revealStep = 20; break }
+            revealStep = step
+        }
+        withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.75)) {
+            badgeRevealed = true
+        }
+        UserDefaults.standard.set(true, forKey: key)
+        AccessibilityNotification.Announcement("\(competency.skill.horizonTitle) skill earned.").post()
     }
 
     @ViewBuilder

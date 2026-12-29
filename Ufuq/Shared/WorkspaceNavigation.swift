@@ -3,17 +3,19 @@ import SwiftUI
 /// Each signed-in tab owns one header. Pushed screens keep native back navigation.
 struct WorkspaceNavigation<Content: View>: View {
     var onHome: () -> Void
+    var showsNotifications = true
     @ViewBuilder var content: Content
 
     var body: some View {
         NavigationStack {
-            content.toolbar { WorkspaceToolbar(onHome: onHome) }
+            content.toolbar { WorkspaceToolbar(onHome: onHome, showsNotifications: showsNotifications) }
         }
     }
 }
 
 private struct WorkspaceToolbar: ToolbarContent {
     var onHome: () -> Void
+    var showsNotifications: Bool
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
@@ -29,8 +31,11 @@ private struct WorkspaceToolbar: ToolbarContent {
             .accessibilityLabel("Ufuq, Home")
         }
         .sharedBackgroundVisibility(.hidden)
-        ToolbarItem(placement: .topBarTrailing) {
-            NotificationBellLink()
+        if showsNotifications {
+            ToolbarItem(placement: .topBarTrailing) {
+                NotificationBellLink()
+            }
+            .sharedBackgroundVisibility(.hidden)
         }
     }
 }
