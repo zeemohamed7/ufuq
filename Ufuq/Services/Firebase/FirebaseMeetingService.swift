@@ -59,7 +59,7 @@ struct FirebaseMeetingService {
         return try await loadInbox(uid: uid, role: role, projects: projects, resolveNames: resolveNames)
     }
 
-    private func loadInbox(uid: String, role: UserRole, projects: [Project], resolveNames: Bool) async throws -> Inbox {
+    func loadInbox(uid: String, role: UserRole, projects: [Project], resolveNames: Bool = false) async throws -> Inbox {
         let directory = FirebaseProjectMessagingService()
         var inbox = Inbox(projects: projects)
         if role == .coordinator {
@@ -170,6 +170,7 @@ struct FirebaseMeetingService {
         try MeetingNotifications.add(to: batch, eventID: eventID, event: event, projectID: item.projectID,
                                      meetingID: item.id, kind: "legacy", recipients: [recipient])
         try await batch.commit()
+        SystemNotificationService.shared.scheduleReminderRefresh()
     }
 
     func proposeReschedule(_ item: MeetingRequest, startsAt: Date, uid: String, role: UserRole) async throws {

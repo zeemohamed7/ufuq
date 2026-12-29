@@ -396,7 +396,7 @@ struct StructurePublishReviewView: View {
     let draftStages: [JourneyStageDefinition]
     let semesterStartDate: Date?
     let diff: CoordinatorStructureDiff
-    let onPublished: (JourneyTemplate) -> Void
+    let onPublished: (JourneyTemplate, Int) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
@@ -415,7 +415,7 @@ struct StructurePublishReviewView: View {
         semesterStartDate: Date?,
         diff: CoordinatorStructureDiff,
         initialAcknowledged: Bool = false,
-        onPublished: @escaping (JourneyTemplate) -> Void = { _ in }
+        onPublished: @escaping (JourneyTemplate, Int) -> Void = { _, _ in }
     ) {
         self.cohortID = cohortID
         self.publishedTemplate = publishedTemplate
@@ -573,7 +573,7 @@ struct StructurePublishReviewView: View {
             )
             CoordinatorRefreshCenter.shared.notifyDataDidChange()
             dismiss()
-            onPublished(published)
+            onPublished(published.template, published.failedNotifications)
         } catch {
             publishErrorMessage = error.localizedDescription
         }
@@ -595,11 +595,14 @@ struct DraftSavedConfirmationOverlay: View {
 // MARK: - 4. CLP Structure Published Confirmation Overlay
 
 struct StructurePublishedConfirmationOverlay: View {
+    var failedNotifications = 0
     let onDone: () -> Void
 
     var body: some View {
         UfuqConfirmationOverlay(title: "CLP structure published",
-                                message: "The updated milestone structure is published and affected cohort members have been notified.",
+                                message: failedNotifications > 0
+                                    ? "The changes are live. Couldn’t confirm delivery of \(failedNotifications) \(failedNotifications == 1 ? "notification" : "notifications"). Let the cohort know separately."
+                                    : "The updated milestone structure is live.",
                                 actionTitle: "Done", action: onDone)
     }
 }

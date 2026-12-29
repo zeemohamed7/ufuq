@@ -15,7 +15,7 @@ struct PublishingView: View {
     @State private var loading = true
     @State private var busy = false
     @State private var error: String?
-    @State private var notice: String?
+    @Environment(\.showSuccess) private var showSuccess
     @State private var filter: OpportunityStatus?
     @State private var editing: Opportunity?
     @State private var editorID = UUID()
@@ -79,7 +79,6 @@ struct PublishingView: View {
                         }
                     )
                 }
-                if let notice { Text(notice).font(.subheadline).foregroundStyle(UfuqTheme.action) }
                 if let error {
                     UfuqGlassCard {
                         Label("Unable to Complete Request", systemImage: "exclamationmark.triangle").font(.headline)
@@ -252,6 +251,7 @@ struct PublishingView: View {
             guard authentication.account?.id == uid else { return }
             await load()
             open(copy, editing: true)
+            showSuccess("Opportunity copied to drafts")
         } catch { self.error = error.localizedDescription }
     }
 
@@ -288,14 +288,14 @@ struct PublishingView: View {
     @MainActor private func perform(_ action: PostingAction) async {
         guard !busy, authorized, let account = authentication.account else { return }
         let key = sessionKey
-        busy = true; error = nil; notice = nil
+        busy = true; error = nil
         defer { busy = false }
         do {
             let service = OpportunityPostingService()
             if action.kind == .delete { try await service.delete(action.listing, uid: account.id) }
             else { try await service.transition(action.listing, action: action.kind.rawValue, uid: account.id) }
             guard sessionKey == key else { return }
-            notice = action.kind == .delete ? "Draft deleted." : "Opportunity closed."
+            showSuccess(action.kind == .delete ? "Draft deleted" : "Opportunity closed")
             await load()
         } catch {
             guard sessionKey == key else { return }

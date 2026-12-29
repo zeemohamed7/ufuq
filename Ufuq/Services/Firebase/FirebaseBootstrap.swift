@@ -57,3 +57,20 @@ enum FirebaseBootstrap {
     }
     #endif
 }
+
+// Only the demo's reserved asset version is served by tools/demo-files.mjs.
+enum DemoAsset {
+    nonisolated static func source(for url: URL) -> URL {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--use-firebase-emulators"),
+           url.absoluteString.hasPrefix("https://res.cloudinary.com/hkzrvbvf/raw/upload/v000000/"),
+           var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            components.scheme = "http"
+            components.host = "127.0.0.1"
+            components.port = 9376
+            return components.url ?? url
+        }
+        #endif
+        return url
+    }
+}

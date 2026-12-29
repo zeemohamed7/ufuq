@@ -173,6 +173,7 @@ final class AuthenticatedSession {
             partnerOnboarding = false
             partnerRegistration = nil
             ProgressWidgetBridge.clearForNonStudentOrSignedOut()
+            SystemNotificationService.shared.handleSignOut()
         } catch { errorMessage = error.localizedDescription }
     }
 }

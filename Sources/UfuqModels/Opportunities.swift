@@ -71,6 +71,13 @@ public struct Opportunity: Codable, Identifiable, Sendable {
     }
 }
 
+public extension Opportunity {
+    /// Returns `true` while the listing is published and its application deadline has not passed.
+    func isOpenForApplications(at date: Date = Date()) -> Bool {
+        status == .published && (applicationDeadline.map { $0 > date } ?? true)
+    }
+}
+
 /// Capture the exact profile/CV shared at submission, so later edits do not change an application.
 public struct ApplicantSnapshot: Codable, Sendable {
     public var displayName: String

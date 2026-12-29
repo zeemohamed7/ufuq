@@ -7,23 +7,15 @@ struct PartnerRegistrationList: View {
     @Binding var visibleCount: Int
 
     var body: some View {
-        VStack(spacing: UfuqTheme.compactSpacing) {
-            VStack(spacing: 0) {
-                ForEach(Array(requests.prefix(visibleCount))) { request in
-                    NavigationLink {
-                        PartnerRegistrationReviewView(request: request)
-                    } label: {
-                        RegistrationListRow(request: request)
-                    }
-                    .buttonStyle(.plain)
-
-                    if request.id != requests.prefix(visibleCount).last?.id {
-                        Divider().padding(.leading, 48)
-                    }
+        VStack(spacing: UfuqTheme.contentSpacing) {
+            ForEach(Array(requests.prefix(visibleCount))) { request in
+                NavigationLink {
+                    PartnerRegistrationReviewView(request: request)
+                } label: {
+                    UfuqGlassCard { RegistrationListRow(request: request) }
                 }
+                .buttonStyle(.plain)
             }
-            .padding(8)
-            .ufuqGlass(radius: 16)
             UfuqPaginationControl(visibleCount: $visibleCount, total: requests.count, pageSize: 10)
         }
     }

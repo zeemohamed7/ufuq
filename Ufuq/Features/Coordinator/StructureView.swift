@@ -46,7 +46,8 @@ struct StructureView: View {
 
     @State private var editingStagePayload: StructureStageEditorPayload?
     @State private var isShowingPublishReview = false
-    @State private var showingPublishedOverlay = false
+    @Environment(\.showSuccess) private var showSuccess
+    @State private var failedNotifications = 0
     @State private var customTitle = ""
     @State private var customInstructions = ""
     @State private var customRequirementTitle = ""
@@ -186,9 +187,13 @@ struct StructureView: View {
                 draftStages: draftStages,
                 semesterStartDate: semesterStartDate,
                 diff: diff,
-                onPublished: { _ in
+                onPublished: { _, failures in
+                    failedNotifications = failures
                     hasLocalEdits = false
-                    showingPublishedOverlay = true
+                    if failures == 0 {
+                        selectedTab = .published
+                        showSuccess("CLP structure published")
+                    }
                     Task { await load(resetLocalEdits: true) }
                 }
             )
@@ -232,9 +237,9 @@ struct StructureView: View {
             Text("Remove \(stage.structureTitle) from this draft?")
         }
         .overlay {
-            if showingPublishedOverlay {
-                StructurePublishedConfirmationOverlay {
-                    showingPublishedOverlay = false
+            if failedNotifications > 0 {
+                StructurePublishedConfirmationOverlay(failedNotifications: failedNotifications) {
+                    failedNotifications = 0
                     selectedTab = .published
                 }
             }
@@ -948,7 +953,7 @@ struct StructureView: View {
             savedStart = semesterStartDate
             savedStages = draftStages
             lastSavedAt = savedDate
-            // Save status stays beside the draft heading.
+            showSuccess("CLP draft saved")
         } catch {
             saveStatusMessage = error.localizedDescription
         }

@@ -4,6 +4,7 @@ import UfuqModels
 struct CoordinatorEditProfileView: View {
     let account: UserAccount
     @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(\.showSuccess) private var showSuccess
     @Environment(\.dismiss) private var dismiss
     @State private var introduction: String
     @State private var saving = false
@@ -67,6 +68,7 @@ struct CoordinatorEditProfileView: View {
                     defer { saving = false }
                     do {
                         try await authentication.updateCoordinatorIntroduction(introduction)
+                        showSuccess("Profile updated")
                         dismiss()
                     } catch { errorMessage = error.localizedDescription }
                 }

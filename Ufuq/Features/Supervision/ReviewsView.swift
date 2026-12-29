@@ -55,7 +55,7 @@ struct ReviewsView: View {
     }
 
     private var sessionTaskKey: String {
-        "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isDemo)"
+        "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isDemo)-\(SupervisorRefreshCenter.shared.revision)"
     }
 
     // MARK: - Body
@@ -121,25 +121,17 @@ struct ReviewsView: View {
                 }
             )
 
-            if isLoading && snapshot == nil {
-                UfuqCard {
-                    UfuqLoadingView("Loading submission reviews…")
+            let incomplete = snapshot?.warnings.isEmpty == false || snapshot?.isLoadingDetails == true
+            if isLoading {
+                UfuqLoadingView("Loading submission reviews…")
+            } else if let errorMessage {
+                UfuqFeedback(kind: .error, message: errorMessage) { Task { await load() } }
+            } else if incomplete {
+                UfuqFeedback(kind: .warning, message: "Some supervision data is unavailable. Reviews may be incomplete.") {
+                    Task { await load() }
                 }
-            } else if let errorMessage, snapshot == nil {
-                UfuqCard {
-                    Label("Unable to Load Reviews", systemImage: "exclamationmark.triangle")
-                        .font(.headline)
-
-                    Text(errorMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(UfuqTheme.secondaryText)
-
-                    Button("Try again") {
-                        Task { await load() }
-                    }
-                    .buttonStyle(UfuqPrimaryButtonStyle())
-                }
-            } else if filteredItems.isEmpty {
+            }
+            if filteredItems.isEmpty && !isLoading && errorMessage == nil && !incomplete {
                 ContentUnavailableView(
                     selectedFilter == .overdue ? "No Overdue Checkpoints"
                         : selectedFilter == .followUp ? "No Follow-ups" : "No Submissions in This View",
@@ -154,7 +146,7 @@ struct ReviewsView: View {
                             : "There are no coursework items matching this filter."
                     )
                 )
-            } else {
+            } else if !filteredItems.isEmpty {
                 ForEach(Array(filteredItems.prefix(visibleCount))) { item in
                     reviewCard(item)
                 }
@@ -169,7 +161,7 @@ struct ReviewsView: View {
             colorScheme: colorScheme
         )
 
-        return UfuqCard {
+        return UfuqGlassCard {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: UfuqTheme.compactSpacing) {
                     cardHeaderText(item)
@@ -201,26 +193,13 @@ struct ReviewsView: View {
         switch item.kind {
         case .needsReview:
             let stage = JourneyStage.defaults.first { $0.workspaceName == item.stageName }
-            if !isDemo, let stage, stage.supportsInAppSubmission {
-                NavigationLink {
-                    LaunchProposalReviewView(milestoneID: item.id, title: item.milestoneTitle,
-                                             isReflection: stage.isBiweeklyReflection, onReviewed: { await load() })
-                } label: {
-                    compactMoodleButtonLabel(title: stage == .launch ? "Review proposal" : "Review submission")
-                }
-                .buttonStyle(.plain)
-            } else {
-                NavigationLink {
-                    SupervisorMoodleSubmissionView(
-                        item: SupervisorMoodleItem(queueItem: item),
-                        isDemo: isDemo
-                    )
-                } label: {
-                    compactMoodleButtonLabel(title: "Go to Moodle")
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Go to Moodle submission for \(item.studentLabel)")
+            NavigationLink {
+                SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(queueItem: item), isDemo: isDemo)
+            } label: {
+                Text(stage == .launch ? "Review proposal" : "Review submission")
             }
+            .buttonStyle(DirectoryGlassButtonStyle())
+            .accessibilityLabel("Review submission for \(item.studentLabel), \(item.milestoneTitle)")
 
         case .revision:
             if dynamicTypeSize.isAccessibilitySize {
@@ -254,10 +233,10 @@ struct ReviewsView: View {
                 isDemo: isDemo
             )
         } label: {
-            Text("Go to Moodle")
+            Text("View submission")
         }
         .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: false))
-        .accessibilityLabel("Go to Moodle submission for \(item.studentLabel)")
+        .accessibilityLabel("View submission for \(item.studentLabel)")
 
         NavigationLink {
             SupervisorStudentProgressView(
@@ -291,23 +270,6 @@ struct ReviewsView: View {
         }
         .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
         .accessibilityLabel("Review progress for \(item.studentLabel)")
-    }
-
-    private func compactMoodleButtonLabel(title: String) -> some View {
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 18)
-            .frame(minHeight: 44)
-            .foregroundStyle(UfuqTheme.ink)
-            .background(
-                UfuqTheme.background.opacity(colorScheme == .dark ? 0.55 : 0.7),
-                in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
     }
 
     private func statusText(_ text: String, color: Color) -> some View {
@@ -346,7 +308,7 @@ struct ReviewsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                    UfuqCard {
+                    UfuqGlassCard {
                         Text(student.studentLabel)
                             .font(.title2.bold())
 
@@ -370,7 +332,7 @@ struct ReviewsView: View {
                         }
                     }
 
-                    UfuqCard {
+                    UfuqGlassCard {
                         Text("Current Checkpoint")
                             .font(.headline)
                         Text(student.currentMilestoneTitle)

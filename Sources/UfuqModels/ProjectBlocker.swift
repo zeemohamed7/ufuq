@@ -57,6 +57,8 @@ public struct ProjectBlocker: Codable, Identifiable, Sendable {
     public let evidence: [Attachment]?
     public let id: String
     public let studentID: String
+    public let reportedBy: String?
+    public let milestoneID: String?
     public let text: String
     public let createdAt: Date
     public let status: Status
@@ -70,6 +72,7 @@ public struct ProjectBlocker: Codable, Identifiable, Sendable {
 
     public static let limit = 2000
     public var isEscalated: Bool { escalatedAt != nil && escalatedBy != nil }
+    public var isSupervisorInitiated: Bool { reportedBy != nil && reportedBy != studentID }
 
     public static func prioritizes(_ lhs: ProjectBlocker, over rhs: ProjectBlocker) -> Bool {
         if lhs.status != rhs.status { return lhs.status == .open }

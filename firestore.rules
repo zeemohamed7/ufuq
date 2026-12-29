@@ -1151,7 +1151,16 @@ service cloud.firestore {
     // through a fully validated atomic transaction. Other role writes remain denied.
     function validPartnerRegistrationDetails(d) {
       return d.contactName is string && d.contactName.trim().size() > 0 && d.contactName.size() <= 120 &&
-        d.organizationName is string && d.organizationName.trim().size() > 0 && d.organizationName.size() <= 200 &&
+        validOrganizationDetails(d);
+    }
+    function validPartnerProfileUpdate(uid) {
+      let d = incoming();
+      return owner(uid) && role('industryPartner') &&
+        changedFields().hasOnly(['organizationName','jobTitle','phone','website','organizationDescription','updatedAt']) &&
+        d.updatedAt == request.time && validOrganizationDetails(d);
+    }
+    function validOrganizationDetails(d) {
+      return d.organizationName is string && d.organizationName.trim().size() > 0 && d.organizationName.size() <= 200 &&
         d.jobTitle is string && d.jobTitle.trim().size() > 0 && d.jobTitle.size() <= 120 &&
         d.phone is string && d.phone.size() <= 40 &&
         d.website is string && d.website.size() <= 500 &&
@@ -1224,6 +1233,7 @@ service cloud.firestore {
     }
     match /industryPartnerProfiles/{uid} {
       allow create: if approvedPartnerProvisioning(uid);
+      allow update: if validPartnerProfileUpdate(uid);
       allow get: if (owner(uid) && role('industryPartner')) || role('coordinator');
     }
     match /industryPartnerRegistrationReviews/{uid} {
@@ -1433,6 +1443,53 @@ service cloud.firestore {
         ((before.status == 'active' && after.status == 'inactive') ||
          (before.status == 'inactive' && after.status == 'active' &&
           canRestoreMembership(before, before[member], expectedRole)));
+    }
+    function chatCoordinator(uid, cid) {
+      let u = getUsersData(uid);
+      return u.status == 'active' && 'coordinator' in u.roles && academicCoordinatorHasCohort(uid, cid);
+    }
+    // A pre-placement support group is separate from project rooms and private supervision.
+    match /academicGroups/{gid} {
+      function seated(d) {
+        let e = getStudentEnrollmentsData(d.studentID + '_' + d.cohortID);
+        let s = getUsersData(d.supervisorID);
+        return active() && actorID() in d.memberIDs && e.studentID == d.studentID &&
+          e.cohortID == d.cohortID && e.status == 'active' && e.academicSupervisorID == d.supervisorID &&
+          getUsersData(d.studentID).status == 'active' && 'student' in getUsersData(d.studentID).roles &&
+          s.status == 'active' && 'supervisor' in s.roles && activeCohortSupervisor(d.supervisorID,d.cohortID) &&
+          getCohortsData(d.cohortID).createdBy == d.coordinatorID && chatCoordinator(d.coordinatorID,d.cohortID);
+      }
+      function supportTitle(d) {
+        return d.title is string && d.title == d.title.trim() && d.title.size() > 0 && d.title.size() <= 60;
+      }
+      function supportCreate(d) {
+        return d.keys().hasOnly(['memberIDs','studentID','supervisorID','coordinatorID','cohortID','title','createdAt']) &&
+          actorID() == d.studentID && d.createdAt == request.time && supportTitle(d) &&
+          d.memberIDs == [d.studentID,d.supervisorID,d.coordinatorID] && d.memberIDs.toSet().size() == 3 &&
+          seated(d) && canApply();
+      }
+      allow create: if supportCreate(incoming());
+      allow list: if active() && actorID() in existing().memberIDs;
+      allow get: if seated(existing());
+      allow update: if actorID() == existing().studentID && changedFields().hasOnly(['title']) &&
+        supportTitle(incoming()) && seated(existing());
+      function supportReader() {
+        return seated(get(/databases/$(database)/documents/academicGroups/$(gid)).data);
+      }
+      match /messages/{mid} {
+        allow read: if supportReader();
+        allow create: if supportReader() && incoming().keys().hasOnly(['id','senderID','text','createdAt']) &&
+          incoming().id == mid && incoming().senderID == actorID() && incoming().createdAt == request.time &&
+          incoming().text is string && incoming().text.trim().size() > 0 && incoming().text.size() <= 2000;
+      }
+      match /readStates/{uid} {
+        function validSupportPosition(d) {
+          let message = get(/databases/$(database)/documents/academicGroups/$(gid)/messages/$(d.messageID)).data;
+          return d.keys().hasOnly(['messageID','createdAt']) && message.id == d.messageID && message.createdAt == d.createdAt;
+        }
+        allow get: if actorID() == uid && supportReader();
+        allow create, update: if actorID() == uid && supportReader() && validSupportPosition(incoming());
+      }
     }
     // A separate history per enrollment and academic supervisor. No project grant.
     match /studentEnrollments/{enrollmentID}/supervisorChats/{sid} {
@@ -2450,31 +2507,72 @@ service cloud.firestore {
         }
         function validRoomCreator(p, d) {
           return ('coordinatorID' in d)
-            ? (cohort(p.cohortID) && d.coordinatorID == actorID() &&
-               d.coordinatorName == getUsersData(actorID()).displayName &&
-               d.memberIDs.hasOnly(teamIDs(p).concat([actorID()])))
+            ? (d.coordinatorID in d.memberIDs &&
+               d.memberIDs.hasOnly(teamIDs(p).concat([d.coordinatorID])) &&
+               ((cohort(p.cohortID) && d.coordinatorID == actorID() &&
+                 d.coordinatorName == getUsersData(actorID()).displayName) ||
+                (d.memberIDs.size() > 2 && fileReader(p) && d.coordinatorName == 'Cohort coordinator' &&
+                 (p.get('coordinatorIDs', []).size() > 0 ? d.coordinatorID in p.coordinatorIDs :
+                  d.coordinatorID == getCohortsData(p.cohortID).createdBy) &&
+                 chatCoordinator(d.coordinatorID, p.cohortID))))
             : (fileReader(p) && !('coordinatorName' in d) && d.memberIDs.hasOnly(teamIDs(p)));
         }
         function validRoom(d) {
           let p = chatProject();
           let members = d.memberIDs;
           return validRoomCreator(p, d) && p.status == 'active' &&
-            d.keys().hasOnly(['memberIDs','title','createdAt','coordinatorID','coordinatorName']) && d.createdAt == request.time &&
+            d.keys().hasOnly(['memberIDs','title','createdAt','coordinatorID','coordinatorName','adminID']) && d.createdAt == request.time &&
             members is list && members.size() >= 2 && members.size() <= 20 &&
             members.size() == members.toSet().size() && actorID() in members &&
             d.title is string && d.title == d.title.trim() &&
-            ((members.size() == 2 && d.title == '' &&
+            ((members.size() == 2 && !('adminID' in d) && d.title == '' &&
               roomID == 'dm_' + string(members[0].size()) + '_' + members[0] + members[1] &&
               members[0] < members[1]) ||
-             (members.size() > 2 && roomID.matches('group_[A-Za-z0-9-]{1,64}') &&
+             (members.size() > 2 && d.adminID == actorID() && roomID.matches('group_[A-Za-z0-9-]{1,64}') &&
               d.title.size() > 0 && d.title.size() <= 60));
         }
         allow create: if validRoom(incoming());
-        // Leaving only removes the caller from a named room, even after it shrinks to two.
+        function enrolledGroupStudent(uid, cohortID) {
+          let enrollment = getStudentEnrollmentsData(uid + '_' + cohortID);
+          return enrollment.studentID == uid && enrollment.cohortID == cohortID && enrollment.status == 'active';
+        }
+        function eligibleGroupTarget(uid, p) {
+          let user = getUsersData(uid);
+          return user.status == 'active' && (
+            (uid in p.studentIDs && 'student' in user.roles &&
+              enrolledGroupStudent(uid, p.cohortID)) ||
+            (uid in p.supervisorIDs && 'supervisor' in user.roles && activeCohortSupervisor(uid, p.cohortID)) ||
+            (uid in p.get('industryPartnerIDs', []) && 'industryPartner' in user.roles) ||
+            (uid == existing().get('coordinatorID', '') && 'coordinator' in user.roles &&
+              p.cohortID in getCoordinatorAccessData(uid).cohortIDs));
+        }
+        function adminMembershipChange(before, after, p) {
+          // arrayUnion appends one new ID. No swaps, duplicate members or self-removal.
+          return after is list && after.size() <= 20 && actorID() in after &&
+            after.size() == after.toSet().size() && (
+              (after.size() == before.size() - 1 && after.hasOnly(before)) ||
+              (after.size() == before.size() + 1 &&
+               after == before.concat([after[before.size()]]) &&
+               after[before.size()] in teamIDs(p) && eligibleGroupTarget(after[before.size()], p)));
+        }
+        function validGroupEdit(p, before, after) {
+          let fields = changedFields();
+          return p.status == 'active' && before.get('adminID', '') == actorID() && (
+            (fields.hasOnly(['title']) && after.title is string && after.title == after.title.trim() &&
+              after.title.size() > 0 && after.title.size() <= 60) ||
+            (fields.hasOnly(['adminID']) && after.adminID in before.memberIDs &&
+              eligibleGroupTarget(after.adminID, p)) ||
+            (fields.hasOnly(['memberIDs']) && adminMembershipChange(before.memberIDs, after.memberIDs, p)));
+        }
+        function validGroupLeave() {
+          let before = existing();
+          return changedFields().hasOnly(['memberIDs']) &&
+            (before.get('adminID', '') != actorID() || before.memberIDs.size() == 1 || chatProject().status != 'active') &&
+            incoming().memberIDs == before.memberIDs.removeAll([actorID()]);
+        }
         allow update: if roomID.matches('group_.*') && eligibleRoomUser() &&
           actorID() in existing().memberIDs &&
-          changedFields().hasOnly(['memberIDs']) &&
-          incoming().memberIDs == existing().memberIDs.removeAll([actorID()]);
+          (validGroupLeave() || validGroupEdit(chatProject(), existing(), incoming()));
         allow get, list: if eligibleRoomUser() && actorID() in existing().memberIDs;
         match /messages/{messageID} {
           allow read: if roomReader();

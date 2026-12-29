@@ -119,6 +119,7 @@ struct OpportunityGrid: View {
     let savedStore: SavedOpportunitiesStore
     @Binding var visibleCount: Int
     @Binding var selectedID: String?
+    var showsBanner = false
     var showRequirements = false
     var showsTotal = true
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -133,7 +134,7 @@ struct OpportunityGrid: View {
         LazyVGrid(columns: columns, spacing: UfuqTheme.contentSpacing) {
             ForEach(opportunities.prefix(visibleCount)) { opportunity in
                 OpportunityListingCard(opportunity: opportunity, savedStore: savedStore,
-                                       selectedID: $selectedID, showRequirements: showRequirements) {
+                                       selectedID: $selectedID, showsBanner: showsBanner, showRequirements: showRequirements) {
                     EmptyView()
                 }
             }
@@ -151,6 +152,7 @@ struct OpportunityListingCard<Details: View>: View {
     let opportunity: Opportunity
     let savedStore: SavedOpportunitiesStore
     @Binding var selectedID: String?
+    var showsBanner = false
     var showRequirements = false
     @ViewBuilder let details: () -> Details
     @Environment(\.layoutDirection) private var layoutDirection

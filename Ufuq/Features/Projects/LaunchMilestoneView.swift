@@ -20,6 +20,7 @@ struct LaunchMilestoneView: View {
     @State private var selectedFile: CVFile?
     @State private var submitting = false
     @State private var submissionError: String?
+    @Environment(\.showSuccess) private var showSuccess
     @State private var submitted = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
@@ -526,6 +527,14 @@ struct LaunchMilestoneView: View {
                                                    prerequisiteID: prerequisiteID,
                                                    fieldResponses: configuredRequirements == nil ? nil : configuredResponses)
             submitted = true
+            let confirmation = switch milestone.stage {
+            case .launch: "Proposal submitted"
+            case .finalOrbit: "Thesis and reflection submitted"
+            case .landing: "Demo materials submitted"
+            default: "Reflection submitted"
+            }
+            showSuccess(confirmation)
+
             editingExisting = false
             selectedFile = nil
             await loadHistory()

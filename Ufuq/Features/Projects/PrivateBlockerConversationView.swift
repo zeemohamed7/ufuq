@@ -99,11 +99,7 @@ struct PrivateBlockerConversationView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(UfuqTheme.spacing)
             if let readError {
-                HStack {
-                    Text(readError).font(.footnote)
-                    Spacer()
-                    Button("Retry") { markRead() }.frame(minHeight: 44)
-                }
+                UfuqFeedback(kind: .warning, message: readError) { markRead() }
                 .padding(.horizontal, UfuqTheme.spacing)
             }
             if loading {
@@ -237,6 +233,7 @@ struct PrivateBlockerConversationView: View {
 struct PrivateMessageList: View {
     let messages: [ProjectMessage]
     let uid: String?
+    var names: [String: String] = [:]
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -247,6 +244,7 @@ struct PrivateMessageList: View {
                         HStack {
                             if own { Spacer(minLength: 40) }
                             VStack(alignment: .leading, spacing: 4) {
+                                if !own, let name = names[message.senderID] { Text(name).font(.caption.bold()).foregroundStyle(UfuqTheme.action) }
                                 Text(message.text).textSelection(.enabled)
                                 if let date = message.createdAt {
                                     Text(date.formatted(date: .abbreviated, time: .shortened))

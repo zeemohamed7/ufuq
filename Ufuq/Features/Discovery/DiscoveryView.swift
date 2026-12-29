@@ -42,7 +42,8 @@ private struct LiveDiscoveryContent: View {
     }
 
     private var opportunities: [Opportunity] {
-        store.opportunities.filter { $0.status == .published }
+        let now = Date()
+        return store.opportunities.filter { $0.isOpenForApplications(at: now) }
     }
 
     private var filteredOpportunities: [Opportunity] {
@@ -66,7 +67,7 @@ private struct LiveDiscoveryContent: View {
 
     private var savedOpportunitiesCount: Int {
         let ids = savedStore.savedIDs
-        return store.opportunities.filter { ids.contains($0.id) }.count
+        return opportunities.filter { ids.contains($0.id) }.count
     }
 
     private var savedLinkButton: some View {
@@ -148,7 +149,7 @@ private struct LiveDiscoveryContent: View {
             }
             if !results.isEmpty {
                 OpportunityGrid(opportunities: results, savedStore: savedStore,
-                                visibleCount: $visibleCount, selectedID: $selectedID, showRequirements: true, showsTotal: false)
+                                visibleCount: $visibleCount, selectedID: $selectedID, showsBanner: true, showRequirements: true, showsTotal: false)
             }
         }
         .scrollDismissesKeyboard(.interactively)
@@ -256,6 +257,35 @@ private struct OrbitRadarScan: View {
         index == 0 ? UfuqTheme.decorativeGold : UfuqTheme.action
     }
 
+    // Decorative planets stay clear of the middle ring reserved for actual matches.
+    private func drawPlanets(in canvas: inout GraphicsContext, center: CGPoint, radius: CGFloat,
+                             time: Double, sweep: Double) {
+        let planets: [(String, Double, Double, Double)] = [
+            ("JourneyOrbit", 0.16, 1, 0.25),
+            ("JourneyLaunch", 0.45, 0.4, 0.18),
+            ("JourneyFirstContact", 0.66, 1, 0.20),
+            ("JourneyFinalOrbit", 0.88, 1, 0.15)
+        ]
+        for (index, planet) in planets.enumerated() {
+            let (asset, angle, orbit, scale) = planet
+            let position = angle + 0.035 * sin(time * 0.55 + Double(index) * 2)
+            let glow = max(0, 1 - abs(sweep - position) / 0.11)
+            let x = center.x - cos(position * .pi) * radius * orbit
+            let y = center.y - sin(position * .pi) * radius * orbit
+            let image = canvas.resolve(Image(asset))
+            let side = radius * scale * (1 + 0.16 * glow)
+            let factor = side / max(1, image.size.width, image.size.height)
+            let width = image.size.width * factor
+            let height = image.size.height * factor
+            canvas.drawLayer { layer in
+                layer.addFilter(.shadow(color: UfuqTheme.action.opacity(0.2 + glow * 0.65),
+                                        radius: 3 + glow * 4))
+                layer.draw(image, in: CGRect(x: x - width / 2, y: y - height / 2,
+                                             width: width, height: height))
+            }
+        }
+    }
+
     var body: some View {
         let paused = reduceMotion || scenePhase != .active || !visible
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused)) { context in
@@ -263,7 +293,7 @@ private struct OrbitRadarScan: View {
             let phase = paused ? 0.62 : (1 - cos(time * .pi / 3)) / 2
             Canvas { canvas, size in
                 let center = CGPoint(x: size.width / 2, y: size.height - 5)
-                let radius = min(center.x - 6, center.y - 2)
+                let radius = min(center.x - 6, center.y - 2) * 0.94
                 guard radius > 0 else { return }
                 let accent = UfuqTheme.action
                 for scale in [0.4, 0.68, 1.0] {
@@ -291,6 +321,25 @@ private struct OrbitRadarScan: View {
                 canvas.stroke(beam, with: .color(accent.opacity(0.85)), lineWidth: 1.5)
                 canvas.fill(Path(ellipseIn: CGRect(x: center.x - 4, y: center.y - 4, width: 8, height: 8)),
                             with: .color(accent))
+
+                drawPlanets(in: &canvas, center: center, radius: radius,
+                            time: paused ? 0 : time, sweep: phase)
+
+                // One short fly-by per cycle, behind the recommendation markers.
+                let flight = time.truncatingRemainder(dividingBy: 16) / 3.6
+                if !paused && flight < 1 {
+                    let rocket = canvas.resolve(Image("LaunchReadyRocket"))
+                    let height = radius * 0.34
+                    let width = height * rocket.size.width / max(1, rocket.size.height)
+                    let span = size.width + 2 * height
+                    let lift = radius * 0.48
+                    canvas.drawLayer { layer in
+                        layer.translateBy(x: span * flight - height,
+                                          y: center.y - radius * 0.32 - lift * sin(.pi * flight))
+                        layer.rotate(by: .radians(.pi / 2 - atan(lift * .pi * cos(.pi * flight) / span)))
+                        layer.draw(rocket, in: CGRect(x: -width / 2, y: -height / 2, width: width, height: height))
+                    }
+                }
 
                 for index in 0..<count {
                     let angle = index == 0 ? 0.29 : 0.71
@@ -352,12 +401,10 @@ struct OpportunityPhotoBanner: View {
             AsyncImage(url: url) { phase in
                 switch phase {
                 case .success(let image):
-                    image
-                        .resizable()
-                        .scaledToFill()
-                        .frame(height: height)
+                    Color.clear
                         .frame(maxWidth: .infinity)
-                        .clipped()
+                        .frame(height: height)
+                        .overlay { image.resizable().scaledToFill() }
                         .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                 case .failure:
                     fallbackBanner
@@ -714,7 +761,7 @@ private struct LiveOpportunityDetail: View {
             .buttonStyle(UfuqPrimaryButtonStyle())
         } else if loaded {
             TimelineView(.periodic(from: .now, by: 60)) { context in
-                if opportunity.status != .published || (opportunity.applicationDeadline ?? .distantFuture) <= context.date {
+                if !opportunity.isOpenForApplications(at: context.date) {
                     Label("Applications closed", systemImage: "lock.fill")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 48)

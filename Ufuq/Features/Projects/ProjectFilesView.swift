@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import UfuqModels
 
 struct ProjectFilesView: View {
+    @Environment(\.showSuccess) private var showSuccess
     let projectID: String
     @Environment(AuthenticatedSession.self) private var session
     @State private var project: Project?
@@ -124,10 +125,9 @@ struct ProjectFilesView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, UfuqTheme.spacing)
             } else {
-                UfuqCard {
+                VStack(spacing: UfuqTheme.contentSpacing) {
                     ForEach(files) { file in
-                        if file.id != files.first?.id { Divider() }
-                        fileRow(file)
+                        UfuqGlassCard { fileRow(file) }
                     }
                 }
             }
@@ -195,6 +195,7 @@ struct ProjectFilesView: View {
         defer { operation = nil }
         do {
             try await service.upload(url: url, account: account, role: role)
+            showSuccess("File shared with the project")
             await load()
         } catch let error as CVFile.ValidationError { failure = error.localizedDescription }
         catch let error as EncryptedPDFStore.Failure { failure = error.localizedDescription }
@@ -208,6 +209,7 @@ struct ProjectFilesView: View {
         defer { operation = nil }
         do {
             try await service.delete(file)
+            showSuccess("File removed")
             await load()
         } catch { failure = "Couldn’t remove this file. Refresh and try again." }
     }

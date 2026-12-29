@@ -4,6 +4,7 @@ import UfuqModels
 struct SupervisorEditProfileView: View {
     let account: UserAccount
     @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(\.showSuccess) private var showSuccess
     @Environment(\.dismiss) private var dismiss
     @State private var introduction: String
     @State private var saving = false
@@ -73,6 +74,7 @@ struct SupervisorEditProfileView: View {
             do {
                 try await RoleProfileService.saveIntroduction(uid: account.id, text: text)
                 authentication.updateLocalProfile(displayName: nil, introduction: text)
+                showSuccess("Profile updated")
                 dismiss()
             } catch {
                 errorMessage = RoleProfileService.message(for: error)

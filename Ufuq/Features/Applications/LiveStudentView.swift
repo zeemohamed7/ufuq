@@ -37,7 +37,8 @@ struct LiveStudentView: View {
                     Button("Retry") { Task { await store.load() } }
                 }
             } else {
-                let published = store.opportunities.filter { $0.status == .published }
+                let now = Date()
+                let published = store.opportunities.filter { $0.isOpenForApplications(at: now) }
                 if !store.busy && published.isEmpty {
                     ContentUnavailableView("No Opportunities Yet", systemImage: "safari",
                         description: Text("Published opportunities will appear here."))
@@ -70,7 +71,7 @@ struct LiveApplicationForm: View {
     @State private var submitting = false
     @State private var sharingConsent = false
     @State private var submissionSucceeded = false
-    @State private var showingApplications = false
+    @Environment(\.showSuccess) private var showSuccess
     @State private var message: String?
     @State private var initialized = false
     @State private var showingCVPicker = false
@@ -127,13 +128,14 @@ struct LiveApplicationForm: View {
             motivation = original?.motivation ?? ""
             experience = original?.relevantExperience ?? ""
         }
-        .navigationDestination(isPresented: $showingApplications) {
-            MyApplicationsView(store: store)
-        }
-        .alert(submissionSucceeded ? "Application submitted" : "Application", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+        .safeAreaInset(edge: .bottom) {
             if submissionSucceeded {
-                Button("View applications") { showingApplications = true }
+                NavigationLink("View applications") { MyApplicationsView(store: store) }
+                    .buttonStyle(DirectoryGlassButtonStyle())
+                    .padding(.horizontal, UfuqTheme.spacing)
             }
+        }
+        .alert("Application", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) { }
         } message: { Text(message ?? "") }
     }
@@ -408,7 +410,7 @@ struct LiveApplicationForm: View {
                     motivation: motivation, experience: experience,
                     eligibility: eligibilityConfirmed, consent: sharingConsent)
                 submissionSucceeded = true
-                message = "Your application has been sent to \(opportunity.organizationName). Track it in Active."
+                showSuccess("Application submitted")
             } catch {
                 submissionSucceeded = false
                 message = error.localizedDescription
@@ -424,7 +426,7 @@ struct LiveApplicationForm: View {
             do {
                 original = try await store.saveDraft(opportunity: opportunity, original: original,
                     motivation: motivation, experience: experience)
-                message = "Draft saved. You can resume it from My applications."
+                showSuccess("Draft saved in My applications")
             } catch { message = error.localizedDescription }
         }
     }

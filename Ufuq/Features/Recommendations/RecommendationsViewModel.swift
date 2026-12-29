@@ -84,7 +84,7 @@ final class RecommendationsViewModel {
 
         do {
             if AnalysisCache.cvLines[cvKey] == nil {
-                let (data, _) = try await URLSession.shared.data(from: url)
+                let (data, _) = try await URLSession.shared.data(from: DemoAsset.source(for: url))
                 guard let text = CVTextReader.text(from: data) else { aiStatus = .noCV; return }
                 AnalysisCache.cvLines[cvKey] = CVTextReader.lines(of: text)
             }

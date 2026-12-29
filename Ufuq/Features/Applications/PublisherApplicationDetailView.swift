@@ -9,7 +9,7 @@ struct PublisherApplicationDetailView: View {
     @State private var composingOffer = false
     @State private var pendingAction: PublisherApplicationAction?
     @State private var feedback: String?
-    @State private var feedbackTitle = "Application"
+    @Environment(\.showSuccess) private var showSuccess
     @State private var activeAction: PublisherApplicationAction?
 
     private var application: Application? { store.applications.first { $0.id == applicationID } }
@@ -95,8 +95,7 @@ struct PublisherApplicationDetailView: View {
                 PlacementOfferComposer { offer in
                     try await store.update(application, action: .offer, offer: offer)
                 } onSent: {
-                    feedbackTitle = "Offer sent"
-                    feedback = "The student was notified."
+                    showSuccess("Offer sent")
                 }
                 .id(application.id)
             }
@@ -113,7 +112,7 @@ struct PublisherApplicationDetailView: View {
         } message: {
             Text("The student will see that their application was not selected and receive a notification.")
         }
-        .alert(feedbackTitle, isPresented: Binding(
+        .alert("Unable to update application", isPresented: Binding(
             get: { feedback != nil }, set: { if !$0 { feedback = nil } }
         )) {
             Button("OK", role: .cancel) { }
@@ -188,10 +187,8 @@ struct PublisherApplicationDetailView: View {
         defer { activeAction = nil }
         do {
             try await store.update(application, action: action)
-            feedbackTitle = action.successTitle
-            feedback = "The application status and student notification were saved."
+            showSuccess(action.successTitle)
         } catch {
-            feedbackTitle = "Unable to update application"
             feedback = error.localizedDescription
         }
     }

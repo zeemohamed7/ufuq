@@ -64,7 +64,7 @@ struct ProjectDiscussionView: View {
                     }
                 }
                 if let readError {
-                    inlineError(readError, actionTitle: "Retry") { markRead() }
+                    UfuqFeedback(kind: .warning, message: readError) { markRead() }
                 }
                 conversation(proxy: proxy)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -83,7 +83,9 @@ struct ProjectDiscussionView: View {
     private var chatWithDialogs: some View {
         chatContent
             .toolbar { chatToolbar }
-            .sheet(isPresented: $showingInfo) { participantSheet }
+            .sheet(isPresented: $showingInfo) {
+                participantSheet.modifier(UfuqSuccessHost(sessionKey: sessionKey))
+            }
             .sheet(item: $showingReaders) { message in
                 NavigationStack {
                     WorkspacePage(title: "Read by") {
@@ -388,7 +390,8 @@ struct ProjectDiscussionView: View {
         let avatarName = name ?? role
         return VStack(alignment: own ? .trailing : .leading, spacing: 4) {
             if first && !own {
-                Text(name.map { "\($0) · \(role)" } ?? role)
+                let label = name.map { "\($0) · \(role)" } ?? role
+                Text(viewModel.liveRoom?.adminID == message.senderID ? label + " · Admin" : label)
                     .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
                     .padding(.leading, showsAvatar ? 40 : 0)
             }
@@ -514,7 +517,7 @@ struct ProjectDiscussionView: View {
             if room.isDirect {
                 return viewModel.members.first { $0.id != authentication.account?.id }?.name ?? "Direct message"
             }
-            return room.title
+            return viewModel.liveRoom?.title ?? room.title
         }
         return viewModel.project?.title ?? "Project discussion"
     }
@@ -524,7 +527,11 @@ struct ProjectDiscussionView: View {
             Button { composerFocused = false; showingInfo = true } label: {
                 VStack(spacing: 1) {
                     Text(chatTitle).font(.headline).lineLimit(1).foregroundStyle(UfuqTheme.ink)
-                    Text("\(viewModel.members.count) participants ›").font(.caption)
+                    if let admin = viewModel.liveRoom?.adminID, admin == authentication.account?.id {
+                        Text("Admin · \(viewModel.members.count) participants ›").font(.caption)
+                    } else {
+                        Text("\(viewModel.members.count) participants ›").font(.caption)
+                    }
                 }
             }
             .disabled(viewModel.project == nil)
@@ -545,13 +552,12 @@ struct ProjectDiscussionView: View {
             WorkspacePage(title: room?.isDirect == true ? "Chat info" : "Group info") {
                 Text(chatTitle).font(.title2.bold())
                 if room != nil { Text(viewModel.project?.title ?? "").foregroundStyle(UfuqTheme.secondaryText) }
-                ForEach(viewModel.members) { person in
-                    HStack {
-                        UserAvatar(userID: person.id, name: person.name)
-                        VStack(alignment: .leading) {
-                            Text(person.name + (person.id == authentication.account?.id ? " · You" : "")).bold()
-                            Text(person.role).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
-                        }
+                if let group = viewModel.liveRoom, !group.isDirect,
+                   let project = viewModel.project, let uid = authentication.account?.id {
+                    GroupRoomInfo(room: group, project: project, members: viewModel.members, uid: uid)
+                } else {
+                    ForEach(viewModel.members) { person in
+                        ChatParticipantLabel(person: person, isMe: person.id == authentication.account?.id)
                     }
                 }
                 Text("Participants can see who has read their messages.").font(.footnote).foregroundStyle(UfuqTheme.secondaryText)

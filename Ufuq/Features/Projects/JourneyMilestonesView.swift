@@ -11,7 +11,6 @@ struct JourneyMilestonesView: View {
     @State private var selectedStudentID: String?
     @State private var cohort: Cohort?
     @State private var showingAssignment = false
-    @State private var confirmation: SupervisorAssignmentConfirmation?
     @State private var cohortError = false
     private var isCoordinator: Bool { authentication.role == .coordinator }
     private var progressStudentID: String? {
@@ -91,14 +90,7 @@ struct JourneyMilestonesView: View {
         }
         .sheet(isPresented: $showingAssignment) {
             if isCoordinator, let cohort {
-                CoordinatorAssignSupervisorView(project: project, cohort: cohort, projects: cohortProjects) {
-                    confirmation = $0
-                }
-            }
-        }
-        .overlay {
-            if let confirmation {
-                SupervisorAssignmentConfirmationOverlay(confirmation: confirmation) { self.confirmation = nil }
+                CoordinatorAssignSupervisorView(project: project, cohort: cohort, projects: cohortProjects)
             }
         }
         .task(id: key) {
@@ -131,6 +123,7 @@ struct JourneyMilestonesView: View {
         .sheet(item: $selectedMilestone) { milestone in
             if authentication.role == .student && milestone.stage.supportsInAppSubmission {
                 LaunchMilestoneView(milestone: milestone, timeline: timeline, onSubmitted: { await load() })
+                    .modifier(UfuqSuccessHost(sessionKey: milestone.id))
             } else {
                 WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline, isStudentStage: authentication.role == .student)
             }
@@ -537,8 +530,10 @@ private struct PlanetCenters: PreferenceKey {
     }
 }
 
-private struct JourneyStageTimeline: View {
+struct JourneyStageTimeline: View {
     let timeline: JourneyTimeline
+    var showsApprovalDate = false
+    var showsPartnerDecision = false
     let onSelect: (Milestone) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var rowHeight = 148.0
@@ -634,6 +629,15 @@ private struct JourneyStageTimeline: View {
                 Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
                     .font(JourneyAppearance.font(12, relativeTo: .caption))
                     .foregroundStyle(JourneyAppearance.muted)
+            }
+            if showsApprovalDate, let approved = node.milestone?.approvedAt {
+                Text("Approved \(approved.formatted(date: .abbreviated, time: .omitted))")
+                    .font(JourneyAppearance.font(12, relativeTo: .caption))
+                    .foregroundStyle(JourneyAppearance.muted)
+            }
+            if showsPartnerDecision, let milestone = node.milestone,
+               milestone.stage == .launch || milestone.stage == .landing {
+                PartnerMilestoneDecisionStatus(milestoneID: milestone.id)
             }
             if let milestone = node.milestone, milestone.status == .notApplicable, let reason = milestone.exemptionReason, !reason.isEmpty {
                 Text(reason).font(JourneyAppearance.font(12, relativeTo: .caption)).foregroundStyle(JourneyAppearance.muted)
