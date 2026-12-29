@@ -39,6 +39,7 @@ struct TeamMeetingDetails: View {
     let names: [String: String]
     let changed: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.openURL) private var openURL
     @State private var action: Action?
     @State private var error: String?
@@ -75,37 +76,22 @@ struct TeamMeetingDetails: View {
                     MeetingSummary(userID: others.count == 1 ? others.first : nil, name: identity, project: project.title, startsAt: meeting.startsAt,
                                    mode: meeting.mode, agenda: meeting.agenda, group: others.count != 1) { statusBanner }
                     MeetingAttendanceView(meeting: .team(meeting), project: project, names: names)
-                    section("Participants") {
-                        ForEach(meeting.participantIDs, id: \.self) { id in
-                            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                Text(meeting.displayName(id, project: project, names: names, uid: uid))
-                                Spacer(minLength: 8)
-                                Text(id == meeting.organizerID ? "Organiser" : meeting.responses[id]?.rawValue.capitalized ?? "Unavailable")
-                                    .foregroundStyle(UfuqTheme.secondaryText)
-                            }
-                            .accessibilityElement(children: .combine)
-                            if id != meeting.participantIDs.last { Divider() }
-                        }
-                    }
+                    participantsCard
                     if let proposed = meeting.rescheduleStartsAt {
-                        section("Proposed new time") {
-                            Text(proposed, format: .dateTime.weekday(.wide).day().month().year().hour().minute())
-                                .font(.title3.bold())
+                        VStack(spacing: 12) {
+                            ProposedMeetingTimeCard(date: proposed, message:
+                                project.status == .active && meeting.canRespondToReschedule(uid: uid, at: .now)
+                                    ? "Declining keeps your current meeting time."
+                                    : project.status == .active && meeting.startsAt > .now && !meeting.cancelled
+                                        ? "Waiting for the other participants to respond."
+                                        : "This proposal is no longer actionable.")
                             if project.status == .active && meeting.canRespondToReschedule(uid: uid, at: .now) {
-                                Text("Accept the new time, or decline it to keep the current meeting time.")
-                                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                                 Button(action == .reschedule(.accepted) ? "Accepting…" : "Accept new time") {
                                     Task { await respondToReschedule(.accepted) }
                                 }.buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
                                 Button(action == .reschedule(.declined) ? "Declining…" : "Decline proposed time", role: .destructive) {
                                     Task { await respondToReschedule(.declined) }
                                 }.frame(maxWidth: .infinity, minHeight: 44)
-                            } else if project.status == .active && meeting.startsAt > .now && !meeting.cancelled {
-                                Text("Waiting for the other participants to respond.")
-                                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
-                            } else {
-                                Text("This proposal is no longer actionable.")
-                                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                             }
                         }
                     } else if project.status == .active && meeting.canProposeReschedule(uid: uid, at: .now, studentIDs: project.studentIDs) {
@@ -190,6 +176,79 @@ struct TeamMeetingDetails: View {
     private var statusBanner: some View {
         let state = meeting.listState(uid: uid, active: project.status == .active, at: .now)
         return MeetingStateBadge(state: state, rescheduling: meeting.rescheduleStartsAt != nil)
+    }
+
+    private var participantsCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Label("Participants", systemImage: "person.2")
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Text("\(meeting.participantIDs.count)")
+                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(UfuqTheme.secondaryText)
+            }
+            VStack(spacing: 0) {
+                ForEach(meeting.participantIDs, id: \.self) { id in
+                    participantRow(id)
+                    if id != meeting.participantIDs.last {
+                        Divider().padding(.leading, 56)
+                    }
+                }
+            }
+        }
+        .padding(UfuqTheme.spacing)
+        .ufuqGlass(radius: UfuqTheme.radius)
+    }
+
+    private func participantRow(_ id: String) -> some View {
+        let name = id == uid
+            ? authentication.account?.displayName ?? "You"
+            : meeting.displayName(id, project: project, names: names, uid: uid)
+        return HStack(alignment: .center, spacing: 12) {
+            UserAvatar(userID: id, name: name, size: 44)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    participantNameLabel(name, isYou: id == uid)
+                    Spacer(minLength: 0)
+                    participantStatus(id)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    participantNameLabel(name, isYou: id == uid)
+                    participantStatus(id)
+                }
+            }
+        }
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func participantNameLabel(_ name: String, isYou: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(name).font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            if isYou { Text("You").font(.caption).foregroundStyle(UfuqTheme.secondaryText) }
+        }
+    }
+
+    private func participantStatus(_ id: String) -> some View {
+        let status: (title: String, symbol: String, tint: Color)
+        if id == meeting.organizerID {
+            status = ("Organiser", "person.crop.circle.badge.checkmark", UfuqTheme.action)
+        } else {
+            status = switch meeting.responses[id] {
+            case .accepted: ("Accepted", "checkmark.circle", UfuqTheme.success)
+            case .pending: ("Pending", "clock", UfuqTheme.gold)
+            case .declined: ("Declined", "minus.circle", UfuqTheme.secondaryText)
+            case nil: ("Unavailable", "questionmark.circle", UfuqTheme.secondaryText)
+            }
+        }
+        return Label(status.title, systemImage: status.symbol)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(status.tint)
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(status.tint.opacity(0.1), in: Capsule())
+            .fixedSize()
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
