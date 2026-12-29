@@ -132,7 +132,10 @@ struct CoordinatorCohortStudentRecord: Identifiable, Hashable {
     let statusTone: SupervisionTone
     let projectID: String?
     let projectTitle: String?
-    let currentStageName: String
+    let currentStage: JourneyStage?
+    var currentStageName: String {
+        currentStage?.workspaceName ?? (projectID == nil ? "Awaiting project placement" : "Journey")
+    }
     let currentMilestoneTitle: String
     let currentDueAt: Date?
     let approvedMilestonesCount: Int
@@ -265,6 +268,15 @@ struct CoordinatorOverviewSnapshot {
     var warnings: [String] = []
     var isLoadingDetails = false
     var previewCheckIns: [String] = []
+
+    // Each cohort row represents one student, even when they have several projects.
+    var stageCounts: [JourneyStage: Int] {
+        cohortStudents.reduce(into: [:]) { counts, student in
+            guard student.statusKind != .statusUnavailable, student.applicableMilestonesCount > 0,
+                  let stage = student.currentStage else { return }
+            counts[stage, default: 0] += 1
+        }
+    }
 }
 
 // MARK: - Coordinator Dashboard Service
@@ -793,7 +805,7 @@ final class CoordinatorDashboardService {
                     statusTone: .neutral,
                     projectID: nil,
                     projectTitle: nil,
-                    currentStageName: "Awaiting project placement",
+                    currentStage: nil,
                     currentMilestoneTitle: "No project assigned yet",
                     currentDueAt: nil,
                     approvedMilestonesCount: 0,
@@ -896,7 +908,7 @@ final class CoordinatorDashboardService {
                 statusTone: statusTone,
                 projectID: primaryProject.id,
                 projectTitle: primaryProject.title,
-                currentStageName: focusMilestone?.stage.workspaceName ?? "Journey",
+                currentStage: focusMilestone?.stage,
                 currentMilestoneTitle: focusMilestone?.stage.workspaceTitle ?? "No milestones assigned",
                 currentDueAt: (allOverdueForStudent.first?.1 ?? focusMilestone)?.dueAt,
                 approvedMilestonesCount: approved.count,
@@ -1301,7 +1313,7 @@ extension CoordinatorOverviewSnapshot {
                 statusTone: .attention,
                 projectID: unassignedItem1.projectID,
                 projectTitle: unassignedItem1.projectTitle,
-                currentStageName: "First Contact",
+                currentStage: .firstContact,
                 currentMilestoneTitle: "Biweekly reflection 2",
                 currentDueAt: nextCheckpoint,
                 approvedMilestonesCount: 0,
@@ -1320,7 +1332,7 @@ extension CoordinatorOverviewSnapshot {
                 statusTone: .attention,
                 projectID: overdueDetails[0].projectID,
                 projectTitle: overdueDetails[0].projectTitle,
-                currentStageName: "Checkpoint",
+                currentStage: .checkpoint,
                 currentMilestoneTitle: overdueDetails[0].milestoneTitle,
                 currentDueAt: overdueDetails[0].dueAt,
                 approvedMilestonesCount: 3,
@@ -1339,7 +1351,7 @@ extension CoordinatorOverviewSnapshot {
                 statusTone: .attention,
                 projectID: unassignedItem2.projectID,
                 projectTitle: unassignedItem2.projectTitle,
-                currentStageName: "First Contact",
+                currentStage: .firstContact,
                 currentMilestoneTitle: "Biweekly reflection 2",
                 currentDueAt: nextCheckpoint,
                 approvedMilestonesCount: 1,
@@ -1362,7 +1374,7 @@ extension CoordinatorOverviewSnapshot {
                     statusTone: .attention,
                     projectID: detail.projectID,
                     projectTitle: detail.projectTitle,
-                    currentStageName: detail.stageName,
+                    currentStage: .checkpoint,
                     currentMilestoneTitle: detail.milestoneTitle,
                     currentDueAt: detail.dueAt,
                     approvedMilestonesCount: detail.approvedMilestonesCount,
@@ -1419,7 +1431,7 @@ extension CoordinatorOverviewSnapshot {
                     statusTone: .approved,
                     projectID: detail.projectID,
                     projectTitle: projectTitle,
-                    currentStageName: "Checkpoint",
+                    currentStage: .checkpoint,
                     currentMilestoneTitle: "Biweekly reflection 3",
                     currentDueAt: nextCheckpoint,
                     approvedMilestonesCount: 3,

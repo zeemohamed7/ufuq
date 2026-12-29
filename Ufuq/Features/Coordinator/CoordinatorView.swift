@@ -115,7 +115,11 @@ struct CoordinatorView: View {
 
             CoordinatorManagementSection(isPreview: isPreview, refreshID: managementRefreshID,
                                          blockerStore: blockerStore)
-                .padding(.bottom, UfuqTheme.spacing)
+
+            if let snapshot, !snapshot.isLoadingDetails {
+                StudentStageChart(counts: snapshot.stageCounts)
+                    .padding(.bottom, UfuqTheme.spacing)
+            }
         }
         .task(id: sessionTaskKey) {
             await load()
