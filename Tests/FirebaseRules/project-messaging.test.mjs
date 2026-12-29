@@ -173,7 +173,7 @@ test('project read markers are owner-written, message-bound and monotonic', asyn
   await assertFails(getDocs(collection(db(ids.student), `projects/${project}/messageReadStates`)));
 });
 
-test('message listener loses access when an enrolment is revoked', async () => {
+test('message listener rejects new messages after enrolment is revoked', async () => {
   const uid = 'chat-listener-student';
   const projectID = 'chat-listener-project';
   const enrollment = `studentEnrollments/${uid}_${ids.cohort}`;
@@ -188,17 +188,29 @@ test('message listener loses access when an enrolment is revoked', async () => {
       id: 'message', senderID: uid, text: 'Hello', createdAt: Timestamp.now()
     }
   });
-  let ready;
+  const client = db(uid);
+  const messages = collection(client, `projects/${projectID}/messages`);
+  let ready, finish;
   const initial = new Promise(resolve => { ready = resolve; });
-  let rejected;
-  const denied = new Promise(resolve => { rejected = resolve; });
-  const unsubscribe = onSnapshot(collection(db(uid), `projects/${projectID}/messages`),
-    () => ready(), error => rejected(error));
+  const outcome = new Promise(resolve => { finish = resolve; });
+  const unsubscribe = onSnapshot(messages, { includeMetadataChanges: true }, snapshot => {
+    if (snapshot.metadata.fromCache) return;
+    if (snapshot.docs.some(message => message.id === 'after-revocation')) {
+      finish('message leaked');
+    } else if (snapshot.docs.some(message => message.id === 'message')) {
+      ready('ready');
+    }
+  }, error => finish(error.code));
   try {
-    await withTimeout(initial, 'Initial discussion snapshot did not arrive');
+    const first = await withTimeout(Promise.race([initial, outcome]), 'Initial discussion snapshot did not arrive');
+    assert.equal(first, 'ready');
     await seed({ [enrollment]: { studentID: uid, cohortID: ids.cohort, status: 'inactive' } });
-    const error = await withTimeout(denied, 'Discussion listener did not react to revoked access');
-    assert.equal(error.code, 'permission-denied');
+    // The app observes the grant directly. Exercise the message listener separately
+    // by changing its result set after revocation, even on emulators that leave idle queries open.
+    await seed({ [messagePath(projectID, 'after-revocation')]:
+      validMessage('after-revocation', ids.supervisor) });
+    const result = await withTimeout(outcome, 'Listener did not reject the post-revocation update');
+    assert.equal(result, 'permission-denied');
   } finally {
     unsubscribe();
   }
