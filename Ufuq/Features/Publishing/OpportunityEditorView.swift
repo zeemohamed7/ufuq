@@ -4,6 +4,7 @@ import UfuqModels
 
 struct OpportunityEditorView: View {
     let readOnly: Bool
+    @Environment(\.showSuccess) private var showSuccess
     let onSaved: () -> Void
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(OpportunityExitGuard.self) private var exitGuard
@@ -329,7 +330,10 @@ struct OpportunityEditorView: View {
     private func save() async {
         guard authorized, let uid = authentication.account?.id else { return }
         focused = nil
-        if await editor.save(uid: uid) { onSaved() }
+        if await editor.save(uid: uid) {
+            onSaved()
+            if !editor.dirty { showSuccess("Opportunity draft saved") }
+        }
         updateExitGuard()
     }
     private func publish() async {
@@ -342,6 +346,7 @@ struct OpportunityEditorView: View {
             editor.record?.status = .published
             onSaved()
             preview = false
+            showSuccess("Opportunity published")
         } catch { editor.error = error.localizedDescription }
     }
 }

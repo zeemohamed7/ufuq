@@ -74,7 +74,7 @@ struct MeetingsView: View {
     @State private var selectedTeam: ProjectMeeting?
     @State private var teamMeetings: [ProjectMeeting] = []
     @State private var teamFailed = false
-    @State private var confirmation: String?
+    @Environment(\.showSuccess) private var showSuccess
     @State private var refreshID = UUID()
     @State private var visibleCount = 5
 
@@ -102,10 +102,6 @@ struct MeetingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Meetings").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                if let confirmation {
-                    Label(confirmation, systemImage: "checkmark.circle").foregroundStyle(.green)
-                }
                 if loading {
                     UfuqLoadingView("Loading meetings…").frame(maxWidth: .infinity)
                 } else if failed {
@@ -141,6 +137,7 @@ struct MeetingsView: View {
         }
         .foregroundStyle(UfuqTheme.ink)
         .background { WorkspaceBackground() }
+        .navigationTitle("Meetings")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: key) {
             visibleCount = 5
@@ -148,16 +145,10 @@ struct MeetingsView: View {
             selected = nil
             selectedTeam = nil
             teamMeetings = []
-            confirmation = nil
             inbox = .init()
             await load()
         }
         .refreshable { await load() }
-        .task(id: confirmation) {
-            guard confirmation != nil else { return }
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled { confirmation = nil }
-        }
         .sheet(item: $selected) { request in
             if let account = session.account, let role = session.role {
                 MeetingDetailSheet(request: request, uid: account.id, role: role, project: inbox.project(request.projectID),
@@ -221,44 +212,60 @@ struct MeetingsView: View {
     @ViewBuilder private func group(_ title: String, _ items: [MeetingListItem], _ now: Date,
                                     _ uid: String, _ role: UserRole) -> some View {
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                 Text(title.uppercased()).font(.caption.bold()).foregroundStyle(.secondary)
-                VStack(spacing: 0) {
-                    ForEach(items) { item in
-                        if item.id != items.first?.id { Divider() }
-                        switch item {
-                        case .request(let request):
-                            Button { selected = request } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        Text(participant(request)).font(.headline)
-                                        if projectID == nil { Text(inbox.project(request.projectID)?.title ?? "").font(.subheadline) }
-                                        Text(request.startsAt, format: .dateTime.day().month().year().hour().minute())
-                                            .font(.subheadline.weight(.medium))
-                                        HStack {
-                                            MeetingStateBadge(state: item.state(uid: uid, role: role, inbox: inbox, at: now),
-                                                              rescheduling: request.rescheduleStartsAt != nil)
-                                            Text("· \(request.modeTitle)").foregroundStyle(.secondary)
-                                        }.font(.footnote)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
-                                }.padding(.vertical, 14).contentShape(Rectangle())
-                            }.buttonStyle(.plain).multilineTextAlignment(.leading)
-                        case .team(let meeting):
-                            if let project = inbox.project(meeting.projectID) {
-                                Button { selectedTeam = meeting } label: {
-                                    TeamMeetingRow(meeting: meeting, project: project, uid: uid, names: inbox.names,
-                                                   state: item.state(uid: uid, role: role, inbox: inbox, at: now))
-                                }.buttonStyle(.plain)
+                ForEach(items) { item in
+                    let state = item.state(uid: uid, role: role, inbox: inbox, at: now)
+                    switch item {
+                    case .request(let request):
+                        meetingCard(participant(request), item: item, state: state,
+                                    proposed: request.rescheduleStartsAt, teams: request.mode == .teams) {
+                            selected = request
+                        }
+                    case .team(let meeting):
+                        if inbox.project(meeting.projectID) != nil {
+                            meetingCard(meeting.agenda, item: item, state: state,
+                                        proposed: meeting.rescheduleStartsAt, teams: meeting.mode == .teams) {
+                                selectedTeam = meeting
                             }
                         }
                     }
                 }
-                .padding(.horizontal, 16)
-                .ufuqGlass(radius: 20)
             }
         }
+    }
+
+    private func meetingCard(_ title: String, item: MeetingListItem, state: MeetingListState,
+                             proposed: Date?, teams: Bool, open: @escaping () -> Void) -> some View {
+        let pending = state == .responseNeeded || state == .waiting
+        let newTime = pending ? proposed : nil
+        let badge = MeetingStateBadge(state: state, rescheduling: newTime != nil)
+        return Button(action: open) {
+            UfuqGlassCard {
+                HStack(spacing: UfuqTheme.contentSpacing) {
+                    Image(systemName: teams ? "video" : "building.columns")
+                        .foregroundStyle(badge.tint)
+                        .frame(width: 40, height: 40)
+                        .background(badge.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                        .accessibilityLabel(teams ? "Microsoft Teams" : "On campus")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).font(.headline).lineLimit(2)
+                        Text(newTime ?? item.startsAt, format: .dateTime.day().month().year().hour().minute())
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        if newTime != nil {
+                            Text("New time proposed").font(.caption.bold()).foregroundStyle(badge.tint)
+                        } else if !pending && state != .confirmed {
+                            badge.font(.caption)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .multilineTextAlignment(.leading)
     }
 
     private func participant(_ request: MeetingRequest) -> String {
@@ -267,7 +274,7 @@ struct MeetingsView: View {
     }
 
     private func didSave(_ message: String) {
-        confirmation = message
+        showSuccess(message)
         Task { await load() }
     }
 
@@ -302,8 +309,6 @@ struct MeetingsView: View {
 }
 
 private extension MeetingRequest {
-    var modeTitle: String { mode == .teams ? "Microsoft Teams" : "On campus" }
-
     func badge(at now: Date, active: Bool) -> some View {
         let label = status == .accepted && scheduledBySupervisor == true ? "Scheduled" : status.rawValue.capitalized
         let title = status == .pending && startsAt <= now ? "Expired" :

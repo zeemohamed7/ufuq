@@ -7,6 +7,7 @@ struct PartnerEditProfileView: View {
     let onSaved: (PartnerOrganization) -> Void
 
     @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(\.showSuccess) private var showSuccess
     @Environment(\.dismiss) private var dismiss
     @State private var contactName: String
     @State private var organizationName: String
@@ -159,6 +160,7 @@ struct PartnerEditProfileView: View {
                     uid: account.id, displayName: name, organization: details)
                 authentication.updateLocalProfile(displayName: name, introduction: nil)
                 onSaved(details)
+                showSuccess("Profile updated")
                 dismiss()
             } catch {
                 errorMessage = RoleProfileService.message(for: error)

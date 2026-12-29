@@ -1386,7 +1386,7 @@ test('chat controls restrict direct and group access, edits, mentions and receip
   await assertSucceeds(setDoc(room(ids.student, direct), data));
   await assertFails(setDoc(room(ids.peer, direct), data));
   await assertFails(getDoc(room(ids.supervisor, direct)));
-  const group = { ...data, memberIDs: [...members, ids.partner], title: 'Design' };
+  const group = { ...data, adminID: ids.student, memberIDs: [...members, ids.partner], title: 'Design' };
   await assertFails(setDoc(room(ids.student, 'group_bad'), { ...group, memberIDs: [...members, ids.coordinator] }));
   await assertSucceeds(setDoc(room(ids.student, 'group_design'), group));
   await assertSucceeds(getDocs(query(collection(db(ids.peer), 'projects', ids.project, 'rooms'), where('memberIDs', 'array-contains', ids.peer))));
@@ -1453,7 +1453,7 @@ test('inbox preferences are personal and official conversations cannot be hidden
   await assertSucceeds(getDocs(collection(db(ids.student), 'users', ids.student, 'chatPreferences')));
 });
 
-test('only self-removal from a named chat is allowed and former members lose access', async () => {
+test('only self-removal from a legacy named chat is allowed and former members lose access', async () => {
   const path = 'projects/' + ids.project + '/rooms/';
   const members = [ids.student, ids.peer, ids.supervisor];
   const group = uid => doc(db(uid), path + 'group_leave');
@@ -1487,8 +1487,8 @@ test('coordinator chat requires cohort scope and explicit room membership withou
   await assertFails(setDoc(doc(db(ids.student), path + key), direct));
   await assertSucceeds(setDoc(doc(coord, path + key), direct));
   await assertSucceeds(getDocs(query(collection(coord, 'projects', ids.project, 'rooms'), where('memberIDs','array-contains',ids.coordinator))));
-  await assertFails(setDoc(doc(coord,path+'group_outside'), {...direct,title:'Team',memberIDs:[...members,ids.unassignedSupervisor]}));
-  await assertSucceeds(setDoc(doc(coord,path+'group_support'), {...direct,title:'Team',memberIDs:[...members,ids.supervisor]}));
+  await assertFails(setDoc(doc(coord,path+'group_outside'), {...direct,adminID:ids.coordinator,title:'Team',memberIDs:[...members,ids.unassignedSupervisor]}));
+  await assertSucceeds(setDoc(doc(coord,path+'group_support'), {...direct,adminID:ids.coordinator,title:'Team',memberIDs:[...members,ids.supervisor]}));
   const message = path + key + '/messages/first';
   await assertSucceeds(setDoc(doc(coord, message), validMessage('first',ids.coordinator)));
   await assertSucceeds(getDoc(doc(db(ids.student), message)));
@@ -1526,4 +1526,129 @@ test('blocker evidence stays private and only the student can append on escalati
   const legacy = blocker(ids.student,'append-evidence');
   await assertSucceeds(setDoc(legacy,report('append-evidence')));
   await assertSucceeds(updateDoc(legacy,{...escalate(ids.student),evidence:arrayUnion(first)}));
+});
+
+test('named groups restrict membership, renaming and transfer to the current admin', async () => {
+  const ref = uid => doc(db(uid), 'projects', ids.project, 'rooms', 'group_admin');
+  const members = [ids.student, ids.peer, ids.supervisor];
+  const admin = ref(ids.student), peer = ref(ids.peer);
+  const initial = {memberIDs: members, title: 'Team', createdAt: serverTimestamp()};
+  await assertFails(setDoc(admin, initial));
+  await assertFails(setDoc(admin, {...initial, adminID: ids.peer}));
+  await assertSucceeds(setDoc(admin, {...initial, adminID: ids.student}));
+  for (const patch of [{title:'Renamed'}, {adminID:ids.peer}, {memberIDs:arrayUnion(ids.partner)},
+                       {memberIDs:members.slice(0,2)}]) await assertFails(updateDoc(peer, patch));
+  for (const patch of [{title:' '}, {title:'x'.repeat(61)}, {title:'Untrimmed '}, {adminID:ids.partner},
+      {memberIDs:members.slice(1)}, {memberIDs:arrayUnion(ids.suspendedPartner)},
+      {memberIDs:arrayUnion(ids.unassignedSupervisor)}, {memberIDs:arrayUnion(ids.partner, ids.unassignedPartner)},
+      {memberIDs:[ids.student,ids.peer,ids.partner]}, {title:'Team 2',adminID:ids.peer},
+      {createdAt:serverTimestamp()}, {adminID:deleteField()}]) await assertFails(updateDoc(admin,patch));
+  await assertSucceeds(updateDoc(admin,{title:'Renamed'}));
+  const msg = uid => doc(ref(uid),'messages','history');
+  await assertSucceeds(setDoc(msg(ids.student),validMessage('history',ids.student)));
+  await assertFails(getDoc(msg(ids.partner)));
+  await assertSucceeds(updateDoc(admin,{memberIDs:arrayUnion(ids.partner)}));
+  await assertSucceeds(getDoc(msg(ids.partner)));
+  await assertSucceeds(updateDoc(admin,{memberIDs:members}));
+  await assertFails(getDoc(msg(ids.partner)));
+  await assertFails(setDoc(doc(ref(ids.partner),'messages','new'),validMessage('new',ids.partner)));
+  await assertSucceeds(updateDoc(admin,{adminID:ids.peer}));
+  await assertFails(updateDoc(admin,{title:'Old admin'}));
+  await assertSucceeds(updateDoc(peer,{title:'New admin'}));
+  await assertSucceeds(updateDoc(admin,{memberIDs:members.slice(1)}));
+  await assertFails(getDoc(admin));
+});
+
+test('no admin claims on legacy groups or DMs, no group growth past 20', async () => {
+  const path = 'projects/' + ids.project + '/rooms/';
+  const legacy = {memberIDs:[ids.student,ids.peer,ids.supervisor],title:'Legacy',createdAt:Timestamp.now()};
+  await seed({
+    [path+'group_old']:legacy,
+    [path+'group_full']:{...legacy,adminID:ids.student,memberIDs:[...legacy.memberIDs,...Array.from({length:17},(_,i)=>'former'+i)]}
+  });
+  const client = db(ids.student);
+  await assertFails(updateDoc(doc(client,path+'group_old'),{adminID:ids.student}));
+  await assertFails(updateDoc(doc(client,path+'group_full'),{memberIDs:arrayUnion(ids.partner)}));
+  const pair = [ids.student,ids.supervisor].sort();
+  const dm = doc(client,path+'dm_'+pair[0].length+'_'+pair.join(''));
+  await assertFails(setDoc(dm,{memberIDs:pair,title:'',adminID:ids.student,createdAt:serverTimestamp()}));
+});
+
+test('admin transfer respects current eligibility and active project scope', async () => {
+  const project = 'admin-eligibility';
+  const path = 'projects/' + project;
+  const group = path + '/rooms/group_scope';
+  const listing = {id:project, status:'active', cohortID:ids.cohort, studentIDs:[ids.student,ids.revokedStudent],
+    supervisorIDs:[ids.supervisor], industryPartnerIDs:[ids.partner]};
+  const memberIDs = [ids.student, ids.supervisor, ids.partner, ids.revokedStudent];
+  await seed({[path]:listing, [group]:{adminID:ids.student,memberIDs,title:'Scope',createdAt:Timestamp.now()}});
+  const admin = doc(db(ids.student),group);
+  await assertFails(updateDoc(admin,{adminID:ids.revokedStudent}));
+  await assertSucceeds(updateDoc(admin,{memberIDs:memberIDs.slice(0,3)}));
+  await assertFails(updateDoc(admin,{memberIDs:arrayUnion(ids.revokedStudent)}));
+  await assertSucceeds(updateDoc(admin,{adminID:ids.supervisor}));
+  const supervisor = doc(db(ids.supervisor),group);
+  await seed({[path]:{...listing,status:'completed'}});
+  await assertFails(updateDoc(supervisor,{title:'Inactive'}));
+  await assertFails(updateDoc(supervisor,{adminID:ids.partner}));
+  await assertFails(updateDoc(supervisor,{memberIDs:[ids.student,ids.supervisor]}));
+});
+
+test('coordinator-created groups can hand off to project roles and restore eligible members', async () => {
+  const ref = uid => doc(db(uid), 'projects', ids.project, 'rooms', 'group_handoff');
+  const coordinator = ref(ids.coordinator);
+  await seed({['users/' + ids.coordinator]: {id:ids.coordinator, roles:['coordinator'], status:'active', displayName:'Coordinator'}});
+  await assertSucceeds(setDoc(coordinator, {
+    title:'Handoff', createdAt:serverTimestamp(), memberIDs:[ids.coordinator,ids.student,ids.partner],
+    coordinatorID:ids.coordinator, coordinatorName:'Coordinator', adminID:ids.coordinator
+  }));
+  await assertSucceeds(updateDoc(coordinator,{memberIDs:arrayUnion(ids.supervisor)}));
+  await assertSucceeds(updateDoc(coordinator,{adminID:ids.partner}));
+  await assertFails(updateDoc(coordinator,{title:'Former admin'}));
+  await assertSucceeds(updateDoc(ref(ids.partner),{memberIDs:arrayUnion(ids.peer)}));
+  await assertSucceeds(updateDoc(ref(ids.partner),{adminID:ids.peer}));
+  await assertSucceeds(updateDoc(ref(ids.peer),{adminID:ids.coordinator}));
+  await assertSucceeds(updateDoc(coordinator,{title:'Handed back'}));
+});
+
+test('group invitations stay on one project and academic groups require the assigned pair and coordinator', async () => {
+  const student = 'preplacement';
+  const coordinator = ids.coordinator, supervisor = ids.supervisor;
+  const enrollment = 'studentEnrollments/' + student + '_' + ids.cohort;
+  await seed({
+    ['users/' + student]: {status:'active',roles:['student']},
+    [enrollment]: {studentID:student,cohortID:ids.cohort,status:'active',academicSupervisorID:supervisor},
+    ['cohorts/' + ids.cohort]: {createdBy:coordinator}
+  });
+  const group = {title:'Support',studentID:student,cohortID:ids.cohort,supervisorID:supervisor,
+    coordinatorID:coordinator,memberIDs:[student,supervisor,coordinator],createdAt:serverTimestamp()};
+  const create = (id,fields) => setDoc(doc(db(student),'academicGroups',id),{...group,...fields});
+  await assertFails(create('extra',{memberIDs:[...group.memberIDs,ids.partner]}));
+  await assertFails(create('wrong',{supervisorID:ids.unassignedSupervisor,memberIDs:[student,ids.unassignedSupervisor,coordinator]}));
+  await assertFails(create('wrongcoord',{coordinatorID:ids.unassignedCoordinator,memberIDs:[student,supervisor,ids.unassignedCoordinator]}));
+  await assertSucceeds(create('support',{}));
+  const path = 'academicGroups/support';
+  const message = path+'/messages/hello';
+  await assertSucceeds(getDocs(query(collection(db(coordinator),'academicGroups'),where('memberIDs','array-contains',coordinator))));
+  await assertSucceeds(setDoc(doc(db(supervisor),message),{id:'hello',senderID:supervisor,text:'Hello',createdAt:serverTimestamp()}));
+  await assertSucceeds(getDoc(doc(db(coordinator),message)));
+  await assertFails(getDoc(doc(db(ids.partner),message)));
+  await assertFails(updateDoc(doc(db(supervisor),path),{title:'Other'}));
+  await assertSucceeds(updateDoc(doc(db(student),path),{title:'Updates'}));
+  const placed = 'placed';
+  await seed({['users/'+placed]: {status:'active',roles:['student']},
+    ['studentEnrollments/'+placed+'_'+ids.cohort]: {studentID:placed,cohortID:ids.cohort,status:'active',academicSupervisorID:supervisor},
+    ['projects/placedTeam']:{studentIDs:[placed],status:'active'},
+    ['activePlacements/'+placed]:{projectID:'placedTeam'}});
+  await assertFails(setDoc(doc(db(placed),'academicGroups/alreadyplaced'),
+    {...group,studentID:placed,memberIDs:[placed,supervisor,coordinator]}));
+  await seed({[enrollment]:{studentID:student,cohortID:ids.cohort,status:'inactive',academicSupervisorID:supervisor}});
+  await assertFails(getDoc(doc(db(supervisor),message)));
+  const projectGroup = {title:'Team',adminID:ids.student,memberIDs:[ids.student,supervisor,coordinator],
+    coordinatorID:coordinator,coordinatorName:'Cohort coordinator',createdAt:serverTimestamp()};
+  const room = id => doc(db(ids.student),'projects',ids.project,'rooms','group_'+id);
+  await assertSucceeds(setDoc(room('teamcoord'),projectGroup));
+  await assertFails(setDoc(room('outsider'),{...projectGroup,memberIDs:[ids.student,ids.unassignedPartner,coordinator]}));
+  await assertFails(setDoc(room('fakecoord'),{...projectGroup,coordinatorID:ids.unassignedCoordinator,
+    memberIDs:[ids.student,supervisor,ids.unassignedCoordinator]}));
 });

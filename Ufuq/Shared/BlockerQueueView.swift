@@ -38,6 +38,18 @@ struct BlockerActionRow: View {
     }
 
     var body: some View {
+        if presentation == .dashboard || presentation == .supervisorDashboard {
+            Button(action: open) {
+                UfuqActionQueueCard(symbol: "flag", tint: tint, status: statusTitle,
+                                    title: item.studentName, subtitle: item.project.title)
+            }
+            .buttonStyle(.plain)
+        } else {
+            reportRow
+        }
+    }
+
+    private var reportRow: some View {
         HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
             Image(systemName: resolved ? "checkmark.circle" : "flag")
                 .font(.subheadline.weight(.semibold))
@@ -55,20 +67,18 @@ struct BlockerActionRow: View {
                 if presentation == .student, item.report.isEscalated {
                     Label("Escalated to coordinator", systemImage: "arrow.up.circle")
                         .font(.footnote.weight(.medium)).foregroundStyle(UfuqTheme.destructive)
-                } else if presentation != .reported, presentation != .supervisorDashboard, let escalator = item.report.escalatedBy, escalator != item.report.studentID {
+                } else if presentation != .reported, let escalator = item.report.escalatedBy, escalator != item.report.studentID {
                     Text("Escalated by \(item.escalatorName ?? "name unavailable")")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
-                let date = presentation == .reported || presentation == .student || presentation == .supervisorDashboard
+                let date = presentation == .reported || presentation == .student
                     ? item.report.createdAt : item.report.escalatedAt ?? item.report.createdAt
                 Text(date.formatted(date: .abbreviated, time: .shortened))
                     .font(.caption).foregroundStyle(.secondary)
-                if presentation != .dashboard {
-                    if !metadata.isEmpty {
-                        Text(metadata).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    }
-                    Text(item.report.text).font(.subheadline).lineLimit(2)
+                if !metadata.isEmpty {
+                    Text(metadata).font(.caption.weight(.medium)).foregroundStyle(.secondary)
                 }
+                Text(item.report.text).font(.subheadline).lineLimit(2)
                 Button(actionTitle, action: open)
                     .buttonStyle(UfuqPrimaryButtonStyle())
                     .accessibilityLabel("\(actionTitle) for \(item.project.title), \(item.studentName)")

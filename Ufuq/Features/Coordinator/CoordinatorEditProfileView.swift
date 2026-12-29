@@ -4,6 +4,7 @@ import UfuqModels
 struct CoordinatorEditProfileView: View {
     let account: UserAccount
     @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(\.showSuccess) private var showSuccess
     @Environment(\.dismiss) private var dismiss
     @State private var displayName: String
     @State private var introduction: String
@@ -85,6 +86,7 @@ struct CoordinatorEditProfileView: View {
                     do {
                         let changedIntroduction = introduction.trimmingCharacters(in: .whitespacesAndNewlines) != (account.introduction ?? "")
                         try await authentication.updateCoordinatorName(cleanedName, introduction: changedIntroduction ? introduction : nil)
+                        showSuccess("Profile updated")
                         dismiss()
                     } catch { errorMessage = error.localizedDescription }
                 }

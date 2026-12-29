@@ -11,7 +11,6 @@ struct JourneyMilestonesView: View {
     @State private var selectedStudentID: String?
     @State private var cohort: Cohort?
     @State private var showingAssignment = false
-    @State private var confirmation: SupervisorAssignmentConfirmation?
     @State private var cohortError = false
     private var isCoordinator: Bool { authentication.role == .coordinator }
     private var progressStudentID: String? {
@@ -92,14 +91,7 @@ struct JourneyMilestonesView: View {
         }
         .sheet(isPresented: $showingAssignment) {
             if isCoordinator, let cohort {
-                CoordinatorAssignSupervisorView(project: project, cohort: cohort, projects: cohortProjects) {
-                    confirmation = $0
-                }
-            }
-        }
-        .overlay {
-            if let confirmation {
-                SupervisorAssignmentConfirmationOverlay(confirmation: confirmation) { self.confirmation = nil }
+                CoordinatorAssignSupervisorView(project: project, cohort: cohort, projects: cohortProjects)
             }
         }
         .task(id: key) {
@@ -133,6 +125,7 @@ struct JourneyMilestonesView: View {
         .sheet(item: $selectedMilestone) { milestone in
             if authentication.role == .student && milestone.stage.supportsInAppSubmission {
                 LaunchMilestoneView(milestone: milestone, timeline: timeline, onSubmitted: { await load() })
+                    .modifier(UfuqSuccessHost(sessionKey: milestone.id))
             } else {
                 WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline, isStudentStage: authentication.role == .student)
             }

@@ -121,25 +121,17 @@ struct ReviewsView: View {
                 }
             )
 
-            if isLoading && snapshot == nil {
-                UfuqCard {
-                    UfuqLoadingView("Loading submission reviews…")
+            let incomplete = snapshot?.warnings.isEmpty == false || snapshot?.isLoadingDetails == true
+            if isLoading {
+                UfuqLoadingView("Loading submission reviews…")
+            } else if let errorMessage {
+                UfuqFeedback(kind: .error, message: errorMessage) { Task { await load() } }
+            } else if incomplete {
+                UfuqFeedback(kind: .warning, message: "Some supervision data is unavailable. Reviews may be incomplete.") {
+                    Task { await load() }
                 }
-            } else if let errorMessage, snapshot == nil {
-                UfuqCard {
-                    Label("Unable to Load Reviews", systemImage: "exclamationmark.triangle")
-                        .font(.headline)
-
-                    Text(errorMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    Button("Try again") {
-                        Task { await load() }
-                    }
-                    .buttonStyle(UfuqPrimaryButtonStyle())
-                }
-            } else if filteredItems.isEmpty {
+            }
+            if filteredItems.isEmpty && !isLoading && errorMessage == nil && !incomplete {
                 ContentUnavailableView(
                     selectedFilter == .overdue ? "No Overdue Checkpoints"
                         : selectedFilter == .followUp ? "No Follow-ups" : "No Submissions in This View",
@@ -154,7 +146,7 @@ struct ReviewsView: View {
                             : "There are no coursework items matching this filter."
                     )
                 )
-            } else {
+            } else if !filteredItems.isEmpty {
                 ForEach(Array(filteredItems.prefix(visibleCount))) { item in
                     reviewCard(item)
                 }
@@ -169,7 +161,7 @@ struct ReviewsView: View {
             colorScheme: colorScheme
         )
 
-        return UfuqCard {
+        return UfuqGlassCard {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: UfuqTheme.compactSpacing) {
                     cardHeaderText(item)
@@ -206,9 +198,9 @@ struct ReviewsView: View {
                     LaunchProposalReviewView(milestoneID: item.id, title: item.milestoneTitle,
                                              isReflection: stage.isBiweeklyReflection, onReviewed: { await load() })
                 } label: {
-                    compactMoodleButtonLabel(title: stage == .launch ? "Review proposal" : "Review submission")
+                    Text(stage == .launch ? "Review proposal" : "Review submission")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DirectoryGlassButtonStyle())
             } else {
                 NavigationLink {
                     SupervisorMoodleSubmissionView(
@@ -216,9 +208,9 @@ struct ReviewsView: View {
                         isDemo: isDemo
                     )
                 } label: {
-                    compactMoodleButtonLabel(title: "Go to Moodle")
+                    Text("Go to Moodle")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DirectoryGlassButtonStyle())
                 .accessibilityLabel("Go to Moodle submission for \(item.studentLabel)")
             }
 
@@ -291,23 +283,6 @@ struct ReviewsView: View {
         }
         .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
         .accessibilityLabel("Review progress for \(item.studentLabel)")
-    }
-
-    private func compactMoodleButtonLabel(title: String) -> some View {
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 18)
-            .frame(minHeight: 44)
-            .foregroundStyle(UfuqTheme.ink)
-            .background(
-                UfuqTheme.background.opacity(colorScheme == .dark ? 0.55 : 0.7),
-                in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
     }
 
     private func statusText(_ text: String, color: Color) -> some View {

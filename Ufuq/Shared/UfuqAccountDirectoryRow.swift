@@ -31,13 +31,8 @@ struct UfuqAccountDirectoryRow: View {
                 .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .padding(.vertical, 8)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(UfuqTheme.border)
-                .frame(height: 1)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+        .padding(.horizontal, UfuqTheme.spacing)
+        .padding(.vertical, UfuqTheme.contentSpacing)
+        .ufuqGlass(radius: 20)
     }
 }

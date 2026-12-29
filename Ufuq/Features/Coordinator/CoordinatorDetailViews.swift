@@ -19,14 +19,13 @@ struct CoordinatorAssignSupervisorView: View {
     private let allowsAssignment: Bool
     private let workloads: [String: Int]
     private let focusStudent: CoordinatorStudentInfo?
-    private let onAssigned: (SupervisorAssignmentConfirmation) -> Void
+    @Environment(\.showSuccess) private var showSuccess
     @State private var studentLabels: [String]
     @State private var supervisorNames: [String: String] = [:]
     @State private var removalID: String?
 
     init(item: CoordinatorUnassignedProjectItem, focusStudent: CoordinatorStudentInfo? = nil,
-         observedSupervisors: [CoordinatorSupervisorCandidate],
-         onAssigned: @escaping (SupervisorAssignmentConfirmation) -> Void = { _ in }) {
+         observedSupervisors: [CoordinatorSupervisorCandidate]) {
         studentIDs = Set(item.students.map(\.id))
         projectID = item.projectID
         projectTitle = item.projectTitle
@@ -34,7 +33,6 @@ struct CoordinatorAssignSupervisorView: View {
         project = nil
         allowsAssignment = true
         self.focusStudent = focusStudent
-        self.onAssigned = onAssigned
         workloads = Dictionary(observedSupervisors.map { ($0.id, $0.activeProjectCount) }, uniquingKeysWith: max)
         var students = item.students
         if let focusStudent, !students.contains(where: { $0.id == focusStudent.id }) {
@@ -43,8 +41,7 @@ struct CoordinatorAssignSupervisorView: View {
         _studentLabels = State(initialValue: students.map(\.label))
     }
 
-    init(project: Project, cohort: Cohort, projects: [Project],
-         onAssigned: @escaping (SupervisorAssignmentConfirmation) -> Void) {
+    init(project: Project, cohort: Cohort, projects: [Project]) {
         studentIDs = Set(project.studentIDs)
         projectID = project.id
         projectTitle = project.title
@@ -52,7 +49,6 @@ struct CoordinatorAssignSupervisorView: View {
         self.project = project
         allowsAssignment = cohort.isActive
         focusStudent = nil
-        self.onAssigned = onAssigned
         workloads = projects.filter { $0.status == .active }.reduce(into: [:]) { counts, active in
             for id in active.supervisorIDs { counts[id, default: 0] += 1 }
         }
@@ -69,6 +65,7 @@ struct CoordinatorAssignSupervisorView: View {
     @State private var loadingSupervisors = true
     @State private var supervisorLoadError: String?
     @State private var cohortName: String?
+    @State private var studentNamesUnavailable = false
     @State private var cohortNameUnavailable = false
 
     private var selectedCandidate: CoordinatorSupervisorCandidate? {
@@ -179,6 +176,7 @@ struct CoordinatorAssignSupervisorView: View {
         defer { isSubmitting = false }
         do {
             try await FirebaseProjectService().setSupervisor(id, assigned: false, to: projectID)
+            showSuccess("Project access removed")
             dismiss()
             CoordinatorRefreshCenter.shared.notifyDataDidChange()
         } catch {
@@ -196,6 +194,12 @@ struct CoordinatorAssignSupervisorView: View {
                 Text("\(studentNames) · \(cohortName ?? (cohortNameUnavailable ? "Cohort name unavailable" : "Loading cohort…"))")
             }
             .font(.subheadline).foregroundStyle(.secondary)
+            if studentNamesUnavailable || cohortNameUnavailable {
+                UfuqFeedback(kind: .warning, message: studentNamesUnavailable
+                    ? "Some student names are unavailable." : "Couldn’t load the cohort name.") {
+                    Task { await loadSummary() }
+                }
+            }
         }
     }
 
@@ -212,8 +216,7 @@ struct CoordinatorAssignSupervisorView: View {
             if loadingSupervisors {
                 UfuqLoadingView("Loading supervisors…")
             } else if let supervisorLoadError {
-                Text(supervisorLoadError).font(.subheadline).foregroundStyle(UfuqTheme.destructive)
-                Button("Try again") { Task { await loadSupervisors() } }.frame(minHeight: 44)
+                UfuqFeedback(kind: .error, message: supervisorLoadError) { Task { await loadSupervisors() } }
             } else if eligible.isEmpty {
                 Text("No other assigned supervisors are available. Check Student Details for pending assignments.")
                     .font(.subheadline)
@@ -274,9 +277,10 @@ struct CoordinatorAssignSupervisorView: View {
         if let project {
             guard !project.studentIDs.isEmpty else { return }
             let entries = try? await FirebaseAcademicAccessService().academicDirectory(cohortID: cohortID, role: .student)
-            guard !Task.isCancelled, let entries else { return }
-            let names = entries.filter { project.studentIDs.contains($0.id) }.map(\.displayName)
-            if names.count == project.studentIDs.count { studentLabels = names }
+            guard !Task.isCancelled else { return }
+            let names = (entries ?? []).filter { project.studentIDs.contains($0.id) }.map(\.displayName)
+            studentNamesUnavailable = names.count != project.studentIDs.count
+            if !studentNamesUnavailable { studentLabels = names }
             return
         }
         cohortName = nil
@@ -338,87 +342,9 @@ struct CoordinatorAssignSupervisorView: View {
             )
             CoordinatorRefreshCenter.shared.notifyDataDidChange()
             dismiss()
-            onAssigned(confirmation)
+            showSuccess(confirmation.message)
         } catch {
             assignmentErrorMessage = error.localizedDescription
         }
     }
 }
-
-// MARK: - Supervisor Assignment Confirmation Overlay
-
-struct SupervisorAssignmentConfirmationOverlay: View {
-    let confirmation: SupervisorAssignmentConfirmation
-    let onDone: () -> Void
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        ZStack {
-            Color.black
-                .opacity(colorScheme == .dark ? 0.66 : 0.48)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                Text("Project access granted")
-                    .font(.title3.bold())
-                    .foregroundStyle(UfuqTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
-
-                Text(confirmation.message)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Button(action: onDone) {
-                    Text("Done")
-                }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-                .padding(.top, UfuqTheme.compactSpacing)
-            }
-            .padding(UfuqTheme.spacing)
-            .frame(maxWidth: 360, alignment: .leading)
-            .background(
-                UfuqTheme.surface,
-                in: RoundedRectangle(cornerRadius: UfuqTheme.radius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .padding(.horizontal, UfuqTheme.spacing)
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
-        }
-    }
-}
-
-// MARK: - Confirmation Dialog Previews
-
-#if DEBUG
-#Preview("Supervisor Assignment Confirmation — Light") {
-    SupervisorAssignmentConfirmationOverlay(
-        confirmation: .make(
-            supervisorName: "Dr Sara",
-            studentLabel: "Dana Yusuf",
-            projectTitle: "Community archive"
-        ),
-        onDone: {}
-    )
-    .preferredColorScheme(.light)
-}
-
-#Preview("Supervisor Assignment Confirmation — Dark") {
-    SupervisorAssignmentConfirmationOverlay(
-        confirmation: .make(
-            supervisorName: "Dr Sara",
-            studentLabel: "Dana Yusuf",
-            projectTitle: "Community archive"
-        ),
-        onDone: {}
-    )
-    .preferredColorScheme(.dark)
-}
-#endif

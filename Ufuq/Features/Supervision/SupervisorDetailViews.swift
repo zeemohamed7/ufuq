@@ -91,46 +91,40 @@ struct SupervisorStudentProgressView: View {
                     }
                 }
                 checkpoint
-                VStack(alignment: .leading, spacing: 10) {
-                    VStack(spacing: 0) {
-                        if !isDemo {
-                            ProjectDiscussionCard(projectID: student.projectID, studentID: student.studentID)
-                            Divider().padding(.leading, 51)
-                            NavigationLink { ProjectFilesView(projectID: student.projectID) } label: {
-                                ProjectProgressRow(title: "Shared files", subtitle: "Project PDFs",
-                                                   icon: "folder", tint: UfuqTheme.action)
-                            }
-                            Divider().padding(.leading, 51)
+                if !student.currentInstructions.isEmpty {
+                    Text(student.currentInstructions).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if let submission = student.latestSubmission {
+                    SupervisorSubmissionCard(submission: submission)
+                } else {
+                    Label("No submission yet", systemImage: "tray").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Button { expanded.toggle() } label: {
+                    ProjectProgressRow(title: "Milestones", subtitle: "\(count) approved", icon: "text.alignleft",
+                        tint: .mint, chevron: expanded ? "chevron.up" : "chevron.down")
+                        .padding(.horizontal, 16).ufuqGlass(radius: 20)
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                if expanded { milestones }
+                if !isDemo {
+                    WorkspaceQuickActions {
+                        ProjectDiscussionCard(projectID: student.projectID, studentID: student.studentID, asTile: true)
+                        NavigationLink { ProjectFilesView(projectID: student.projectID) } label: {
+                            WorkspaceActionTile(title: "Shared files", icon: "folder", tint: UfuqTheme.action)
                         }
-                        NavigationLink { evidence } label: {
-                            ProjectProgressRow(title: "Evidence",
-                                subtitle: student.latestSubmission.map { "Submitted revision v\($0.version)" } ?? "Nothing submitted yet",
-                                icon: "doc", tint: .indigo)
+                        NavigationLink { ProjectBlockersView(projectID: student.projectID, studentID: student.studentID) } label: {
+                            WorkspaceActionTile(title: "Project blockers", icon: "flag", tint: UfuqTheme.destructive)
                         }
-                        Divider().padding(.leading, 51)
-                        if !isDemo {
-                            NavigationLink {
-                                ProjectBlockersView(projectID: student.projectID, studentID: student.studentID)
-                            } label: {
-                                ProjectProgressRow(title: "Project blockers", subtitle: "View reports", icon: "flag", tint: UfuqTheme.destructive)
-                            }
-                            Divider().padding(.leading, 51)
+                        NavigationLink { ReviewsView(isDemo: isDemo) } label: {
+                            WorkspaceActionTile(title: "Submission reviews", icon: "doc.text.magnifyingglass", tint: UfuqTheme.gold)
                         }
-                        Button { expanded.toggle() } label: {
-                            ProjectProgressRow(title: "Milestones", subtitle: "\(count) approved", icon: "text.alignleft",
-                                tint: .mint, chevron: expanded ? "chevron.up" : "chevron.down")
-                        }.accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                        if expanded { milestones }
                     }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 16)
-                    .ufuqGlass(radius: 20)
-                    NavigationLink { ReviewsView(isDemo: isDemo) } label: {
-                        Label("Open submission reviews", systemImage: "doc.text.magnifyingglass")
-                            .frame(minHeight: 44)
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .padding(.horizontal, 4)
+                }
+                if let url = student.moodleURL {
+                    Link(destination: url) {
+                        Label("Open Moodle", systemImage: "arrow.up.right").frame(minHeight: 44)
+                    }.foregroundStyle(UfuqTheme.action)
                 }
             }
             .padding(UfuqTheme.spacing).frame(maxWidth: 650, alignment: .leading).frame(maxWidth: .infinity)
@@ -162,43 +156,18 @@ struct SupervisorStudentProgressView: View {
         )
     }
 
-    private var evidence: some View {
-        WorkspacePage(title: "Evidence") {
-            Text(student.currentMilestoneTitle).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            if !student.currentInstructions.isEmpty {
-                CheckpointProgressSection(title: "What to do") {
-                    Text(student.currentInstructions).font(.subheadline).textSelection(.enabled)
-                }
-            }
-            if let submission = student.latestSubmission {
-                SupervisorSubmissionCard(submission: submission)
-            } else {
-                CheckpointProgressSection(title: "Evidence") {
-                    Text("Nothing submitted yet.").font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            if let url = student.moodleURL {
-                Link(destination: url) {
-                    Label("Open Moodle", systemImage: "arrow.up.right").frame(minHeight: 44)
-                }
-                .buttonStyle(.plain).foregroundStyle(UfuqTheme.action)
-            }
-        }
-    }
-
     @ViewBuilder private var milestones: some View {
         if isDemo {
             ForEach(student.approvedMilestones) { item in Text(item.title).padding(.bottom, 12) }
         } else if let timeline {
             if timeline.nodes.isEmpty { Text("No milestones assigned").padding(.bottom, 16) }
             ForEach(timeline.nodes) { node in
-                Divider()
                 VStack(alignment: .leading, spacing: 4) {
                     Text(node.title ?? node.stage.workspaceTitle).font(.subheadline.bold())
                     Text(node.milestone?.stageStatusTitle(dueDate: node.dueDate) ?? "Awaiting assignment")
                     if let date = node.dueDate { Text("Due \(date.formatted(date: .abbreviated, time: .omitted))") }
                     if let date = node.milestone?.approvedAt { Text("Approved \(date.formatted(date: .abbreviated, time: .omitted))") }
-                }.font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
+                }.font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(16).ufuqGlass(radius: 20)
             }
         } else if failed {
             Button("Couldn’t load milestones. Try again.") { failed = false }.frame(minHeight: 44)
@@ -224,7 +193,7 @@ struct SupervisorSubmissionCard: View {
     let submission: ProgressSubmissionSummary
 
     var body: some View {
-        CheckpointProgressSection(title: "Submitted revision \(submission.version)") {
+        CheckpointProgressSection(title: "Latest submission (v\(submission.version))") {
 
             Text("Submitted \(submission.submittedAt.formatted(date: .abbreviated, time: .shortened))")
                 .font(.caption)

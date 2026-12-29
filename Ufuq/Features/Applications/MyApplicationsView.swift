@@ -5,7 +5,7 @@ struct MyApplicationsView: View {
     @Bindable var store: LiveApplications
     @State private var selectedApplicationID: String?
     @State private var section: ApplicationSection = .active
-    @State private var showingWithdrawalSuccess = false
+    @Environment(\.showSuccess) private var showSuccess
 
     @State private var search = ""
     @State private var visibleCount = 10
@@ -76,11 +76,6 @@ struct MyApplicationsView: View {
             ApplicationStatusView(store: store, applicationID: id)
         }
         .refreshable { await store.load() }
-        .alert("Application withdrawn", isPresented: $showingWithdrawalSuccess) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text("You can find this application in History.")
-        }
     }
 
     private func applicationCard(_ application: Application, opportunity: Opportunity?) -> some View {
@@ -128,7 +123,7 @@ struct MyApplicationsView: View {
             if application.status.canWithdraw {
                 Divider()
                 WithdrawApplicationButton(store: store, application: application, compact: true) {
-                    showingWithdrawalSuccess = true
+                    showSuccess("Application withdrawn and moved to History")
                 }
             }
         }
@@ -164,7 +159,7 @@ struct ApplicationStatusView: View {
     let applicationID: String
     var showsOffer = true
     @State private var cvPreview: CVPreviewSource?
-    @State private var showingWithdrawalSuccess = false
+    @Environment(\.showSuccess) private var showSuccess
 
     private var application: Application? { store.applications.first { $0.id == applicationID } }
     private var presentsOffer: Bool {
@@ -244,7 +239,7 @@ struct ApplicationStatusView: View {
 
                 if application.status.canWithdraw {
                     WithdrawApplicationButton(store: store, application: application) {
-                        showingWithdrawalSuccess = true
+                        showSuccess("Application withdrawn and moved to History")
                     }
                 }
             } else {
@@ -254,11 +249,6 @@ struct ApplicationStatusView: View {
         }
         .sheet(item: $cvPreview) { source in
             CVPreviewSheet(source: source, uid: store.account.id)
-        }
-        .alert("Application withdrawn", isPresented: $showingWithdrawalSuccess) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text("You can find this application in History.")
         }
     }
 

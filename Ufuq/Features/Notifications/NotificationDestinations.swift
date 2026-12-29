@@ -253,6 +253,7 @@ struct MilestoneNotificationDestination: View {
         .sheet(isPresented: $showingSubmissionSheet) {
             if let milestone {
                 LaunchMilestoneView(milestone: milestone, timeline: timeline, onSubmitted: { await load() })
+                    .modifier(UfuqSuccessHost(sessionKey: milestone.id))
             }
         }
     }

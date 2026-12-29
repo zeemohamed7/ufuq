@@ -258,8 +258,9 @@ private struct NewMessageView: View {
         let projectTitle: String
         let member: DiscussionMember
         var academic: AcademicChat? = nil
+        var coordinator = false
         var id: String {
-            if let academic { return ChatConversationID.academic(academic).preferenceKey }
+            if let academic, projectID.isEmpty { return ChatConversationID.academic(academic).preferenceKey }
             return "\(projectID.utf8.count)_\(projectID)\(member.id)"
         }
     }
@@ -274,6 +275,8 @@ private struct NewMessageView: View {
     @Environment(ChatInboxStore.self) private var inbox: ChatInboxStore?
     @State private var contacts: [Contact] = []
     @State private var selected: [Contact] = []
+    @State private var scope = ""
+    private var scopes: [String] { Set(contacts.map(\.projectID)).sorted() }
     @State private var search = ""
     @State private var title = ""
     @State private var naming = false
@@ -287,7 +290,7 @@ private struct NewMessageView: View {
     private var matches: [Contact] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return contacts.filter { contact in
-            (selected.isEmpty || selected.first?.projectID == contact.projectID) &&
+            (mode == .message || scope == contact.projectID) &&
             (query.isEmpty || [contact.member.name, contact.member.role, contact.projectTitle]
                 .contains { $0.localizedCaseInsensitiveContains(query) })
         }
@@ -302,7 +305,7 @@ private struct NewMessageView: View {
                     Button("Couldn’t load contacts. Retry") { Task { await load() } }
                 } else if contacts.isEmpty {
                     ContentUnavailableView("No contacts available", systemImage: "person.2",
-                        description: Text(mode == .group ? "People from active projects will appear here." : "Contacts appear once you have an academic assignment or an active project."))
+                        description: Text(mode == .group ? "A group needs a project team or an assigned supervisor and cohort coordinator." : "Contacts appear once you have an academic assignment or an active project."))
                 } else if naming {
                     Text("Group name").font(.headline)
                     TextField("Enter a group name", text: $title)
@@ -311,9 +314,20 @@ private struct NewMessageView: View {
                     Text("Participants · \(selected.count)").font(.headline)
                     ForEach(selected) { contact in contactLabel(contact) }
                 } else {
+                    if mode == .group && scopes.count > 1 {
+                        Picker("Group context", selection: $scope) {
+                            ForEach(scopes, id: \.self) { key in
+                                Text(contacts.first { $0.projectID == key }?.projectTitle ?? key).tag(key)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .onChange(of: scope) { selected = []; search = "" }
+                    }
                     UfuqSearchField(title: "Search name, role or project", text: $search)
                     if mode == .group {
-                        Text("Choose 2–19 people from one project · \(selected.count) selected")
+                        Text(contacts.first?.academic != nil
+                            ? "Select your supervisor and coordinator"
+                            : "Choose 2–19 people from this project · \(selected.count) selected")
                             .font(.subheadline).foregroundStyle(.secondary)
                         if !selected.isEmpty { selectedPeople }
                     }
@@ -420,8 +434,16 @@ private struct NewMessageView: View {
         Task {
             defer { saving = false }
             do {
+                let invited = people.first(where: \.coordinator)?.member.id
+                if let academic = first.academic, let invited {
+                    let group = try await academic.createGroup(title: title, coordinator: invited)
+                    guard account.id == session.account?.id else { return }
+                    await inbox?.refresh()
+                    academicDestination = group
+                    return
+                }
                 let room = try await ProjectRoom.open(project: first.projectID,
-                    members: Set(people.map(\.member.id)).union([account.id]), title: title, coordinator: coordinator)
+                    members: Set(people.map(\.member.id)).union([account.id]), title: title, coordinator: coordinator, invitedCoordinator: invited)
                 guard account.id == session.account?.id else { return }
                 destination = Destination(projectID: first.projectID, room: room)
                 await inbox?.refresh()
@@ -440,14 +462,34 @@ private struct NewMessageView: View {
         do {
             let projects = try await FirebaseProjectService().projects(uid: uid, role: role)
             var list: [Contact] = []
-            for project in projects where project.status == .active {
+            let active = projects.filter { $0.status == .active }
+            for project in active {
                 try Task.checkCancellation()
                 var seen: Set<String> = [uid]
                 for member in await DiscussionMember.roster(project) where seen.insert(member.id).inserted {
                     list.append(Contact(projectID: project.id, projectTitle: project.title, member: member))
                 }
+                if mode == .group && role != .coordinator {
+                    var ids = project.coordinatorIDs
+                    if ids.isEmpty, role != .industryPartner,
+                       let id = try await AcademicChat.coordinator(for: project.cohortID) { ids = [id] }
+                    if let id = ids.first, seen.insert(id).inserted {
+                        let member = DiscussionMember(id: id, name: "Cohort coordinator", role: "Coordinator")
+                        list.append(Contact(projectID: project.id, projectTitle: project.title, member: member, coordinator: true))
+                    }
+                }
             }
             try Task.checkCancellation()
+            if mode == .group && role == .student && active.isEmpty {
+                for (chat, peer) in try await AcademicChat.contacts(uid: uid, role: role) {
+                    guard let id = try await AcademicChat.coordinator(for: chat.cohort),
+                          id != uid, id != peer.id else { continue }
+                    let name = "Academic support · " + peer.name
+                    list.append(Contact(projectID: chat.cohort, projectTitle: name, member: peer, academic: chat))
+                    let member = DiscussionMember(id: id, name: "Cohort coordinator", role: "Coordinator")
+                    list.append(Contact(projectID: chat.cohort, projectTitle: name, member: member, academic: chat, coordinator: true))
+                }
+            }
             if mode == .message {
                 let projectPeers = Set(list.map { $0.member.id })
                 for (chat, peer) in try await AcademicChat.contacts(uid: uid, role: role)
@@ -455,6 +497,7 @@ private struct NewMessageView: View {
                     list.append(Contact(projectID: "", projectTitle: "Academic supervision", member: peer, academic: chat))
                 }
             }
+            scope = list.map(\.projectID).sorted().first ?? ""
             contacts = list.sorted { $0.member.name.localizedCaseInsensitiveCompare($1.member.name) == .orderedAscending }
         } catch { if !Task.isCancelled { failed = true } }
     }
@@ -469,6 +512,17 @@ struct AcademicConversationView: View {
     @State private var sending = false
     @State private var failed = false
     @State private var checking = true
+    @State private var groupInfo = false
+    @State private var newTitle = ""
+    @State private var renameFailed = false
+    @State private var readFailed = false
+    @State private var readAttempt = 0
+
+    private struct ReadRequest: Equatable {
+        let uid: String?
+        let messageID: String?
+        let attempt: Int
+    }
 
     private var messages: [ProjectMessage]? {
         guard let uid = session.account?.id else { return nil }
@@ -478,13 +532,20 @@ struct AcademicConversationView: View {
     var body: some View {
         VStack {
             if let messages {
-                Label("Private · Academic supervision", systemImage: "lock")
-                    .font(.footnote).foregroundStyle(.secondary)
+                if chat.groupID != nil {
+                    Button("3 participants · Group info") {
+                        newTitle = inbox?.academicTitle(chat) ?? ""
+                        groupInfo = true
+                    }.font(.subheadline).frame(minHeight: 44)
+                } else {
+                    Label("Private · Academic supervision", systemImage: "lock")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 if messages.isEmpty {
                     ContentUnavailableView("No messages yet", systemImage: "bubble.left",
                                            description: Text("Send a message to start the conversation."))
                 } else {
-                    PrivateMessageList(messages: messages, uid: session.account?.id)
+                    PrivateMessageList(messages: messages, uid: session.account?.id, names: chat.participantLabels)
                 }
             } else if checking || inbox?.loading == true {
                 ProgressView("Loading messages…")
@@ -502,7 +563,14 @@ struct AcademicConversationView: View {
         .safeAreaInset(edge: .bottom) {
             if messages != nil {
                 VStack {
-                    if failed { Text("Couldn’t send. Try again.").foregroundStyle(UfuqTheme.destructive) }
+                    if readFailed {
+                        UfuqFeedback(kind: .warning, message: "Couldn’t update the read status.") {
+                            readAttempt += 1
+                        }
+                    }
+                    if failed {
+                        UfuqFeedback(kind: .error, message: "Couldn’t send the message. Try sending again.")
+                    }
                     MessageComposerRow(sending: sending, canSend: !sending && ProjectMessage.validatedText(draft) != nil,
                                        send: { Task { await send() } }) {
                         TextField("Message", text: $draft, axis: .vertical)
@@ -519,14 +587,48 @@ struct AcademicConversationView: View {
         .background { WorkspaceBackground().ignoresSafeArea() }
         .toolbar(.hidden, for: .tabBar)
         .navigationTitle(inbox?.academicTitle(chat) ?? "Academic supervision")
+        .sheet(isPresented: $groupInfo) {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: 16) {
+                    UfuqGlassCard {
+                        Text("Student · Admin").font(.headline)
+                        Text("Assigned supervisor")
+                        Text("Cohort coordinator")
+                    }
+                    if session.account?.id == chat.studentID {
+                        TextField("Group name", text: $newTitle).textFieldStyle(.roundedBorder)
+                        let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Button("Save name") {
+                            Task {
+                                do {
+                                    try await chat.thread.updateData(["title": title])
+                                    groupInfo = false
+                                } catch { renameFailed = true }
+                            }
+                        }.disabled(title.isEmpty || title.count > 60)
+                        if renameFailed { Text("Couldn’t rename this group. Try again.") }
+                    }
+                    Spacer()
+                }.padding().navigationTitle("Academic support")
+                    .toolbar { Button("Done") { groupInfo = false } }
+            }.presentationDetents([.medium, .large])
+        }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: session.account?.id) {
             if messages == nil { await inbox?.refresh() }
             checking = false
         }
-        .task(id: phase == .active ? messages?.last?.id : nil) {
+        .task(id: ReadRequest(uid: session.account?.id,
+                              messageID: phase == .active ? messages?.last?.id : nil,
+                              attempt: readAttempt)) {
+            readFailed = false
             guard phase == .active, let uid = session.account?.id, let last = messages?.last else { return }
-            try? await FirebaseChatReadService().markRead(.academic(chat), uid: uid, messageID: last.id)
+            do {
+                try await FirebaseChatReadService().markRead(.academic(chat), uid: uid, messageID: last.id)
+            } catch {
+                guard !Task.isCancelled, uid == session.account?.id, last.id == messages?.last?.id else { return }
+                readFailed = true
+            }
         }
     }
 

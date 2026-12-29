@@ -105,7 +105,13 @@ final class ChatInboxStore {
             }
         } catch {
             guard token == generation else { return }
-            actionError = "Couldn’t update this conversation. Check your connection and try again."
+            if action == .leave, case .room(_, let room) = id,
+               room.adminID == uid, room.memberIDs.count > 1,
+               (error as NSError).code == FirestoreErrorCode.permissionDenied.rawValue {
+                actionError = "Transfer admin to another member in Group info before leaving."
+            } else {
+                actionError = "Couldn’t update this conversation. Check your connection and try again."
+            }
         }
     }
 
@@ -219,6 +225,14 @@ final class ChatInboxStore {
                                            projectTitle: "Academic supervision", isPrivate: true))
             }
         } catch { hadErrors = true }
+        if role != .industryPartner {
+            do {
+                for (chat, title) in try await AcademicChat.groups(uid: uid) {
+                    result.append(Conversation(id: .academic(chat), cohort: chat.cohort, title: title,
+                                               projectTitle: "Academic support group", isPrivate: true))
+                }
+            } catch { hadErrors = true }
+        }
         for project in projects {
             try Task.checkCancellation()
             if role != .coordinator {
@@ -345,6 +359,19 @@ final class ChatInboxStore {
         }
         var registrations = [messageListener, markerListener]
         if case .academic(let chat) = conversation.id {
+            if chat.groupID != nil {
+                registrations.append(chat.thread.addSnapshotListener { [weak self] snapshot, _ in
+                    Task { @MainActor in
+                        guard let self, self.feeds[conversation.id]?.token == feedToken,
+                              snapshot?.metadata.isFromCache != true else { return }
+                        if let title = snapshot?.get("title") as? String {
+                            self.feeds[conversation.id]?.conversation = Conversation(id: conversation.id, cohort: chat.cohort,
+                                title: title, projectTitle: conversation.projectTitle, isPrivate: true)
+                        } else { self.removeFeed(conversation.id) }
+                        self.updateRows(uid: uid)
+                    }
+                })
+            }
             registrations.append(chat.enrollment.addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, _ in
                 Task { @MainActor in
                     guard let self, self.feeds[conversation.id]?.token == feedToken,
@@ -370,11 +397,15 @@ final class ChatInboxStore {
                         guard let self, self.feeds[conversation.id]?.token == feedToken,
                               snapshot?.metadata.isFromCache != true,
                               snapshot?.metadata.hasPendingWrites != true else { return }
-                        guard let ids = snapshot?.get("memberIDs") as? [String], ids.contains(uid) else {
+                        guard let snapshot, let updated = ProjectRoom.decode(snapshot, uid: uid) else {
                             self.removeFeed(conversation.id)
                             self.updateRows(uid: uid)
                             return
                         }
+                        self.feeds[conversation.id]?.conversation = Conversation(
+                            id: .room(project, updated), cohort: conversation.cohort, title: updated.title,
+                            projectTitle: conversation.projectTitle, isPrivate: false)
+                        self.updateRows(uid: uid)
                     }
                 }
             registrations.append(membership)
@@ -422,7 +453,11 @@ final class ChatInboxStore {
             let latest = feed.messages.last
             if let cutoff = preference?.hiddenAt, latest?.isNewer(thanDeletion: cutoff) != true { return nil }
             if latest == nil {
-                guard case .room(_, let room) = feed.conversation.id, !room.isDirect else { return nil }
+                switch feed.conversation.id {
+                case .room(_, let room) where !room.isDirect: break
+                case .academic(let chat) where chat.groupID != nil: break
+                default: return nil
+                }
             }
             let unread = feed.messages.filter {
                 $0.isNewer(thanDeletion: preference?.hiddenAt) &&

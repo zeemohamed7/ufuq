@@ -11,7 +11,6 @@ struct SupervisorAssignmentsView: View {
     @State private var loadingProjects = false
 
     @State private var selectedProject: Project?
-    @State private var confirmation: SupervisorAssignmentConfirmation?
 
     private let academicService = FirebaseAcademicAccessService()
     private let projectService = FirebaseProjectService()
@@ -65,14 +64,7 @@ struct SupervisorAssignmentsView: View {
         }
         .sheet(item: $selectedProject) { project in
             if let cohort = cohorts.first(where: { $0.id == project.cohortID }) {
-                CoordinatorAssignSupervisorView(project: project, cohort: cohort, projects: projects) {
-                    confirmation = $0
-                }
-            }
-        }
-        .overlay {
-            if let confirmation {
-                SupervisorAssignmentConfirmationOverlay(confirmation: confirmation) { self.confirmation = nil }
+                CoordinatorAssignSupervisorView(project: project, cohort: cohort, projects: projects)
             }
         }
         .task(id: CoordinatorRefreshCenter.shared.revision) { await loadCatalogue() }

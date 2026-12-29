@@ -19,11 +19,12 @@ struct OpportunityRow: View {
 
 struct OpportunitySummaryRow: View {
     let opportunity: Opportunity?
+    var showsThumbnail = true
 
     var body: some View {
         let coverURL = opportunity?.coverImage.flatMap { $0.secureURL.scheme == "https" ? $0.secureURL : nil }
         HStack(spacing: UfuqTheme.contentSpacing) {
-            OpportunityThumbnail(url: coverURL)
+            if showsThumbnail { OpportunityThumbnail(url: coverURL) }
             VStack(alignment: .leading, spacing: 4) {
                 Text(opportunity?.title ?? "Opportunity unavailable").font(.headline)
                 if let opportunity {
@@ -118,6 +119,7 @@ struct OpportunityGrid: View {
     let savedStore: SavedOpportunitiesStore
     @Binding var visibleCount: Int
     @Binding var selectedID: String?
+    var showsBanner = false
     var showRequirements = false
     var showsTotal = true
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -132,7 +134,7 @@ struct OpportunityGrid: View {
         LazyVGrid(columns: columns, spacing: UfuqTheme.contentSpacing) {
             ForEach(opportunities.prefix(visibleCount)) { opportunity in
                 OpportunityListingCard(opportunity: opportunity, savedStore: savedStore,
-                                       selectedID: $selectedID, showRequirements: showRequirements) {
+                                       selectedID: $selectedID, showsBanner: showsBanner, showRequirements: showRequirements) {
                     EmptyView()
                 }
             }
@@ -150,6 +152,7 @@ struct OpportunityListingCard<Details: View>: View {
     let opportunity: Opportunity
     let savedStore: SavedOpportunitiesStore
     @Binding var selectedID: String?
+    var showsBanner = false
     var showRequirements = false
     @ViewBuilder let details: () -> Details
 
@@ -159,7 +162,11 @@ struct OpportunityListingCard<Details: View>: View {
                 selectedID = opportunity.id
             } label: {
                 VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                    OpportunitySummaryRow(opportunity: opportunity)
+                    if showsBanner {
+                        OpportunityPhotoBanner(opportunity: opportunity, height: 150, cornerRadius: 14)
+                            .accessibilityHidden(true)
+                    }
+                    OpportunitySummaryRow(opportunity: opportunity, showsThumbnail: !showsBanner)
                     if showRequirements {
                         if let start = opportunity.startDate, let end = opportunity.endDate {
                             Text("\(start.formatted(date: .abbreviated, time: .omitted)) – \(end.formatted(date: .abbreviated, time: .omitted))")

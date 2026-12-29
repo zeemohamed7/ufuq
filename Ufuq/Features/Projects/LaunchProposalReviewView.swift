@@ -10,16 +10,16 @@ struct LaunchProposalReviewView: View {
     @State private var submission: ProgressSubmission?
     @State private var pdf: PDFDocument?
     @State private var feedback = ""
-    @State private var selectedSkills: Set<SkillCluster> = []
+    @State private var selectedSkills: Set<SkillCluster>?
     @State private var error: String?
+    @State private var saveError: String?
     @State private var saving = false
     @State private var decision: ReviewDecision?
 
     var body: some View {
         WorkspacePage(title: title) {
             if let decision {
-                Label(decision == .approved ? "Submission approved" : "Revision requested", systemImage: "checkmark.circle")
-                    .font(.headline)
+                UfuqFeedback(kind: .success, message: decision == .approved ? "Submission approved" : "Revision requested")
             } else if let submission {
                 CheckpointProgressSection(title: "Revision \(submission.version)") {
                     if let submittedAt = submission.submittedAt {
@@ -42,30 +42,50 @@ struct LaunchProposalReviewView: View {
                         .disabled(saving)
                 }
                 skillSelection
-                Button("Approve submission") { Task { await save(.approved, submission: submission) } }
-                    .buttonStyle(UfuqPrimaryButtonStyle())
-                    .disabled(saving || feedback.count > 5000)
-                Button("Request revision") { Task { await save(.changesRequested, submission: submission) } }
-                    .buttonStyle(WorkspaceActionStyle(pill: true))
-                    .disabled(saving || feedback.count > 5000 || feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                let missingFeedback = feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let tooLong = feedback.count > 5000
+                if saving {
+                    ProgressView("Saving review…")
+                } else if tooLong {
+                    Text("Shorten your feedback to 5,000 characters or fewer.")
+                        .font(.footnote).foregroundStyle(UfuqTheme.destructive)
+                } else if missingFeedback {
+                    Text("Add feedback to request a revision.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                VStack(spacing: UfuqTheme.contentSpacing) {
+                    Button("Approve submission") { Task { await save(.approved, submission: submission) } }
+                        .buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
+                    Button("Request revision") { Task { await save(.changesRequested, submission: submission) } }
+                        .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
+                        .disabled(missingFeedback)
+                }
+                .disabled(saving || tooLong)
             } else if error == nil {
-                Text("Loading submission…").foregroundStyle(.secondary)
+                UfuqLoadingView("Loading submission…")
             }
             if let error {
-                Text(error).foregroundStyle(UfuqTheme.destructive)
-                if submission == nil { Button("Try again") { Task { await load() } } }
+                UfuqFeedback(kind: .error, message: error) { Task { await load() } }
             }
+        }
+        .alert("Couldn’t save review", isPresented: Binding(
+            get: { saveError != nil }, set: { if !$0 { saveError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveError ?? "")
         }
         .task(id: milestoneID) { await load() }
     }
 
     private var skillSelection: some View {
-        CheckpointProgressSection(title: "Skills demonstrated") {
-            Text("Select any skills shown in this submission. Only approval verifies them in Horizon.")
-                .font(.subheadline).foregroundStyle(.secondary)
-            SupervisorSkillPicker(selectedSkills: $selectedSkills)
-                .disabled(saving)
+        UfuqGlassCard {
+            SupervisorSkillSelection(
+                selection: $selectedSkills,
+                guidance: "Select the skills to verify in Horizon when you approve this submission."
+            )
         }
+        .disabled(saving)
     }
 
     private func load() async {
@@ -73,7 +93,7 @@ struct LaunchProposalReviewView: View {
         submission = nil
         pdf = nil
         decision = nil
-        selectedSkills = []
+        selectedSkills = nil
         feedback = ""
         do {
             let current = try await LaunchProposalService.current(milestoneID: milestoneID)
@@ -92,44 +112,17 @@ struct LaunchProposalReviewView: View {
     }
 
     private func save(_ decision: ReviewDecision, submission: ProgressSubmission) async {
-        guard !saving else { return }
+        guard !saving, self.decision == nil else { return }
         saving = true
         error = nil
         defer { saving = false }
         do {
             try await LaunchProposalService.review(submission, decision: decision, feedback: feedback,
-                                                   selectedSkills: selectedSkills)
+                                                   selectedSkills: selectedSkills ?? [])
             self.decision = decision
             await onReviewed()
         } catch {
-            self.error = error.localizedDescription
-        }
-    }
-}
-
-struct SupervisorSkillPicker: View {
-    @Binding var selectedSkills: Set<SkillCluster>
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(SkillCluster.allCases, id: \.self) { skill in
-                let selected = selectedSkills.contains(skill)
-                Button {
-                    if selected { selectedSkills.remove(skill) } else { selectedSkills.insert(skill) }
-                } label: {
-                    HStack {
-                        Text(skill.horizonTitle).font(.subheadline.weight(.medium))
-                        Spacer()
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(selected ? UfuqTheme.action : Color.secondary)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
+            saveError = error.localizedDescription
         }
     }
 }

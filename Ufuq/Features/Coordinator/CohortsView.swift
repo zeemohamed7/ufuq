@@ -58,7 +58,6 @@ struct CohortsView: View {
 
     @State private var assignmentSelection: CohortAssignmentSelection?
     @State private var selectedStudentRecord: CoordinatorCohortStudentRecord?
-    @State private var assignmentConfirmation: SupervisorAssignmentConfirmation?
 
     init(
         previewConfig: PreviewConfig = .none,
@@ -163,23 +162,12 @@ struct CohortsView: View {
             CoordinatorAssignSupervisorView(
                 item: selection.projectItem,
                 focusStudent: selection.student,
-                observedSupervisors: snapshot?.observedSupervisors ?? [],
-                onAssigned: { confirmation in
-                    assignmentConfirmation = confirmation
-                }
+                observedSupervisors: snapshot?.observedSupervisors ?? []
             )
         }
         .navigationDestination(item: $selectedStudentRecord) { record in
             StudentDirectoryDestination(studentID: record.student.id,
                                         cohortID: selectedCohortID ?? record.student.cohortID)
-        }
-        .overlay {
-            if let assignmentConfirmation {
-                SupervisorAssignmentConfirmationOverlay(
-                    confirmation: assignmentConfirmation,
-                    onDone: { self.assignmentConfirmation = nil }
-                )
-            }
         }
     }
 
