@@ -451,11 +451,22 @@ struct JourneyPlanetarySummary: View {
                 ForEach(timeline.nodes) { node in
                     let t = count == 1 ? 0.5 : CGFloat(node.index) / CGFloat(max(1, count - 1))
                     let current = node.milestone != nil && node.milestone?.id == timeline.current?.id
+                    let approved = node.milestone?.status == .approved
                     let size = current ? diameter * 1.4 : diameter
                     let artwork = ZStack {
                         if current { Image("JourneySummaryHalo").resizable() }
                         JourneyPlanetArtwork(asset: node.planetAsset, phase: Double(node.index))
-                            .opacity(node.opacity(current: current))
+                            .opacity(current || approved ? 1 : min(0.42, node.opacity(current: current)))
+                            .shadow(color: approved ? UfuqTheme.success.opacity(0.65) : .clear, radius: 5)
+                            .overlay(alignment: .bottomTrailing) {
+                                if approved {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: min(15, diameter * 0.48), weight: .bold))
+                                        .foregroundStyle(UfuqTheme.surface, UfuqTheme.success)
+                                        .background(UfuqTheme.surface, in: Circle())
+                                        .accessibilityHidden(true)
+                                }
+                            }
                     }
                     .frame(width: size, height: size)
                     Group {

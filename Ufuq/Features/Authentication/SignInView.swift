@@ -49,7 +49,7 @@ struct SignInView: View {
 
                 VStack(spacing: 0) {
                     if heroHeight >= 72 {
-                        OrbitHeroView(isPaused: focusedField != nil || scenePhase != .active)
+                        OrbitHeroView(isPaused: scenePhase != .active)
                             .frame(minHeight: 0, maxHeight: heroHeight)
                             .clipped()
                     }
@@ -282,8 +282,7 @@ struct SignInView: View {
 }
 
 /// Decorative orbit artwork for authentication and other empty/success states.
-/// Timeline-driven motion keeps the animation lightweight and naturally pauses
-/// when the view is inactive or the keyboard is visible.
+/// Keyboard focus does not interrupt the orbit timeline.
 private struct OrbitHeroView: View {
     let isPaused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -311,7 +310,7 @@ private struct OrbitHeroView: View {
     ]
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || isPaused)) { context in
             GeometryReader { geometry in
                 let size = geometry.size
                 ZStack {

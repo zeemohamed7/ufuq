@@ -68,10 +68,7 @@ struct NotificationBellLink: View {
                 .contentShape(Circle())
                 .overlay(alignment: .topTrailing) {
                     if let unreadCount, unreadCount > 0 {
-                        Text(unreadCount > 99 ? "99+" : String(unreadCount))
-                            .font(.caption2.weight(.semibold)).monospacedDigit()
-                            .foregroundStyle(UfuqTheme.onAction)
-                            .padding(4).background(UfuqTheme.action, in: Capsule())
+                        UfuqUnreadBadge(count: unreadCount)
                             .accessibilityHidden(true)
                     }
                 }

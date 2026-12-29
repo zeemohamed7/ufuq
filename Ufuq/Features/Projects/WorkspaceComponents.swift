@@ -109,11 +109,7 @@ struct WorkspaceActionTile: View {
                 .accessibilityHidden(true)
                 .overlay(alignment: .topTrailing) {
                     if badge > 0 {
-                        Text("\(badge)").font(.caption.bold())
-                            .foregroundStyle(UfuqTheme.onAction)
-                            .padding(.horizontal, 7).padding(.vertical, 3)
-                            .background(UfuqTheme.action, in: Capsule())
-                            .accessibilityLabel("\(badge) unread")
+                        UfuqUnreadBadge(count: badge)
                     }
                 }
             Text(title).font(.system(size: labelSize, weight: .medium, design: .default))

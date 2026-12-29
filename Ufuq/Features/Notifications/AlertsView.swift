@@ -212,10 +212,7 @@ private struct RoleNotificationsView: View {
                             title: row.title,
                             message: row.mentioned ? "You were mentioned" : "New messages"
                         ) {
-                            Text("\(row.unreadCount)").font(.caption.bold()).monospacedDigit()
-                                .foregroundStyle(UfuqTheme.background)
-                                .padding(.horizontal, 7).frame(minWidth: 22, minHeight: 22)
-                                .background(UfuqTheme.accent, in: Capsule())
+                            UfuqUnreadBadge(count: row.unreadCount)
                         }
                     }.buttonStyle(.plain)
                 }

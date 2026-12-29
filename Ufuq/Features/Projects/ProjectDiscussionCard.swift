@@ -148,9 +148,7 @@ struct ProjectProgressRow: View {
                 }.font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }.frame(maxWidth: .infinity, alignment: .leading)
             if badge > 0 {
-                Text("\(badge)").font(.caption.bold()).foregroundStyle(UfuqTheme.onAction)
-                    .padding(.horizontal, 7).padding(.vertical, 2).background(UfuqTheme.gold, in: Capsule())
-                    .accessibilityLabel("\(badge) unread")
+                UfuqUnreadBadge(count: badge)
             }
             if let chevron { Image(systemName: chevron).font(.caption).foregroundStyle(UfuqTheme.secondaryText).accessibilityHidden(true) }
         }

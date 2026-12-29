@@ -94,8 +94,45 @@ struct IndustryPartnerDashboardView: View {
         return snapshot
     }
 
+    @ViewBuilder private func partnerGreeting(_ greeting: String) -> some View {
+        if let item = current?.approvals.first {
+            let prompt = item.review.kind == .proposalApproval
+                ? "Your team is waiting for you to review the proposal for \(item.project.title)."
+                : "\(item.project.title) is ready for your final sign-off."
+            NavigationLink {
+                PartnerProjectReviewView(item: item.review, studentName: item.studentName)
+                    .onDisappear { Task { await load() } }
+            } label: {
+                CrewGreeting(role: nil, greeting: greeting, count: nil, prompt: prompt)
+            }
+            .buttonStyle(.plain)
+        } else if let current, let pending = oldestPendingApplicant(in: current) {
+            let review = pending.application.status == .submitted
+            let prompt = review ? "You have an application to review for \(pending.listing.title)."
+                : "Let’s follow up with applicants for \(pending.listing.title)."
+            NavigationLink(value: Destination.applicants(pending.listing.id, review ? .toReview : .followUp)) {
+                CrewGreeting(role: nil, greeting: greeting, count: nil, prompt: prompt)
+            }
+            .buttonStyle(.plain)
+        } else {
+            CrewGreeting(role: nil, greeting: greeting, count: current == nil ? nil : 0, prompt: nil,
+                         incomplete: error != nil || approvalError)
+        }
+    }
+
+    private func oldestPendingApplicant(in snapshot: Snapshot) -> (application: Application, listing: Opportunity)? {
+        let listings = Dictionary(grouping: snapshot.listings, by: \.id)
+        let pending = snapshot.applications.filter {
+            ApplicantFilter.pendingAction.includes($0) && listings[$0.opportunityID] != nil
+        }
+        guard let application = pending.min(by: {
+            ($0.submittedAt ?? $0.createdAt) < ($1.submittedAt ?? $1.createdAt)
+        }), let listing = listings[application.opportunityID]?.first else { return nil }
+        return (application, listing)
+    }
+
     var body: some View {
-        DashboardPage(loading: current == nil && error == nil) {
+        DashboardPage(loading: current == nil && error == nil, header: partnerGreeting) {
             LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 if let error {
                     UfuqFeedback(kind: .error, message: "Couldn’t refresh your overview. \(error)") {

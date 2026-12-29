@@ -47,12 +47,22 @@ extension View {
 }
 
 /// The greeting scrolls away with the dashboard. The compact title identifies the tab.
-struct DashboardPage<Content: View>: View {
+struct DashboardPage<Header: View, Content: View>: View {
     @Environment(AuthenticatedSession.self) private var session
     @State private var greetingVisible = true
-    var inset: CGFloat = UfuqTheme.spacing
-    var loading = false
-    @ViewBuilder var content: Content
+    let inset: CGFloat
+    let loading: Bool
+    let header: (String) -> Header
+    let content: Content
+
+    init(inset: CGFloat = UfuqTheme.spacing, loading: Bool = false,
+         @ViewBuilder header: @escaping (String) -> Header = { Text($0).font(.largeTitle.bold()) },
+         @ViewBuilder content: () -> Content) {
+        self.inset = inset
+        self.loading = loading
+        self.header = header
+        self.content = content()
+    }
 
     private var greeting: String {
         let parts = session.account?.displayName.split(whereSeparator: \.isWhitespace) ?? []
@@ -68,8 +78,7 @@ struct DashboardPage<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                Text(greeting)
-                    .font(.largeTitle.bold())
+                header(greeting)
                     .accessibilityAddTraits(.isHeader)
                     .onScrollVisibilityChange(threshold: 0.15) { greetingVisible = $0 }
                 if loading {

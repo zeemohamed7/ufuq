@@ -20,7 +20,7 @@ struct AcademicSupervisorRow: View {
             } else {
                 UfuqGlassCard {
                     HStack(spacing: 14) {
-                        SupervisorMascot()
+                        UfuqCrew(role: .guide)
                         assignment
                         if let supervisorID, supervisor != nil, !failed {
                             NavigationLink {
@@ -100,62 +100,5 @@ struct AcademicSupervisorRow: View {
             supervisor = person.displayName
             CoordinatorRefreshCenter.shared.notifyDataDidChange()
         } catch { failed = true }
-    }
-}
-
-private struct SupervisorMascot: View {
-    private let suit = LinearGradient(colors: [.white, UfuqTheme.action],
-                                      startPoint: .topLeading, endPoint: .bottomTrailing)
-
-    var body: some View {
-        ZStack {
-            ForEach([-1, 1], id: \.self) { side in
-                Capsule().fill(suit).frame(width: 9, height: 13)
-                    .rotationEffect(.degrees(Double(side) * -18))
-                    .offset(x: CGFloat(side) * 7, y: 22)
-            }
-            Capsule().fill(suit).frame(width: 9, height: 18)
-                .rotationEffect(.degrees(30)).offset(x: -14, y: 12)
-            Capsule().fill(suit).frame(width: 20, height: 9)
-                .rotationEffect(.degrees(-35)).offset(x: 16, y: 9)
-            Image(systemName: "hand.raised.fill").font(.system(size: 13))
-                .foregroundStyle(.white).rotationEffect(.degrees(20)).offset(x: 23, y: 1)
-            RoundedRectangle(cornerRadius: 7).fill(suit).frame(width: 24, height: 20)
-                .overlay {
-                    HStack(spacing: 2) {
-                        Circle().fill(UfuqTheme.gold).frame(width: 3, height: 3)
-                        Capsule().fill(.white).frame(width: 5, height: 2)
-                    }
-                    .padding(2).background(UfuqTheme.onAction, in: RoundedRectangle(cornerRadius: 3))
-                }
-                .offset(y: 12)
-            Capsule().fill(UfuqTheme.accent).frame(width: 24, height: 6).offset(y: 6)
-            helmet.offset(y: -10)
-            Image(systemName: "sparkle").font(.system(size: 11, weight: .bold))
-                .foregroundStyle(UfuqTheme.gold).offset(x: 21, y: -23)
-        }
-        .rotationEffect(.degrees(-9))
-        .frame(width: 58, height: 60)
-        .accessibilityHidden(true)
-    }
-
-    private var helmet: some View {
-        ZStack {
-            Capsule().fill(UfuqTheme.action).frame(width: 46, height: 16)
-            Ellipse().fill(suit).frame(width: 40, height: 36)
-            Capsule().fill(LinearGradient(colors: [.indigo, UfuqTheme.onAction, .black],
-                                           startPoint: .topLeading, endPoint: .bottom))
-                .frame(width: 33, height: 24)
-                .overlay {
-                    HStack(spacing: 8) {
-                        Capsule().frame(width: 3, height: 6)
-                        Capsule().frame(width: 3, height: 6)
-                    }
-                    .foregroundStyle(.white)
-                    Capsule().fill(.white.opacity(0.65)).frame(width: 8, height: 2)
-                        .rotationEffect(.degrees(-28)).offset(x: -9, y: -7)
-                }
-                .offset(y: 1)
-        }
     }
 }

@@ -210,14 +210,12 @@ function projects(){
     const path='projects/'+projectID;
     const {title,publisherID,description}=listings[opportunityID];
     const completed=state==='completed';
-    // Ahmed has an academic advisor but the coordinator has yet to grant project access.
-    const assigned=studentID!=='ahmed';
     const journeyTemplateID=['dana','ahmed'].includes(studentID)?'spring_v2':'spring_v1';
     const createdAt=day(journeyTemplateID==='spring_v2'?-9:-130);
     if(!records.has(path)){
       const studentIDs=journeys.filter(j=>j[1]===opportunityID).map(j=>j[0]);
-      create(path,{id:projectID,title,opportunityID,studentIDs,supervisorIDs:assigned?[supervisorID]:[],
-        supervisorNames:assigned?{[supervisorID]:names[supervisorID]}:{},industryPartnerIDs:[publisherID],coordinatorIDs:[coordinator],
+      create(path,{id:projectID,title,opportunityID,studentIDs,supervisorIDs:[supervisorID],
+        supervisorNames:{[supervisorID]:names[supervisorID]},industryPartnerIDs:[publisherID],coordinatorIDs:[coordinator],
         cohortID:'spring',journeyTemplateID,createdAt,status:completed?'completed':'active',...(completed?{completedAt:day(-7)}:{})});
       const listing=records.get('opportunities/'+opportunityID);
       const fields=['organizationName','description','objectives','deliverables','skillClusters','startDate','endDate'];
@@ -239,7 +237,7 @@ function projects(){
       const exempt=studentID==='omar'&&i===3;
       const status=exempt?'notApplicable':i<current?'approved':i===current?state:'upcoming';
       const milestone={id,projectID,applicationID,studentID,stage,stageIndex:i,instructions,requiredEvidence,
-        dueAt:day(due+14*(i-current)),reviewerID:assigned?supervisorID:'',status,
+        dueAt:day(due+14*(i-current)),reviewerID:supervisorID,status,
         ...(exempt?{exemptionReason:'Equivalent interim review completed with the host organisation.'}:{})};
       if(['approved','pendingReview','changesRequested'].includes(status)){
         const latest=(studentID==='sarah'&&i===4)||(studentID==='jude'&&i===2)?2:1;
@@ -350,6 +348,7 @@ async function verify(){
     ['fatima','projects/opportunity_audit/blockers/device'],
     ['eng-fatima','projects/opportunity_audit/blockers/device',403],
     ['coordinator','studentEnrollments/mariam_biz'],['coordinator','projects/opportunity_maps'],
+    ['leena','projects/opportunity_maps'],['leena','milestones/ahmed_maps_stage_0'],['sami','projects/opportunity_maps',403],
     ['coordinator','journeyTemplates/spring_v2'],['noora','projects/opportunity_maps/messages/intro',403]
   ];
   const adminCases = [
@@ -384,12 +383,14 @@ async function verify(){
     const [project,member,placement]=await db.getAll(db.doc('projects/'+projectID),
       db.doc('projectMemberships/'+applicationID),db.doc('activePlacements/'+student));
     assert(project.get('studentIDs').includes(student));
-    assert.deepEqual(project.get('supervisorIDs'),student==='ahmed'?[]:[supervisor]);
+    assert.deepEqual(project.get('supervisorIDs'),[supervisor]);
+    assert.equal(project.get('supervisorNames')[supervisor],names[supervisor]);
     assert.equal(member.get('projectID'),projectID);
     if(state!=='completed')assert.equal(placement.get('projectID'),projectID);
     const stages=await db.getAll(...stageInfo.map((_,i)=>db.doc('milestones/'+applicationID+'_stage_'+i)));
     for(const [i,doc] of stages.entries()){
       assert.equal(doc.get('studentID'),student);
+      assert.equal(doc.get('reviewerID'),supervisor);
       assert.equal(doc.get('stage'),stageInfo[i][0]);
       if(i===current) assert.equal(doc.get('status'),state);
       if(i<current) assert(['approved','notApplicable'].includes(doc.get('status')));
