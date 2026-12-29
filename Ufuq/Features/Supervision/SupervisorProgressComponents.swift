@@ -8,12 +8,35 @@
 import SwiftUI
 import UfuqModels
 
+// MARK: - Supervision Readable Contrast Helper
+
+enum SupervisionTextStyle {
+    static func secondaryInk(for colorScheme: ColorScheme) -> Color {
+        UfuqTheme.ink.opacity(colorScheme == .dark ? 0.80 : 0.72)
+    }
+}
+
 // MARK: - 1. Student Progress Summary Card
 
 struct SupervisorProgressSummaryCard: View {
     let student: AssignedStudentRecord
     let statusColor: Color
     let latestFeedback: SubmissionReviewSummary?
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var secondaryInk: Color {
+        SupervisionTextStyle.secondaryInk(for: colorScheme)
+    }
+
+    private var isOverdue: Bool {
+        guard let dueAt = student.currentDueAt else { return false }
+        let openStatus = student.currentMilestoneStatus == nil
+            || student.currentMilestoneStatus == .inProgress
+            || student.currentMilestoneStatus == .upcoming
+            || student.currentMilestoneStatus == .changesRequested
+        return openStatus && dueAt < Date()
+    }
 
     private var summaryNoteText: String? {
         let trimmedInstructions = student.currentInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -27,38 +50,50 @@ struct SupervisorProgressSummaryCard: View {
     }
 
     var body: some View {
-        UfuqCard {
+        UfuqGlassCard {
             Text(student.studentLabel)
                 .font(.title2.bold())
+                .fixedSize(horizontal: false, vertical: true)
 
             Text(student.projectTitle)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(.callout)
+                .foregroundStyle(secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
 
             SupervisionStatusBadge(text: student.detailStatusLabel, color: statusColor)
 
-            if let dueAt = student.currentDueAt {
-                Text("\(student.currentMilestoneTitle) · Due \(dueAt.formatted(.dateTime.day().month(.abbreviated)))")
-                    .font(.subheadline.weight(.semibold))
-            } else {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(student.currentMilestoneTitle)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let dueAt = student.currentDueAt {
+                    let formattedDate = dueAt.formatted(date: .abbreviated, time: .omitted)
+                    Text(isOverdue ? "Overdue · Due \(formattedDate)" : "Due \(formattedDate)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(
+                            isOverdue
+                                ? SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme)
+                                : secondaryInk
+                        )
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             if student.applicableMilestonesCount > 0 {
-                Text("\(student.approvedMilestonesCount) of \(student.applicableMilestonesCount) milestones approved")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("\(student.approvedMilestonesCount) of \(student.applicableMilestonesCount) Journey stages approved")
+                    .font(.subheadline)
+                    .foregroundStyle(secondaryInk)
             } else {
                 Text("No applicable stages")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline)
+                    .foregroundStyle(secondaryInk)
             }
 
             if let summaryNoteText {
                 Text(summaryNoteText)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -73,30 +108,33 @@ struct SupervisorProgressEvidenceCard: View {
     let isDemo: Bool
     let onRetryFeedback: () -> Void
 
-    @State private var showingMoodleUnavailable = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var secondaryInk: Color {
+        SupervisionTextStyle.secondaryInk(for: colorScheme)
+    }
 
     private var hasPreviousSubmission: Bool {
         student.previousSubmissionsCount > 0 || student.latestSubmission?.previousSubmissionID != nil
     }
 
     var body: some View {
-        UfuqCard {
+        UfuqGlassCard {
             if let submission = student.latestSubmission {
                 submissionEvidenceContent(submission)
             } else {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("No submitted evidence yet")
-                        .font(.subheadline.weight(.medium))
+                        .font(.headline)
 
-                    Text("No submitted revision has been recorded for this milestone yet.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text("The student has not submitted evidence for this stage.")
+                        .font(.subheadline)
+                        .foregroundStyle(secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
             feedbackContent
-
-            moodleLinkControl
         }
     }
 
@@ -112,36 +150,39 @@ struct SupervisorProgressEvidenceCard: View {
 
         if submission.imageCount > 0 {
             Text(submission.imageCount == 1 ? "1 attached image" : "\(submission.imageCount) attached images")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.subheadline)
+                .foregroundStyle(secondaryInk)
         }
 
         if hasPreviousSubmission || !submission.completedWork.isEmpty || !submission.individualContribution.isEmpty {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("Reflection & contribution")
-                    .font(.subheadline.weight(.medium))
+                    .font(.headline)
 
                 if hasPreviousSubmission {
                     Text("Previous checkpoint submission")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .foregroundStyle(secondaryInk)
                 }
 
                 if !isDemo {
                     if !submission.completedWork.isEmpty {
                         Text(submission.completedWork)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                            .foregroundStyle(secondaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if !submission.individualContribution.isEmpty {
                         Text("Individual contribution: \(submission.individualContribution)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                            .foregroundStyle(secondaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if !submission.nextAction.isEmpty {
                         Text("Next action: \(submission.nextAction)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                            .foregroundStyle(secondaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -159,98 +200,54 @@ struct SupervisorProgressEvidenceCard: View {
                 ProgressView()
                     .controlSize(.small)
                 Text("Loading supervisor feedback…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline)
+                    .foregroundStyle(secondaryInk)
             }
 
         case .loaded(let reviews):
             if let latest = reviews.first {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     if !latest.feedback.isEmpty {
                         Text(latest.feedback)
-                            .font(.caption.weight(.semibold))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(UfuqTheme.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
                         Text(latest.decisionLabel)
-                            .font(.caption.weight(.semibold))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(UfuqTheme.ink)
                     }
 
                     if !isDemo && !latest.requestedChanges.isEmpty {
                         ForEach(Array(latest.requestedChanges.enumerated()), id: \.offset) { _, change in
                             Text("• \(change)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(.subheadline)
+                                .foregroundStyle(secondaryInk)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
             } else {
-                Text("No supervisor feedback recorded yet.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("No supervisor feedback yet.")
+                    .font(.subheadline)
+                    .foregroundStyle(secondaryInk)
             }
 
         case .permissionDenied:
-            Text("Supervisor feedback could not be loaded (permission unavailable).")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Text("Supervisor feedback is unavailable.")
+                .font(.subheadline)
+                .foregroundStyle(secondaryInk)
 
         case .failed:
             HStack(alignment: .firstTextBaseline, spacing: UfuqTheme.compactSpacing) {
-                Text("Unable to load supervisor feedback.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("Unable to load feedback.")
+                    .font(.subheadline)
+                    .foregroundStyle(secondaryInk)
 
                 Button("Retry", action: onRetryFeedback)
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(UfuqTheme.action)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var moodleLinkControl: some View {
-        if let moodleURL = student.moodleURL {
-            Link(destination: moodleURL) {
-                HStack(spacing: 6) {
-                    Text("View evidence on Moodle")
-                    Image(systemName: "arrow.up.right")
-                        .font(.caption.weight(.semibold))
-                        .accessibilityHidden(true)
-                }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 4) {
-                Button {
-                    showingMoodleUnavailable.toggle()
-                } label: {
-                    HStack(spacing: 6) {
-                        Text("View evidence on Moodle")
-                        Image(systemName: "arrow.up.right")
-                            .font(.caption.weight(.semibold))
-                            .accessibilityHidden(true)
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if showingMoodleUnavailable {
-                    Text(
-                        isDemo
-                            ? "No external Moodle link is configured for this preview record."
-                            : "No Moodle link is configured on this milestone yet."
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
+                    .frame(minHeight: 44)
             }
         }
     }
@@ -262,6 +259,8 @@ struct SupervisorEvidenceFileRow: View {
     let file: EvidenceFileSummary
     let fallbackDate: Date
 
+    @Environment(\.colorScheme) private var colorScheme
+
     private var metadataLine: String {
         let date = file.uploadedAt ?? fallbackDate
         let dateText = date.formatted(.dateTime.day().month(.abbreviated))
@@ -269,13 +268,15 @@ struct SupervisorEvidenceFileRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(file.displayTitle)
-                .font(.subheadline.weight(.medium))
+                .font(.callout.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
 
             Text(metadataLine)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.subheadline)
+                .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -352,26 +353,27 @@ struct SupervisorFeedbackHistoryContent: View {
                 Spacer(minLength: 0)
 
                 Text(review.createdAt.formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline)
+                    .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
             }
 
             if !review.feedback.isEmpty {
                 Text(review.feedback)
-                    .font(.subheadline)
+                    .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if !review.requestedChanges.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Requested changes")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
 
                     ForEach(Array(review.requestedChanges.enumerated()), id: \.offset) { _, change in
                         Text("• \(change)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                            .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -379,12 +381,13 @@ struct SupervisorFeedbackHistoryContent: View {
             if !review.verifiedSkills.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Verified skills")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
 
                     Text(review.verifiedSkills.map(\.displayName).joined(separator: " · "))
-                        .font(.caption)
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(UfuqTheme.action)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -396,12 +399,14 @@ struct SupervisorFeedbackHistoryContent: View {
 struct SupervisorApprovedMilestonesCard: View {
     let milestones: [ApprovedMilestoneSummary]
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
-        UfuqCard {
+        UfuqGlassCard {
             if milestones.isEmpty {
-                Text("No approved milestones yet.")
+                Text("No approved Journey stages yet.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
             } else {
                 VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                     ForEach(milestones) { milestone in
@@ -439,7 +444,7 @@ struct SupervisorNextCheckInCard: View {
     }
 
     var body: some View {
-        UfuqCard {
+        UfuqGlassCard {
             if isLoading {
                 HStack(spacing: UfuqTheme.contentSpacing) {
                     ProgressView()
@@ -530,15 +535,7 @@ struct SupervisorOutlineActionButtonStyle: ButtonStyle {
             .padding(.vertical, UfuqTheme.contentSpacing)
             .frame(maxWidth: .infinity, minHeight: 48)
             .foregroundStyle(UfuqTheme.ink)
-            .background(
-                UfuqTheme.surface,
-                in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+            .ufuqGlass(radius: UfuqTheme.controlRadius, interactive: true)
             .opacity(isEnabled ? 1 : 0.5)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
@@ -594,7 +591,7 @@ struct SupervisorReviewDecisionCard: View {
     }
 
     var body: some View {
-        UfuqCard {
+        UfuqGlassCard {
             Text("Decision for revision v\(submissionVersion)")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
@@ -1036,15 +1033,7 @@ struct SupervisorConfirmationAlertOverlay: View {
             }
             .padding(UfuqTheme.spacing)
             .frame(maxWidth: 360, alignment: .leading)
-            .background(
-                UfuqTheme.surface,
-                in: RoundedRectangle(cornerRadius: UfuqTheme.radius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+            .ufuqGlass()
             .padding(.horizontal, UfuqTheme.spacing)
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
@@ -1163,87 +1152,105 @@ struct SupervisorProgressUpdateRequestSection: View {
             }
             .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
             .disabled(state.isActionDisabled)
-            .opacity(state.isActionDisabled && state != .sending && state != .loadingHistory ? 0.65 : 1)
 
             switch state {
             case .idle, .loadingHistory, .sending:
                 EmptyView()
 
             case .cooldown(let lastRequestedAt, let nextAvailableAt, let count):
+                let secondaryInk = SupervisionTextStyle.secondaryInk(for: colorScheme)
                 HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
                     Image(systemName: "clock.badge.checkmark")
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(UfuqTheme.action)
                         .accessibilityHidden(true)
 
-                    Text("Last requested \(lastRequestedAt.formatted(date: .abbreviated, time: .shortened)) (\(count) of \(SupervisorProgressUpdateRequestRecord.maxRequestsPerMilestone)). Next reminder available \(nextAvailableAt.formatted(date: .abbreviated, time: .shortened)).")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Last sent \(lastRequestedAt.formatted(date: .abbreviated, time: .shortened)) · Reminder \(count) of \(SupervisorProgressUpdateRequestRecord.maxRequestsPerMilestone)")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(UfuqTheme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Text("Next available \(nextAvailableAt.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.subheadline)
+                            .foregroundStyle(secondaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(.horizontal, 4)
                 .accessibilityElement(children: .combine)
 
             case .limitReached(let lastRequestedAt, let count):
+                let secondaryInk = SupervisionTextStyle.secondaryInk(for: colorScheme)
                 HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
                     Image(systemName: "checkmark.circle")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .foregroundStyle(secondaryInk)
                         .accessibilityHidden(true)
 
-                    Text("Maximum of \(count) reminders sent for this milestone (last sent \(lastRequestedAt.formatted(date: .abbreviated, time: .shortened))).")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Reminder limit reached (\(count) of \(SupervisorProgressUpdateRequestRecord.maxRequestsPerMilestone))")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(UfuqTheme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Text("Last sent \(lastRequestedAt.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.subheadline)
+                            .foregroundStyle(secondaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(.horizontal, 4)
                 .accessibilityElement(children: .combine)
 
             case .ineligible(let reason):
+                let secondaryInk = SupervisionTextStyle.secondaryInk(for: colorScheme)
                 HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
                     Image(systemName: "info.circle")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .foregroundStyle(secondaryInk)
                         .accessibilityHidden(true)
 
                     Text(reason)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .foregroundStyle(secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 4)
                 .accessibilityElement(children: .combine)
 
             case .unavailable:
+                let secondaryInk = SupervisionTextStyle.secondaryInk(for: colorScheme)
                 HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
                     Image(systemName: "lock.shield")
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(UfuqTheme.action)
                         .accessibilityHidden(true)
 
-                    Text("Sending progress update requests is not available yet. Backend notification permissions are pending.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text("Progress reminders are unavailable right now.")
+                        .font(.subheadline)
+                        .foregroundStyle(secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 4)
                 .accessibilityElement(children: .combine)
 
             case .failed(let message):
-                UfuqCard {
+                let secondaryInk = SupervisionTextStyle.secondaryInk(for: colorScheme)
+                UfuqGlassCard {
                     HStack(alignment: .top, spacing: UfuqTheme.compactSpacing) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.subheadline)
+                            .font(.callout)
                             .foregroundStyle(SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme))
                             .accessibilityHidden(true)
 
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Unable to send progress update request")
-                                .font(.subheadline.weight(.semibold))
+                            Text("Unable to send reminder")
+                                .font(.headline)
 
                             Text(message)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(.subheadline)
+                                .foregroundStyle(secondaryInk)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }

@@ -466,9 +466,9 @@ struct SupervisorMoodleItem: Hashable {
             milestoneTitle: queueItem.milestoneTitle,
             statusLabel: queueItem.kind == .revision ? "Changes requested" : queueItem.statusLabel,
             statusTone: queueItem.statusTone,
-            statusHeadline: queueItem.moodleURL != nil
-                ? "Submitted on Moodle"
-                : (queueItem.kind == .needsReview ? "Pending supervisor review" : "Changes requested"),
+            statusHeadline: queueItem.kind == .needsReview
+                ? "Pending supervisor review"
+                : "Changes requested",
             detailsText: queueItem.detailsText,
             dueAt: queueItem.dueAt,
             moodleURL: queueItem.moodleURL,
@@ -491,9 +491,9 @@ struct SupervisorMoodleItem: Hashable {
             milestoneTitle: student.currentMilestoneTitle,
             statusLabel: student.detailStatusLabel,
             statusTone: student.statusTone,
-            statusHeadline: student.moodleURL != nil
-                ? "Submitted on Moodle"
-                : (student.actionKind == .moodle ? "Pending supervisor review" : student.detailStatusLabel),
+            statusHeadline: student.actionKind == .moodle
+                ? "Pending supervisor review"
+                : student.detailStatusLabel,
             detailsText: student.supportingText,
             dueAt: student.currentDueAt,
             moodleURL: student.moodleURL,
@@ -1358,9 +1358,6 @@ final class SupervisorDashboardService {
             }
             return "Submitted \(submission.submittedAt.formatted(.dateTime.day().month(.abbreviated)))"
         }
-        if milestone.moodleURL != nil {
-            return "Moodle record"
-        }
         if let dueAt = milestone.dueAt {
             return "Due \(dueAt.formatted(.dateTime.day().month(.abbreviated)))"
         }
@@ -1392,9 +1389,6 @@ final class SupervisorDashboardService {
                 parts.append(fileTotal == 1 ? "1 evidence file" : "\(fileTotal) evidence files")
             }
             parts.append(submission.submittedAt.formatted(.dateTime.day().month(.abbreviated)))
-        }
-        if milestone.moodleURL != nil {
-            parts.append("Moodle record")
         }
         if let dueAt = milestone.dueAt, milestone.status == .changesRequested || parts.isEmpty {
             parts.append("Due \(dueAt.formatted(.dateTime.day().month(.abbreviated)))")
@@ -1547,7 +1541,7 @@ extension SupervisionSnapshot {
                 stageName: "CLP checkpoint",
                 statusLabel: "Needs review",
                 statusTone: .review,
-                detailsText: "2 evidence files · Moodle record · 18 Oct",
+                detailsText: "2 evidence files · 18 Oct",
                 category: .review,
                 kind: .needsReview,
                 dueAt: checkpointDate,
@@ -1569,7 +1563,7 @@ extension SupervisionSnapshot {
                 stageName: "CLP checkpoint",
                 statusLabel: "Needs review",
                 statusTone: .review,
-                detailsText: "1 evidence file · Moodle record · 18 Oct",
+                detailsText: "1 evidence file · 18 Oct",
                 category: .review,
                 kind: .needsReview,
                 dueAt: checkpointDate,

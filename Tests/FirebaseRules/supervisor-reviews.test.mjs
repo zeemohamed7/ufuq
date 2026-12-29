@@ -219,7 +219,6 @@ test('authorized supervisor requests changes with structured requestedChanges an
     studentID: 's',
     version: 2,
     previousSubmissionID: 'sub-revise-1',
-    launchMilestoneID: 'm-launch-prereq',
     completedWork: 'Added full test evidence.',
     nextAction: 'Proceed to alignment.',
     individualContribution: 'Implemented and verified test cases.',

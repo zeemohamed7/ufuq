@@ -402,12 +402,16 @@ struct SupervisorOverviewView: View {
         return "\(filter.rawValue) \(count)"
     }
 
+    private var secondaryInk: Color {
+        UfuqTheme.ink.opacity(colorScheme == .dark ? 0.80 : 0.72)
+    }
+
     private func queueRow(_ item: SupervisorQueueItem, full: Bool) -> some View {
         let tint = SupervisionToneStyle.color(for: item.statusTone, colorScheme: colorScheme)
         let status: (symbol: String, title: String) = switch item.kind {
         case .needsReview: ("doc.text.magnifyingglass", "Submission awaiting review")
         case .revision: ("clock.arrow.circlepath", "Revision requested")
-        case .overdue: ("calendar.badge.exclamationmark", "Overdue checkpoint")
+        case .overdue: ("calendar.badge.exclamationmark", "Missed update")
         }
         let action = item.category == .review ? "Review submission" : "View progress"
         return HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
@@ -415,32 +419,50 @@ struct SupervisorOverviewView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(tint)
                 .frame(width: 40, height: 40)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Text(status.title).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
-                Text(item.studentLabel).font(.headline)
-                Text("\(item.projectTitle) · \(item.milestoneTitle)")
-                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                Text(status.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(item.studentLabel)
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(item.projectTitle)
+                    .font(.subheadline)
+                    .foregroundStyle(secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(item.milestoneTitle)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(UfuqTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                 Group {
                     switch item.kind {
                     case .needsReview:
                         if let submitted = item.submittedAt {
                             Text("Submitted \(submitted.formatted(date: .abbreviated, time: .shortened))")
+                                .foregroundStyle(secondaryInk)
                         } else {
                             Text(item.detailsText)
+                                .foregroundStyle(secondaryInk)
                         }
                     case .revision:
-                        Text("Awaiting resubmission")
+                        Text("Awaiting student resubmission")
+                            .foregroundStyle(secondaryInk)
                     case .overdue:
                         if let due = item.dueAt {
-                            Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
+                            Text("Overdue · Due \(due.formatted(date: .abbreviated, time: .omitted))")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(tint)
                         } else {
                             Text(item.detailsText)
+                                .foregroundStyle(tint)
                         }
                     }
                 }
-                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
                 if item.category == .followUp {
                     NavigationLink {
                         SupervisorStudentProgressView(
@@ -485,8 +507,9 @@ struct SupervisorOverviewView: View {
             SupervisionStatusBadge(text: item.statusLabel, color: statusColor)
 
             Text(item.detailsText)
-                .font(.caption2)
-                .foregroundStyle(UfuqTheme.secondaryText)
+                .font(.subheadline)
+                .foregroundStyle(secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -499,14 +522,15 @@ struct SupervisorOverviewView: View {
                     alignment: .leading,
                     spacing: UfuqTheme.spacing
                 ) {
-                    UfuqCard {
+                    UfuqGlassCard {
                         Text(item.studentLabel)
                             .font(.title2.bold())
 
-                        Text("\(item.projectTitle) · \(item.stageName)")
-                            .foregroundStyle(UfuqTheme.secondaryText)
+                        Text(item.projectTitle)
+                            .font(.subheadline)
+                            .foregroundStyle(secondaryInk)
 
-                        Text(item.milestoneTitle)
+                        Text("\(item.milestoneTitle) · \(item.stageName)")
                             .font(.subheadline.weight(.semibold))
 
                         Divider()
@@ -515,33 +539,34 @@ struct SupervisorOverviewView: View {
 
                         if item.applicableMilestonesCount > 0 {
                             Text("\(item.approvedMilestonesCount) of \(item.applicableMilestonesCount) milestones approved")
-                                .font(.caption)
-                                .foregroundStyle(UfuqTheme.secondaryText)
+                                .font(.subheadline)
+                                .foregroundStyle(secondaryInk)
                         } else {
                             Text("No applicable stages")
-                                .font(.caption)
-                                .foregroundStyle(UfuqTheme.secondaryText)
+                                .font(.subheadline)
+                                .foregroundStyle(secondaryInk)
                         }
                     }
 
                     if !item.instructions.isEmpty {
-                        UfuqCard {
+                        UfuqGlassCard {
                             Text("Milestone Instructions")
                                 .font(.headline)
                             Text(item.instructions)
                                 .font(.subheadline)
-                                .foregroundStyle(UfuqTheme.secondaryText)
+                                .foregroundStyle(secondaryInk)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
 
                     if let submission = item.submission {
-                        UfuqCard {
+                        UfuqGlassCard {
                             Text("Latest Submission (v\(submission.version))")
                                 .font(.headline)
 
                             Text("Submitted \(submission.submittedAt.formatted(date: .abbreviated, time: .shortened))")
-                                .font(.caption)
-                                .foregroundStyle(UfuqTheme.secondaryText)
+                                .font(.subheadline)
+                                .foregroundStyle(secondaryInk)
 
                             if !submission.completedWork.isEmpty {
                                 Text(submission.completedWork)
@@ -576,23 +601,16 @@ struct SupervisorOverviewView: View {
                                 Text("Review submission")
                             }
                             .buttonStyle(UfuqPrimaryButtonStyle())
-                        } else if let moodleURL = item.moodleURL {
-                            Link(destination: moodleURL) {
-                                HStack(spacing: 6) {
-                                    Text("Open Moodle")
-                                    Image(systemName: "arrow.up.right")
-                                        .accessibilityHidden(true)
-                                }
+                        } else {
+                            NavigationLink {
+                                SupervisorMoodleSubmissionView(
+                                    item: SupervisorMoodleItem(queueItem: item),
+                                    isDemo: isDemo
+                                )
+                            } label: {
+                                Text("Open submission details")
                             }
                             .buttonStyle(UfuqPrimaryButtonStyle())
-                        } else {
-                            UfuqCard {
-                                Label("Moodle Link Unavailable", systemImage: "info.circle")
-                                    .font(.headline)
-                                Text("No external Moodle URL is configured on this milestone record yet.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(UfuqTheme.secondaryText)
-                            }
                         }
                     }
 
@@ -611,7 +629,7 @@ struct SupervisorOverviewView: View {
             .background { WorkspaceBackground() }
             .navigationTitle(
                 item.category == .review
-                    ? (inAppReviewStage(item) == nil ? "Moodle" : "Submission details")
+                    ? "Submission details"
                     : "Student progress"
             )
             .navigationBarTitleDisplayMode(.inline)

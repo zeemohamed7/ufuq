@@ -27,7 +27,6 @@ struct SupervisorMoodleSubmissionView: View {
     @State private var feedbackState: SupervisorReviewFeedbackState = .noSubmission
     @State private var feedbackRequestID = UUID()
     @State private var feedbackReloadToken = 0
-    @State private var showingUnavailableNotice = false
     @State private var completedDecision: ReviewDecision?
     @State private var confirmationDecision: ReviewDecision?
     @State private var showingPDFSheet = false
@@ -123,8 +122,6 @@ struct SupervisorMoodleSubmissionView: View {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 headerCard
 
-                moodleActionSection
-
                 if let submission = activeSubmission {
                     progressUpdateSection(submission)
                     submittedEvidenceSection(submission)
@@ -149,7 +146,7 @@ struct SupervisorMoodleSubmissionView: View {
             WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .navigationTitle("Moodle Submission")
+        .navigationTitle("Submission details")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: feedbackTaskKey) {
             await loadFeedbackForActiveSubmission()
@@ -169,65 +166,32 @@ struct SupervisorMoodleSubmissionView: View {
     // MARK: - Header & Moodle Action
 
     private var headerCard: some View {
-        UfuqCard {
+        let secondaryInk = SupervisionTextStyle.secondaryInk(for: colorScheme)
+        return UfuqGlassCard {
             Text(item.studentLabel)
-                .font(.title3.bold())
+                .font(.title2.bold())
+                .fixedSize(horizontal: false, vertical: true)
 
             Text("\(item.projectTitle) · \(item.stageName)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(.callout)
+                .foregroundStyle(secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
 
             SupervisionStatusBadge(text: effectiveStatusLabel, color: effectiveStatusColor)
 
             if let dueAt = item.dueAt {
-                Text("\(item.milestoneTitle) · Due \(dueAt.formatted(.dateTime.day().month(.abbreviated)))")
-                    .font(.subheadline.weight(.semibold))
+                Text("\(item.milestoneTitle) · Due \(dueAt.formatted(date: .abbreviated, time: .omitted))")
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(item.milestoneTitle)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            Text(isDemo ? "Submitted on Moodle" : item.statusHeadline)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    @ViewBuilder
-    private var moodleActionSection: some View {
-        if let moodleURL = item.moodleURL {
-            Link(destination: moodleURL) {
-                HStack(spacing: 6) {
-                    Text("Open Moodle")
-                    Image(systemName: "arrow.up.right")
-                        .accessibilityHidden(true)
-                }
-            }
-            .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-        } else {
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Button {
-                    showingUnavailableNotice.toggle()
-                } label: {
-                    HStack(spacing: 6) {
-                        Text("Open Moodle")
-                        Image(systemName: "arrow.up.right")
-                            .accessibilityHidden(true)
-                    }
-                }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-
-                if showingUnavailableNotice {
-                    Text(
-                        isDemo
-                            ? "No external Moodle submission URL is configured for this preview record."
-                            : "No Moodle link is configured on this milestone yet."
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
-                }
-            }
+            Text(item.statusHeadline)
+                .font(.subheadline)
+                .foregroundStyle(secondaryInk)
         }
     }
 
@@ -239,7 +203,7 @@ struct SupervisorMoodleSubmissionView: View {
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            UfuqCard {
+            UfuqGlassCard {
                 HStack(alignment: .firstTextBaseline, spacing: UfuqTheme.compactSpacing) {
                     Text("Revision v\(submission.version)")
                         .font(.headline)
@@ -247,8 +211,8 @@ struct SupervisorMoodleSubmissionView: View {
                     Spacer(minLength: 0)
 
                     Text("Submitted \(submission.submittedAt.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
                 }
 
                 if !submission.completedWork.isEmpty {
@@ -306,7 +270,7 @@ struct SupervisorMoodleSubmissionView: View {
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            UfuqCard {
+            UfuqGlassCard {
                 Text("No submitted revision yet")
                     .font(.subheadline.weight(.semibold))
 
@@ -325,7 +289,7 @@ struct SupervisorMoodleSubmissionView: View {
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            UfuqCard {
+            UfuqGlassCard {
                 if submission.evidenceFiles.isEmpty && submission.imageCount == 0 {
                     Text("No evidence files or images attached to revision v\(submission.version).")
                         .font(.subheadline)
@@ -384,7 +348,7 @@ struct SupervisorMoodleSubmissionView: View {
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            UfuqCard {
+            UfuqGlassCard {
                 ForEach(Array(item.revisions.enumerated()), id: \.element.id) { index, revision in
                     if index > 0 {
                         Divider()
@@ -430,7 +394,7 @@ struct SupervisorMoodleSubmissionView: View {
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            UfuqCard {
+            UfuqGlassCard {
                 SupervisorFeedbackHistoryContent(
                     feedbackState: feedbackState,
                     onRetry: {
@@ -464,7 +428,7 @@ struct SupervisorMoodleSubmissionView: View {
                 )
                 .id(submission.id)
             } else if let completedDecision {
-                UfuqCard {
+                UfuqGlassCard {
                     Label(
                         completedDecision == .approved ? "Milestone approved" : "Changes requested",
                         systemImage: "checkmark.circle.fill"
@@ -477,7 +441,7 @@ struct SupervisorMoodleSubmissionView: View {
                         .foregroundStyle(.secondary)
                 }
             } else if isViewingHistoricalRevision, let submission = activeSubmission {
-                UfuqCard {
+                UfuqGlassCard {
                     Text("Historical revision v\(submission.version) (read-only)")
                         .font(.subheadline.weight(.semibold))
 
@@ -486,7 +450,7 @@ struct SupervisorMoodleSubmissionView: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                UfuqCard {
+                UfuqGlassCard {
                     Text("Review decision unavailable")
                         .font(.subheadline.weight(.semibold))
 
@@ -640,7 +604,11 @@ struct SupervisorStudentProgressView: View {
     @State private var expanded = false
     @State private var showingSubmission = false
     @State private var timeline: JourneyTimeline?
-    @State private var failed = false
+    @State private var loadedProject: Project?
+    @State private var isLoadingJourney = false
+    @State private var journeyErrorMessage: String?
+    @State private var journeyReloadToken = 0
+    @State private var selectedJourneyMilestone: Milestone?
     @State private var liveCheckIn: SupervisorCheckInInfo?
     @State private var isLoadingCheckIn = false
     @State private var checkInErrorMessage: String?
@@ -654,16 +622,22 @@ struct SupervisorStudentProgressView: View {
     @State private var showingEscalateSheet = false
     @State private var showingEscalatedConfirmation = false
     private let hasInitialRequestStateOverride: Bool
+    private let hasInitialTimelineOverride: Bool
 
     init(
         student: AssignedStudentRecord,
         isDemo: Bool,
-        initialRequestState: SupervisorProgressUpdateRequestState = .idle
+        initialRequestState: SupervisorProgressUpdateRequestState = .idle,
+        initialTimeline: JourneyTimeline? = nil,
+        initialExpanded: Bool = false
     ) {
         self.student = student
         self.isDemo = isDemo
         self._requestState = State(initialValue: initialRequestState)
+        self._timeline = State(initialValue: initialTimeline)
+        self._expanded = State(initialValue: initialExpanded)
         self.hasInitialRequestStateOverride = initialRequestState != .idle
+        self.hasInitialTimelineOverride = initialTimeline != nil
     }
 
     private var statusColor: Color {
@@ -692,6 +666,10 @@ struct SupervisorStudentProgressView: View {
 
     private var blockersTaskKey: String {
         "\(student.projectID)#\(student.studentID)-\(session.account?.id ?? "none")-\(isDemo)-\(blockersReloadToken)"
+    }
+
+    private var journeyTaskKey: String {
+        "\(student.projectID)#\(student.studentID)-\(session.account?.id ?? "none")-\(session.role?.rawValue ?? "none")-\(isDemo)-\(journeyReloadToken)"
     }
 
     private var hasExistingSupervisorEscalation: Bool {
@@ -750,6 +728,19 @@ struct SupervisorStudentProgressView: View {
         }
         .task(id: blockersTaskKey) {
             await loadStudentBlockers()
+        }
+        .task(id: journeyTaskKey) {
+            await loadJourneyTimeline()
+        }
+        .sheet(item: $selectedJourneyMilestone) { milestone in
+            if let timeline, let loadedProject {
+                WorkspaceMilestonesPreview(
+                    project: loadedProject,
+                    milestones: [milestone],
+                    timeline: timeline,
+                    isStudentStage: false
+                )
+            }
         }
         .sheet(item: $selectedBlockerForDetail, onDismiss: { blockersReloadToken += 1 }) { report in
             ProjectBlockersView(projectID: student.projectID, initialReportID: report.id)
@@ -917,7 +908,7 @@ struct SupervisorStudentProgressView: View {
 
     private var approvedMilestonesSection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            Text("Approved milestones")
+            Text("Approved Journey stages")
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 
@@ -934,114 +925,193 @@ struct SupervisorStudentProgressView: View {
             VStack(spacing: 0) {
                 if !isDemo {
                     ProjectDiscussionCard(projectID: student.projectID, studentID: student.studentID)
-                    Divider().padding(.leading, 51)
+                    Divider().padding(.leading, ProjectProgressRow.textInset)
                     NavigationLink { ProjectFilesView(projectID: student.projectID) } label: {
                         ProjectProgressRow(title: "Shared files", subtitle: "Project PDFs",
                                            icon: "folder", tint: UfuqTheme.action)
                     }
-                    Divider().padding(.leading, 51)
+                    Divider().padding(.leading, ProjectProgressRow.textInset)
                     NavigationLink {
                         ProjectBlockersView(projectID: student.projectID, studentID: student.studentID)
                     } label: {
                         ProjectProgressRow(title: "Project blockers", subtitle: "View reports", icon: "flag", tint: UfuqTheme.gold)
                     }
-                    Divider().padding(.leading, 51)
+                    Divider().padding(.leading, ProjectProgressRow.textInset)
                 }
-                Button { expanded.toggle() } label: {
-                    ProjectProgressRow(
-                        title: "All milestones",
-                        subtitle: "\(milestoneCountLabel) approved",
-                        icon: "text.alignleft",
-                        tint: .mint,
-                        chevron: expanded ? "chevron.up" : "chevron.down"
-                    )
-                }
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-
-                if expanded {
-                    milestonesTimeline
-                }
+                journeyRowSection
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 16)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
+            .ufuqGlass()
+
+            if expanded, let timeline, !timeline.nodes.isEmpty {
+                if timeline.templateUnavailable {
+                    Text("Showing assigned stages only.")
+                        .font(.subheadline)
+                        .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
+                        .padding(.horizontal, 4)
+                }
+                GlassEffectContainer(spacing: 0) {
+                    JourneyStageTimeline(
+                        timeline: timeline,
+                        showsApprovalDate: true,
+                        showsPartnerDecision: !isDemo
+                    ) { milestone in
+                        selectedJourneyMilestone = milestone
+                    }
+                }
             }
 
             NavigationLink { ReviewsView(isDemo: isDemo) } label: {
                 Label("Open submission reviews", systemImage: "doc.text.magnifyingglass")
                     .frame(minHeight: 44)
             }
-            .font(.footnote.weight(.semibold))
+            .font(.subheadline.weight(.semibold))
             .padding(.horizontal, 4)
         }
     }
 
     @ViewBuilder
-    private var milestonesTimeline: some View {
-        if isDemo {
-            ForEach(student.approvedMilestones) { item in
-                Text(item.title)
-                    .font(.footnote)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, 12)
+    private var journeyRowSection: some View {
+        if isLoadingJourney && timeline == nil {
+            UfuqLoadingView("Loading Journey…")
+                .frame(maxWidth: .infinity, minHeight: 68)
+        } else if let journeyErrorMessage, timeline == nil {
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                ProjectProgressRow(
+                    title: "Journey",
+                    subtitle: "\(milestoneCountLabel) approved",
+                    icon: "list.bullet",
+                    tint: UfuqTheme.action,
+                    chevron: nil
+                )
+                Text(journeyErrorMessage)
+                    .font(.subheadline)
+                    .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
+                    .padding(.leading, ProjectProgressRow.textInset)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Try again") {
+                    journeyReloadToken += 1
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(UfuqTheme.action)
+                .frame(minHeight: 44, alignment: .leading)
+                .padding(.leading, ProjectProgressRow.textInset)
+                .padding(.bottom, 8)
             }
         } else if let timeline {
             if timeline.nodes.isEmpty {
-                Text("No milestones assigned")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 16)
-            }
-            ForEach(timeline.nodes) { node in
-                Divider()
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(node.title ?? node.stage.workspaceTitle).font(.subheadline.bold())
-                    Text(node.milestone?.stageStatusTitle(dueDate: node.dueDate) ?? "Awaiting assignment")
-                    if let date = node.dueDate {
-                        Text("Due \(date.formatted(date: .abbreviated, time: .omitted))")
+                ProjectProgressRow(
+                    title: "Journey",
+                    subtitle: "No stages assigned yet",
+                    icon: "list.bullet",
+                    tint: UfuqTheme.action,
+                    chevron: nil
+                )
+            } else {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        expanded.toggle()
                     }
-                    if let date = node.milestone?.approvedAt {
-                        Text("Approved \(date.formatted(date: .abbreviated, time: .omitted))")
-                    }
-                    if let milestone = node.milestone,
-                       milestone.stage == .launch || milestone.stage == .landing {
-                        PartnerMilestoneDecisionStatus(milestoneID: milestone.id)
+                } label: {
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        journeyHeader(timeline: timeline, at: context.date)
                     }
                 }
-                .font(.footnote)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 12)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .accessibilityHint(expanded ? "Collapses the student's Journey stages" : "Expands the student's Journey stages")
             }
-        } else if failed {
-            Button("Couldn’t load milestones. Try again.") { failed = false }
-                .frame(minHeight: 44)
         } else {
-            UfuqLoadingView()
-                .padding()
-                .task {
-                    guard let uid = session.account?.id, session.role == .supervisor else {
-                        failed = true
-                        return
+            ProjectProgressRow(
+                title: "Journey",
+                subtitle: "\(milestoneCountLabel) approved",
+                icon: "list.bullet",
+                tint: UfuqTheme.action,
+                chevron: nil
+            )
+        }
+    }
+
+    private func journeyHeader(timeline: JourneyTimeline, at date: Date) -> some View {
+        let overdue = (timeline.urgentCheckpoint(at: date)?.days ?? 0) < 0
+        let tint = overdue ? UfuqTheme.destructive : UfuqTheme.gold
+        let secondaryInk = SupervisionTextStyle.secondaryInk(for: colorScheme)
+
+        return VStack(alignment: .leading, spacing: 0) {
+            ProjectProgressRow(
+                title: "Journey",
+                subtitle: "\(timeline.approvedCount) of \(timeline.applicableCount) approved",
+                icon: "list.bullet",
+                tint: UfuqTheme.action,
+                chevron: expanded ? "chevron.up" : "chevron.down"
+            )
+            VStack(alignment: .leading, spacing: 8) {
+                JourneyProgressSegments(timeline: timeline, tint: tint)
+                if let current = timeline.current {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Circle()
+                            .fill(tint)
+                            .frame(width: 8, height: 8)
+                            .accessibilityHidden(true)
+                        Text(timeline.title(for: current.stage) ?? current.stage.workspaceTitle)
+                            .foregroundStyle(UfuqTheme.ink)
+                        Text("· \(overdue ? "Overdue" : current.status.workspaceTitle)")
+                            .bold()
+                            .foregroundStyle(overdue ? UfuqTheme.destructive : UfuqTheme.action)
                     }
-                    do {
-                        let project = try await FirebaseProjectMessagingService().project(id: student.projectID)
-                        let result = try await FirebaseProjectService().journey(
-                            project: project,
-                            uid: uid,
-                            role: .supervisor,
-                            studentID: student.studentID
-                        )
-                        if !Task.isCancelled && session.account?.id == uid {
-                            timeline = result
-                        }
-                    } catch {
-                        if !Task.isCancelled { failed = true }
-                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(
+                        timeline.hasUnassignedStages
+                            ? "Awaiting assignment"
+                            : timeline.progress == nil
+                                ? "No applicable stages"
+                                : "All applicable stages approved"
+                    )
+                    .foregroundStyle(secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            .font(.subheadline)
+            .padding(.leading, ProjectProgressRow.textInset)
+            .padding(.bottom, 16)
+        }
+        .multilineTextAlignment(.leading)
+        .contentShape(Rectangle())
+    }
+
+    @MainActor
+    private func loadJourneyTimeline() async {
+        guard !hasInitialTimelineOverride else { return }
+        if isDemo {
+            #if DEBUG
+            timeline = .previewSupervisorSample
+            #endif
+            return
+        }
+        guard let uid = session.account?.id, session.role == .supervisor else {
+            journeyErrorMessage = "Sign in as an assigned academic supervisor to view this student's Journey."
+            return
+        }
+
+        isLoadingJourney = true
+        journeyErrorMessage = nil
+        defer { isLoadingJourney = false }
+
+        do {
+            let project = try await FirebaseProjectMessagingService().project(id: student.projectID)
+            let result = try await FirebaseProjectService().journey(
+                project: project,
+                uid: uid,
+                role: .supervisor,
+                studentID: student.studentID
+            )
+            guard !Task.isCancelled, session.account?.id == uid else { return }
+            loadedProject = project
+            timeline = result
+        } catch {
+            guard !Task.isCancelled else { return }
+            journeyErrorMessage = "Couldn’t load Journey."
         }
     }
 
@@ -1066,13 +1136,13 @@ struct SupervisorStudentProgressView: View {
             }
 
             if isDemo {
-                UfuqCard {
+                UfuqGlassCard {
                     Text("Live blockers and coordinator escalations appear here when signed in.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
             } else if isLoadingBlockers && studentBlockers.isEmpty {
-                UfuqCard {
+                UfuqGlassCard {
                     HStack(spacing: UfuqTheme.contentSpacing) {
                         ProgressView()
                         Text("Loading student blockers…")
@@ -1081,7 +1151,7 @@ struct SupervisorStudentProgressView: View {
                     }
                 }
             } else if let blockersErrorMessage, studentBlockers.isEmpty {
-                UfuqCard {
+                UfuqGlassCard {
                     Label("Unable to load blockers", systemImage: "exclamationmark.triangle")
                         .font(.subheadline.weight(.semibold))
                     Text(blockersErrorMessage)
@@ -1093,7 +1163,7 @@ struct SupervisorStudentProgressView: View {
                         .frame(minHeight: 44, alignment: .leading)
                 }
             } else if studentBlockers.isEmpty {
-                UfuqCard {
+                UfuqGlassCard {
                     Text("No blockers or escalations recorded for this student.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -1104,7 +1174,7 @@ struct SupervisorStudentProgressView: View {
                         Button {
                             selectedBlockerForDetail = report
                         } label: {
-                            UfuqCard {
+                            UfuqGlassCard {
                                 HStack(spacing: 8) {
                                     SupervisionStatusBadge(
                                         text: report.status == .resolved ? "Resolved" : (report.isEscalated ? "Escalated" : "Open"),
@@ -1114,40 +1184,40 @@ struct SupervisorStudentProgressView: View {
                                         )
                                     )
                                     if report.isSupervisorInitiated {
-                                        Text("Escalated by supervisor")
-                                            .font(.caption2.weight(.semibold))
+                                        Text("Supervisor escalation")
+                                            .font(.footnote.weight(.semibold))
                                             .foregroundStyle(UfuqTheme.action)
                                     }
                                     Spacer(minLength: 0)
                                     Text(report.createdAt.formatted(.dateTime.day().month(.abbreviated)))
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .font(.footnote)
+                                        .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
                                 }
 
                                 Text(report.text)
-                                    .font(.subheadline)
+                                    .font(.callout)
                                     .foregroundStyle(UfuqTheme.ink)
                                     .multilineTextAlignment(.leading)
-                                    .lineLimit(3)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .lineLimit(4)
 
                                 if report.status == .resolved {
                                     Divider()
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        HStack(spacing: 6) {
-                                            Text(blockerResolverLabel(for: report))
-                                                .font(.caption.weight(.semibold))
-                                                .foregroundStyle(SupervisionToneStyle.color(for: .approved, colorScheme: colorScheme))
-                                            if let resolvedAt = report.resolvedAt {
-                                                Text("· \(resolvedAt.formatted(date: .abbreviated, time: .shortened))")
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                            }
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(blockerResolverLabel(for: report))
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(SupervisionToneStyle.color(for: .approved, colorScheme: colorScheme))
+                                        if let resolvedAt = report.resolvedAt {
+                                            Text("Resolved \(resolvedAt.formatted(date: .abbreviated, time: .shortened))")
+                                                .font(.subheadline)
+                                                .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
                                         }
                                         if let note = report.resolutionNote, !note.isEmpty {
                                             Text(note)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
+                                                .font(.subheadline)
+                                                .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
                                                 .multilineTextAlignment(.leading)
+                                                .fixedSize(horizontal: false, vertical: true)
                                         }
                                     }
                                 }
@@ -1159,10 +1229,11 @@ struct SupervisorStudentProgressView: View {
             }
 
             if !isDemo && hasExistingSupervisorEscalation {
-                Text("An escalation is already recorded for this milestone.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("An escalation is already open for this stage.")
+                    .font(.subheadline)
+                    .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
                     .padding(.horizontal, 4)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -1390,20 +1461,24 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        let fill: Color = if isPrimary {
+        let fill: Color = if !isEnabled {
+            UfuqTheme.ink.opacity(colorScheme == .dark ? 0.16 : 0.10)
+        } else if isPrimary {
             colorScheme == .dark ? Color(red: 182 / 255, green: 156 / 255, blue: 1) : UfuqTheme.ink
         } else {
             UfuqTheme.surface
         }
 
-        let foreground: Color = if isPrimary {
+        let foreground: Color = if !isEnabled {
+            UfuqTheme.ink.opacity(colorScheme == .dark ? 0.84 : 0.72)
+        } else if isPrimary {
             colorScheme == .dark ? UfuqTheme.background : UfuqTheme.surface
         } else {
             UfuqTheme.ink
         }
 
         configuration.label
-            .font(.subheadline.weight(.semibold))
+            .font(.callout.weight(.semibold))
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -1411,13 +1486,12 @@ struct SupervisionCapsuleButtonStyle: ButtonStyle {
             .foregroundStyle(foreground)
             .background(fill, in: Capsule())
             .overlay {
-                if !isPrimary {
+                if !isPrimary || !isEnabled {
                     Capsule()
                         .strokeBorder(UfuqTheme.border, lineWidth: 1)
                         .allowsHitTesting(false)
                 }
             }
-            .opacity(isEnabled ? 1 : 0.5)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
             .contentShape(Capsule())
@@ -1453,7 +1527,7 @@ struct SupervisorEscalateConcernSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                    UfuqCard {
+                    UfuqGlassCard {
                         Text(studentName)
                             .font(.headline)
                         Text(projectTitle)
@@ -1469,7 +1543,7 @@ struct SupervisorEscalateConcernSheet: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    UfuqCard {
+                    UfuqGlassCard {
                         Text("Category")
                             .font(.subheadline.weight(.semibold))
                         Picker("Category", selection: $category) {
@@ -1515,7 +1589,7 @@ struct SupervisorEscalateConcernSheet: View {
                     }
 
                     if let errorMessage {
-                        UfuqCard {
+                        UfuqGlassCard {
                             Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                                 .font(.caption)
                                 .foregroundStyle(SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme))
@@ -1645,7 +1719,7 @@ struct SupervisorEscalateConcernSheet: View {
     .preferredColorScheme(.dark)
 }
 
-#Preview("Moodle Submission (Empty Submission) — Dark") {
+#Preview("Submission Details (Empty Submission) — Dark") {
     NavigationStack {
         SupervisorMoodleSubmissionView(
             item: SupervisorMoodleItem(queueItem: SupervisionSnapshot.previewSample.queueItems[0]),
@@ -1655,7 +1729,7 @@ struct SupervisorEscalateConcernSheet: View {
     .preferredColorScheme(.dark)
 }
 
-#Preview("Moodle Submission (Feedback Error) — Dark") {
+#Preview("Submission Details (Feedback Error) — Dark") {
     NavigationStack {
         SupervisorMoodleSubmissionView(
             item: SupervisorMoodleItem(student: SupervisionSnapshot.previewSample.assignedStudents[2]),
@@ -1715,25 +1789,150 @@ struct SupervisorEscalateConcernSheet: View {
     .preferredColorScheme(.dark)
 }
 
-#Preview("Student Progress — Dark") {
+#Preview("Student Progress (Journey Collapsed) — Dark") {
     NavigationStack {
         SupervisorStudentProgressView(
             student: SupervisionSnapshot.previewSample.assignedStudents[2],
-            isDemo: true
+            isDemo: true,
+            initialTimeline: .previewSupervisorSample,
+            initialExpanded: false
         )
     }
     .environment(AuthenticatedSession())
     .preferredColorScheme(.dark)
 }
 
-#Preview("Student Progress — Light") {
+#Preview("Student Progress (Journey Expanded) — Dark") {
     NavigationStack {
         SupervisorStudentProgressView(
             student: SupervisionSnapshot.previewSample.assignedStudents[2],
-            isDemo: true
+            isDemo: true,
+            initialTimeline: .previewSupervisorSample,
+            initialExpanded: true
+        )
+    }
+    .environment(AuthenticatedSession())
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Student Progress (Journey Expanded) — Light") {
+    NavigationStack {
+        SupervisorStudentProgressView(
+            student: SupervisionSnapshot.previewSample.assignedStudents[2],
+            isDemo: true,
+            initialTimeline: .previewSupervisorSample,
+            initialExpanded: true
         )
     }
     .environment(AuthenticatedSession())
     .preferredColorScheme(.light)
+}
+
+private extension JourneyTimeline {
+    static var previewSupervisorSample: JourneyTimeline {
+        let now = Date()
+        let day: TimeInterval = 86_400
+        let milestones: [Milestone] = [
+            Milestone(
+                id: "preview-m1",
+                projectID: "preview-project",
+                studentID: "preview-student",
+                stage: .launch,
+                instructions: "Submit project proposal.",
+                requiredEvidence: ["Proposal PDF"],
+                dueAt: now.addingTimeInterval(-35 * day),
+                moodleURL: nil,
+                reviewerID: "preview-sup",
+                status: .approved,
+                exemptionReason: nil,
+                approvedAt: now.addingTimeInterval(-36 * day)
+            ),
+            Milestone(
+                id: "preview-m2",
+                projectID: "preview-project",
+                studentID: "preview-student",
+                stage: .orbit,
+                instructions: "Biweekly reflection 1.",
+                requiredEvidence: ["Reflection"],
+                dueAt: now.addingTimeInterval(-21 * day),
+                moodleURL: nil,
+                reviewerID: "preview-sup",
+                status: .approved,
+                exemptionReason: nil,
+                approvedAt: now.addingTimeInterval(-22 * day)
+            ),
+            Milestone(
+                id: "preview-m3",
+                projectID: "preview-project",
+                studentID: "preview-student",
+                stage: .firstContact,
+                instructions: "Biweekly reflection 2.",
+                requiredEvidence: ["Reflection"],
+                dueAt: now.addingTimeInterval(-10 * day),
+                moodleURL: nil,
+                reviewerID: "preview-sup",
+                status: .approved,
+                exemptionReason: nil,
+                approvedAt: now.addingTimeInterval(-11 * day)
+            ),
+            Milestone(
+                id: "preview-m4",
+                projectID: "preview-project",
+                studentID: "preview-student",
+                stage: .checkpoint,
+                instructions: "Attach usability test summary and contribution update.",
+                requiredEvidence: ["Prototype PDF", "Test summary"],
+                dueAt: now.addingTimeInterval(3 * day),
+                moodleURL: nil,
+                reviewerID: "preview-sup",
+                status: .changesRequested,
+                exemptionReason: nil,
+                approvedAt: nil
+            ),
+            Milestone(
+                id: "preview-m5",
+                projectID: "preview-project",
+                studentID: "preview-student",
+                stage: .alignment,
+                instructions: "Biweekly reflection 4.",
+                requiredEvidence: ["Reflection"],
+                dueAt: now.addingTimeInterval(17 * day),
+                moodleURL: nil,
+                reviewerID: "preview-sup",
+                status: .upcoming,
+                exemptionReason: nil,
+                approvedAt: nil
+            ),
+            Milestone(
+                id: "preview-m6",
+                projectID: "preview-project",
+                studentID: "preview-student",
+                stage: .finalOrbit,
+                instructions: "Thesis and ES reflection.",
+                requiredEvidence: ["Thesis PDF"],
+                dueAt: now.addingTimeInterval(31 * day),
+                moodleURL: nil,
+                reviewerID: "preview-sup",
+                status: .upcoming,
+                exemptionReason: nil,
+                approvedAt: nil
+            ),
+            Milestone(
+                id: "preview-m7",
+                projectID: "preview-project",
+                studentID: "preview-student",
+                stage: .landing,
+                instructions: "Demo and viva voce.",
+                requiredEvidence: ["Presentation deck"],
+                dueAt: now.addingTimeInterval(45 * day),
+                moodleURL: nil,
+                reviewerID: "preview-sup",
+                status: .upcoming,
+                exemptionReason: nil,
+                approvedAt: nil
+            )
+        ]
+        return JourneyTimeline(milestones: milestones)
+    }
 }
 #endif
