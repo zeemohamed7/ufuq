@@ -7,8 +7,22 @@
 
 import FirebaseFirestore
 import Foundation
+import Observation
 import SwiftUI
 import UfuqModels
+
+// MARK: - Cross-Tab Refresh Synchronization
+
+@MainActor
+@Observable
+final class SupervisorRefreshCenter {
+    static let shared = SupervisorRefreshCenter()
+    private(set) var revision = 0
+
+    func notifyDataDidChange() {
+        revision += 1
+    }
+}
 
 // MARK: - Live Snapshot & Queue Models
 
@@ -65,19 +79,29 @@ struct SupervisorQueueItem: Identifiable, Hashable {
             statusTone: statusTone,
             supportingText: detailsText,
             actionKind: kind == .needsReview ? .moodle : .progress,
+            currentMilestoneID: id,
+            currentMilestoneStatus: milestoneStatus ?? (kind == .needsReview ? .pendingReview : (kind == .revision ? .changesRequested : nil)),
             currentMilestoneTitle: milestoneTitle,
             currentStageName: stageName,
             currentInstructions: instructions,
             currentDueAt: dueAt,
             moodleURL: moodleURL,
             latestSubmission: submission,
+            revisions: revisions,
+            previousSubmissionsCount: previousSubmissionsCount,
             approvedMilestones: approvedMilestones,
             approvedMilestonesCount: approvedMilestonesCount,
             applicableMilestonesCount: applicableMilestonesCount,
+            missedMilestonesCount: kind == .overdue ? 1 : 0,
             priorityRank: kind == .needsReview ? 0 : (kind == .revision ? 1 : 2),
-            currentMilestoneID: id
+            previewFeedback: previewFeedback
         )
     }
+
+    var milestoneStatus: MilestoneStatus? = nil
+    var revisions: [ProgressSubmissionSummary] = []
+    var previousSubmissionsCount: Int = 0
+    var previewFeedback: [SubmissionReviewSummary] = []
 }
 
 struct ApprovedMilestoneSummary: Identifiable, Hashable {
@@ -86,6 +110,57 @@ struct ApprovedMilestoneSummary: Identifiable, Hashable {
     let stageName: String
     let approvedAt: Date?
     let dueAt: Date?
+}
+
+struct SubmissionReviewSummary: Identifiable, Hashable {
+    let id: String
+    let submissionID: String
+    let decision: ReviewDecision
+    let feedback: String
+    let requestedChanges: [String]
+    let verifiedSkills: [SkillCluster]
+    let createdAt: Date
+
+    init(
+        id: String,
+        submissionID: String,
+        decision: ReviewDecision,
+        feedback: String,
+        requestedChanges: [String],
+        verifiedSkills: [SkillCluster] = [],
+        createdAt: Date
+    ) {
+        self.id = id
+        self.submissionID = submissionID
+        self.decision = decision
+        self.feedback = feedback
+        self.requestedChanges = requestedChanges
+        self.verifiedSkills = verifiedSkills
+        self.createdAt = createdAt
+    }
+
+    var decisionLabel: String {
+        switch decision {
+        case .approved:
+            return "Approved"
+        case .changesRequested:
+            return "Changes requested"
+        }
+    }
+}
+
+enum SupervisorReviewFeedbackState: Equatable {
+    case noSubmission
+    case loading
+    case loaded([SubmissionReviewSummary])
+    case permissionDenied
+    case failed(String)
+}
+
+struct SupervisorCheckInInfo: Hashable {
+    let date: Date
+    let platform: String
+    let meetingURL: URL?
 }
 
 struct AssignedStudentRecord: Identifiable, Hashable {
@@ -103,20 +178,92 @@ struct AssignedStudentRecord: Identifiable, Hashable {
     let statusTone: SupervisionTone
     let supportingText: String
     let actionKind: ActionKind
+    let currentMilestoneID: String?
+    let currentMilestoneStatus: MilestoneStatus?
     let currentMilestoneTitle: String
     let currentStageName: String
     let currentInstructions: String
     let currentDueAt: Date?
     let moodleURL: URL?
     let latestSubmission: ProgressSubmissionSummary?
+    let revisions: [ProgressSubmissionSummary]
+    let previousSubmissionsCount: Int
     let approvedMilestones: [ApprovedMilestoneSummary]
     let approvedMilestonesCount: Int
     let applicableMilestonesCount: Int
+    let missedMilestonesCount: Int
     let priorityRank: Int
-    var currentMilestoneID: String? = nil
+    let previewFeedback: [SubmissionReviewSummary]
+
+    var hasMissedUpdate: Bool {
+        missedMilestonesCount > 0
+    }
+
+    /// Uses "Changes requested" on Student Progress Details while preserving "Revision" in compact Students rows.
+    var detailStatusLabel: String {
+        if currentMilestoneStatus == .changesRequested || statusLabel == "Revision" {
+            return "Changes requested"
+        }
+        return statusLabel
+    }
+
+    init(
+        id: String,
+        studentID: String,
+        studentLabel: String,
+        projectID: String,
+        projectTitle: String,
+        statusLabel: String,
+        statusTone: SupervisionTone,
+        supportingText: String,
+        actionKind: ActionKind,
+        currentMilestoneID: String? = nil,
+        currentMilestoneStatus: MilestoneStatus? = nil,
+        currentMilestoneTitle: String,
+        currentStageName: String,
+        currentInstructions: String,
+        currentDueAt: Date?,
+        moodleURL: URL?,
+        latestSubmission: ProgressSubmissionSummary?,
+        revisions: [ProgressSubmissionSummary] = [],
+        previousSubmissionsCount: Int = 0,
+        approvedMilestones: [ApprovedMilestoneSummary],
+        approvedMilestonesCount: Int,
+        applicableMilestonesCount: Int,
+        missedMilestonesCount: Int = 0,
+        priorityRank: Int,
+        previewFeedback: [SubmissionReviewSummary] = []
+    ) {
+        self.id = id
+        self.studentID = studentID
+        self.studentLabel = studentLabel
+        self.projectID = projectID
+        self.projectTitle = projectTitle
+        self.statusLabel = statusLabel
+        self.statusTone = statusTone
+        self.supportingText = supportingText
+        self.actionKind = actionKind
+        self.currentMilestoneID = currentMilestoneID
+        self.currentMilestoneStatus = currentMilestoneStatus
+        self.currentMilestoneTitle = currentMilestoneTitle
+        self.currentStageName = currentStageName
+        self.currentInstructions = currentInstructions
+        self.currentDueAt = currentDueAt
+        self.moodleURL = moodleURL
+        self.latestSubmission = latestSubmission
+        self.revisions = revisions
+        self.previousSubmissionsCount = previousSubmissionsCount
+        self.approvedMilestones = approvedMilestones
+        self.approvedMilestonesCount = approvedMilestonesCount
+        self.applicableMilestonesCount = applicableMilestonesCount
+        self.missedMilestonesCount = missedMilestonesCount
+        self.priorityRank = priorityRank
+        self.previewFeedback = previewFeedback
+    }
 }
 
-struct ProgressSubmissionSummary: Hashable {
+struct ProgressSubmissionSummary: Identifiable, Hashable {
+    let id: String
     var fieldResponses: [StageFieldResponse]? = nil
     let version: Int
     let completedWork: String
@@ -124,13 +271,93 @@ struct ProgressSubmissionSummary: Hashable {
     let individualContribution: String
     let evidenceFiles: [EvidenceFileSummary]
     let imageCount: Int
+    let skillCluster: SkillCluster?
+    let skillReflection: String?
     let submittedAt: Date
+    let previousSubmissionID: String?
+
+    init(
+        id: String = "",
+        fieldResponses: [StageFieldResponse]? = nil,
+        version: Int,
+        completedWork: String,
+        nextAction: String,
+        individualContribution: String,
+        evidenceFiles: [EvidenceFileSummary],
+        imageCount: Int,
+        skillCluster: SkillCluster? = nil,
+        skillReflection: String? = nil,
+        submittedAt: Date,
+        previousSubmissionID: String? = nil
+    ) {
+        self.id = id
+        self.fieldResponses = fieldResponses
+        self.version = version
+        self.completedWork = completedWork
+        self.nextAction = nextAction
+        self.individualContribution = individualContribution
+        self.evidenceFiles = evidenceFiles
+        self.imageCount = imageCount
+        self.skillCluster = skillCluster
+        self.skillReflection = skillReflection
+        self.submittedAt = submittedAt
+        self.previousSubmissionID = previousSubmissionID
+    }
 }
 
 struct EvidenceFileSummary: Identifiable, Hashable {
     let id: String
     let fileName: String
     let byteCount: Int
+    let contentType: String
+    let uploadedAt: Date?
+
+    init(
+        id: String,
+        fileName: String,
+        byteCount: Int,
+        contentType: String = "",
+        uploadedAt: Date? = nil
+    ) {
+        self.id = id
+        self.fileName = fileName
+        self.byteCount = byteCount
+        self.contentType = contentType
+        self.uploadedAt = uploadedAt
+    }
+
+    var displayTitle: String {
+        let trimmed = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Attached document" }
+        let base = URL(fileURLWithPath: trimmed).deletingPathExtension().lastPathComponent
+        return base.isEmpty ? trimmed : base
+    }
+
+    var shortFileTypeLabel: String {
+        switch contentType.lowercased() {
+        case "application/pdf":
+            return "PDF"
+        case "image/jpeg", "image/jpg":
+            return "JPEG"
+        case "image/png":
+            return "PNG"
+        case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+            return "DOCX"
+        case "application/msword":
+            return "DOC"
+        case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+            return "PPTX"
+        case "application/zip":
+            return "ZIP"
+        default:
+            let ext = URL(fileURLWithPath: fileName).pathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
+            return ext.isEmpty ? "File" : ext.uppercased()
+        }
+    }
+
+    var formattedByteCount: String {
+        ByteCountFormatter.string(fromByteCount: Int64(byteCount), countStyle: .file)
+    }
 }
 
 struct SupervisionSnapshot {
@@ -144,44 +371,495 @@ struct SupervisionSnapshot {
     var assignedStudents: [AssignedStudentRecord]
     var warnings: [String] = []
     var isLoadingDetails = false
+
+    /// Count of overdue unsubmitted milestones (distinguished from submissions awaiting review and revisions).
+    var missedUpdateCount: Int {
+        queueItems.filter { $0.kind == .overdue }.count
+    }
+
+    /// Count of assigned students with at least one overdue unsubmitted milestone.
+    var studentsWithMissedUpdatesCount: Int {
+        assignedStudents.filter(\.hasMissedUpdate).count
+    }
 }
 
 // MARK: - Shared Moodle Detail Payload
 
 struct SupervisorMoodleItem: Hashable {
+    let projectID: String
+    let studentID: String
+    let milestoneID: String?
+    let milestoneStatus: MilestoneStatus?
     let studentLabel: String
     let projectTitle: String
     let stageName: String
     let milestoneTitle: String
+    let statusLabel: String
+    let statusTone: SupervisionTone
     let statusHeadline: String
     let detailsText: String
+    let dueAt: Date?
     let moodleURL: URL?
     let submission: ProgressSubmissionSummary?
+    let revisions: [ProgressSubmissionSummary]
+    let previewFeedbackBySubmissionID: [String: [SubmissionReviewSummary]]
+
+    init(
+        projectID: String = "",
+        studentID: String = "",
+        milestoneID: String? = nil,
+        milestoneStatus: MilestoneStatus? = nil,
+        studentLabel: String,
+        projectTitle: String,
+        stageName: String,
+        milestoneTitle: String,
+        statusLabel: String,
+        statusTone: SupervisionTone,
+        statusHeadline: String,
+        detailsText: String,
+        dueAt: Date? = nil,
+        moodleURL: URL?,
+        submission: ProgressSubmissionSummary?,
+        revisions: [ProgressSubmissionSummary] = [],
+        previewFeedbackBySubmissionID: [String: [SubmissionReviewSummary]] = [:]
+    ) {
+        self.projectID = projectID
+        self.studentID = studentID
+        self.milestoneID = milestoneID
+        self.milestoneStatus = milestoneStatus
+        self.studentLabel = studentLabel
+        self.projectTitle = projectTitle
+        self.stageName = stageName
+        self.milestoneTitle = milestoneTitle
+        self.statusLabel = statusLabel
+        self.statusTone = statusTone
+        self.statusHeadline = statusHeadline
+        self.detailsText = detailsText
+        self.dueAt = dueAt
+        self.moodleURL = moodleURL
+        self.submission = submission
+        if !revisions.isEmpty {
+            self.revisions = revisions
+        } else if let submission {
+            self.revisions = [submission]
+        } else {
+            self.revisions = []
+        }
+        self.previewFeedbackBySubmissionID = previewFeedbackBySubmissionID
+    }
 
     init(queueItem: SupervisorQueueItem) {
-        self.studentLabel = queueItem.studentLabel
-        self.projectTitle = queueItem.projectTitle
-        self.stageName = queueItem.stageName
-        self.milestoneTitle = queueItem.milestoneTitle
-        self.statusHeadline = queueItem.moodleURL != nil
-            ? "Submitted on Moodle"
-            : (queueItem.kind == .needsReview ? "Pending supervisor review" : "Revision requested")
-        self.detailsText = queueItem.detailsText
-        self.moodleURL = queueItem.moodleURL
-        self.submission = queueItem.submission
+        let groupedPreviewFeedback = Dictionary(grouping: queueItem.previewFeedback, by: \.submissionID)
+        let resolvedStatus: MilestoneStatus? = switch queueItem.kind {
+        case .needsReview: .pendingReview
+        case .revision: .changesRequested
+        case .overdue: nil
+        }
+        self.init(
+            projectID: queueItem.projectID,
+            studentID: queueItem.studentID,
+            milestoneID: queueItem.id,
+            milestoneStatus: resolvedStatus,
+            studentLabel: queueItem.studentLabel,
+            projectTitle: queueItem.projectTitle,
+            stageName: queueItem.stageName,
+            milestoneTitle: queueItem.milestoneTitle,
+            statusLabel: queueItem.kind == .revision ? "Changes requested" : queueItem.statusLabel,
+            statusTone: queueItem.statusTone,
+            statusHeadline: queueItem.kind == .needsReview
+                ? "Pending supervisor review"
+                : "Changes requested",
+            detailsText: queueItem.detailsText,
+            dueAt: queueItem.dueAt,
+            moodleURL: queueItem.moodleURL,
+            submission: queueItem.submission,
+            revisions: queueItem.revisions,
+            previewFeedbackBySubmissionID: groupedPreviewFeedback
+        )
     }
 
     init(student: AssignedStudentRecord) {
-        self.studentLabel = student.studentLabel
-        self.projectTitle = student.projectTitle
-        self.stageName = student.currentStageName
-        self.milestoneTitle = student.currentMilestoneTitle
-        self.statusHeadline = student.actionKind == .moodle
-            ? "Pending supervisor review"
-            : student.statusLabel
-        self.detailsText = student.supportingText
-        self.moodleURL = student.moodleURL
-        self.submission = student.latestSubmission
+        let groupedPreviewFeedback = Dictionary(grouping: student.previewFeedback, by: \.submissionID)
+        self.init(
+            projectID: student.projectID,
+            studentID: student.studentID,
+            milestoneID: student.currentMilestoneID,
+            milestoneStatus: student.currentMilestoneStatus,
+            studentLabel: student.studentLabel,
+            projectTitle: student.projectTitle,
+            stageName: student.currentStageName,
+            milestoneTitle: student.currentMilestoneTitle,
+            statusLabel: student.detailStatusLabel,
+            statusTone: student.statusTone,
+            statusHeadline: student.actionKind == .moodle
+                ? "Pending supervisor review"
+                : student.detailStatusLabel,
+            detailsText: student.supportingText,
+            dueAt: student.currentDueAt,
+            moodleURL: student.moodleURL,
+            submission: student.latestSubmission,
+            revisions: student.revisions,
+            previewFeedbackBySubmissionID: groupedPreviewFeedback
+        )
+    }
+}
+
+// MARK: - Local Review Decision Validation (Phase 3A)
+
+struct SupervisorReviewDecisionDraft: Equatable {
+    let decision: ReviewDecision
+    let feedback: String
+    let requestedChanges: [String]
+    let verifiedSkills: [SkillCluster]
+}
+
+enum SupervisorReviewValidationError: LocalizedError, Equatable {
+    case emptyFeedback
+    case feedbackTooLong(limit: Int)
+    case missingRequestedChanges
+    case tooManyRequestedChanges(limit: Int)
+    case requestedChangeTooLong(limit: Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyFeedback:
+            return "Enter supervisor feedback before submitting a review decision."
+        case .feedbackTooLong(let limit):
+            return "Supervisor feedback must be \(limit) characters or fewer."
+        case .missingRequestedChanges:
+            return "Add at least one required change when requesting revisions."
+        case .tooManyRequestedChanges(let limit):
+            return "You can list up to \(limit) required changes per review."
+        case .requestedChangeTooLong(let limit):
+            return "Each required change must be \(limit) characters or fewer."
+        }
+    }
+}
+
+enum SupervisorReviewValidator {
+    static let maxFeedbackLength = 5_000
+    static let maxRequestedChangesCount = 10
+    static let maxRequestedChangeLength = 300
+
+    static func validate(
+        decision: ReviewDecision,
+        rawFeedback: String,
+        rawRequestedChanges: [String],
+        pendingChangeInput: String = "",
+        selectedSkills: [SkillCluster]
+    ) -> Result<SupervisorReviewDecisionDraft, SupervisorReviewValidationError> {
+        let feedback = rawFeedback.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !feedback.isEmpty else {
+            return .failure(.emptyFeedback)
+        }
+        guard feedback.count <= maxFeedbackLength else {
+            return .failure(.feedbackTooLong(limit: maxFeedbackLength))
+        }
+
+        switch decision {
+        case .approved:
+            let uniqueSkills = deduplicatedSkills(selectedSkills)
+            return .success(
+                SupervisorReviewDecisionDraft(
+                    decision: .approved,
+                    feedback: feedback,
+                    requestedChanges: [],
+                    verifiedSkills: uniqueSkills
+                )
+            )
+
+        case .changesRequested:
+            var combined = rawRequestedChanges
+            let pendingTrimmed = pendingChangeInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !pendingTrimmed.isEmpty {
+                combined.append(pendingTrimmed)
+            }
+
+            var seen: Set<String> = []
+            var cleanedChanges: [String] = []
+            for item in combined {
+                let trimmed = item.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                guard trimmed.count <= maxRequestedChangeLength else {
+                    return .failure(.requestedChangeTooLong(limit: maxRequestedChangeLength))
+                }
+                let key = trimmed.lowercased()
+                if seen.insert(key).inserted {
+                    cleanedChanges.append(trimmed)
+                }
+            }
+
+            guard !cleanedChanges.isEmpty else {
+                return .failure(.missingRequestedChanges)
+            }
+            guard cleanedChanges.count <= maxRequestedChangesCount else {
+                return .failure(.tooManyRequestedChanges(limit: maxRequestedChangesCount))
+            }
+
+            // Exclude verified skills when requesting changes.
+            return .success(
+                SupervisorReviewDecisionDraft(
+                    decision: .changesRequested,
+                    feedback: feedback,
+                    requestedChanges: cleanedChanges,
+                    verifiedSkills: []
+                )
+            )
+        }
+    }
+
+    static func deduplicatedSkills(_ skills: [SkillCluster]) -> [SkillCluster] {
+        let uniqueSet = Set(skills)
+        return SkillCluster.allCases.filter { uniqueSet.contains($0) }
+    }
+}
+
+// MARK: - Progress Update Requests (Priority 3)
+
+struct SupervisorProgressUpdateRequestRecord: Equatable, Hashable {
+    static let cooldownInterval: TimeInterval = 24 * 60 * 60
+    static let maxRequestsPerMilestone = 5
+
+    let id: String
+    let projectID: String
+    let milestoneID: String
+    let studentID: String
+    let requestedBy: String
+    let requestCount: Int
+    let lastRequestedAt: Date
+    let lastNotificationID: String
+    let createdAt: Date
+
+    var hasReachedLimit: Bool {
+        requestCount >= Self.maxRequestsPerMilestone
+    }
+
+    var nextAvailableAt: Date {
+        lastRequestedAt.addingTimeInterval(Self.cooldownInterval)
+    }
+
+    func isCoolingDown(at now: Date = Date()) -> Bool {
+        !hasReachedLimit && now < nextAvailableAt
+    }
+}
+
+@MainActor
+final class SupervisorProgressUpdateRequestService {
+    struct Failure: LocalizedError {
+        let errorDescription: String?
+        init(_ message: String) { self.errorDescription = message }
+    }
+
+    func fetchRequest(projectID: String, milestoneID: String) async throws -> SupervisorProgressUpdateRequestRecord? {
+        guard FirebaseBootstrap.status == .ready else {
+            throw Failure("Firebase is not configured on this device.")
+        }
+        guard !projectID.isEmpty, !milestoneID.isEmpty else { return nil }
+        let doc = try await Firestore.firestore()
+            .collection("projects").document(projectID)
+            .collection("progressUpdateRequests").document(milestoneID)
+            .getDocument(source: .server)
+        guard doc.exists else { return nil }
+        return Self.decode(doc)
+    }
+
+    func sendRequest(
+        projectID: String,
+        projectTitle: String,
+        milestoneID: String,
+        studentID: String,
+        supervisorUID: String
+    ) async throws -> SupervisorProgressUpdateRequestRecord {
+        guard FirebaseBootstrap.status == .ready else {
+            throw Failure("Firebase is not configured on this device.")
+        }
+        guard !projectID.isEmpty, !milestoneID.isEmpty, !studentID.isEmpty, !supervisorUID.isEmpty else {
+            throw Failure("Missing student or milestone details for this progress update request.")
+        }
+
+        let db = Firestore.firestore()
+        let milestoneRef = db.collection("milestones").document(milestoneID)
+        let projectRef = db.collection("projects").document(projectID)
+        let trackerRef = projectRef.collection("progressUpdateRequests").document(milestoneID)
+        let now = Date()
+        let timestamp = FieldValue.serverTimestamp()
+        let maxRequests = SupervisorProgressUpdateRequestRecord.maxRequestsPerMilestone
+        let cooldown = SupervisorProgressUpdateRequestRecord.cooldownInterval
+        let notificationRefs = (1...maxRequests).map { count in
+            db.collection("users").document(studentID)
+                .collection("notifications").document("\(milestoneID)_reminder_\(count)")
+        }
+
+        let result = try await db.runTransaction { @Sendable transaction, errorPointer in
+            let milestoneSnap: DocumentSnapshot
+            let projectSnap: DocumentSnapshot
+            let trackerSnap: DocumentSnapshot
+            do {
+                milestoneSnap = try transaction.getDocument(milestoneRef)
+                projectSnap = try transaction.getDocument(projectRef)
+                trackerSnap = try transaction.getDocument(trackerRef)
+            } catch let error as NSError {
+                errorPointer?.pointee = error
+                return nil
+            }
+
+            let milestoneData = milestoneSnap.data() ?? [:]
+            guard milestoneSnap.exists,
+                  milestoneData["id"] as? String == milestoneID,
+                  milestoneData["projectID"] as? String == projectID,
+                  milestoneData["studentID"] as? String == studentID else {
+                errorPointer?.pointee = Self.nsError("This milestone could not be verified.")
+                return nil
+            }
+
+            let statusRaw = milestoneData["status"] as? String ?? ""
+            switch statusRaw {
+            case MilestoneStatus.pendingReview.rawValue:
+                errorPointer?.pointee = Self.nsError("This student has already submitted an update awaiting your review.")
+                return nil
+            case MilestoneStatus.inProgress.rawValue,
+                 MilestoneStatus.upcoming.rawValue,
+                 MilestoneStatus.changesRequested.rawValue:
+                break
+            default:
+                errorPointer?.pointee = Self.nsError("Progress update requests are only available for open milestones.")
+                return nil
+            }
+
+            let resolvedProjectTitle: String = {
+                if let serverTitle = (projectSnap.data()?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !serverTitle.isEmpty {
+                    return serverTitle
+                }
+                let fallback = projectTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                return fallback.isEmpty ? "your project" : fallback
+            }()
+
+            let nextCount: Int
+            let existingCreatedAt: Timestamp?
+            if trackerSnap.exists, let data = trackerSnap.data() {
+                let currentCount = data["requestCount"] as? Int ?? 0
+                guard currentCount >= 1, currentCount < maxRequests else {
+                    errorPointer?.pointee = Self.nsError("You have reached the maximum of \(maxRequests) reminders for this milestone.")
+                    return nil
+                }
+                if let lastTS = data["lastRequestedAt"] as? Timestamp {
+                    let nextAllowed = lastTS.dateValue().addingTimeInterval(cooldown)
+                    if now < nextAllowed {
+                        errorPointer?.pointee = Self.nsError("A reminder was already sent recently. You can send another after \(nextAllowed.formatted(date: .abbreviated, time: .shortened)).")
+                        return nil
+                    }
+                }
+                nextCount = currentCount + 1
+                existingCreatedAt = data["createdAt"] as? Timestamp
+            } else {
+                nextCount = 1
+                existingCreatedAt = nil
+            }
+
+            let notificationID = "\(milestoneID)_reminder_\(nextCount)"
+            let notificationRef = notificationRefs[nextCount - 1]
+            let stageLabel = Self.ruleStageLabel(for: milestoneData["stage"] as? String ?? "")
+            let message = "Your supervisor requested a progress update on \(stageLabel) for \(resolvedProjectTitle)."
+
+            if trackerSnap.exists {
+                transaction.updateData([
+                    "requestedBy": supervisorUID,
+                    "requestCount": nextCount,
+                    "lastRequestedAt": timestamp,
+                    "lastNotificationID": notificationID,
+                    "createdAt": existingCreatedAt ?? timestamp
+                ], forDocument: trackerRef)
+            } else {
+                transaction.setData([
+                    "id": milestoneID,
+                    "projectID": projectID,
+                    "milestoneID": milestoneID,
+                    "studentID": studentID,
+                    "requestedBy": supervisorUID,
+                    "requestCount": nextCount,
+                    "lastRequestedAt": timestamp,
+                    "lastNotificationID": notificationID,
+                    "createdAt": timestamp
+                ], forDocument: trackerRef)
+            }
+
+            transaction.setData([
+                "id": notificationID,
+                "recipientID": studentID,
+                "title": "Progress update requested",
+                "message": message,
+                "destination": NotificationDestination.milestone.rawValue,
+                "recordID": milestoneID,
+                "createdAt": timestamp,
+                "readAt": NSNull()
+            ], forDocument: notificationRef)
+
+            return nextCount
+        }
+
+        let committedCount = (result as? Int) ?? 1
+        if let refreshed = try? await fetchRequest(projectID: projectID, milestoneID: milestoneID) {
+            return refreshed
+        }
+        return SupervisorProgressUpdateRequestRecord(
+            id: milestoneID,
+            projectID: projectID,
+            milestoneID: milestoneID,
+            studentID: studentID,
+            requestedBy: supervisorUID,
+            requestCount: committedCount,
+            lastRequestedAt: now,
+            lastNotificationID: "\(milestoneID)_reminder_\(committedCount)",
+            createdAt: now
+        )
+    }
+
+    private nonisolated static func decode(_ doc: DocumentSnapshot) -> SupervisorProgressUpdateRequestRecord? {
+        guard let data = doc.data(),
+              let id = data["id"] as? String,
+              let projectID = data["projectID"] as? String,
+              let milestoneID = data["milestoneID"] as? String,
+              let studentID = data["studentID"] as? String,
+              let requestedBy = data["requestedBy"] as? String,
+              let requestCount = data["requestCount"] as? Int,
+              let lastRequestedTS = data["lastRequestedAt"] as? Timestamp,
+              let lastNotificationID = data["lastNotificationID"] as? String else {
+            return nil
+        }
+        let createdAt = (data["createdAt"] as? Timestamp)?.dateValue() ?? lastRequestedTS.dateValue()
+        return SupervisorProgressUpdateRequestRecord(
+            id: id,
+            projectID: projectID,
+            milestoneID: milestoneID,
+            studentID: studentID,
+            requestedBy: requestedBy,
+            requestCount: requestCount,
+            lastRequestedAt: lastRequestedTS.dateValue(),
+            lastNotificationID: lastNotificationID,
+            createdAt: createdAt
+        )
+    }
+
+    private nonisolated static func ruleStageLabel(for stageRaw: String) -> String {
+        switch stageRaw {
+        case "launch": "Project Proposal"
+        case "orbit": "Biweekly Reflection 1"
+        case "firstContact": "Biweekly Reflection 2"
+        case "checkpoint": "Biweekly Reflection 3"
+        case "alignment": "Biweekly Reflection 4"
+        case "finalOrbit": "Thesis & ES Reflection"
+        case "landing": "Demo · Viva Voce"
+        default: "milestone"
+        }
+    }
+
+    private nonisolated static func nsError(_ message: String) -> NSError {
+        NSError(
+            domain: "SupervisorProgressUpdateRequestService",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: message]
+        )
     }
 }
 
@@ -243,19 +921,92 @@ final class SupervisorDashboardService {
         return names
     }
 
+    func fetchSubmissionReviews(
+        submissionID: String,
+        projectID: String,
+        milestoneID: String?
+    ) async -> SupervisorReviewFeedbackState {
+        let trimmedSubmissionID = submissionID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedSubmissionID.isEmpty,
+              !projectID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return .noSubmission
+        }
+        guard FirebaseBootstrap.status == .ready else {
+            return .failed("Firebase is not configured.")
+        }
+
+        do {
+            // Query constrained by authorized submissionID per firestore.rules (/submissionReviews/{id}).
+            let result = try await Firestore.firestore()
+                .collection("submissionReviews")
+                .whereField("submissionID", isEqualTo: trimmedSubmissionID)
+                .getDocuments(source: .server)
+
+            let reviews: [SubmissionReviewSummary] = try result.documents.map { document in
+                let review = try document.data(as: SubmissionReview.self)
+                guard review.id == document.documentID,
+                      review.submissionID == trimmedSubmissionID else {
+                    throw FirebaseProjectService.ReadError.invalidRecord
+                }
+                return SubmissionReviewSummary(
+                    id: review.id,
+                    submissionID: review.submissionID,
+                    decision: review.decision,
+                    feedback: review.feedback.trimmingCharacters(in: .whitespacesAndNewlines),
+                    requestedChanges: review.requestedChanges
+                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .filter { !$0.isEmpty },
+                    verifiedSkills: review.verifiedSkills,
+                    createdAt: review.createdAt
+                )
+            }
+            .sorted { $0.createdAt > $1.createdAt }
+
+            _ = milestoneID
+            return .loaded(reviews)
+        } catch {
+            if Task.isCancelled {
+                return .loading
+            }
+            let nsError = error as NSError
+            if nsError.domain == FirestoreErrorDomain,
+               FirestoreErrorCode.Code(rawValue: nsError.code) == .permissionDenied {
+                return .permissionDenied
+            }
+            return .failed(error.localizedDescription)
+        }
+    }
+
     private func snapshot(from data: SupervisorDataSnapshot) -> SupervisionSnapshot {
         var latest: [String: ProgressSubmission] = [:]
-        for submission in data.submissions {
-            if submission.version > (latest[submission.milestoneID]?.version ?? -1) {
-                latest[submission.milestoneID] = submission
+        var revisionsByMilestone: [String: [ProgressSubmissionSummary]] = [:]
+        let grouped = Dictionary(grouping: data.submissions, by: \.milestoneID)
+        for (milestoneID, rawSubmissions) in grouped {
+            let ordered = rawSubmissions.sorted { lhs, rhs in
+                if lhs.version != rhs.version {
+                    return lhs.version > rhs.version
+                }
+                let lhsDate = lhs.submittedAt ?? lhs.createdAt
+                let rhsDate = rhs.submittedAt ?? rhs.createdAt
+                if lhsDate != rhsDate {
+                    return lhsDate > rhsDate
+                }
+                return lhs.id > rhs.id
             }
+            if let newest = ordered.first {
+                latest[milestoneID] = newest
+            }
+            revisionsByMilestone[milestoneID] = ordered.compactMap(Self.makeSubmissionSummary)
         }
         var result = buildSnapshot(
             assignedStudentCount: Set(data.projects.flatMap(\.studentIDs)).count,
             projects: data.projects,
             projectsByID: Dictionary(uniqueKeysWithValues: data.projects.map { ($0.id, $0) }),
-            milestones: data.milestones, latestSubmissions: latest,
-            names: data.names, loadingProjects: data.loadingProjectIDs,
+            milestones: data.milestones,
+            latestSubmissions: latest,
+            revisionsByMilestone: revisionsByMilestone,
+            names: data.names,
+            loadingProjects: data.loadingProjectIDs,
             unavailableProjects: data.unavailableProjectIDs
         )
         result.warnings = Array(Set(data.warnings)).sorted()
@@ -284,7 +1035,9 @@ final class SupervisorDashboardService {
     }
 
     static func actionableMilestones(_ milestones: [Milestone], at now: Date) -> [Milestone] {
-        milestones.filter { milestone in
+        var seenIDs: Set<String> = []
+        return milestones.filter { milestone in
+            guard seenIDs.insert(milestone.id).inserted else { return false }
             if milestone.status == .pendingReview || milestone.status == .changesRequested {
                 return true
             }
@@ -303,6 +1056,7 @@ final class SupervisorDashboardService {
         projectsByID: [String: Project],
         milestones: [Milestone],
         latestSubmissions: [String: ProgressSubmission],
+        revisionsByMilestone: [String: [ProgressSubmissionSummary]],
         names: [String: String], loadingProjects: Set<String>, unavailableProjects: Set<String>
     ) -> SupervisionSnapshot {
         let now = Date()
@@ -357,7 +1111,7 @@ final class SupervisorDashboardService {
             default:
                 kind = .overdue
                 category = .followUp
-                statusLabel = "Overdue"
+                statusLabel = "Missed update"
                 statusTone = .attention
             }
 
@@ -386,7 +1140,10 @@ final class SupervisorDashboardService {
                 submission: submissionSummary,
                 approvedMilestones: approvedSummaries,
                 approvedMilestonesCount: approved.count,
-                applicableMilestonesCount: applicable.count
+                applicableMilestonesCount: applicable.count,
+                milestoneStatus: milestone.status,
+                revisions: revisionsByMilestone[milestone.id] ?? [],
+                previousSubmissionsCount: max(0, (revisionsByMilestone[milestone.id]?.count ?? 0) - 1)
             )
         }
         .sorted { lhs, rhs in
@@ -406,8 +1163,11 @@ final class SupervisorDashboardService {
         let assignedStudents = buildAssignedStudents(
             projects: projects,
             milestonesByProjectAndStudent: milestonesByProjectAndStudent,
-            latestSubmissions: latestSubmissions, names: names,
-            loadingProjects: loadingProjects, unavailableProjects: unavailableProjects
+            latestSubmissions: latestSubmissions,
+            revisionsByMilestone: revisionsByMilestone,
+            names: names,
+            loadingProjects: loadingProjects,
+            unavailableProjects: unavailableProjects
         )
 
         return SupervisionSnapshot(
@@ -425,6 +1185,7 @@ final class SupervisorDashboardService {
         projects: [Project],
         milestonesByProjectAndStudent: [String: [Milestone]],
         latestSubmissions: [String: ProgressSubmission],
+        revisionsByMilestone: [String: [ProgressSubmissionSummary]],
         names: [String: String], loadingProjects: Set<String>, unavailableProjects: Set<String>
     ) -> [AssignedStudentRecord] {
         let now = Date()
@@ -440,6 +1201,9 @@ final class SupervisorDashboardService {
                     .sorted { ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) }
                 let applicable = studentMilestones.filter { $0.status != .notApplicable }
                 let approved = applicable.filter { $0.status == .approved }
+                let missedCount = applicable.filter {
+                    ($0.status == .inProgress || $0.status == .upcoming) && ($0.dueAt ?? .distantFuture) < now
+                }.count
                 let approvedSummaries = approved
                     .sorted { ($0.approvedAt ?? $0.dueAt ?? .distantPast) > ($1.approvedAt ?? $1.dueAt ?? .distantPast) }
                     .map {
@@ -471,17 +1235,21 @@ final class SupervisorDashboardService {
                         statusTone: unavailableProjects.contains(project.id) ? .attention : focus.tone,
                         supportingText: loadingProjects.contains(project.id) ? "Loading milestone details…" : unavailableProjects.contains(project.id) ? "Your student assignment is available. Pull to refresh to retry progress." : focus.supportingText,
                         actionKind: focus.actionKind,
+                        currentMilestoneID: focus.milestone?.id,
+                        currentMilestoneStatus: focus.milestone?.status,
                         currentMilestoneTitle: focus.milestone?.stage.workspaceTitle ?? (loadingProjects.contains(project.id) ? "Loading progress" : unavailableProjects.contains(project.id) ? "Progress unavailable" : "No milestones assigned"),
                         currentStageName: focus.milestone?.stage.workspaceName ?? "Project",
                         currentInstructions: focus.milestone?.instructions ?? "",
                         currentDueAt: focus.milestone?.dueAt,
                         moodleURL: Self.validHTTPSURL(focus.milestone?.moodleURL),
                         latestSubmission: focus.submission,
+                        revisions: focus.milestone.map { revisionsByMilestone[$0.id] ?? [] } ?? [],
+                        previousSubmissionsCount: focus.milestone.map { max(0, (revisionsByMilestone[$0.id]?.count ?? 0) - 1) } ?? 0,
                         approvedMilestones: approvedSummaries,
                         approvedMilestonesCount: approved.count,
                         applicableMilestonesCount: applicable.count,
-                        priorityRank: focus.priorityRank,
-                        currentMilestoneID: focus.milestone?.id
+                        missedMilestonesCount: missedCount,
+                        priorityRank: focus.priorityRank
                     )
                 )
             }
@@ -543,7 +1311,7 @@ final class SupervisorDashboardService {
                 approvedCount: approvedCount,
                 applicableCount: applicableCount
             )
-            return (overdue, submission, "Overdue", .attention, supporting, .progress, 2)
+            return (overdue, submission, "Missed update", .attention, supporting, .progress, 2)
         }
 
         if let inProgress = milestones.first(where: { $0.status == .inProgress }) {
@@ -590,9 +1358,6 @@ final class SupervisorDashboardService {
             }
             return "Submitted \(submission.submittedAt.formatted(.dateTime.day().month(.abbreviated)))"
         }
-        if milestone.moodleURL != nil {
-            return "Moodle record"
-        }
         if let dueAt = milestone.dueAt {
             return "Due \(dueAt.formatted(.dateTime.day().month(.abbreviated)))"
         }
@@ -625,9 +1390,6 @@ final class SupervisorDashboardService {
             }
             parts.append(submission.submittedAt.formatted(.dateTime.day().month(.abbreviated)))
         }
-        if milestone.moodleURL != nil {
-            parts.append("Moodle record")
-        }
         if let dueAt = milestone.dueAt, milestone.status == .changesRequested || parts.isEmpty {
             parts.append("Due \(dueAt.formatted(.dateTime.day().month(.abbreviated)))")
         }
@@ -640,16 +1402,26 @@ final class SupervisorDashboardService {
     private static func makeSubmissionSummary(_ submission: ProgressSubmission?) -> ProgressSubmissionSummary? {
         guard let submission, let submittedAt = submission.submittedAt else { return nil }
         return ProgressSubmissionSummary(
+            id: submission.id,
             fieldResponses: submission.fieldResponses,
             version: submission.version,
             completedWork: submission.completedWork,
             nextAction: submission.nextAction,
             individualContribution: submission.individualContribution,
             evidenceFiles: submission.evidence.map {
-                EvidenceFileSummary(id: $0.id, fileName: $0.fileName, byteCount: $0.byteCount)
+                EvidenceFileSummary(
+                    id: $0.id,
+                    fileName: $0.fileName,
+                    byteCount: $0.byteCount,
+                    contentType: $0.contentType,
+                    uploadedAt: $0.uploadedAt
+                )
             },
             imageCount: submission.images.count,
-            submittedAt: submittedAt
+            skillCluster: submission.skillCluster,
+            skillReflection: submission.skillReflection?.trimmingCharacters(in: .whitespacesAndNewlines),
+            submittedAt: submittedAt,
+            previousSubmissionID: submission.previousSubmissionID
         )
     }
 
@@ -681,9 +1453,76 @@ extension SupervisionSnapshot {
         let calendar = Calendar(identifier: .gregorian)
         let checkpointDate = calendar.date(from: DateComponents(year: 2026, month: 10, day: 22))
         let submittedDate = calendar.date(from: DateComponents(year: 2026, month: 10, day: 18))
+        let checkInDate = calendar.date(from: DateComponents(year: 2026, month: 10, day: 23, hour: 10, minute: 0))
         let reflection2Date = calendar.date(from: DateComponents(year: 2026, month: 10, day: 15))
         let reflection1Date = calendar.date(from: DateComponents(year: 2026, month: 10, day: 9))
         let proposalDate = calendar.date(from: DateComponents(year: 2026, month: 10, day: 5))
+
+        let noorRevision1 = ProgressSubmissionSummary(
+            id: "preview-sub-noor-v1",
+            version: 1,
+            completedWork: "Initial wireframes and stakeholder notes drafted for Campus Companion.",
+            nextAction: "Build interactive prototype screens and document user feedback.",
+            individualContribution: "Created screen flows and summarized campus navigation interviews.",
+            evidenceFiles: [
+                EvidenceFileSummary(
+                    id: "ev-noor-0",
+                    fileName: "Wireframe notes.pdf",
+                    byteCount: 640_000,
+                    contentType: "application/pdf",
+                    uploadedAt: reflection2Date
+                )
+            ],
+            imageCount: 1,
+            skillCluster: .communication,
+            skillReflection: "Summarized stakeholder requirements clearly for the project team.",
+            submittedAt: reflection2Date ?? Date(),
+            previousSubmissionID: nil
+        )
+
+        let noorSubmission = ProgressSubmissionSummary(
+            id: "preview-sub-noor-v2",
+            version: 2,
+            completedWork: "Completed interface prototype screens for campus navigation.",
+            nextAction: "Add test evidence and update individual contribution.",
+            individualContribution: "Designed navigation screens and conducted initial walkthrough.",
+            evidenceFiles: [
+                EvidenceFileSummary(
+                    id: "ev-noor-1",
+                    fileName: "Interface prototype.pdf",
+                    byteCount: 1_200_000,
+                    contentType: "application/pdf",
+                    uploadedAt: submittedDate
+                )
+            ],
+            imageCount: 2,
+            skillCluster: .problemSolving,
+            skillReflection: "Resolved wayfinding layout conflicts after testing with two peers.",
+            submittedAt: submittedDate ?? Date(),
+            previousSubmissionID: noorRevision1.id
+        )
+
+        let noorFeedback = [
+            SubmissionReviewSummary(
+                id: "preview-rev-noor-1",
+                submissionID: noorSubmission.id,
+                decision: .changesRequested,
+                feedback: "Test evidence and contribution update needed",
+                requestedChanges: ["Attach test evidence", "Clarify individual contribution"],
+                verifiedSkills: [.problemSolving, .communication],
+                createdAt: submittedDate ?? Date()
+            ),
+            SubmissionReviewSummary(
+                id: "preview-rev-noor-0",
+                submissionID: noorRevision1.id,
+                decision: .changesRequested,
+                feedback: "Good wireframe direction. Expand the interactive screens for revision 2.",
+                requestedChanges: ["Add interactive prototype PDF"],
+                verifiedSkills: [.communication],
+                createdAt: reflection2Date ?? Date()
+            )
+        ]
+        _ = checkInDate
 
         let approvedPreview = [
             ApprovedMilestoneSummary(id: "app-2", title: "Biweekly reflection 2", stageName: "First Contact", approvedAt: reflection2Date, dueAt: reflection2Date),
@@ -702,7 +1541,7 @@ extension SupervisionSnapshot {
                 stageName: "CLP checkpoint",
                 statusLabel: "Needs review",
                 statusTone: .review,
-                detailsText: "2 evidence files · Moodle record · 18 Oct",
+                detailsText: "2 evidence files · 18 Oct",
                 category: .review,
                 kind: .needsReview,
                 dueAt: checkpointDate,
@@ -724,7 +1563,7 @@ extension SupervisionSnapshot {
                 stageName: "CLP checkpoint",
                 statusLabel: "Needs review",
                 statusTone: .review,
-                detailsText: "1 evidence file · Moodle record · 18 Oct",
+                detailsText: "1 evidence file · 18 Oct",
                 category: .review,
                 kind: .needsReview,
                 dueAt: checkpointDate,
@@ -835,16 +1674,21 @@ extension SupervisionSnapshot {
                 statusTone: .revision,
                 supportingText: "Due 22 Oct",
                 actionKind: .progress,
+                currentMilestoneID: "preview-ms-noor-3",
+                currentMilestoneStatus: .changesRequested,
                 currentMilestoneTitle: "Biweekly reflection 3",
                 currentStageName: "Checkpoint",
-                currentInstructions: "Awaiting text evidence and an individual contribution update.",
+                currentInstructions: "Awaiting test evidence and an individual contribution update.",
                 currentDueAt: checkpointDate,
                 moodleURL: nil,
-                latestSubmission: nil,
+                latestSubmission: noorSubmission,
+                revisions: [noorSubmission, noorRevision1],
+                previousSubmissionsCount: 1,
                 approvedMilestones: approvedPreview,
                 approvedMilestonesCount: 3,
                 applicableMilestonesCount: 7,
-                priorityRank: 1
+                priorityRank: 1,
+                previewFeedback: noorFeedback
             ),
             AssignedStudentRecord(
                 id: "proj-4#preview-omar",
@@ -877,6 +1721,32 @@ extension SupervisionSnapshot {
             nextCheckpointDate: checkpointDate,
             queueItems: items,
             assignedStudents: assignedStudents
+        )
+    }
+}
+
+extension SupervisorMoodleItem {
+    /// Preview item representing an eligible latest submitted revision (`v2`) with `pendingReview` status and an older revision (`v1`).
+    static var previewPendingReview: SupervisorMoodleItem {
+        let baseStudent = SupervisionSnapshot.previewSample.assignedStudents[2]
+        let groupedPreviewFeedback = Dictionary(grouping: baseStudent.previewFeedback, by: \.submissionID)
+        return SupervisorMoodleItem(
+            projectID: baseStudent.projectID,
+            milestoneID: baseStudent.currentMilestoneID,
+            milestoneStatus: .pendingReview,
+            studentLabel: baseStudent.studentLabel,
+            projectTitle: baseStudent.projectTitle,
+            stageName: baseStudent.currentStageName,
+            milestoneTitle: baseStudent.currentMilestoneTitle,
+            statusLabel: "Needs review",
+            statusTone: .review,
+            statusHeadline: "Pending supervisor review",
+            detailsText: baseStudent.supportingText,
+            dueAt: baseStudent.currentDueAt,
+            moodleURL: baseStudent.moodleURL,
+            submission: baseStudent.latestSubmission,
+            revisions: baseStudent.revisions,
+            previewFeedbackBySubmissionID: groupedPreviewFeedback
         )
     }
 }
