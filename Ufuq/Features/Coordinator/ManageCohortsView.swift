@@ -78,7 +78,7 @@ struct ManageCohortsView: View {
                 Label(success, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(UfuqTheme.success)
             }
             if loading {
-                UfuqLoadingView("Loading cohorts…")
+                UfuqPageLoadingView("Loading cohorts…")
             } else if let error {
                 ContentUnavailableView("Unable to Load Cohorts", systemImage: "exclamationmark.triangle",
                                        description: Text(error))

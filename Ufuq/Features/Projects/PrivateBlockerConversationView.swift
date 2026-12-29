@@ -13,7 +13,7 @@ struct PrivateBlockerConversationsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 if loading {
-                    UfuqLoadingView("Loading conversations…").frame(maxWidth: .infinity)
+                    UfuqPageLoadingView("Loading conversations…").frame(maxWidth: .infinity)
                 } else if let error {
                     ContentUnavailableView("Couldn’t load conversations", systemImage: "exclamationmark.triangle",
                                            description: Text(error))
@@ -103,7 +103,7 @@ struct PrivateBlockerConversationView: View {
                 .padding(.horizontal, UfuqTheme.spacing)
             }
             if loading {
-                UfuqLoadingView("Loading messages…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                UfuqPageLoadingView("Loading messages…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let loadError {
                 VStack {
                     ContentUnavailableView("Couldn’t load messages", systemImage: "exclamationmark.triangle",

@@ -91,7 +91,7 @@ struct PartnerDirectoryView: View {
                 }
             }
             if loading {
-                UfuqLoadingView("Loading industry partners…")
+                UfuqPageLoadingView("Loading industry partners…")
             } else if filter == .partners {
                 partnerDirectory
             } else if let registrationsError {

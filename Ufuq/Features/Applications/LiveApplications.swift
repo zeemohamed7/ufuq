@@ -45,32 +45,37 @@ final class LiveApplications {
 
     init(account: UserAccount) { self.account = account }
 
-    func load() async {
-        await loadRecords(checkAvailability: true)
-    }
+    private enum Scope { case full, catalogue, home }
 
-    // Home already loads the active placement and never submits applications.
-    func loadDashboardRecords() async {
-        await loadRecords(checkAvailability: false)
-    }
+    func load() async { await loadRecords(.full) }
 
-    private func loadRecords(checkAvailability: Bool) async {
+    func loadCatalogue() async { await loadRecords(.catalogue) }
+
+    // Home needs only offer titles and the profile. It checks placement separately.
+    func loadDashboardRecords() async { await loadRecords(.home) }
+
+    private func loadRecords(_ scope: Scope) async {
         guard !busy, withdrawingIDs.isEmpty, submittingIDs.isEmpty else { return }
         busy = true
         error = nil
         defer { busy = false }
-        if checkAvailability { await checkPlacement() }
+        if scope == .full { await checkPlacement() }
         do {
             let db = Firestore.firestore()
-            let listings = try await db.collection("opportunities")
-                .whereField("status", isEqualTo: "published").getDocuments(source: .server)
-            opportunities = try listings.documents.map {
-                let value = try $0.data(as: Opportunity.self)
-                guard value.id == $0.documentID else { throw failure("An opportunity has an invalid ID.") }
-                return value
+            var applicationQuery = db.collection("applications").whereField("studentID", isEqualTo: account.id)
+            if scope == .home {
+                opportunities = []
+                applicationQuery = applicationQuery.whereField("status", isEqualTo: ApplicationStatus.offered.rawValue)
+            } else {
+                let listings = try await db.collection("opportunities")
+                    .whereField("status", isEqualTo: "published").getDocuments(source: .server)
+                opportunities = try listings.documents.map {
+                    let value = try $0.data(as: Opportunity.self)
+                    guard value.id == $0.documentID else { throw failure("An opportunity has an invalid ID.") }
+                    return value
+                }
             }
-            let records = try await db.collection("applications")
-                .whereField("studentID", isEqualTo: account.id).getDocuments(source: .server)
+            let records = try await applicationQuery.getDocuments(source: .server)
             applications = try records.documents.map {
                 let value = try $0.data(as: Application.self)
                 guard value.id == $0.documentID, value.studentID == account.id else {
@@ -78,7 +83,9 @@ final class LiveApplications {
                 }
                 return value
             }.sorted { $0.updatedAt > $1.updatedAt }
-            for id in Set(applications.map(\.opportunityID)).subtracting(opportunities.map(\.id)) {
+            let now = Date()
+            let needed = scope == .home ? applications.filter { ApplicantFilter.openOffers.includes($0, at: now) } : applications
+            for id in Set(needed.map(\.opportunityID)).subtracting(opportunities.map(\.id)) {
                 do {
                     let document = try await db.collection("opportunities").document(id).getDocument(source: .server)
                     if document.exists {

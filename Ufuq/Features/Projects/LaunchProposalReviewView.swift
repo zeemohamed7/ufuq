@@ -62,7 +62,7 @@ struct LaunchProposalReviewView: View {
                 }
                 .disabled(saving || tooLong)
             } else if error == nil {
-                UfuqLoadingView("Loading submission…")
+                UfuqPageLoadingView("Loading submission…")
             }
             if let error {
                 UfuqFeedback(kind: .error, message: error) { Task { await load() } }

@@ -149,7 +149,8 @@ struct StructureView: View {
                             } label: {
                                 Label(lastSavedAt != nil || hasLocalEdits ? "Continue draft" : "New draft", systemImage: "square.and.pencil")
                             }
-                            .buttonStyle(CoordinatorStructureSecondaryButtonStyle())
+                            .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
+                            .padding(.vertical, UfuqTheme.compactSpacing)
                         }
 
                         if !snapshot.warnings.isEmpty {
@@ -387,9 +388,9 @@ struct StructureView: View {
                 saveStatusMessage = nil
                 isShowingPublishReview = true
             } label: {
-                Text("Review & publish version \(draftVersion)")
+                Label("Review & publish", systemImage: "doc.text.magnifyingglass")
             }
-            .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+            .buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
             .disabled(draftStages.isEmpty || isSavingDraft || (!diff.hasChanges && semesterStartDate == publishedTemplate?.semesterStartDate))
 
             Button {
@@ -401,12 +402,13 @@ struct StructureView: View {
                         Text("Saving draft…")
                     }
                 } else {
-                    Text("Save draft")
+                    Label("Save draft", systemImage: "square.and.arrow.down")
                 }
             }
-            .buttonStyle(CoordinatorStructureSecondaryButtonStyle())
-            .disabled(draftStages.isEmpty || isSavingDraft)
+            .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
+            .disabled(draftStages.isEmpty || isSavingDraft || (lastSavedAt != nil && !hasLocalEdits))
         }
+        .padding(.vertical, UfuqTheme.contentSpacing)
 
     }
 

@@ -144,7 +144,7 @@ struct ProjectsView: View {
     private var projectList: some View {
         WorkspacePage(title: projectListTitle) {
             if loading {
-                UfuqLoadingView("Loading projects…").frame(maxWidth: .infinity)
+                UfuqPageLoadingView("Loading projects…").frame(maxWidth: .infinity)
             } else if let error {
                 ContentUnavailableView("Unable to Load Projects", systemImage: "exclamationmark.triangle", description: Text(error))
                 Button("Try again") { Task { await load() } }.buttonStyle(WorkspaceActionStyle())

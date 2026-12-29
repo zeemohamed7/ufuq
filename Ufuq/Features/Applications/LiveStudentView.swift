@@ -29,7 +29,7 @@ struct LiveStudentView: View {
 
     private var exploreList: some View {
         List {
-            if store.busy { UfuqLoadingView("Loading…") }
+            if store.busy && store.opportunities.isEmpty { UfuqPageLoadingView("Loading opportunities…") }
             if let error = store.error {
                 Section {
                     Label("Unable to Load Opportunities", systemImage: "exclamationmark.triangle").font(.headline)

@@ -22,7 +22,7 @@ struct UserAvatar: View {
     }
 
     var body: some View {
-        AsyncImage(url: url?.scheme == "https" ? url : nil) { phase in
+        UfuqRemoteImage(url: url?.scheme == "https" ? url : nil) { phase in
             if let image = phase.image {
                 image.resizable().scaledToFill()
             } else {

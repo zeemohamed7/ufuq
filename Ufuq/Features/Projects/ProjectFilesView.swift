@@ -1,3 +1,4 @@
+import FirebaseFirestore
 import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -9,6 +10,9 @@ struct ProjectFilesView: View {
     @Environment(AuthenticatedSession.self) private var session
     @State private var project: Project?
     @State private var files: [ProjectFile] = []
+    @State private var cursor: DocumentSnapshot?
+    @State private var loadingMore = false
+    @State private var pageFailed = false
     @State private var loading = true
     @State private var loadFailed = false
     @State private var picking = false
@@ -41,7 +45,7 @@ struct ProjectFilesView: View {
                 }
                 fileSection
             } else if loading {
-                UfuqLoadingView("Loading project…").frame(maxWidth: .infinity)
+                UfuqPageLoadingView("Loading project…").frame(maxWidth: .infinity)
             } else {
                 ContentUnavailableView("Project unavailable", systemImage: "folder.badge.questionmark",
                     description: Text("Check your connection and project access."))
@@ -84,7 +88,7 @@ struct ProjectFilesView: View {
             HStack {
                 Text("Files").font(.headline).accessibilityAddTraits(.isHeader)
                 if !loading && !loadFailed && !files.isEmpty {
-                    Text("\(files.count)").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                    Text(cursor == nil ? "\(files.count)" : "\(files.count)+").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 Spacer()
             }
@@ -125,9 +129,22 @@ struct ProjectFilesView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, UfuqTheme.spacing)
             } else {
-                VStack(spacing: UfuqTheme.contentSpacing) {
+                LazyVStack(spacing: UfuqTheme.contentSpacing) {
                     ForEach(files) { file in
                         UfuqGlassCard { fileRow(file) }
+                    }
+                }
+                if loadingMore {
+                    UfuqLoadingView("Loading more files…")
+                } else if let cursor {
+                    if pageFailed {
+                        UfuqFeedback(kind: .error, message: "Couldn’t load more files.") {
+                            Task { await loadMore(after: cursor) }
+                        }
+                    } else {
+                        Button("Load more files") { Task { await loadMore(after: cursor) } }
+                            .buttonStyle(DirectoryGlassButtonStyle())
+                            .disabled(loading || operation != nil)
                     }
                 }
             }
@@ -172,6 +189,9 @@ struct ProjectFilesView: View {
     private func load() async {
         let token = UUID()
         loadID = token
+        loadingMore = false
+        pageFailed = false
+        cursor = nil
         loading = true
         defer { if token == loadID { loading = false } }
         do {
@@ -179,12 +199,31 @@ struct ProjectFilesView: View {
             let records = try? await service.list()
             guard token == loadID, !Task.isCancelled else { return }
             project = current
-            files = records ?? []
+            files = records?.files ?? []
+            cursor = records?.next
             loadFailed = records == nil
         } catch {
             guard token == loadID else { return }
             project = nil
             files = []
+        }
+    }
+
+    private func loadMore(after cursor: DocumentSnapshot) async {
+        guard !loading, !loadingMore, operation == nil, self.cursor === cursor else { return }
+        let token = loadID
+        loadingMore = true
+        pageFailed = false
+        defer { if token == loadID { loadingMore = false } }
+        do {
+            let page = try await service.list(after: cursor)
+            guard token == loadID, !Task.isCancelled else { return }
+            let existing = Set(files.map(\.id))
+            files.append(contentsOf: page.files.filter { !existing.contains($0.id) })
+            self.cursor = page.next
+        } catch {
+            guard token == loadID else { return }
+            pageFailed = true
         }
     }
 

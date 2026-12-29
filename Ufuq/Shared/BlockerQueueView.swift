@@ -132,7 +132,7 @@ struct BlockerQueueView: View {
                 if session.account == nil || session.role != requiredRole {
                     ContentUnavailableView("Sign in to view blockers", systemImage: "person.crop.circle.badge.exclamationmark")
                 } else if loading || (!hasLoaded && error == nil) {
-                    UfuqLoadingView("Loading blockers…").frame(maxWidth: .infinity)
+                    UfuqPageLoadingView("Loading blockers…").frame(maxWidth: .infinity)
                 } else if let error {
                     ContentUnavailableView("Couldn’t load \(title.lowercased())",
                         systemImage: "exclamationmark.triangle",

@@ -43,7 +43,7 @@ struct ProjectFeedbackView: View {
                 }
             }
             if loading {
-                UfuqLoadingView("Loading updates…").frame(maxWidth: .infinity)
+                UfuqPageLoadingView("Loading updates…").frame(maxWidth: .infinity)
             } else if failed {
                 UfuqGlassCard {
                     Label("Couldn’t load updates", systemImage: "exclamationmark.triangle").font(.headline)

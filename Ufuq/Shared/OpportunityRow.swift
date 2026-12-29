@@ -72,7 +72,7 @@ private struct OpportunityThumbnail: View {
     var body: some View {
         Group {
             if let url {
-                AsyncImage(url: url) { phase in
+                UfuqRemoteImage(url: url) { phase in
                     switch phase {
                     case .success(let image):
                         image.resizable().scaledToFill()

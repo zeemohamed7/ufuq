@@ -138,12 +138,12 @@ Use the [team testing plan](TESTING.md) for individual assignments, negative cas
 <a id="f11"></a>
 ### 11 · Academic Account and Cohort Management
 
-**Zainab → Dana** · `coordinator` → `new-student` → `sami`
+**Zainab → Dana** · `coordinator` → `new-student` → `leena` → `sami`
 
 1. Open **Home → Cohorts**. Create a uniquely named test cohort, edit it, then deactivate it. Check it disappears from onboarding. Use **ICT → Semester 1** for the next step.
 2. In **Students → Bulk student onboarding**, paste `new-student@ufuq.test` twice with an invalid address. Review the results, remove invalid entries and enrol Laila once. Check her assignment and sign in as Laila.
 3. Show **Cohort → Unassigned → Mariam** before adding `new-supervisor@ufuq.test` to Business placement. Refresh and check assignment. If still unassigned, use the manual action and record what happened.
-4. In **Action queue → Bus journey planner**, assign Sami to the project. Confirm it appears in Sami's workspaces. Ahmed already has Leena for academic supervision. Check restoration separately using Amal in the [restricted accounts](#accounts-that-need-an-action-first).
+4. Open **Bus journey planner** as Leena. Confirm she can see Ahmed’s project and milestones immediately. Check that Sami cannot see the project and Ghassan has no pending assignment for it. Check restoration separately using Amal in the [restricted accounts](#accounts-that-need-an-action-first).
 
 ## Additional features
 
@@ -195,9 +195,9 @@ Use the [team testing plan](TESTING.md) for individual assignments, negative cas
 | Name | Email | Starting point and checks |
 | --- | --- | --- |
 | Ghassan Alshajjar · coordinator | coordinator@ufuq.test | Home → Management for student, supervisor, partner, cohort and CLP directories. Test KPIs, the queue, pagination, programme filters and notifications. Open Cohort → Unassigned for Mariam or Overdue for Fatima. Meetings has a confirmed check-in with Jude and Noora. |
-| Dr. Leena Abbas · supervisor | leena@ufuq.test | Review Dana and Sarah, respond to Dana’s meeting request, record Sarah’s attendance and review Fatima’s overdue checkpoint. Check the open campus blocker and edit About me. |
+| Dr. Leena Abbas · supervisor | leena@ufuq.test | Review Dana and Sarah, respond to Dana’s meeting request, record Sarah’s attendance and review Fatima’s overdue checkpoint. Check Ahmed’s Bus journey planner workspace, the open campus blocker and edit About me. |
 | Noora Qassim · supervisor | noora@ufuq.test | Check Profile → About me for her mobile and game development and tutoring bio. Students → Ali → Message before placement. Respond to Jude’s proposed time, record attendance for the past group meeting and compare Zainab’s and Jude’s progress in one workspace. |
-| Dr. Sami Khalid · supervisor | sami@ufuq.test | Check Reema in Students and the empty project list. Compare after Ghassan grants access to Ahmed’s project. |
+| Dr. Sami Khalid · supervisor | sami@ufuq.test | Check Reema in Students and the empty project list. Ahmed’s project should only appear for Leena among supervisors. |
 | Eng. Fatima · Palm Digital Studio | eng-fatima@ufuq.test | Applicants → Ali for a shortlisted applicant and private note, Mariam for a new applicant, Noor for an outstanding offer. Test applicant CVs, the last vacancy, posting filters, organisation edits and shared files. |
 | Hamed Sayed · Pearl Systems | hamed@ufuq.test | Edit the Traffic analysis toolkit draft. Review Ali’s Data visualisation application. Open the Network monitoring dashboard workspace, shared brief, direct chat with Zainab and confirmed handover meeting. |
 
@@ -216,7 +216,7 @@ Use **Home → Open journey** for the planets and stage details. Open the corres
 | Omar Salem | omar@ufuq.test | **7 · Landing** — Library seat finder. Demo and Viva Voce is open. Check the approved thesis, the exempt Reflection 3 and its justification. |
 | Maryam Ali | maryam@ufuq.test | **Completed** — Clinic waiting time analytics. Seven approvals, all eight skill categories with review evidence and all five automatic awards. |
 | Yusuf Jamal | yusuf@ufuq.test | **Completed teammate** — Check his own seven approvals and awards. Compare the shared project with Maryam’s individual submission and feedback history. |
-| Ahmed Hassan | ahmed@ufuq.test | **First launch after acceptance** — Bus journey planner. Complete placement onboarding and check the first open stages. Test before Ghassan grants project access. Reset to repeat onboarding. |
+| Ahmed Hassan | ahmed@ufuq.test | **First launch after acceptance** — Bus journey planner. Complete placement onboarding and check the first open stages. Confirm Dr. Leena Abbas is both the academic supervisor and the project reviewer. Reset to repeat onboarding. |
 
 ### Students before placement
 

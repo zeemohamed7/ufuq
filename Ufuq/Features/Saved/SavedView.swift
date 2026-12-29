@@ -59,7 +59,7 @@ private struct SavedContent: View {
 
     private func reload() async {
         guard savedStore.busyIDs.isEmpty else { return }
-        async let listings: Void = catalogue.loadDashboardRecords()
+        async let listings: Void = catalogue.loadCatalogue()
         async let bookmarks: Void = savedStore.load()
         _ = await (listings, bookmarks)
         loading = false
@@ -74,7 +74,7 @@ private struct SavedContent: View {
                               title: { $0.rawValue }, symbol: { $0 == .closingSoon ? "calendar" : "bookmark" })
             }
             if loading {
-                UfuqLoadingView("Loading saved opportunities…").frame(maxWidth: .infinity)
+                UfuqPageLoadingView("Loading saved opportunities…").frame(maxWidth: .infinity)
             } else if let error = savedStore.errorMessage ?? catalogue.error {
                 UfuqGlassCard {
                     Label("Couldn’t update saved opportunities", systemImage: "exclamationmark.triangle")

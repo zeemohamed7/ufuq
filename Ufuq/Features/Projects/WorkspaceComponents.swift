@@ -111,11 +111,9 @@ struct WorkspaceActionTile: View {
                 .accessibilityHidden(true)
                 .overlay(alignment: .topTrailing) {
                     if badge > 0 {
-                        Text("\(badge)").font(.caption.bold())
-                            .foregroundStyle(UfuqTheme.onAction)
-                            .padding(.horizontal, 7).padding(.vertical, 3)
-                            .background(UfuqTheme.action, in: Capsule())
+                        UfuqUnreadBadge(count: badge)
                             .accessibilityLabel("\(badge) \(badgeLabel)")
+
                     }
                 }
             HStack(alignment: .firstTextBaseline) {

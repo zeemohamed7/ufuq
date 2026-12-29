@@ -79,7 +79,7 @@ struct ChatInboxView: View {
                                   systemImage: archived ? "chevron.left" : "archivebox")
                             Spacer()
                             let unread = saved.reduce(0) { $0 + $1.unreadCount }
-                            if !archived && unread > 0 { Text("\(unread) unread").font(.caption) }
+                            if !archived && unread > 0 { UfuqUnreadBadge(count: unread) }
                         }.frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -94,7 +94,7 @@ struct ChatInboxView: View {
             .listRowBackground(Color.clear)
 
             if store.loading && store.rows.isEmpty {
-                UfuqLoadingView("Loading conversations…").frame(maxWidth: .infinity)
+                UfuqPageLoadingView("Loading conversations…").frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
             } else if visibleRows.isEmpty && store.error == nil {
                 ContentUnavailableView(
@@ -219,12 +219,7 @@ struct ChatInboxView: View {
                         .lineLimit(2)
                     Spacer(minLength: 0)
                     if row.unreadCount > 0 {
-                        Text("\(row.unreadCount)")
-                            .font(.caption.bold()).monospacedDigit()
-                            .foregroundStyle(UfuqTheme.onAction)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(UfuqTheme.action, in: Capsule())
-                            .accessibilityLabel("\(row.unreadCount) unread messages")
+                        UfuqUnreadBadge(count: row.unreadCount)
                     }
                 }
             }
@@ -550,7 +545,7 @@ struct AcademicConversationView: View {
                     PrivateMessageList(messages: messages, uid: session.account?.id, names: chat.participantLabels)
                 }
             } else if checking || inbox?.loading == true {
-                ProgressView("Loading messages…")
+                UfuqPageLoadingView("Loading messages…")
             } else {
                 ContentUnavailableView {
                     Label("Chat unavailable", systemImage: "lock")

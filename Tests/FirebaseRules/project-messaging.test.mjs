@@ -16,11 +16,13 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   Timestamp,
   updateDoc,
   where,
@@ -1331,6 +1333,28 @@ test('assigned project participants upload PDFs and only the uploader deletes', 
     await assertSucceeds(deleteDoc(ref));
   }
 });
+test('project file pages handle timestamp ties and recheck membership on every page', async () => {
+  const project = 'projects/paged-files';
+  const uploadedAt = Timestamp.now();
+  const records = { [project]: fileMembers };
+  for (let i = 0; i < 12; i++) {
+    const id = 'file-' + i;
+    records[project + '/files/' + id] = { ...fileData(id, ids.student), uploadedAt };
+  }
+  await seed(records);
+  const files = collection(db(ids.student), project + '/files');
+  const page = query(files, orderBy('uploadedAt', 'desc'), limit(11));
+  const first = await getDocs(page);
+  assert.equal(first.size, 11);
+  const next = query(page, startAfter(first.docs[9]));
+  const second = await getDocs(next);
+  assert.equal(second.size, 2);
+  assert.equal(second.docs[0].id, first.docs[10].id);
+  assert.equal(new Set([...first.docs.slice(0, 10), ...second.docs].map(d => d.id)).size, 12);
+  await seed({ [project]: { ...fileMembers, studentIDs: [] } });
+  await assertFails(getDocs(next));
+});
+
 test('student project files require continuous membership and active enrolment', async () => {
   const uid = ids.student;
   const project = 'projects/' + fileProject;

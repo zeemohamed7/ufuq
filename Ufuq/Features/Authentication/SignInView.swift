@@ -278,6 +278,7 @@ struct SignInView: View {
 /// Decorative orbit artwork for authentication and other empty/success states.
 /// Timeline-driven motion keeps the animation lightweight and naturally pauses
 /// when the view is inactive or Reduce Motion is enabled.
+
 private struct OrbitHeroView: View {
     let isPaused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -306,6 +307,7 @@ private struct OrbitHeroView: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isPaused || reduceMotion)) { context in
+
             GeometryReader { geometry in
                 let size = geometry.size
                 ZStack {

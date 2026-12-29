@@ -150,6 +150,14 @@ xcodebuild -project Ufuq.xcodeproj -scheme Ufuq -configuration Debug \
   -derivedDataPath /tmp/ufuq-derived CODE_SIGNING_ALLOWED=NO build
 ```
 
+## Loading and Firestore lookups
+
+Student Home queries the signed-in student's offers and fetches listing titles for offers still open. Explore and Saved load the catalogue for search and filtering. Shared Files displays ten PDFs per page and fetches one extra record to decide whether to show **Load more files**. Pull to refresh to return to the newest files.
+
+Avatars and opportunity covers share an in-memory image cache with a 32 MiB cost target and an 80-image count target. Switching accounts or signing out clears the decoded images. Private PDFs and access checks bypass this cache.
+
+The [Firestore index configuration](firestore.indexes.json) covers enrolments, milestones, submissions, team meetings, reviewer notes and offers. For a hosted release, review the index differences for the target project, deploy the indexes and wait for them to finish building. Local emulator tests verify query results and permissions. They cannot confirm hosted index readiness or speed.
+
 ## Backend status
 
 The Firebase SDKs, optional initialization and account service are prepared on the Firebase setup branch; see [Firebase setup](docs/FIREBASE_SETUP.md). The sign-in screen verifies the account and opens its assigned role’s navigation. Profile displays real account details and supports sign-out. Signed-in students can browse published Firestore opportunities from Explore and save, resume and review real application drafts from Home. Their provisioned student profile supplies the shared profile fields and optional CV metadata. Incomplete drafts can be saved before completing the profile and CV. Final submission uses a transaction validated by Firestore rules, with a frozen profile/CV snapshot and an atomic event. Deploy the reviewed submission rules before live use; see [Application submissions](docs/APPLICATION_SUBMISSIONS.md). Project journeys use the shared Firebase project service. Other unfinished feature screens remain placeholders. The checked-in Firestore rules now include active-student opportunity/profile reads and private application drafts. These updated rules must be tested and explicitly deployed to the intended Firebase project before live use. Direct Cloudinary CV uploads use an unsigned PDF preset; configure it and deploy the reviewed profile rules before live use. Before connecting live data, implement the permissions and state transitions described in the data contract. Cloudinary secrets belong on a trusted backend. Local Firebase configuration is ignored by Git.

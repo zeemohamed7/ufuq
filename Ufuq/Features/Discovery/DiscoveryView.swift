@@ -129,7 +129,7 @@ private struct LiveDiscoveryContent: View {
                 savedLinkButton
             }
             if loading {
-                UfuqLoadingView("Loading opportunities…").frame(maxWidth: .infinity)
+                UfuqPageLoadingView("Loading opportunities…").frame(maxWidth: .infinity)
             } else if let error = store.error ?? savedStore.errorMessage {
                 UfuqGlassCard {
                     Label("Couldn’t refresh Explore", systemImage: "exclamationmark.triangle").font(.headline)
@@ -173,7 +173,7 @@ private struct LiveDiscoveryContent: View {
 
     private func reload() async {
         guard savedStore.busyIDs.isEmpty else { return }
-        async let catalogue: Void = store.loadDashboardRecords()
+        async let catalogue: Void = store.loadCatalogue()
         async let bookmarks: Void = savedStore.load()
         _ = await (catalogue, bookmarks)
         loading = false
@@ -398,7 +398,7 @@ struct OpportunityPhotoBanner: View {
 
     var body: some View {
         if let url = coverImage?.secureURL, url.scheme == "https" {
-            AsyncImage(url: url) { phase in
+            UfuqRemoteImage(url: url) { phase in
                 switch phase {
                 case .success(let image):
                     Color.clear
@@ -773,7 +773,7 @@ private struct LiveOpportunityDetail: View {
             Button("Retry loading application") { Task { await load() } }
                 .buttonStyle(UfuqPrimaryButtonStyle())
         } else {
-            UfuqLoadingView("Loading application…")
+            UfuqPageLoadingView("Loading application…")
                 .font(.subheadline)
                 .frame(maxWidth: .infinity, minHeight: 48)
         }

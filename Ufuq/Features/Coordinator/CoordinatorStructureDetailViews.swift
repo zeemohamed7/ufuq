@@ -8,27 +8,6 @@
 import SwiftUI
 import UfuqModels
 
-// MARK: - Secondary Rounded Button Style (Save Draft / Continue Editing)
-
-struct CoordinatorStructureSecondaryButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.semibold))
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, UfuqTheme.spacing)
-            .padding(.vertical, UfuqTheme.contentSpacing)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .foregroundStyle(UfuqTheme.ink)
-            .ufuqGlass(radius: 14)
-            .opacity(isEnabled ? 1 : 0.5)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
-            .contentShape(RoundedRectangle(cornerRadius: 14))
-    }
-}
 
 struct StructureDateField: View {
     let title: String
@@ -461,7 +440,7 @@ struct StructurePublishReviewView: View {
                             Text("Publish version \(diff.draftVersion)")
                         }
                     }
-                    .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                    .buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
                     .disabled(!hasReviewedScope || !hasPublishableChanges || isPublishing)
 
                     Button {
@@ -469,7 +448,7 @@ struct StructurePublishReviewView: View {
                     } label: {
                         Text("Continue editing")
                     }
-                    .buttonStyle(CoordinatorStructureSecondaryButtonStyle())
+                    .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
                     .disabled(isPublishing)
                 }
             }
@@ -589,6 +568,7 @@ struct DraftSavedConfirmationOverlay: View {
         UfuqConfirmationOverlay(title: "Draft saved",
                                 message: "Your work is saved and has not been submitted or published.",
                                 actionTitle: "Continue Editing", action: onContinueEditing)
+
     }
 }
 
@@ -604,6 +584,7 @@ struct StructurePublishedConfirmationOverlay: View {
                                     ? "The changes are live. Couldn’t confirm delivery of \(failedNotifications) \(failedNotifications == 1 ? "notification" : "notifications"). Let the cohort know separately."
                                     : "The updated milestone structure is live.",
                                 actionTitle: "Done", action: onDone)
+
     }
 }
 

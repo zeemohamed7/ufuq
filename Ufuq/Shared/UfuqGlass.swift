@@ -52,12 +52,14 @@ private struct UfuqGlass: ViewModifier {
 }
 
 struct UfuqGlassCard<Content: View>: View {
+    var surfaceOpacity: Double = 0
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing, content: content)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(UfuqTheme.spacing)
+            .background(UfuqTheme.surface.opacity(surfaceOpacity), in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
             .ufuqGlass()
             .foregroundStyle(UfuqTheme.ink)
     }

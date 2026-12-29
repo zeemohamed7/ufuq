@@ -38,7 +38,7 @@ All logins below use `@ufuq.test` and the local password `123456`. For example, 
 
 - [ ] **[05 Workspace](SEEDING.md#f05)** — Compare Zainab and Jude on the same team. Confirm shared files and discussion, different progress and private blocker visibility. Open every quick action and return to the same project. Check Hamed cannot approve academic evidence.
 - [ ] **[09 Horizon](SEEDING.md#f09)** — Check Maryam's eight verified skills, five awards and evidence links. Record Sarah's attendance as Leena. With demonstrated skills off, check no skill is verified by attendance alone. Reset and repeat with one selected skill. Check evidence appears under the correct student only.
-- [ ] **[11 Accounts and cohorts](SEEDING.md#f11)** — Test a duplicate email, an unknown address, a successful grant, automatic assignment and the unassigned Business case. Revoke and restore a test account. Confirm access after signing back in. Check Sami's project list before and after the Bus journey planner assignment.
+- [ ] **[11 Accounts and cohorts](SEEDING.md#f11)** — Test a duplicate email, an unknown address, a successful grant, automatic assignment and the unassigned Business case. Revoke and restore a test account. Confirm access after signing back in. Confirm Leena can open Ahmed’s Bus journey planner and its milestones, Sami cannot, and no supervisor assignment is pending.
 - [ ] **Keyboard** — Paste multiple addresses into onboarding with larger text enabled. Scroll to the last address, edit it, dismiss and review. Confirm the counts and button remain readable.
 
 ### Shahad · Dark

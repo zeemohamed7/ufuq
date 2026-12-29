@@ -58,7 +58,7 @@ private struct HorizonView: View {
                 }
                 skills
             } else if loading {
-                UfuqLoadingView("Loading \(section.rawValue.lowercased())…").frame(maxWidth: .infinity)
+                UfuqPageLoadingView("Loading \(section.rawValue.lowercased())…").frame(maxWidth: .infinity)
             } else if failed {
                 UfuqGlassCard {
                     Label("Couldn’t load \(section.rawValue.lowercased())", systemImage: "exclamationmark.triangle")
@@ -209,8 +209,10 @@ private struct HorizonView: View {
                     Spacer(minLength: 4)
                     if summary.verifiedCount > 0 {
                         Image(systemName: "checkmark.seal.fill")
-                            .font(.caption)
+                            .font(.title3.weight(.semibold))
                             .foregroundStyle(UfuqTheme.action)
+                            .padding(6)
+                            .background(UfuqTheme.action.opacity(0.14), in: Circle())
                             .accessibilityHidden(true)
                     }
                 }

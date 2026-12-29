@@ -109,7 +109,7 @@ struct AcademicDirectoryView: View {
                             Task { await loadEntries() }
                         }
                     } else if loadingEntries {
-                        UfuqLoadingView("Loading academic accounts…")
+                        UfuqPageLoadingView("Loading academic accounts…")
                     } else if filteredAccounts.isEmpty {
                         ContentUnavailableView(
                             role == .student ? "No Students Found" : "No Supervisors Found",
@@ -275,7 +275,7 @@ struct StudentDirectoryDestination: View {
                         ContentUnavailableView("Student details unavailable", systemImage: "person.crop.circle.badge.exclamationmark")
                         Button("Try again") { retry += 1 }.buttonStyle(UfuqPrimaryButtonStyle())
                     } else {
-                        UfuqLoadingView("Loading student…").frame(maxWidth: .infinity)
+                        UfuqPageLoadingView("Loading student…").frame(maxWidth: .infinity)
                     }
                 }
             }
