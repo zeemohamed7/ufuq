@@ -30,7 +30,13 @@ Ufuq closes the opportunity and creates the alerts in one transaction. [Firestor
 
 ### Group chats
 
-A new group chat can have **3–20 participants, including the creator**. The creator selects 2–19 people from one active project. Members can leave, but adding someone later requires creating a new group.
+A new project group chat can have **3–20 participants, including the creator**. The creator selects 2–19 people from one active project. The creator is the first admin. Tap the group header to rename the group or add eligible project members. Use the menu beside a participant to remove them or transfer admin. Transfer admin before leaving an active group with other participants.
+
+**Before placement**, a student with an assigned supervisor can create an academic support group with that supervisor and their cohort coordinator. Its three roles are fixed. The student can rename it. It has its own history, separate from the private supervisor chat.
+
+**History is shared in project groups.** People you add can read earlier messages. Removal revokes access to the group and leaves project access unchanged. Direct chats and the main project discussion have no group admin controls.
+
+Deploy the matching Firestore rules before creating groups with the updated app. Existing named groups without an `adminID` keep their previous behaviour. An authorised operator can set that field to a verified current participant's UID after confirming ownership. The app never infers ownership from the order of names.
 
 Ufuq sets the 20-person cap in the app and enforces it in Firestore security rules. The rules check invitees against the project's member list, so the group size is independent of Firestore's transaction access limit.
 
@@ -38,7 +44,7 @@ Ufuq sets the 20-person cap in the app and enforces it in Firestore security rul
 
 See [Seeding and test accounts](docs/SEEDING.md) for first-time setup, logins, the shared
 demo password, test workflows and reset instructions. After setup, run `npm run demo`
-and keep the terminal open while testing.
+and keep the terminal open while testing. Use the [team testing plan](docs/TESTING.md) for named feature cases, light and dark mode coverage, keyboard checks and handoffs.
 
 ## Import university accounts
 

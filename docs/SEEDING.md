@@ -1,98 +1,249 @@
-# Ufuq local seeding and test accounts
+# Ufuq • Team demo and testing guide
 
-**Shared password for all 15 local accounts** — `123456`
+Section 05 · Group 01 · Based on the **final feature list**, 26 December 2026
 
-Run `npm run demo` from the repository folder containing `firebase.json`.
-Wait for **Local demo ready** and keep the terminal open while testing.
-For a first run, follow the setup below. Start with `coordinator@ufuq.test` to see both cohorts.
+**Local password for all 26 accounts — `123456`.** In the walkthroughs, `leena` means `leena@ufuq.test`. Use the [full account directory](#account-directory) to jump straight to any stage. Dates move with the seed, so find records by title or name.
 
-Each teammate gets a separate local copy of the data. To test two roles together,
-switch accounts or run two simulators on the same Mac against the same emulator session.
+Use the [team testing plan](TESTING.md) for individual assignments, negative cases and keyboard checks.
 
-## First-time setup
+## Find your two demo features
 
-Use Node.js 22 or 24, Java 17 or 21 and the Firebase CLI pinned in the repository.
-Install the dependencies once, then start the demo.
+| Presenter | First demo | Second demo | Also developed | Test these for teammates |
+| --- | --- | --- | --- | --- |
+| Zainab Mohamed | [05 Workspace](#f05) | [11 Accounts and cohorts](#f11) | Shared access, [03 Posting](#f03), [A1 Chat](#a1), [A2 Meetings](#a2) | [02 Bookmarks and alerts](#f02), [06](#f06), [08](#f08) |
+| Dana Alajmi | [04 Applications](#f04) | [06 Deliverables](#f06) | [A3 Partner approval](#a3) | [05](#f05), [09](#f09), [11](#f11) |
+| Widad Mohammed | [07 Supervision](#f07) | [08 CLP and monitoring](#f08) | — | [01](#f01), [10](#f10) |
+| Shahad Mohammed | [02 Discovery and alerts](#f02) | [09 Horizon](#f09) | — | [03](#f03), [07](#f07) |
+| Sara Alsobah | [01 Profile and CV](#f01) | [10 AI recommendations](#f10) | — | [02 Discovery](#f02), [04](#f04) |
 
-```sh
-npm ci
-npm ci --prefix Tests/FirebaseRules
-npm run demo
-```
+## Start or reset
 
-1. In Xcode, duplicate the **Ufuq** scheme, name it **Ufuq Local** and uncheck **Shared**.
-2. In **Edit Scheme → Run → Info**, choose **Debug**.
-3. In **Run → Arguments → Arguments Passed On Launch**, add and tick `--use-firebase-emulators`. Leave `UFUQ_FIREBASE_EMULATOR_HOST` unset.
-4. Use your normal local Firebase plist and a dedicated iOS Simulator. Launch from Xcode with **⌘ + R**. Opening the app from the Home Screen or using Release can connect to hosted Firebase.
-5. Sign in with a test email below and `123456`. The two registry accounts need onboarding first.
+1. Open `Ufuq.xcodeproj` in Xcode 26.6 or later. Check that the team's private `Ufuq/GoogleService-Info.plist` is present. See [Firebase setup](FIREBASE_SETUP.md). Use Node.js 22 or 24 and Java 21.
+2. From the folder containing `firebase.json`, run the first two commands once, then the last command for each session.
 
-## Test accounts
+   ```sh
+   npm ci
+   npm ci --prefix Tests/FirebaseRules
+   npm run demo
+   ```
 
-### Coordinator
+3. Wait for **Local demo ready**. Keep the terminal open. In Xcode, duplicate the Ufuq scheme as **Ufuq Local**, uncheck **Shared** and select **Run → Info → Debug**. Under **Run → Arguments → Arguments Passed On Launch**, add and enable `--use-firebase-emulators`. Leave `UFUQ_FIREBASE_EMULATOR_HOST` unset.
+4. Run with **⌘R** on an iOS 26+ simulator. Always launch through this scheme. A Home Screen launch or Release build can use hosted Firebase. Sign in as `coordinator@ufuq.test` and confirm you see **Ghassan Alshajjar**. If the expected records are missing, check the scheme before editing anything.
+5. For handoffs, run two simulators on the **same Mac** against the same terminal session, or sign out and switch accounts. Refresh or reopen the destination after the other person acts. Separate Macs have separate data.
 
-| Name | Email | What to test |
+**Reset between rehearsals** — Sign out, stop both apps, press **Ctrl+C** in the demo terminal, wait for shutdown, then run `npm run demo` and relaunch through Xcode. This discards local edits for everyone on that session. Rebuilding alone keeps them. To use hosted Firebase again, sign out and return to the original scheme.
+
+## Before presenting
+
+- **Prepare** two accounts for your first handoff. Have a small synthetic PDF ready in Files. Use synthetic documents and photos only. New uploads can reach Cloudinary and survive a reset.
+- **Show** the starting state, perform one change, then show the result as the receiving account. Explain who can do it and what happens if access is missing. A seeded result is a useful shortcut, but it doesn't prove the action just succeeded.
+- **Protect the next person's examples.** Show Reema's recommendations before editing her CV, Ali's pre-placement chat before accepting his offer and Mariam's unassigned state before onboarding a Business supervisor. Use Dana for approval and Sarah for revision. Transfer chat admin and publish CLP changes last.
+- **Record test results** with the feature ID, accounts, action, expected result, actual result and a screenshot if it fails. Mark unavailable paths as blocked. Reset before retrying a one-time decision.
+
+**Shared access · Zainab** — Try an incorrect password, then sign in correctly and check the role's Home and tabs. Sign out before switching roles. Try **Forgot password?** with a seeded address and check the Auth emulator output for a reset link. The emulator sends no real email. Avoid changing a shared demo password during rehearsal.
+
+## Assigned feature walkthroughs
+
+<a id="f01"></a>
+### 01 · Student Profile and CV
+
+**Sara → Widad** (developer → tester) · `reema` or `ali`
+
+1. Open **Profile**. Show the CV, skills, interests, goal, experience and portfolio links. Reema's CV includes Figma and Illustrator.
+2. Edit a profile field, save and reopen it. Check the saved value survives signing out and back in. Cancel a second edit and check it is discarded.
+3. Preview a CV before applying. Test a replacement with a synthetic PDF after [10](#f10). Check an unsupported file is filtered out or rejected and the previous CV remains available.
+
+<a id="f02"></a>
+### 02 · Opportunity Discovery, Bookmarks and Notifications
+
+**Shahad → Sara** for discovery · **Shahad → Zainab** for bookmarks and alerts
+
+1. As `ali`, open **Explore → Programme → ICT**. Expect three published listings on a fresh seed. Search for **Booking API testing**, try a location filter, then clear the filters. Check that an unmatched search gives an empty state.
+2. Save a listing, reopen **Saved** and remove it. **Water pump modelling** starts saved. Check both screens agree after refresh.
+3. As `noor`, open the bell → **Unread** → **Placement offer received**. Check it opens the checkout application and leaves Unread once read. Compare **All** and check a preference survives reopening settings. For other roles try Leena's proposal, Hamed's applicant and Ghassan's blocker message.
+
+<a id="f03"></a>
+### 03 · Opportunity Posting
+
+**Zainab → Shahad** · `hamed` → `ali`
+
+1. In **Postings**, open **Traffic analysis toolkit**. Confirm Ali cannot find the draft in Explore.
+2. Edit the requirements, capacity and dates. Use **ICT** for eligibility. Preview and publish. Refresh Ali's Explore and check the title and programme filter.
+3. Edit the published listing, verify the update, then close it and check it no longer accepts applications. For a closure alert, use **Data visualisation internship** with Ali's submitted application after [04](#f04). Confirm the application stays submitted if no decision was made.
+
+<a id="f04"></a>
+### 04 · Applications and Application Status
+
+**Dana → Sara** · `mariam` → `eng-fatima` → `ali`
+
+1. As Mariam, resume **My applications → Drafts → Sales forecasting**. Review the application, confirm consent and submit. Check the status changes from draft to submitted and Palm Digital Studio can find it under **Applicants**.
+2. As Eng. Fatima, open Ali's shortlisted **iOS development internship** application. Inspect his CV and private note, then offer the single place. Check Ali sees the offer and terms without the private note.
+3. Accept as Ali and check placement onboarding. For an immediate decision use `noor` → **Accessible checkout redesign** instead. Decline and verify no placement opens. Reset to test both outcomes on the same offer.
+
+<a id="f05"></a>
+### 05 · Active Project Workspace
+
+**Zainab → Dana** · `zainab` → `jude` → `noora`
+
+1. Open **Home → Open journey** for **Network monitoring dashboard**. Show the team, current stage and deadline. Open the shared brief and send a project discussion message.
+2. As Jude, check the same message and project files. His Reflection 3 needs revision while Zainab is on Reflection 1. Their submission histories should differ.
+3. As Zainab, report a blocker with category, urgency and a synthetic attachment. As Noora, open **Reported blockers** and check the evidence. For a ready-made escalation use [08](#f08). Show [meetings](#a2) from the workspace. For first-time onboarding use `ahmed`.
+
+<a id="f06"></a>
+### 06 · Milestones and Deliverables
+
+**Dana → Zainab** · `zainab` → `noora` or `leena` → `dana`
+
+1. As Zainab, inspect the lock on Reflection 2, submit Reflection 1 and reopen the journey. Check Reflection 2 unlocks on submission. The proposal and first reflection can both open initially.
+2. As Noora, find the new submission. For a ready-to-review PDF, use Leena → **Submission reviews → Dana → Project proposal**. Open the PDF, approve with one demonstrated skill, then check Dana's feedback, progress and Horizon evidence.
+3. Jump to Hiba for thesis evidence or Omar for the final presentation. See [coverage limits](#coverage-limits) before promising a partner sign-off demo.
+
+<a id="f07"></a>
+### 07 · Student Progress Monitoring and Supervisor Feedback
+
+**Widad → Shahad** · `leena` → `sarah`
+
+1. Open **Students** and find Fatima Parker's overdue Reflection 2. Compare the due date with the action queue. Open progress and expand milestones.
+2. Open **Submission reviews → Sarah → Reflection 4**. Check version 2 and previous feedback. Request a revision with a specific instruction such as “Explain the change you made after user testing.”
+3. As Sarah, reopen **Updates & feedback**. Verify the instruction, revise and submit. As Leena, check the next version arrives for review. Use Jude's Reflection 3 to show a pre-existing request.
+4. For blocker escalation, open Dana's campus blocker as Leena. Escalate and check Ghassan receives the case. Keep Fatima's existing case for 08.
+
+<a id="f08"></a>
+### 08 · Coordinator Monitoring and CLP Structure Management
+
+**Widad → Zainab** · `coordinator` → `fatima`
+
+1. In **Cohort**, find Fatima under **Overdue**. Open her progress. In **Home → Escalated blockers**, open her Accessibility audit report, inspect **Lab ticket.pdf**, send a private reply and resolve with a note.
+2. As Fatima, check **My blockers** and the private conversation. Verify the case is resolved and no longer counted as open on Ghassan's dashboard.
+3. As Ghassan, open **CLP structure** and compare Semester 1 versions 1 and 2. Check the proposal risk register. Use Engineering for a fresh draft. Add, edit, reorder and remove a test stage where permitted. Review the differences before publishing. Reopen the published structure and confirm earlier projects retain their version.
+
+<a id="f09"></a>
+### 09 · Horizon Competencies and Skill Evidence
+
+**Shahad → Dana** · `maryam` → `leena` → `sarah`
+
+1. Open **Home → Horizon competencies → Progress** as Maryam. Compare seven approvals with **Skills** and **Awards**. Open a constellation and inspect the supporting work. Compare with an unfinished skill on Dana's account.
+2. As Leena, open **Meetings → History → Sarah**. Record attendance, enable demonstrated skills and select one. Check Sarah's evidence source after refresh. Compare Jude's absence with Zainab's attended meeting.
+3. Confirm attendance alone does not verify skills. A supervisor must select them. Repeated evidence for one skill should increase evidence without counting a new skill. Awards are automatic.
+
+<a id="f10"></a>
+### 10 · AI Opportunity Recommendations · Advanced
+
+**Sara → Widad** · `reema` and `mariam`
+
+1. As Reema, inspect the Figma and Illustrator CV, then open **Explore → Orbit Radar**. Look for **Accessible checkout redesign**. Compare the match reasons with the listing and CV. The two radar markers highlight up to two profile matches.
+2. On a supported device with Apple Intelligence available and a reachable test CV, compare each quoted line with the source. Identify a requirement with no supporting evidence. Keep hiring decisions separate from suggestions.
+3. Compare Mariam's consent-off state before enabling recommendations. See [coverage limits](#coverage-limits) for device and ranking limitations.
+
+<a id="f11"></a>
+### 11 · Academic Account and Cohort Management
+
+**Zainab → Dana** · `coordinator` → `new-student` → `sami`
+
+1. Open **Home → Cohorts**. Create a uniquely named test cohort, edit it, then deactivate it. Check it disappears from onboarding. Use **ICT → Semester 1** for the next step.
+2. In **Students → Bulk student onboarding**, paste `new-student@ufuq.test` twice with an invalid address. Review the results, remove invalid entries and enrol Laila once. Check her assignment and sign in as Laila.
+3. Show **Cohort → Unassigned → Mariam** before adding `new-supervisor@ufuq.test` to Business placement. Refresh and check assignment. If still unassigned, use the manual action and record what happened.
+4. In **Action queue → Bus journey planner**, assign Sami to the project. Confirm it appears in Sami's workspaces. Ahmed already has Leena for academic supervision. Check restoration separately using Amal in the [restricted accounts](#accounts-that-need-an-action-first).
+
+## Additional features
+
+<a id="a1"></a>
+### A1 · Real-time messaging
+
+**Zainab** · `zainab`, `jude`, `hamed`, `noora`, `ali`
+
+1. As Zainab, open **Chat → Traffic analysis**. Send a mention to Jude. Have Jude open and reply, then check read receipts, search, edit and delete on your own message.
+2. Tap the header. **Admin** appears beside Zainab in Participants. Hamed belongs to the project but starts outside this group. Rename the group, add Hamed, refresh his inbox and check earlier messages. Remove him and verify access is lost. Transfer admin to Noora last and check the controls switch accounts.
+3. Test **Compose → New group** as Zainab. Expect Jude, Noora, Pearl Systems and the cohort coordinator. Create a group with two invitees and check the creator badge. As Ali before placement, start a separate group with Noora and the coordinator. Compare with **New message → Noora**, which stays private.
+
+<a id="a2"></a>
+### A2 · Meeting management
+
+**Zainab** · `dana` → `leena`, `jude` → `noora`
+
+1. From the workspace or **Home → Meetings**, select a project, search for invitees, set a future date, location and agenda. Send and check the other account's response badge.
+2. For a ready-made request, accept Dana's invitation as Leena. Check Upcoming on both sides. Open Jude's proposed time as Noora and respond. Compare the confirmed time with Jude's view.
+3. In **Weekly traffic dashboard review**, compare Jude's pending, Zainab's accepted and Hamed's declined responses before changing them. Confirm one reply does not overwrite another. Try a Teams link only on a suitable test meeting.
+
+<a id="a3"></a>
+### A3 · Industry partner registration and approval
+
+**Dana** · `pending-partner` → `coordinator` → `pending-partner`
+
+1. Show Aisha's pending Reef Design request and check she cannot post. Update a pending contact field if needed.
+2. As Ghassan open **Industry partners → Registration requests**, check the details, approve and sign back in as Aisha. Confirm posting access.
+3. Reset before testing rejection with a reason. Check the rejected account cannot publish. For a new registration use synthetic contact details and the Auth emulator verification link.
+
+## Account directory
+
+**Check similar names** — `maryam` has finished her placement. `mariam` is unassigned. `noor` has an offer. `noora` is a supervisor. `fatima` is a student. `eng-fatima` is a partner.
+
+### Staff and partners
+
+| Name | Email | Starting point and checks |
 | --- | --- | --- |
-| Maha Nasser | coordinator@ufuq.test | Semester 1 has a published template. Semester 2 starts empty. Assign a supervisor to Fatima Parker or test granting and revoking access. |
+| Ghassan Alshajjar · coordinator | coordinator@ufuq.test | Home → Management for student, supervisor, partner, cohort and CLP directories. Test KPIs, the queue, pagination, programme filters and notifications. Open Cohort → Unassigned for Mariam or Overdue for Fatima. Meetings has a confirmed check-in with Jude and Noora. |
+| Dr. Leena Abbas · supervisor | leena@ufuq.test | Review Dana and Sarah, respond to Dana’s meeting request, record Sarah’s attendance and review Fatima’s overdue checkpoint. Check the open campus blocker and edit About me. |
+| Noora Qassim · supervisor | noora@ufuq.test | Check Profile → About me for her mobile and game development and tutoring bio. Students → Ali → Message before placement. Respond to Jude’s proposed time, record attendance for the past group meeting and compare Zainab’s and Jude’s progress in one workspace. |
+| Dr. Sami Khalid · supervisor | sami@ufuq.test | Check Reema in Students and the empty project list. Compare after Ghassan grants access to Ahmed’s project. |
+| Eng. Fatima · Palm Digital Studio | eng-fatima@ufuq.test | Applicants → Ali for a shortlisted applicant and private note, Mariam for a new applicant, Noor for an outstanding offer. Test applicant CVs, the last vacancy, posting filters, organisation edits and shared files. |
+| Hamed Sayed · Pearl Systems | hamed@ufuq.test | Edit the Traffic analysis toolkit draft. Review Ali’s Data visualisation application. Open the Network monitoring dashboard workspace, shared brief, direct chat with Zainab and confirmed handover meeting. |
 
-### Students
+### Students by journey stage
 
-| Name | Email | What to test |
+Use **Home → Open journey** for the planets and stage details. Open the corresponding project workspace for submissions, feedback, files, meetings and discussions. The proposal and first reflection are available together. Later stages depend on submission of the preceding stage.
+
+| Student | Email | Stage and test |
 | --- | --- | --- |
-| Dana Redha | dana@ufuq.test | Campus wayfinding app with Dr. Leena. Overdue proposal, open blocker, chat and pending meeting. |
-| Zainab Mohamed | zainab@ufuq.test | Network monitoring dashboard with Noora. Approved proposal, first reflection in progress, resolved blocker and confirmed meeting. |
-| Fatima Parker | fatima@ufuq.test | First-time onboarding for Accessibility audit. Waiting for supervisor assignment. |
-| Jude Ali | jude@ufuq.test | Browse and apply to an open listing. No active placement or prior application. |
-| Sarah Ahmed | sarah@ufuq.test | Data visualisation application awaiting Hamed’s decision. |
-| Omar Salem | omar@ufuq.test | Mobile usability application awaiting Eng. Fatima’s decision. |
-| Hiba Hassan | hiba@ufuq.test | Accept or decline a single-place offer for Accessible checkout redesign. Check placement creation on acceptance. |
+| Dana Redha | dana@ufuq.test | **1 · Launch** — Campus wayfinding app. Proposal awaiting Leena’s review, open workplace blocker, meeting request awaiting a response and a cancelled meeting. Check CLP version 2. |
+| Zainab Mohamed | zainab@ufuq.test | **2 · Orbit** — Network monitoring dashboard. Approved proposal, Reflection 1 in progress. Check resolved blocker, Teams meeting, attendance evidence, unread mention, edited and deleted messages, direct and group chats. Her CV includes Python, SQL and Power BI. |
+| Fatima Parker | fatima@ufuq.test | **3 · First Contact** — Accessibility audit. Overdue Reflection 2, high-urgency escalation with a PDF and private coordinator conversation. Respond to Leena’s invitation or propose a different time. |
+| Jude Ali | jude@ufuq.test | **4 · Checkpoint** — Network monitoring dashboard. Reflection 3 needs revision. Check Reflection 2’s two versions, team conflict, past absence, pending group invitation and proposed reschedule. His submissions are separate from Zainab’s. |
+| Sarah Ahmed | sarah@ufuq.test | **5 · Alignment** — Community services portal. Reflection 4 version 2 awaits review after a revision request. Check the declined meeting and past meeting awaiting attendance. |
+| Hiba Hassan | hiba@ufuq.test | **6 · Final Orbit** — Air quality dashboard. Open Thesis & ES Reflection, check the required PDF and verify Landing is locked. |
+| Omar Salem | omar@ufuq.test | **7 · Landing** — Library seat finder. Demo and Viva Voce is open. Check the approved thesis, the exempt Reflection 3 and its justification. |
+| Maryam Ali | maryam@ufuq.test | **Completed** — Clinic waiting time analytics. Seven approvals, all eight skill categories with review evidence and all five automatic awards. |
+| Yusuf Jamal | yusuf@ufuq.test | **Completed teammate** — Check his own seven approvals and awards. Compare the shared project with Maryam’s individual submission and feedback history. |
+| Ahmed Hassan | ahmed@ufuq.test | **First launch after acceptance** — Bus journey planner. Complete placement onboarding and check the first open stages. Test before Ghassan grants project access. Reset to repeat onboarding. |
 
-### Supervisors
+### Students before placement
 
-| Name | Email | What to test |
+| Student | Email | Starting point and checks |
 | --- | --- | --- |
-| Dr. Leena Abbas | leena@ufuq.test | Reply to Dana, resolve her blocker and respond to her meeting request. |
-| Noora Qassim | noora@ufuq.test | Open Students → Details to email or privately message Zainab. Jude is awaiting placement. Open Details → Message student, then sign in as Jude to check Chat → Private and reply. Check Zainab’s progress and meeting. Dana’s project discussion should be inaccessible. |
-| Dr. Sami Khalid | sami@ufuq.test | No assignments. Assign to Fatima Parker and compare before and after. |
+| Noor Ahmed | noor@ufuq.test | My applications → offered checkout redesign, retail market research under review, rejected API application and declined financial reporting offer. Compare read and unread notifications. |
+| Ali Khalid | ali@ufuq.test | No project. Chat privately with Noora. Check submitted Data visualisation, shortlisted iOS and withdrawn Solar applications. Explore → Saved opportunities, CV preview and applying to a new listing. |
+| Mariam Yusuf | mariam@ufuq.test | Business placement has no eligible supervisor. Check the unassigned state, submitted retail research application, editable Sales forecasting draft and recommendations with consent off. Add a supervisor to Business to test assignment. |
+| Reema Saleh | reema@ufuq.test | Creative Media → Semester 2. Review Figma and Illustrator CV content, shortlisted Museum brand identity, submitted Heritage documentary and design recommendations. |
 
-### Industry partners
+### Accounts that need an action first
 
-| Name | Email | What to test |
+These have local Auth credentials but do not all start with workspace access. Test their initial state before granting access.
+
+| Name | Email | What to test as Ghassan |
 | --- | --- | --- |
-| Eng. Fatima | eng-fatima@ufuq.test | Palm Digital Studio. Review Omar, track Hiba’s offer and check the closed listing. |
-| Hamed Sayed | hamed@ufuq.test | Pearl Systems. Review Sarah and edit the draft. Check that Omar’s application is private to the other partner. |
+| Laila Kareem | new-student@ufuq.test | Students → Bulk student onboarding → ICT → Semester 1. Paste her email twice, review duplicate handling, onboard and sign in as Laila. |
+| Dr. Ahmed Anwar | new-supervisor@ufuq.test | Academic supervisors → Bulk supervisor onboarding. Select Business placement to introduce its first eligible supervisor, then refresh Cohort and check Mariam. |
+| Amal Hasan | inactive-student@ufuq.test | Students → Inactive → Restore cohort access. Verify Semester 1 membership after refresh. |
+| Dr. Rana Isa | inactive-supervisor@ufuq.test | Academic supervisors → Inactive. Restore cohort access and check eligibility for assignment. |
+| Nasser Ali | inactive-partner@ufuq.test | Industry partners → Inactive. Restore Tide Consulting’s suspended account and retry sign-in. |
+| Aisha Adel | pending-partner@ufuq.test | Industry partners → registration requests. Review the verified Reef Design request. Approve and sign in, or reject with a reason. Reset to test both outcomes. |
 
-### Registry accounts for onboarding
+## Coverage limits
 
-| Name | Email | What to test |
-| --- | --- | --- |
-| Laila Kareem | new-student@ufuq.test | Registry only. Onboard through Student Management, then sign in. |
-| Dr. Ahmed Anwar | new-supervisor@ufuq.test | Registry only. Onboard through Supervisor Management and retry to check duplicates. |
+- **Feature 10** — This checkout has student matching. Partner-side applicant ranking needs separate verification on a build containing it. A simulator profile score is insufficient evidence of on-device AI.
 
-## Workflows to try
+- **Explore** has 15 published opportunities, 9 closed listings and Hamed’s draft. The exact eligibility values are **ICT**, **Engineering**, **Business**, **Logistics** and **Creative Media**. Each has three published listings. Try the programme filter alone, then combine it with location, deadline or search. All programmes clears the area filter.
+- **CLP structure** has two published versions in Semester 1. Compare the original proposal with the added risk register in version 2. Existing projects retain their version. Engineering and Logistics start without templates. Previous semester is inactive.
+- **Local files** include selectable-text CVs, submission PDFs, encrypted shared briefs and encrypted blocker evidence. Local Auth, Firestore and Storage use ports 9099, 8080 and 9199. A loopback server on port 9376 serves only generated demo assets. Use the updated Debug build on the same Mac. Sample GitHub and LinkedIn links are illustrative.
+- **AI** runs on a supported device with Apple Intelligence available. The simulator can show profile-based recommendations even when AI evidence is unavailable. The seed does not precompute AI results or provide remote access to the Mac’s file server.
+- **External services** remain external. Newly uploaded files or photos can reach Cloudinary and survive resets. Use synthetic files only. The Teams demo has no live call link. No real password emails are delivered by the Auth emulator.
+- **Partner approvals** for proposal, acceptance form and final sign-off have no corresponding workflow in this checkout. The seed demonstrates applicant decisions, project participation and completed journeys. It does not invent sign-off records.
 
-- **Onboarding** — Sign in as Maha, choose Semester 1 and add Laila through Student Management. Add Dr. Ahmed through Supervisor Management. Try the same email twice, then try a student email in the supervisor form.
-- **Assignment** — Open Fatima Parker’s placement, then switch to Maha and assign Dr. Sami. Check both Fatima’s team and Dr. Sami’s student list.
-- **Applications** — Review Sarah’s application as Hamed. Switch to Sarah to check the decision. Use Hiba for a pending offer you can accept or decline immediately.
-- **Collaboration** — Open Dana’s project, then switch to Dr. Leena to reply, resolve the blocker and respond to the meeting. Check Dana’s view again. Compare with Zainab and Noora’s confirmed meeting.
-- **CLP structure** — Compare Semester 1’s published template with Semester 2’s empty state. Save a Semester 1 draft, switch cohorts and return to check that the draft is restored.
+## Troubleshooting
 
-## Reset or return to hosted Firebase
+- **Client offline** — Check that the terminal still shows **Local demo ready** and the emulator argument was enabled at launch.
+- **Busy port** — Stop the previous demo before restarting. Do not run two copies against the same ports.
+- **Old data** — Sign out, stop the app and relaunch from Xcode after reset. Reinstall only on a dedicated test simulator if needed.
+- **Missing PDF** — Keep the terminal open, use the updated app and check port 9376. The synthetic files disappear when the demo stops.
 
-**Resetting discards changes to local Auth, Firestore and Storage.** Sign out, stop the app,
-press **Ctrl+C** in the terminal and wait for shutdown. Run `npm run demo` again and relaunch
-from Xcode. Rebuilding the app alone keeps the current session.
-
-To return to hosted Firebase, sign out and run the original Ufuq scheme with
-`--use-firebase-emulators` unchecked. Keep test passwords and seed data out of hosted Firebase.
-
-## Troubleshooting and data boundaries
-
-- **Client is offline** — Check that the terminal still shows **Local demo ready** and that you launched the Debug scheme from Xcode with the argument enabled.
-- **Port already in use** — Stop the other emulator session or rules suite. The demo uses localhost ports 9099 for Auth, 8080 for Firestore and 9199 for Storage.
-- **Old account or data appears** — Sign out and relaunch. If needed, reinstall Ufuq on the dedicated test simulator.
-- **Missing files** — The seed includes no PDFs, CVs or prior submission uploads. Cloudinary is external. Only upload synthetic files because those uploads survive a local reset.
-
-The [seed script](../tools/local-demo.mjs) uses the app’s project ID `ufuq-afa76` as a local
-namespace. It requires loopback emulator addresses, checks for empty Auth and Firestore
-and uses create-only writes. No service account file is required. Startup checks 15 sign-ins
-and 17 allowed or denied reads. The workflows above still need testing in the app.
+The [seed script](../tools/local-demo.mjs) checks the local emulator addresses, rejects populated Auth or Firestore instances and uses create-only writes. Startup verifies the 26 Auth sign-ins, expected allowed and denied reads, stage links, document downloads and filter coverage. These checks do not exercise every screen or button.
