@@ -703,7 +703,8 @@ struct SupervisorStudentProgressView: View {
                 SupervisorProgressSummaryCard(
                     student: student,
                     statusColor: statusColor,
-                    latestFeedback: latestFeedback
+                    latestFeedback: latestFeedback,
+                    timeline: timeline
                 )
 
                 if !student.currentInstructions.isEmpty {
@@ -932,7 +933,7 @@ struct SupervisorStudentProgressView: View {
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 
-            SupervisorApprovedMilestonesCard(milestones: student.approvedMilestones)
+            SupervisorApprovedMilestonesCard(milestones: student.approvedMilestones, timeline: timeline)
         }
     }
 

@@ -22,6 +22,7 @@ struct SupervisorProgressSummaryCard: View {
     let student: AssignedStudentRecord
     let statusColor: Color
     let latestFeedback: SubmissionReviewSummary?
+    var timeline: JourneyTimeline? = nil
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -79,8 +80,15 @@ struct SupervisorProgressSummaryCard: View {
                 }
             }
 
-            CheckpointApprovalProgress(approved: student.approvedMilestonesCount,
-                                       applicable: student.applicableMilestonesCount)
+            if let timeline, !timeline.nodes.isEmpty {
+                JourneyPlanetarySummary(timeline: timeline)
+                    .accessibilityHidden(true)
+                Text("\(timeline.approvedCount) of \(timeline.applicableCount) milestones approved")
+                    .font(.caption).foregroundStyle(secondaryInk)
+            } else {
+                CheckpointApprovalProgress(approved: student.approvedMilestonesCount,
+                                           applicable: student.applicableMilestonesCount)
+            }
 
             if let summaryNoteText {
                 Text(summaryNoteText)
@@ -100,32 +108,27 @@ struct SupervisorProgressEvidenceCard: View {
     let isDemo: Bool
     let onRetryFeedback: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
-    private var secondaryInk: Color {
-        SupervisionTextStyle.secondaryInk(for: colorScheme)
-    }
-
-    private var hasPreviousSubmission: Bool {
-        student.previousSubmissionsCount > 0 || student.latestSubmission?.previousSubmissionID != nil
-    }
-
     var body: some View {
         UfuqGlassCard {
             if let submission = student.latestSubmission {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Label("Submission", systemImage: "tray.and.arrow.down")
+                        .font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    Text("Revision \(submission.version)")
+                        .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(UfuqTheme.action.opacity(0.1), in: Capsule())
+                }
+                Label(submission.submittedAt.formatted(date: .abbreviated, time: .shortened), systemImage: "clock")
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 submissionEvidenceContent(submission)
             } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("No submitted evidence yet")
-                        .font(.headline)
-
-                    Text("The student has not submitted evidence for this stage.")
-                        .font(.subheadline)
-                        .foregroundStyle(secondaryInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Label("Awaiting evidence", systemImage: "doc.badge.clock")
+                    .font(.headline).foregroundStyle(UfuqTheme.action)
+                Text("Submitted files and reflections will appear here.")
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
-
             feedbackContent
         }
     }
@@ -133,52 +136,39 @@ struct SupervisorProgressEvidenceCard: View {
     @ViewBuilder
     private func submissionEvidenceContent(_ submission: ProgressSubmissionSummary) -> some View {
         if !submission.evidenceFiles.isEmpty {
-            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            VStack(spacing: 8) {
                 ForEach(submission.evidenceFiles) { file in
                     SupervisorEvidenceFileRow(file: file, fallbackDate: submission.submittedAt)
                 }
             }
         }
-
         if submission.imageCount > 0 {
-            Text(submission.imageCount == 1 ? "1 attached image" : "\(submission.imageCount) attached images")
-                .font(.subheadline)
-                .foregroundStyle(secondaryInk)
+            Label(submission.imageCount == 1 ? "1 attached image" : "\(submission.imageCount) attached images", systemImage: "photo.on.rectangle")
+                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
         }
-
-        if hasPreviousSubmission || !submission.completedWork.isEmpty || !submission.individualContribution.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Reflection & contribution")
-                    .font(.headline)
-
-                if hasPreviousSubmission {
-                    Text("Previous checkpoint submission")
-                        .font(.subheadline)
-                        .foregroundStyle(secondaryInk)
+        if !isDemo {
+            let textFields = submission.fieldResponses?.filter { $0.type == .text && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? []
+            if !textFields.isEmpty {
+                ForEach(Array(textFields.enumerated()), id: \.offset) { _, field in
+                    answer(field.title, text: field.text)
                 }
-
-                if !isDemo {
-                    if !submission.completedWork.isEmpty {
-                        Text(submission.completedWork)
-                            .font(.subheadline)
-                            .foregroundStyle(secondaryInk)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if !submission.individualContribution.isEmpty {
-                        Text("Individual contribution: \(submission.individualContribution)")
-                            .font(.subheadline)
-                            .foregroundStyle(secondaryInk)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if !submission.nextAction.isEmpty {
-                        Text("Next action: \(submission.nextAction)")
-                            .font(.subheadline)
-                            .foregroundStyle(secondaryInk)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+            } else {
+                if !submission.completedWork.isEmpty { answer("Work completed", text: submission.completedWork) }
+                if !submission.individualContribution.isEmpty { answer("Individual contribution", text: submission.individualContribution) }
+                if !submission.nextAction.isEmpty { answer("Next steps", text: submission.nextAction) }
             }
         }
+    }
+
+    private func answer(_ title: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+            Text(text).font(.subheadline).lineSpacing(3)
+                .foregroundStyle(UfuqTheme.ink).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
     }
 
     @ViewBuilder
@@ -186,60 +176,44 @@ struct SupervisorProgressEvidenceCard: View {
         switch feedbackState {
         case .noSubmission:
             EmptyView()
-
         case .loading:
-            HStack(spacing: UfuqTheme.compactSpacing) {
-                ProgressView()
-                    .controlSize(.small)
-                Text("Loading supervisor feedback…")
-                    .font(.subheadline)
-                    .foregroundStyle(secondaryInk)
-            }
-
+            Divider()
+            UfuqLoadingView("Loading supervisor feedback…")
         case .loaded(let reviews):
+            Divider()
+            Label("Supervisor feedback", systemImage: "bubble.left.and.text.bubble.right")
+                .font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
             if let latest = reviews.first {
-                VStack(alignment: .leading, spacing: 6) {
-                    if !latest.feedback.isEmpty {
-                        Text(latest.feedback)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(UfuqTheme.ink)
+                Label(latest.decisionLabel, systemImage: latest.decision == .approved ? "checkmark.circle" : "arrow.trianglehead.clockwise")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(latest.decision == .approved ? UfuqTheme.success : UfuqTheme.action)
+                if !latest.feedback.isEmpty {
+                    Text(latest.feedback).font(.subheadline).lineSpacing(3).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !isDemo {
+                    ForEach(Array(latest.requestedChanges.enumerated()), id: \.offset) { _, change in
+                        Label(change, systemImage: "arrow.turn.down.right")
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        Text(latest.decisionLabel)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(UfuqTheme.ink)
-                    }
-
-                    if !isDemo && !latest.requestedChanges.isEmpty {
-                        ForEach(Array(latest.requestedChanges.enumerated()), id: \.offset) { _, change in
-                            Text("• \(change)")
-                                .font(.subheadline)
-                                .foregroundStyle(secondaryInk)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
                     }
                 }
+                Text("Reviewed \(latest.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             } else {
-                Text("No supervisor feedback yet.")
-                    .font(.subheadline)
-                    .foregroundStyle(secondaryInk)
+                Text("Awaiting supervisor feedback.").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
-
         case .permissionDenied:
-            Text("Supervisor feedback is unavailable.")
-                .font(.subheadline)
-                .foregroundStyle(secondaryInk)
-
+            Divider()
+            Label("Supervisor feedback is unavailable.", systemImage: "lock")
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
         case .failed:
-            HStack(alignment: .firstTextBaseline, spacing: UfuqTheme.compactSpacing) {
-                Text("Unable to load feedback.")
-                    .font(.subheadline)
-                    .foregroundStyle(secondaryInk)
-
-                Button("Retry", action: onRetryFeedback)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(UfuqTheme.action)
-                    .frame(minHeight: 44)
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Unable to load feedback", systemImage: "exclamationmark.bubble")
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                Button("Retry feedback", action: onRetryFeedback)
+                    .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
             }
         }
     }
@@ -251,26 +225,27 @@ struct SupervisorEvidenceFileRow: View {
     let file: EvidenceFileSummary
     let fallbackDate: Date
 
-    @Environment(\.colorScheme) private var colorScheme
-
-    private var metadataLine: String {
-        let date = file.uploadedAt ?? fallbackDate
-        let dateText = date.formatted(.dateTime.day().month(.abbreviated))
-        return "\(file.shortFileTypeLabel) · \(file.formattedByteCount) · Submitted \(dateText)"
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(file.displayTitle)
-                .font(.callout.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text(metadataLine)
-                .font(.subheadline)
-                .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
-                .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: file.contentType.hasPrefix("image/") ? "photo" : "doc.text")
+                .font(.title3).foregroundStyle(UfuqTheme.action)
+                .frame(width: 42, height: 46)
+                .background(UfuqTheme.action.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(file.displayTitle).font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("\(file.shortFileTypeLabel) · \(file.formattedByteCount)")
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                Text("Submitted \((file.uploadedAt ?? fallbackDate).formatted(.dateTime.day().month(.abbreviated)))")
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(UfuqTheme.action.opacity(0.04), in: RoundedRectangle(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(UfuqTheme.action.opacity(0.2)) }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -390,32 +365,56 @@ struct SupervisorFeedbackHistoryContent: View {
 
 struct SupervisorApprovedMilestonesCard: View {
     let milestones: [ApprovedMilestoneSummary]
-
-    @Environment(\.colorScheme) private var colorScheme
+    var timeline: JourneyTimeline? = nil
 
     var body: some View {
         UfuqGlassCard {
             if milestones.isEmpty {
-                Text("No approved Journey stages yet.")
-                    .font(.subheadline)
-                    .foregroundStyle(SupervisionTextStyle.secondaryInk(for: colorScheme))
+                Label("No approved Journey stages yet.", systemImage: "sparkles")
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             } else {
-                VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                    ForEach(milestones) { milestone in
-                        Text(rowTitle(for: milestone))
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(spacing: 0) {
+                    ForEach(Array(milestones.enumerated()), id: \.element.id) { index, milestone in
+                        HStack(spacing: 12) {
+                            JourneyPlanetArtwork(asset: planet(for: milestone), phase: Double(index))
+                                .frame(width: 40, height: 40)
+                                .frame(width: 48)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(milestone.title).font(.subheadline.weight(.semibold))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(milestone.approvedAt.map { $0.formatted(.dateTime.day().month(.abbreviated).year()) }
+                                     ?? "Approval date unavailable")
+                                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(UfuqTheme.success).accessibilityHidden(true)
+                        }
+                        .padding(.vertical, 10)
+                        .background(alignment: .leading) {
+                            GeometryReader { geometry in
+                                if milestones.count > 1 {
+                                    Path { path in
+                                        path.move(to: CGPoint(x: 24, y: index == 0 ? geometry.size.height / 2 : 0))
+                                        path.addLine(to: CGPoint(x: 24, y: index == milestones.count - 1 ? geometry.size.height / 2 : geometry.size.height))
+                                    }.stroke(UfuqTheme.action.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                                }
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
         }
     }
 
-    private func rowTitle(for milestone: ApprovedMilestoneSummary) -> String {
-        if let date = milestone.approvedAt ?? milestone.dueAt {
-            return "\(date.formatted(.dateTime.day().month(.abbreviated))) · \(milestone.title)"
+    private func planet(for milestone: ApprovedMilestoneSummary) -> String {
+        if let node = timeline?.nodes.first(where: { $0.milestone?.id == milestone.id }) {
+            return node.planetAsset
         }
-        return milestone.title
+        let assets = ["JourneyLaunch", "JourneyOrbit", "JourneyFirstContact", "JourneyCheckpoint", "JourneyAlignment", "JourneyFinalOrbit", "JourneyLanding"]
+        let index = JourneyStage.defaults.firstIndex { $0.workspaceName == milestone.stageName } ?? 0
+        return assets[min(index, assets.count - 1)]
     }
 }
 
@@ -438,12 +437,7 @@ struct SupervisorNextCheckInCard: View {
     var body: some View {
         UfuqGlassCard {
             if isLoading {
-                HStack(spacing: UfuqTheme.contentSpacing) {
-                    ProgressView()
-                    Text("Loading upcoming check-in…")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+                UfuqLoadingView("Loading upcoming check-in…")
             } else if let errorMessage {
                 VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                     Label("Unable to load check-in", systemImage: "exclamationmark.triangle")
@@ -459,14 +453,30 @@ struct SupervisorNextCheckInCard: View {
                     }
                 }
             } else if let checkIn {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(formattedCheckInDate(checkIn.date))
-                        .font(.subheadline.weight(.medium))
-
-                    Text(checkIn.platform)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                HStack(alignment: .center, spacing: 16) {
+                    VStack(spacing: 3) {
+                        Text(checkIn.date.formatted(.dateTime.month(.abbreviated)).uppercased())
+                            .font(.caption.weight(.semibold))
+                        Text(checkIn.date.formatted(.dateTime.day()))
+                            .font(.title2.bold()).monospacedDigit()
+                    }
+                    .foregroundStyle(UfuqTheme.action)
+                    .padding(12)
+                    .frame(minWidth: 64)
+                    .background(UfuqTheme.action.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                    .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(checkIn.date.formatted(.dateTime.hour().minute()))
+                            .font(.title3.weight(.semibold)).monospacedDigit()
+                        Label(checkIn.platform, systemImage: isTeamsCheckIn ? "video" : "mappin.and.ellipse")
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(checkIn.date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
 
                 if let meetingURL = checkIn.meetingURL,
                    meetingURL.scheme?.lowercased() == "https" {
