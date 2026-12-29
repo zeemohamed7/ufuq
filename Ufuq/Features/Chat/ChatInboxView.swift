@@ -135,13 +135,24 @@ struct ChatInboxView: View {
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button(ComposeMode.message.rawValue, systemImage: "person") { compose = .message }
-                    Button(ComposeMode.group.rawValue, systemImage: "person.3") { compose = .group }
-                } label: {
-                    Label("Compose", systemImage: "square.and.pencil")
+                HStack(spacing: 0) {
+                    NotificationBellLink(showsGlass: false)
+                    Menu {
+                        Button(ComposeMode.message.rawValue, systemImage: "person") { compose = .message }
+                        Button(ComposeMode.group.rawValue, systemImage: "person.3") { compose = .group }
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                            .font(.title3)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Compose")
                 }
+                .buttonStyle(.plain)
+                .padding(.trailing, 4)
+                .background { Color.clear.ufuqGlass(radius: 26, interactive: true) }
             }
+            .sharedBackgroundVisibility(.hidden)
         }
         .navigationDestination(item: $compose) { NewMessageView(mode: $0) }
         .refreshable { await store.refresh() }
