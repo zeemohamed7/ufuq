@@ -209,8 +209,10 @@ private struct HorizonView: View {
                     Spacer(minLength: 4)
                     if summary.verifiedCount > 0 {
                         Image(systemName: "checkmark.seal.fill")
-                            .font(.caption)
+                            .font(.title3.weight(.semibold))
                             .foregroundStyle(UfuqTheme.action)
+                            .padding(6)
+                            .background(UfuqTheme.action.opacity(0.14), in: Circle())
                             .accessibilityHidden(true)
                     }
                 }
