@@ -8,36 +8,6 @@
 import SwiftUI
 import UfuqModels
 
-// MARK: - Secondary Rounded Button Style (Save Draft / Continue Editing)
-
-struct CoordinatorStructureSecondaryButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.semibold))
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, UfuqTheme.spacing)
-            .padding(.vertical, UfuqTheme.contentSpacing)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .foregroundStyle(UfuqTheme.ink)
-            .background(
-                UfuqTheme.surface,
-                in: RoundedRectangle(cornerRadius: 14)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .opacity(isEnabled ? 1 : 0.5)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
-            .contentShape(RoundedRectangle(cornerRadius: 14))
-    }
-}
-
 struct StructureDateField: View {
     let title: String
     @Binding var date: Date?
@@ -479,7 +449,7 @@ struct StructurePublishReviewView: View {
                             Text("Publish version \(diff.draftVersion)")
                         }
                     }
-                    .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                    .buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
                     .disabled(!hasReviewedScope || !hasPublishableChanges || isPublishing)
 
                     Button {
@@ -487,7 +457,7 @@ struct StructurePublishReviewView: View {
                     } label: {
                         Text("Continue editing")
                     }
-                    .buttonStyle(CoordinatorStructureSecondaryButtonStyle())
+                    .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
                     .disabled(isPublishing)
                 }
             }
@@ -626,7 +596,7 @@ struct DraftSavedConfirmationOverlay: View {
                 Button(action: onContinueEditing) {
                     Text("Continue Editing")
                 }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                .buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
                 .padding(.top, UfuqTheme.compactSpacing)
             }
             .padding(UfuqTheme.spacing)
@@ -678,7 +648,7 @@ struct StructurePublishedConfirmationOverlay: View {
                 Button(action: onDone) {
                     Text("Done")
                 }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                .buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
                 .padding(.top, UfuqTheme.compactSpacing)
             }
             .padding(UfuqTheme.spacing)

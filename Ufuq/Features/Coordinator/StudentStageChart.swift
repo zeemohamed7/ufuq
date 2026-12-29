@@ -2,7 +2,7 @@ import SwiftUI
 import UfuqModels
 
 struct StudentStageChart: View {
-    let counts: [JourneyStage: Int]
+    let stages: [StudentStageBucket]
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var barHeight: CGFloat = 94
 
@@ -17,8 +17,7 @@ struct StudentStageChart: View {
     ]
 
     var body: some View {
-        let stages = JourneyStage.defaults
-        let values = stages.map { counts[$0, default: 0] }
+        let values = stages.map(\.count)
         let total = values.reduce(0, +)
         let peak = max(values.max() ?? 0, 1)
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
@@ -38,44 +37,52 @@ struct StudentStageChart: View {
                     .foregroundStyle(UfuqTheme.secondaryText)
             } else if typeSize.isAccessibilitySize {
                 ForEach(stages.indices, id: \.self) { index in
-                    LabeledContent(stages[index].workspaceName, value: String(values[index]))
+                    LabeledContent(stageLabel(index), value: String(values[index]))
                 }
             } else {
-                HStack(alignment: .bottom, spacing: 7) {
-                    ForEach(stages.indices, id: \.self) { index in
-                        let count = values[index]
-                        let color = colors[index % colors.count]
-                        VStack(spacing: 6) {
-                            Text(String(count))
-                                .font(.subheadline.bold())
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.6)
-                            UnevenRoundedRectangle(topLeadingRadius: 9, bottomLeadingRadius: 3,
-                                                   bottomTrailingRadius: 3, topTrailingRadius: 9)
-                                .fill(LinearGradient(colors: [color, color.opacity(0.36)],
-                                                     startPoint: .top, endPoint: .bottom))
-                                .frame(height: barHeight * CGFloat(count) / CGFloat(peak))
-                            Text(String(index + 1))
-                                .font(.caption)
-                                .foregroundStyle(UfuqTheme.secondaryText)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Stage \(index + 1), \(stages[index].workspaceName)")
-                        .accessibilityValue(studentCount(count))
+                ViewThatFits(in: .horizontal) {
+                    bars(values, peak: peak)
+                    ScrollView(.horizontal) {
+                        bars(values, peak: peak)
                     }
                 }
-                HStack {
-                    Text("1 Launch")
-                    Spacer()
-                    Text("7 Landing")
-                }
-                .font(.subheadline)
-                .foregroundStyle(UfuqTheme.secondaryText)
-                .accessibilityHidden(true)
             }
         }
         .foregroundStyle(UfuqTheme.ink)
+    }
+
+    private func stageLabel(_ index: Int) -> String {
+        guard let stage = stages[index].stage, JourneyStage.defaults.contains(stage) else {
+            return "Stage \(index + 1)"
+        }
+        return "\(index + 1) \(stage.workspaceName)"
+    }
+
+    private func bars(_ values: [Int], peak: Int) -> some View {
+        HStack(alignment: .bottom, spacing: 7) {
+            ForEach(stages.indices, id: \.self) { index in
+                let count = values[index]
+                let color = colors[index % colors.count]
+                VStack(spacing: 6) {
+                    Text(String(count))
+                        .font(.subheadline.bold())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    UnevenRoundedRectangle(topLeadingRadius: 9, bottomLeadingRadius: 3,
+                                           bottomTrailingRadius: 3, topTrailingRadius: 9)
+                        .fill(LinearGradient(colors: [color, color.opacity(0.36)],
+                                             startPoint: .top, endPoint: .bottom))
+                        .frame(height: barHeight * CGFloat(count) / CGFloat(peak))
+                    Text(String(index + 1))
+                        .font(.caption)
+                        .foregroundStyle(UfuqTheme.secondaryText)
+                }
+                .frame(minWidth: 32, maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(stageLabel(index))
+                .accessibilityValue(studentCount(count))
+            }
+        }
     }
 
     private var title: some View {

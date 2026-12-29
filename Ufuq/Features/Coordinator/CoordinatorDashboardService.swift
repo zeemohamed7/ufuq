@@ -132,6 +132,7 @@ struct CoordinatorCohortStudentRecord: Identifiable, Hashable {
     let statusTone: SupervisionTone
     let projectID: String?
     let projectTitle: String?
+    var stageOrder: [JourneyStage] = JourneyStage.defaults
     let currentStage: JourneyStage?
     var currentStageName: String {
         currentStage?.workspaceName ?? (projectID == nil ? "Awaiting project placement" : "Journey")
@@ -269,14 +270,27 @@ struct CoordinatorOverviewSnapshot {
     var isLoadingDetails = false
     var previewCheckIns: [String] = []
 
-    // Each cohort row represents one student, even when they have several projects.
-    var stageCounts: [JourneyStage: Int] {
-        cohortStudents.reduce(into: [:]) { counts, student in
-            guard student.statusKind != .statusUnavailable, student.applicableMilestonesCount > 0,
-                  let stage = student.currentStage else { return }
-            counts[stage, default: 0] += 1
+    // Different cohorts can have different CLP structures. Compare positions, not stage IDs.
+    var stageDistribution: [StudentStageBucket] {
+        var buckets: [StudentStageBucket] = []
+        for student in cohortStudents where student.statusKind != .statusUnavailable {
+            guard student.applicableMilestonesCount > 0, let current = student.currentStage else { continue }
+            for (index, stage) in student.stageOrder.enumerated() {
+                if index == buckets.count {
+                    buckets.append(StudentStageBucket(stage: stage))
+                } else if buckets[index].stage != stage {
+                    buckets[index].stage = nil
+                }
+                if stage == current { buckets[index].count += 1 }
+            }
         }
+        return buckets
     }
+}
+
+struct StudentStageBucket {
+    var stage: JourneyStage?
+    var count = 0
 }
 
 // MARK: - Coordinator Dashboard Service
@@ -848,7 +862,11 @@ final class CoordinatorDashboardService {
             let applicable = studentMilestones.filter { $0.status != .notApplicable }
             let approved = applicable.filter { $0.status == .approved }
 
-            let focusMilestone = selectCurrentMilestone(from: studentMilestones, now: now)
+            let orderedStages = Self.orderedStages(studentMilestones)
+            let focusMilestone = orderedStages.first {
+                [.inProgress, .pendingReview, .changesRequested].contains($0.status)
+            } ?? orderedStages.first { $0.status == .upcoming }
+              ?? orderedStages.last { $0.status == .approved }
             let isProjectUnverified = loadingProjectIDs.contains(primaryProject.id)
                 || unavailableProjectIDs.contains(primaryProject.id)
 
@@ -908,6 +926,7 @@ final class CoordinatorDashboardService {
                 statusTone: statusTone,
                 projectID: primaryProject.id,
                 projectTitle: primaryProject.title,
+                stageOrder: orderedStages.map(\.stage),
                 currentStage: focusMilestone?.stage,
                 currentMilestoneTitle: focusMilestone?.stage.workspaceTitle ?? "No milestones assigned",
                 currentDueAt: (allOverdueForStudent.first?.1 ?? focusMilestone)?.dueAt,
@@ -937,10 +956,19 @@ final class CoordinatorDashboardService {
         }
     }
 
-    private func selectCurrentMilestone(from milestones: [Milestone], now: Date) -> Milestone? {
-        JourneyTimeline(milestones: milestones).current
-            ?? milestones.last(where: { $0.status == .approved })
-            ?? milestones.first
+    private static func orderedStages(_ milestones: [Milestone]) -> [Milestone] {
+        // Use the assigned CLP order. Legacy records may only have deadlines or standard stage IDs.
+        let indexed = milestones.allSatisfy { $0.stageIndex != nil }
+        let dated = milestones.allSatisfy { $0.dueAt != nil }
+        let sorted = milestones.sorted { lhs, rhs in
+            if indexed, let a = lhs.stageIndex, let b = rhs.stageIndex, a != b { return a < b }
+            if dated, let a = lhs.dueAt, let b = rhs.dueAt, a != b { return a < b }
+            let a = JourneyStage.defaults.firstIndex(of: lhs.stage) ?? Int.max
+            let b = JourneyStage.defaults.firstIndex(of: rhs.stage) ?? Int.max
+            return a == b ? lhs.id < rhs.id : a < b
+        }
+        var seen = Set<JourneyStage>()
+        return sorted.filter { seen.insert($0.stage).inserted }
     }
 
     private func makeProgressDetailItem(

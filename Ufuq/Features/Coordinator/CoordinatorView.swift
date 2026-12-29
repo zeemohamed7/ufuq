@@ -117,7 +117,7 @@ struct CoordinatorView: View {
                                          blockerStore: blockerStore)
 
             if let snapshot, !snapshot.isLoadingDetails {
-                StudentStageChart(counts: snapshot.stageCounts)
+                StudentStageChart(stages: snapshot.stageDistribution)
                     .padding(.bottom, UfuqTheme.spacing)
             }
         }
