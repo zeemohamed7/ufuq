@@ -25,14 +25,12 @@ struct ReviewsView: View {
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var selectedFilter: ReviewFilter = .all
     @State private var requestID = UUID()
     @State private var snapshot: SupervisionSnapshot?
     @State private var isLoading = false
     @State private var errorMessage: String?
-    @State private var selectedStudentSummary: AssignedStudentRecord?
     @State private var visibleCount = 5
 
     // MARK: - Derived State
@@ -88,9 +86,6 @@ struct ReviewsView: View {
             await load()
         }
         .onChange(of: selectedFilter) { _, _ in visibleCount = 5 }
-        .sheet(item: $selectedStudentSummary) { student in
-            studentSummarySheet(student)
-        }
     }
 
     // MARK: - Review Queue
@@ -193,109 +188,52 @@ struct ReviewsView: View {
 
             Divider()
 
-            cardActionContainer {
-                cardActionButtons(for: item)
-            }
+            cardPrimaryAction(for: item)
         }
     }
 
     @ViewBuilder
-    private func cardActionContainer<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(spacing: UfuqTheme.compactSpacing) {
-                content()
-            }
-        } else {
-            HStack(spacing: UfuqTheme.contentSpacing) {
-                content()
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func cardActionButtons(for item: SupervisorQueueItem) -> some View {
+    private func cardPrimaryAction(for item: SupervisorQueueItem) -> some View {
         switch item.kind {
         case .needsReview:
-            needsReviewActionButtons(for: item)
-        case .revision:
-            revisionActionButtons(for: item)
-        case .overdue:
-            overdueActionButtons(for: item)
-        }
-    }
+            NavigationLink {
+                SupervisorMoodleSubmissionView(
+                    item: SupervisorMoodleItem(queueItem: item),
+                    isDemo: isDemo
+                )
+            } label: {
+                Text("Review submission")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(UfuqPrimaryButtonStyle())
+            .accessibilityLabel("Review submission for \(item.studentLabel), \(item.milestoneTitle)")
 
-    @ViewBuilder
-    private func needsReviewActionButtons(for item: SupervisorQueueItem) -> some View {
-        if !isDemo {
+        case .revision:
+            NavigationLink {
+                SupervisorMoodleSubmissionView(
+                    item: SupervisorMoodleItem(queueItem: item),
+                    isDemo: isDemo
+                )
+            } label: {
+                Text("View feedback")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(UfuqPrimaryButtonStyle())
+            .accessibilityLabel("View feedback for \(item.studentLabel), \(item.milestoneTitle)")
+
+        case .overdue:
             NavigationLink {
                 SupervisorStudentProgressView(
                     student: item.asAssignedStudentRecord,
                     isDemo: isDemo
                 )
             } label: {
-                Text("Progress")
+                Text("View progress")
+                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(ReviewQueueCardButtonStyle(isPrimary: false))
-            .accessibilityLabel("View student progress for \(item.studentLabel)")
+            .buttonStyle(UfuqPrimaryButtonStyle())
+            .accessibilityLabel("View progress for \(item.studentLabel), \(item.milestoneTitle)")
         }
-
-        NavigationLink {
-            SupervisorMoodleSubmissionView(
-                item: SupervisorMoodleItem(queueItem: item),
-                isDemo: isDemo
-            )
-        } label: {
-            Text("Review")
-        }
-        .buttonStyle(ReviewQueueCardButtonStyle(isPrimary: true))
-        .accessibilityLabel("Review submission for \(item.studentLabel)")
-    }
-
-    @ViewBuilder
-    private func revisionActionButtons(for item: SupervisorQueueItem) -> some View {
-        NavigationLink {
-            SupervisorMoodleSubmissionView(
-                item: SupervisorMoodleItem(queueItem: item),
-                isDemo: isDemo
-            )
-        } label: {
-            Text("Submission")
-        }
-        .buttonStyle(ReviewQueueCardButtonStyle(isPrimary: false))
-        .accessibilityLabel("Review submission for \(item.studentLabel)")
-
-        NavigationLink {
-            SupervisorStudentProgressView(
-                student: item.asAssignedStudentRecord,
-                isDemo: isDemo
-            )
-        } label: {
-            Text("Progress")
-        }
-        .buttonStyle(ReviewQueueCardButtonStyle(isPrimary: true))
-        .accessibilityLabel("Review progress for \(item.studentLabel)")
-    }
-
-    @ViewBuilder
-    private func overdueActionButtons(for item: SupervisorQueueItem) -> some View {
-        Button {
-            selectedStudentSummary = item.asAssignedStudentRecord
-        } label: {
-            Text("Student")
-        }
-        .buttonStyle(ReviewQueueCardButtonStyle(isPrimary: false))
-        .accessibilityLabel("View student details for \(item.studentLabel)")
-
-        NavigationLink {
-            SupervisorStudentProgressView(
-                student: item.asAssignedStudentRecord,
-                isDemo: isDemo
-            )
-        } label: {
-            Text("Progress")
-        }
-        .buttonStyle(ReviewQueueCardButtonStyle(isPrimary: true))
-        .accessibilityLabel("Review progress for \(item.studentLabel)")
     }
 
     private var secondaryInk: Color {
@@ -342,70 +280,6 @@ struct ReviewsView: View {
         }
     }
 
-    // MARK: - Student Summary Sheet
-
-    private func studentSummarySheet(_ student: AssignedStudentRecord) -> some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                    UfuqGlassCard {
-                        Text(student.studentLabel)
-                            .font(.title2.bold())
-
-                        Text(student.projectTitle)
-                            .font(.subheadline)
-                            .foregroundStyle(secondaryInk)
-
-                        SupervisionStatusBadge(
-                            text: student.statusLabel,
-                            color: SupervisionToneStyle.color(for: student.statusTone, colorScheme: colorScheme)
-                        )
-
-                        if student.applicableMilestonesCount > 0 {
-                            Text("\(student.approvedMilestonesCount) of \(student.applicableMilestonesCount) milestones approved")
-                                .font(.subheadline)
-                                .foregroundStyle(secondaryInk)
-                        } else {
-                            Text("No applicable stages")
-                                .font(.subheadline)
-                                .foregroundStyle(secondaryInk)
-                        }
-                    }
-
-                    UfuqGlassCard {
-                        Text("Current Checkpoint")
-                            .font(.headline)
-                        Text(student.currentMilestoneTitle)
-                            .font(.subheadline.weight(.semibold))
-                        Text(student.supportingText)
-                            .font(.caption)
-                            .foregroundStyle(UfuqTheme.secondaryText)
-                        if !student.currentInstructions.isEmpty {
-                            Text(student.currentInstructions)
-                                .font(.subheadline)
-                                .foregroundStyle(UfuqTheme.secondaryText)
-                        }
-                    }
-                }
-                .padding(UfuqTheme.spacing)
-                .foregroundStyle(UfuqTheme.ink)
-            }
-            .background {
-                WorkspaceBackground()
-                    .ignoresSafeArea()
-            }
-            .navigationTitle("Student Summary")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        selectedStudentSummary = nil
-                    }
-                }
-            }
-        }
-    }
-
     // MARK: - Data Loading
 
     @MainActor
@@ -448,47 +322,6 @@ struct ReviewsView: View {
             guard !Task.isCancelled, requestID == request,
                   authentication.account?.id == account.id, authentication.role == .supervisor else { return }
             errorMessage = error.localizedDescription
-        }
-    }
-}
-
-private struct ReviewQueueCardButtonStyle: ButtonStyle {
-    let isPrimary: Bool
-
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.callout.weight(.semibold))
-            .multilineTextAlignment(.center)
-            .lineLimit(2)
-            .minimumScaleFactor(0.9)
-            .padding(.horizontal, UfuqTheme.contentSpacing)
-            .padding(.vertical, UfuqTheme.compactSpacing)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .foregroundStyle(isPrimary ? UfuqTheme.onAction : UfuqTheme.ink)
-            .modifier(ButtonSurfaceModifier(isPrimary: isPrimary, isEnabled: isEnabled))
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
-            .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
-    }
-
-    private struct ButtonSurfaceModifier: ViewModifier {
-        let isPrimary: Bool
-        let isEnabled: Bool
-
-        func body(content: Content) -> some View {
-            if isPrimary {
-                content
-                    .background(
-                        isEnabled ? UfuqTheme.action : UfuqTheme.ink.opacity(0.14),
-                        in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                    )
-            } else {
-                content
-                    .ufuqGlass(radius: UfuqTheme.controlRadius, interactive: true)
-            }
         }
     }
 }

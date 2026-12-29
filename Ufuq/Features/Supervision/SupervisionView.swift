@@ -14,6 +14,7 @@ struct SupervisionView: View {
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var requestID = UUID()
     @State private var snapshot: SupervisionSnapshot?
@@ -247,6 +248,7 @@ struct SupervisionView: View {
                                     }
                                     studentActionLink(student)
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         } else {
                             StudentProgressCard(userID: entry.studentID, name: entry.name, identifier: studentNumbers[entry.studentID], onViewStudent: { selectedEntry = entry }, status: "Waiting", statusColor: UfuqTheme.gold,
@@ -270,28 +272,43 @@ struct SupervisionView: View {
 
     @ViewBuilder private func studentActionLink(_ student: AssignedStudentRecord) -> some View {
         let stage = JourneyStage.defaults.first { $0.workspaceName == student.currentStageName }
-        NavigationLink {
-            SupervisorStudentProgressView(student: student, isDemo: isDemo)
-        } label: {
-            Text("Progress")
-        }
-        .buttonStyle(.bordered)
-        .accessibilityLabel("View progress for \(student.studentLabel)")
         if student.actionKind == .moodle {
-            NavigationLink {
-                if !isDemo, let milestoneID = student.currentMilestoneID,
-                   let stage, stage.supportsInAppSubmission {
-                    LaunchProposalReviewView(milestoneID: milestoneID, title: student.currentMilestoneTitle,
-                                             isReflection: stage.isBiweeklyReflection, onReviewed: { await load() })
-                } else {
-                    SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(student: student), isDemo: isDemo)
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: UfuqTheme.compactSpacing))
+                : AnyLayout(HStackLayout(spacing: UfuqTheme.contentSpacing))
+            layout {
+                NavigationLink {
+                    SupervisorStudentProgressView(student: student, isDemo: isDemo)
+                } label: {
+                    Text("View progress")
                 }
-            } label: {
-                Text("Review")
+                .buttonStyle(StudentCardActionButtonStyle(isPrimary: false))
+                .accessibilityLabel("View progress for \(student.studentLabel)")
+
+                NavigationLink {
+                    if !isDemo, let milestoneID = student.currentMilestoneID,
+                       let stage, stage.supportsInAppSubmission {
+                        LaunchProposalReviewView(milestoneID: milestoneID, title: student.currentMilestoneTitle,
+                                                 isReflection: stage.isBiweeklyReflection, onReviewed: { await load() })
+                    } else {
+                        SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(student: student), isDemo: isDemo)
+                    }
+                } label: {
+                    Text("Review")
+                }
+                .buttonStyle(StudentCardActionButtonStyle(isPrimary: true))
+                .accessibilityLabel("Review submission for \(student.studentLabel)")
             }
-            .buttonStyle(.borderedProminent)
-            .foregroundStyle(UfuqTheme.onAction)
-            .accessibilityLabel("Review submission for \(student.studentLabel)")
+            .frame(maxWidth: .infinity)
+        } else {
+            NavigationLink {
+                SupervisorStudentProgressView(student: student, isDemo: isDemo)
+            } label: {
+                Text("View progress")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(UfuqPrimaryButtonStyle())
+            .accessibilityLabel("View progress for \(student.studentLabel)")
         }
     }
 
@@ -473,5 +490,46 @@ private struct SupervisorContactView: View {
             room = chat
             await inbox?.refresh()
         } catch { chatFailed = true }
+    }
+}
+
+private struct StudentCardActionButtonStyle: ButtonStyle {
+    let isPrimary: Bool
+
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.callout.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .minimumScaleFactor(0.9)
+            .padding(.horizontal, UfuqTheme.contentSpacing)
+            .padding(.vertical, UfuqTheme.compactSpacing)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .foregroundStyle(isPrimary ? UfuqTheme.onAction : UfuqTheme.ink)
+            .modifier(Surface(isPrimary: isPrimary, isEnabled: isEnabled))
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
+            .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+    }
+
+    private struct Surface: ViewModifier {
+        let isPrimary: Bool
+        let isEnabled: Bool
+
+        func body(content: Content) -> some View {
+            if isPrimary {
+                content
+                    .background(
+                        isEnabled ? UfuqTheme.action : UfuqTheme.ink.opacity(0.14),
+                        in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
+                    )
+            } else {
+                content
+                    .ufuqGlass(radius: UfuqTheme.controlRadius, interactive: true)
+            }
+        }
     }
 }
