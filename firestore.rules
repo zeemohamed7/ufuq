@@ -1109,14 +1109,94 @@ service cloud.firestore {
           incoming().createdAt == request.time && getOpportunitiesData(id).status == 'published';
       }
       match /notifications/{id} {
+        function safeKey(value) {
+          return value is string && value.size() > 0 && value.size() <= 200 && !value.matches('.*/.*');
+        }
+        function validBlockerEventNotification(recipientID, notificationID) {
+          let note = incoming();
+          let projectID = note.recordID;
+          let blockerID = note.blockerID;
+          let blockerPath = /databases/$(database)/documents/projects/$(projectID)/blockers/$(blockerID);
+          let p = getProjectsData(projectID);
+          let after = getAfter(blockerPath).data;
+          let pTitle = p.get('title', '').trim();
+          return active() && recipientID != actorID() &&
+            note.keys().hasOnly(['id','recipientID','title','message','destination','recordID','blockerID','createdAt','readAt']) &&
+            note.keys().hasAll(['id','recipientID','title','message','destination','recordID','blockerID','createdAt','readAt']) &&
+            note.id == notificationID && note.recipientID == recipientID &&
+            note.destination == 'blockerMessage' && note.createdAt == request.time && note.readAt == null &&
+            safeKey(projectID) && safeKey(blockerID) && after.id == blockerID &&
+            ((notificationID == projectID + '_' + blockerID + '_reported' &&
+              !exists(blockerPath) &&
+              after.createdAt == request.time && after.status == 'open' &&
+              after.get('escalated', false) == false && !('reportedBy' in after) &&
+              after.studentID == actorID() && recipientID in p.get('supervisorIDs', []) &&
+              note.title == 'Blocker reported' &&
+              note.message == (pTitle.size() > 0 ? 'A student reported a blocker for ' + pTitle + '.' : 'A student reported a blocker.')) ||
+             (notificationID == projectID + '_' + blockerID + '_escalated' &&
+              (exists(blockerPath)
+                ? (get(blockerPath).data.get('escalated', false) == false && get(blockerPath).data.status == 'open')
+                : (after.createdAt == request.time && after.reportedBy == actorID())) &&
+              after.escalated == true && after.escalatedAt == request.time && after.escalatedBy == actorID() &&
+              after.status == 'open' &&
+              (p.get('coordinatorIDs', []).size() > 0
+                ? recipientID in p.coordinatorIDs
+                : recipientID == getCohortsData(p.cohortID).createdBy) &&
+              chatCoordinator(recipientID, p.cohortID) &&
+              note.title == 'Blocker escalated' &&
+              note.message == (pTitle.size() > 0 ? 'A blocker was escalated for ' + pTitle + '.' : 'A blocker was escalated for review.')) ||
+             (notificationID == projectID + '_' + blockerID + '_resolved' &&
+              exists(blockerPath) && get(blockerPath).data.status == 'open' &&
+              after.status == 'resolved' && after.resolvedAt == request.time && after.resolvedBy == actorID() &&
+              (recipientID == after.studentID || (after.get('escalated', false) == true && recipientID in p.get('supervisorIDs', []))) &&
+              note.title == 'Blocker resolved' &&
+              note.message == (pTitle.size() > 0 ? 'A blocker for ' + pTitle + ' was marked as resolved.' : 'A reported blocker was marked as resolved.')));
+        }
+        function validPartnerDecisionNotification(recipientID, notificationID) {
+          let note = incoming();
+          let milestoneID = note.recordID;
+          let m = getMilestonesData(milestoneID);
+          let sid = m.get('currentSubmissionID', '');
+          let decisionPath = /databases/$(database)/documents/partnerProjectDecisions/$(sid);
+          let decision = getAfter(decisionPath).data;
+          let p = getProjectsData(decision.projectID);
+          let pTitle = p.get('title', '').trim();
+          let actor = decision.partnerName.trim().size() > 0 ? decision.partnerName.trim() : 'An industry partner';
+          let isStudent = recipientID == decision.studentID;
+          return active() && recipientID != actorID() &&
+            note.keys().hasOnly(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+            note.keys().hasAll(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+            note.id == notificationID && note.recipientID == recipientID &&
+            note.destination == 'submission' && note.createdAt == request.time && note.readAt == null &&
+            safeKey(milestoneID) && safeKey(sid) &&
+            !exists(decisionPath) && decision.createdAt == request.time &&
+            decision.id == sid && decision.submissionID == sid && decision.milestoneID == milestoneID &&
+            decision.partnerID == actorID() && actorID() in p.get('industryPartnerIDs', []) &&
+            (isStudent || recipientID in p.get('supervisorIDs', [])) &&
+            ((decision.kind == 'proposalApproval' &&
+              notificationID == sid + '_partnerApproved' &&
+              note.title == 'Partner approved proposal' &&
+              note.message == (isStudent
+                ? (pTitle.size() > 0 ? actor + ' approved your project proposal for ' + pTitle + '.' : actor + ' approved your project proposal.')
+                : (pTitle.size() > 0 ? actor + ' approved the project proposal for ' + pTitle + '.' : actor + ' approved the project proposal.'))) ||
+             (decision.kind == 'finalSignOff' &&
+              notificationID == sid + '_partnerSignedOff' &&
+              note.title == 'Partner final sign-off' &&
+              note.message == (isStudent
+                ? (pTitle.size() > 0 ? actor + ' signed off on your final delivery for ' + pTitle + '.' : actor + ' signed off on your final delivery.')
+                : (pTitle.size() > 0 ? actor + ' signed off on the final delivery for ' + pTitle + '.' : actor + ' signed off on the final delivery.'))));
+        }
         allow create: if incoming().get('destination', '') == 'blockerMessage'
-          ? validBlockerMessageNotification(uid, id)
+          ? ('coordinatorID' in incoming()
+             ? validBlockerMessageNotification(uid, id)
+             : validBlockerEventNotification(uid, id))
           : incoming().get('destination', '') == 'meeting'
           ? validMeetingNotification(uid, id)
           : incoming().get('destination', '') == 'milestone'
           ? validProgressUpdateRequestNotification(uid, id)
           : incoming().get('destination', '') == 'submission'
           ? (id.matches('.*_submitted') ? validMilestoneSubmissionNotification(uid, id)
+             : id.matches('.*_(partnerApproved|partnerSignedOff)') ? validPartnerDecisionNotification(uid, id)
              : validMilestoneReviewNotification(uid, id))
           : incoming().get('destination', '') == 'project'
             ? validSupervisorAssignmentNotification(uid, id)
