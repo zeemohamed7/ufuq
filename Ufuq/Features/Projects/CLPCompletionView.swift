@@ -37,49 +37,65 @@ struct CLPCompletionView: View {
     }
 
     private var celebration: some View {
-        VStack(spacing: UfuqTheme.contentSpacing) {
-            ZStack {
-                Circle().fill(UfuqTheme.action.opacity(0.08))
-                    .frame(width: 132, height: 132)
-                JourneyPlanetArtwork(asset: "JourneyLanding", showsOrbit: true)
-                    .frame(width: 148, height: 148)
-                Image(systemName: "sparkle")
-                    .font(.title3).foregroundStyle(UfuqTheme.action)
-                    .offset(x: -76, y: -36)
-                Image(systemName: "sparkle")
-                    .font(.caption).foregroundStyle(UfuqTheme.action)
-                    .offset(x: 78, y: 26)
-                if completed {
-                    Image(systemName: "checkmark.seal.fill")
-                        .font(.title).foregroundStyle(UfuqTheme.success)
-                        .padding(8)
-                        .background(UfuqTheme.surface, in: Circle())
-                        .offset(x: 48, y: 46)
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            HStack {
+                Label("CLP · Journey pass", systemImage: "sparkles")
+                    .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+                Spacer(minLength: 8)
+                Image(systemName: "globe.europe.africa")
+                    .font(.title2).foregroundStyle(UfuqTheme.action)
+                    .accessibilityHidden(true)
+            }
+            Text(completed ? "What a journey." : "Your next chapter awaits.")
+                .font(.largeTitle.bold())
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text(projectTitle).font(.subheadline.weight(.medium))
+                .foregroundStyle(UfuqTheme.secondaryText)
+            JourneyPlanetarySummary(timeline: timeline)
+                .accessibilityHidden(true)
+            JourneyTicketDivider()
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 16) {
+                    completionSummary
+                    Spacer(minLength: 0)
+                    journeyStamp
+                }
+                VStack(alignment: .leading, spacing: 16) {
+                    completionSummary
+                    journeyStamp
                 }
             }
-            .frame(height: 156)
-            .accessibilityHidden(true)
-            .scaleEffect(appeared || reduceMotion ? 1 : 0.97)
-            VStack(spacing: UfuqTheme.compactSpacing) {
-                Text(completed ? "You made it!" : "Your CLP journey")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.action)
-                Text(completed ? "Journey complete" : "Keep exploring")
-                    .font(.title.bold()).multilineTextAlignment(.center)
-                    .accessibilityAddTraits(.isHeader)
-                Text(projectTitle).font(.subheadline.weight(.medium))
-                    .multilineTextAlignment(.center).foregroundStyle(UfuqTheme.secondaryText)
-            }
-            Label("\(timeline.approvedCount) of \(timeline.applicableCount) milestones approved",
-                  systemImage: completed ? "checkmark.circle.fill" : "circle.lefthalf.filled")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(completed ? UfuqTheme.success : UfuqTheme.action)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(UfuqTheme.action.opacity(0.08), in: Capsule())
-                .multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(UfuqTheme.spacing)
         .ufuqGlass(tint: UfuqTheme.action.opacity(0.08))
+    }
+
+    private var completionSummary: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Milestones approved").font(.caption)
+                .foregroundStyle(UfuqTheme.secondaryText)
+            Text("\(timeline.approvedCount) / \(timeline.applicableCount)")
+                .font(.title2.bold()).monospacedDigit()
+            Text(completed ? "Every stage. Every step. Yours." : "Keep going, one stage at a time.")
+                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var journeyStamp: some View {
+        Label(completed ? "JOURNEY COMPLETE" : "IN PROGRESS",
+              systemImage: completed ? "checkmark.seal.fill" : "paperplane")
+            .font(.caption.weight(.heavy))
+            .foregroundStyle(completed ? UfuqTheme.success : UfuqTheme.action)
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(lineWidth: 2) }
+            .padding(4)
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(lineWidth: 1) }
+            .rotationEffect(.degrees(reduceMotion ? 0 : -6))
+            .scaleEffect(appeared || reduceMotion ? 1 : 0.97)
+            .opacity(appeared || reduceMotion ? 1 : 0)
     }
 
     private func milestoneRow(_ node: JourneyTimeline.Node, index: Int) -> some View {
