@@ -84,7 +84,7 @@ struct ProjectNotificationDestination: View {
                     .font(.title3.bold())
                 Text("Status: \(project.status.rawValue.capitalized) · Started \(project.createdAt.formatted(date: .abbreviated, time: .omitted))")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                 ProjectSupervisorsView(project: project)
             }
 
@@ -101,13 +101,13 @@ struct ProjectNotificationDestination: View {
                 UfuqCard {
                     Text(errorMessage)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
             } else if timeline.milestones.isEmpty {
                 UfuqCard {
                     Text("No milestones assigned yet.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
             } else {
                 WorkspaceSection(title: "Milestones") {
@@ -154,7 +154,7 @@ struct ProjectNotificationDestination: View {
             if let dueAt = milestone.dueAt {
                 Text("Due \(dueAt.formatted(date: .abbreviated, time: .omitted))")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
             Text(actionText)
                 .font(.subheadline.weight(.semibold))
@@ -222,11 +222,7 @@ struct MilestoneNotificationDestination: View {
     }
 
     private func canSubmitInApp(_ milestone: Milestone) -> Bool {
-        role == .student &&
-        milestone.stage.supportsInAppSubmission &&
-        (milestone.status == .inProgress ||
-         milestone.status == .changesRequested ||
-         (milestone.stage.isBiweeklyReflection && milestone.status == .upcoming))
+        role == .student && timeline.canSubmit(milestone)
     }
 
     var body: some View {
@@ -263,31 +259,31 @@ struct MilestoneNotificationDestination: View {
 
     private func detailPage(milestone: Milestone, project: Project) -> some View {
         WorkspacePage(title: stageTitle) {
-            UfuqCard {
+            UfuqGlassCard {
                 Text(project.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(UfuqTheme.action)
                 Text(stageTitle)
                     .font(.title3.bold())
-                Text("Status: \(milestone.status.workspaceTitle)")
+                Text("Status: \(milestone.status == .approved ? "Approved by supervisor" : milestone.status.workspaceTitle)")
                     .font(.subheadline.weight(.medium))
                 if let dueAt = milestone.dueAt {
                     Text("Due \(dueAt.formatted(date: .abbreviated, time: .omitted))")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
                 if !milestone.instructions.isEmpty {
                     Divider()
                     Text(milestone.instructions)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
 
             if let latestReview {
-                UfuqCard {
+                UfuqGlassCard {
                     Label(
-                        latestReview.decision == .approved ? "Submission Approved" : "Changes Requested",
+                        latestReview.decision == .approved ? "Approved by supervisor" : "Changes Requested",
                         systemImage: latestReview.decision == .approved ? "checkmark.circle.fill" : "exclamationmark.circle"
                     )
                     .font(.headline)
@@ -300,13 +296,17 @@ struct MilestoneNotificationDestination: View {
                     } else {
                         Text("No additional written feedback was included.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     }
 
                     Text("Reviewed \(latestReview.createdAt.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
+            }
+
+            if milestone.stage == .launch || milestone.stage == .landing {
+                PartnerMilestoneDecisionStatus(milestoneID: milestone.id)
             }
 
             if canSubmitInApp(milestone) {
@@ -321,15 +321,21 @@ struct MilestoneNotificationDestination: View {
                     JourneyMilestonesView(project: project, presentation: .pushed)
                 } label: {
                     Text("Open CLP Journey")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .glassControl()
                 }
-                .buttonStyle(WorkspaceActionStyle())
+                .buttonStyle(.plain)
             } else {
                 NavigationLink {
                     ProjectNotificationDestination(account: account, role: role, projectID: project.id)
                 } label: {
                     Text("Open project milestones")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .glassControl()
                 }
-                .buttonStyle(WorkspaceActionStyle())
+                .buttonStyle(.plain)
             }
         }
         .refreshable { await load() }
@@ -514,12 +520,12 @@ struct CLPStructureNotificationDestination: View {
                 if let publishedAt = template.publishedAt {
                     Text("Published \(publishedAt.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
                 if let start = template.semesterStartDate {
                     Text("Semester start: \(start.formatted(date: .abbreviated, time: .omitted))")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
                 if let summaryText, !summaryText.isEmpty {
                     Divider()
@@ -532,7 +538,7 @@ struct CLPStructureNotificationDestination: View {
                      ? "Applies to new journeys in this cohort. Existing active journeys keep their assigned template version."
                      : "Applies to new journeys only. Existing active journeys keep their assigned template version.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
 
             WorkspaceSection(title: "Stages (\(template.stages.count))") {
@@ -550,17 +556,17 @@ struct CLPStructureNotificationDestination: View {
                         if let dueDate = stage.dueDate {
                             Text("Due \(dueDate.formatted(date: .abbreviated, time: .omitted))")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                         if !stage.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             Text(stage.instructions)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                         if !stage.requiredEvidence.isEmpty {
                             Text("Required evidence: \(stage.requiredEvidence.joined(separator: ", "))")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                 }

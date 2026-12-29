@@ -31,10 +31,10 @@ struct PrivateBlockerConversationsView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(conversation.coordinatorName).font(.headline)
                                     Text("Started \(conversation.createdAt.formatted(date: .abbreviated, time: .omitted))")
-                                        .font(.subheadline).foregroundStyle(.secondary)
+                                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right").foregroundStyle(UfuqTheme.secondaryText)
                             }
                             .padding(UfuqTheme.spacing)
                             .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
@@ -95,7 +95,7 @@ struct PrivateBlockerConversationView: View {
     var body: some View {
         VStack(spacing: 0) {
             Label("Private: only you and the other participant can see these messages.", systemImage: "lock")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(UfuqTheme.spacing)
             if let readError {
@@ -126,7 +126,7 @@ struct PrivateBlockerConversationView: View {
                 composer
             } else if ready {
                 Text("This project is closed. Messages are read-only.")
-                    .font(.footnote).foregroundStyle(.secondary).padding()
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText).padding()
             }
         }
         .background { WorkspaceBackground() }
@@ -250,7 +250,7 @@ struct PrivateMessageList: View {
                                 Text(message.text).textSelection(.enabled)
                                 if let date = message.createdAt {
                                     Text(date.formatted(date: .abbreviated, time: .shortened))
-                                        .font(.caption).foregroundStyle(.secondary)
+                                        .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                                 }
                             }
                             .padding(UfuqTheme.contentSpacing)

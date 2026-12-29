@@ -56,7 +56,7 @@ struct CVPreviewSheet: View {
                     Spacer(minLength: 0)
                     if let document {
                         Text("\(document.pageCount) \(document.pageCount == 1 ? "page" : "pages")")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
                 .padding(UfuqTheme.contentSpacing)
@@ -145,5 +145,61 @@ struct CVPDFView: UIViewRepresentable {
         guard view.document !== document else { return }
         view.document = document
         view.autoScales = true
+    }
+}
+
+/// An embedded, read-only thumbnail that opens the same document in a full reader.
+struct ExpandablePDFPreview: View {
+    let document: PDFDocument
+    let fileName: String
+    @State private var expanded = false
+
+    var body: some View {
+        Button { expanded = true } label: {
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                HStack(spacing: 12) {
+                    Image(systemName: "doc.text").foregroundStyle(UfuqTheme.action)
+                    Text(fileName).font(.subheadline.weight(.semibold))
+                        .lineLimit(2).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .foregroundStyle(UfuqTheme.action)
+                }
+                .frame(minHeight: 44)
+                CVPDFView(document: document)
+                    .frame(height: 380)
+                    .clipShape(RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                HStack {
+                    Text("\(document.pageCount) \(document.pageCount == 1 ? "page" : "pages")")
+                        .foregroundStyle(UfuqTheme.secondaryText)
+                    Spacer()
+                    Text("Tap to open PDF").foregroundStyle(UfuqTheme.action)
+                }
+                .font(.caption)
+            }
+            .foregroundStyle(UfuqTheme.ink)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Open full PDF: \(fileName), \(document.pageCount) pages")
+        .accessibilityHint("Opens a full-screen reader with scrolling and zoom")
+        .fullScreenCover(isPresented: $expanded) {
+            NavigationStack {
+                CVPDFView(document: document)
+                    .padding(.horizontal, UfuqTheme.compactSpacing)
+                    .background { WorkspaceBackground() }
+                    .navigationTitle(fileName)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { expanded = false }.frame(minHeight: 44)
+                        }
+                    }
+            }
+            .tint(UfuqTheme.action)
+        }
     }
 }

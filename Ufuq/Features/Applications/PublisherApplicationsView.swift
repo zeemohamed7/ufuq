@@ -34,16 +34,14 @@ struct PublisherApplicationsView: View {
                 if let listing {
                     Text(store.listings.first?.title ?? listing.title).font(.title2.bold())
                 }
-                UfuqSearchField(title: listing == nil ? "Search applicants or opportunities" : "Search applicants",
-                                text: $search)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                UfuqSearchFilters {
+                    UfuqSearchField(title: listing == nil ? "Search applicants or opportunities" : "Search applicants",
+                                    text: $search)
+                    UfuqFilterRow {
                         statusFilter
                         if listing == nil { opportunityFilter }
                     }
                 }
-                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                .scrollClipDisabled()
             }
 
             if store.loading { UfuqLoadingView("Loading applications…") }
@@ -84,7 +82,7 @@ struct PublisherApplicationsView: View {
                     UfuqPaginationControl(visibleCount: $visibleCount, total: results.count, pageSize: 10)
                 } else if !results.isEmpty {
                     Text("\(results.count) \(results.count == 1 ? "application" : "applications")")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -98,26 +96,21 @@ struct PublisherApplicationsView: View {
     }
 
     private var statusFilter: some View {
-        Menu {
+        UfuqFilterMenu(label: "Status", value: filter == .all ? nil : filter.rawValue, fallback: "All statuses") {
             Picker("Status", selection: $filter) {
                 ForEach(ApplicantFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
-        } label: {
-            UfuqFilterChip(label: "Status", value: filter == .all ? nil : filter.rawValue, fallback: "All statuses")
         }
         .accessibilityLabel("Filter by status")
         .accessibilityValue(filter.rawValue)
     }
 
     private var opportunityFilter: some View {
-        Menu {
+        UfuqFilterMenu(label: "Opportunity", value: opportunityID.isEmpty ? nil : selectedOpportunity, fallback: "All opportunities") {
             Picker("Opportunity", selection: $opportunityID) {
                 Text("All opportunities").tag("")
                 ForEach(store.listings) { Text($0.title).tag($0.id) }
             }
-        } label: {
-            UfuqFilterChip(label: "Opportunity", value: opportunityID.isEmpty ? nil : selectedOpportunity,
-                           fallback: "All opportunities")
         }
         .accessibilityLabel("Filter by opportunity")
         .accessibilityValue(selectedOpportunity)
@@ -129,21 +122,9 @@ struct PublisherApplicationsView: View {
 
     private func applicantCard(_ application: Application) -> some View {
         let snapshot = application.snapshot
-        let initials = snapshot?.displayName.split(whereSeparator: \.isWhitespace)
-            .prefix(2).compactMap(\.first).map(String.init).joined().uppercased() ?? ""
         return UfuqGlassCard {
             HStack(spacing: UfuqTheme.contentSpacing) {
-                Group {
-                    if initials.isEmpty {
-                        Image(systemName: "person")
-                    } else {
-                        Text(initials).font(.subheadline.bold())
-                    }
-                }
-                .foregroundStyle(UfuqTheme.action)
-                .frame(width: 40, height: 40)
-                .background(UfuqTheme.action.opacity(0.14), in: Circle())
-                .accessibilityHidden(true)
+                UserAvatar(userID: application.studentID, name: snapshot?.displayName ?? "Applicant")
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(snapshot?.displayName ?? "Applicant snapshot unavailable").font(.headline)
@@ -154,10 +135,10 @@ struct PublisherApplicationsView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary).accessibilityHidden(true)
+                    .foregroundStyle(UfuqTheme.secondaryText).accessibilityHidden(true)
             }
             if let programme = snapshot?.programme, !programme.isEmpty {
-                Text(programme).font(.footnote).foregroundStyle(.secondary)
+                Text(programme).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
             ApplicationStatusLine(status: application.status, title: application.status.publisherTitle) {
                 submittedDate(application)
@@ -171,7 +152,7 @@ struct PublisherApplicationsView: View {
     @ViewBuilder private func submittedDate(_ application: Application) -> some View {
         if let date = application.submittedAt {
             Text(date, format: .dateTime.day().month(.abbreviated).year())
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityLabel("Submitted \(date.formatted(date: .abbreviated, time: .omitted))")
         }
     }

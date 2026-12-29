@@ -98,7 +98,7 @@ private func makeProfile(
     #expect(teamwork.isGrowthArea)
 }
 
-@Test func approvedAndPendingMilestonesAndMeetingsAggregateAccurately() {
+@Test func onlyExplicitMeetingSkillsCountForAnAttendingStudent() {
     let project = makeProject()
     let launch = makeMilestone(id: "m-launch", stage: .launch, status: .approved, approvedAt: refDate.addingTimeInterval(-7200))
     let firstContact = makeMilestone(id: "m-fc", stage: .firstContact, status: .pendingReview)
@@ -157,30 +157,31 @@ private func makeProfile(
         now: refDate
     )
 
-    #expect(snapshot.verifiedCompetencyCount == 3)
-    #expect(snapshot.totalVerifiedEvidenceCount == 3)
-    #expect(snapshot.totalPendingEvidenceCount == 1)
-
-    let planning = snapshot.competencies.first { $0.skill == .planningAndOrganization }!
-    #expect(planning.verifiedCount == 1)
-    #expect(planning.constellationStatusText == "1 verified · Project proposal")
-
-    let communication = snapshot.competencies.first { $0.skill == .communication }!
-    #expect(communication.verifiedCount == 1)
-    #expect(communication.pendingCount == 1)
-    #expect(communication.constellationStatusText == "1 verified · 1 pending")
-    #expect(communication.evidenceCountText == "2 evidence items")
-
-    let teamwork = snapshot.competencies.first { $0.skill == .teamwork }!
-    #expect(teamwork.verifiedCount == 1)
-
-    let problemSolving = snapshot.competencies.first { $0.skill == .problemSolving }!
-    #expect(problemSolving.verifiedCount == 0)
-    #expect(problemSolving.pendingCount == 0)
-    #expect(problemSolving.nextGoal.contains("Checkpoint"))
+    #expect(snapshot.allEvidence.isEmpty)
+    let one = AttendanceMeeting.individual(pastMeeting)
+    let group = AttendanceMeeting.team(pastTeamMeeting)
+    #expect(group.canRecord(uid: "t1", role: .supervisor, project: project, at: refDate))
+    #expect(!group.canRecord(uid: "s1", role: .student, project: project, at: refDate))
+    #expect(!one.canRecord(uid: "t1", role: .supervisor, project: project, at: refDate.addingTimeInterval(-7200)))
+    func evidence(_ status: MeetingAttendance.Status, _ skills: [SkillCluster], by uid: String = "t1") -> [SkillEvidenceItem] {
+        let record = MeetingAttendance(status: status, recordedBy: uid, recordedAt: refDate, verifiedSkills: skills)
+        return CompetencyProgressBuilder.build(
+            studentID: "s1", projects: [project], timelinesByProjectID: [project.id: timeline],
+            submissions: [], reviews: [], meetingRequests: [pastMeeting], teamMeetings: [pastTeamMeeting],
+            attendanceByMeeting: [one.id: record, group.id: record], now: refDate
+        ).allEvidence
+    }
+    #expect(evidence(.attended, []).isEmpty)
+    #expect(evidence(.absent, [.communication]).isEmpty)
+    #expect(evidence(.attended, [.communication], by: "s1").isEmpty)
+    #expect(evidence(.attended, [.communication], by: "ip1").isEmpty)
+    let verified = evidence(.attended, [.technology, .learning])
+    #expect(verified.count == 4)
+    #expect(Set(verified.map(\.skill)) == [.technology, .learning])
+    #expect(verified.allSatisfy { $0.status == .verified && $0.source == .meeting })
 }
 
-@Test func explicitReviewsAndRevisionsDeduplicateAndTrackInitiative() {
+@Test func onlySupervisorSelectionsVerifySubmissionSkillsEvenAfterRevisions() {
     let project = makeProject()
     let launch = makeMilestone(id: "m-launch", stage: .launch, status: .approved, approvedAt: refDate, currentVersion: 2)
     let timeline = JourneyTimeline(milestones: [launch])
@@ -232,6 +233,20 @@ private func makeProfile(
     #expect(technology.verifiedCount == 1)
 
     let initiative = snapshot.competencies.first { $0.skill == .initiativeAndEnterprise }!
-    #expect(initiative.verifiedCount == 1)
-    #expect(initiative.horizonHeadline == "Feedback revisions")
+    #expect(initiative.verifiedCount == 0)
+    #expect(snapshot.totalVerifiedEvidenceCount == 2)
+    #expect(snapshot.allEvidence.allSatisfy { $0.source == .review })
+
+    func evidence(for decision: ReviewDecision, skills: [SkillCluster]) -> [SkillEvidenceItem] {
+        var updated = review
+        updated.decision = decision
+        updated.verifiedSkills = skills
+        return CompetencyProgressBuilder.build(
+            studentID: "s1", projects: [project], timelinesByProjectID: [project.id: timeline],
+            submissions: [submission], reviews: [updated], meetingRequests: [], teamMeetings: [], now: refDate
+        ).allEvidence
+    }
+    #expect(evidence(for: .approved, skills: []).isEmpty)
+    #expect(evidence(for: .changesRequested, skills: [.technology]).isEmpty)
+    #expect(evidence(for: .approved, skills: [.teamwork, .teamwork]).map(\.skill) == [.teamwork])
 }

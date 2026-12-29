@@ -213,7 +213,7 @@ private struct RoleNotificationsView: View {
                             VStack(alignment: .leading) {
                                 Text(row.title).font(.headline)
                                 Text(row.mentioned ? "You were mentioned" : "New messages")
-                                    .font(.subheadline).foregroundStyle(.secondary)
+                                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                             }
                             Spacer()
                             Text("\(row.unreadCount)").monospacedDigit()
@@ -228,7 +228,7 @@ private struct RoleNotificationsView: View {
             if let error = store.errorMessage {
                 UfuqCard {
                     Label("Notification Update Problem", systemImage: "exclamationmark.triangle").font(.headline)
-                    Text(error).font(.subheadline).foregroundStyle(.secondary)
+                    Text(error).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     Button("Retry") { Task { await store.load() } }.frame(minHeight: 44)
                 }
             } else if conversations.isEmpty && !store.loading && allEntries.isEmpty {
@@ -283,7 +283,7 @@ private struct RoleNotificationsView: View {
                 if !groupEntries.isEmpty {
                     Text(group.rawValue)
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                     ForEach(groupEntries) { entry in
                         entryRow(entry)
                     }
@@ -352,7 +352,7 @@ private struct RoleNotificationsView: View {
     private var hiddenNoticeText: some View {
         Text("\(hiddenCount) \(hiddenCount == 1 ? "notification" : "notifications") hidden by preferences")
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(UfuqTheme.secondaryText)
     }
 
     private var settingsNoticeLink: some View {
@@ -381,7 +381,7 @@ private struct RoleNotificationsView: View {
             Text(!conversations.isEmpty ? "Other alerts (\(unreadCount) unread)" : unreadCount == 0 ? "All caught up" : "\(unreadCount) unread")
                 .font(.subheadline)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
 
             Spacer()
 
@@ -438,7 +438,7 @@ private struct RoleNotificationsView: View {
                         Text(timeText(for: entry.sortDate))
                             .font(.caption)
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                         if unread {
                             Circle()
                                 .fill(UfuqTheme.gold)
@@ -448,7 +448,7 @@ private struct RoleNotificationsView: View {
                     }
                     Text(entry.message)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                         .multilineTextAlignment(.leading)
                 }
             }

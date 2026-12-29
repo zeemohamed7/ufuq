@@ -10,7 +10,7 @@ struct SkillsView: View {
                 UfuqCard {
                     Text("Your skill areas").font(.headline)
                     Text("Skills you add yourself are self-reported and are not verified evidence.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 UfuqCard {
                     ForEach(SkillCluster.allCases, id: \.self) { skill in
@@ -30,7 +30,7 @@ struct SkillsView: View {
                     Label("Profile not set up yet", systemImage: "person.crop.circle.badge.questionmark")
                         .font(.headline)
                     Text("Your student profile has not been created yet.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
         }
@@ -39,7 +39,7 @@ struct SkillsView: View {
     private func row(_ skill: SkillCluster, selected: Bool, isGoal: Bool) -> some View {
         HStack(spacing: UfuqTheme.contentSpacing) {
             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(selected ? UfuqTheme.action : Color.secondary)
+                .foregroundStyle(selected ? UfuqTheme.action : UfuqTheme.secondaryText)
                 .frame(width: 24)
                 .accessibilityHidden(true)
             Text(skill.displayName).font(.subheadline.weight(.medium))

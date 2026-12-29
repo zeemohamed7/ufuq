@@ -264,6 +264,7 @@ struct AssignedStudentRecord: Identifiable, Hashable {
 
 struct ProgressSubmissionSummary: Identifiable, Hashable {
     let id: String
+    var fieldResponses: [StageFieldResponse]? = nil
     let version: Int
     let completedWork: String
     let nextAction: String
@@ -277,6 +278,7 @@ struct ProgressSubmissionSummary: Identifiable, Hashable {
 
     init(
         id: String = "",
+        fieldResponses: [StageFieldResponse]? = nil,
         version: Int,
         completedWork: String,
         nextAction: String,
@@ -289,6 +291,7 @@ struct ProgressSubmissionSummary: Identifiable, Hashable {
         previousSubmissionID: String? = nil
     ) {
         self.id = id
+        self.fieldResponses = fieldResponses
         self.version = version
         self.completedWork = completedWork
         self.nextAction = nextAction
@@ -1406,6 +1409,7 @@ final class SupervisorDashboardService {
         guard let submission, let submittedAt = submission.submittedAt else { return nil }
         return ProgressSubmissionSummary(
             id: submission.id,
+            fieldResponses: submission.fieldResponses,
             version: submission.version,
             completedWork: submission.completedWork,
             nextAction: submission.nextAction,

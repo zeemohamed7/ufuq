@@ -196,16 +196,16 @@ struct CoordinatorView: View {
                 Text("ACTIVE COHORT")
                     .font(.caption.weight(.bold))
                     .tracking(0.6)
-                    .foregroundStyle(.white.opacity(0.78))
+                    .foregroundStyle(UfuqTheme.secondaryText)
                 Spacer()
                 Label("Active", systemImage: "circle.fill")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(UfuqTheme.success)
             }
 
             Text(snapshot?.cohortSubtitle ?? "Cohort overview")
                 .font(.title2.bold())
-                .foregroundStyle(.white)
+                .foregroundStyle(UfuqTheme.ink)
 
             HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
                 Image(systemName: "calendar")
@@ -219,13 +219,13 @@ struct CoordinatorView: View {
                             .font(.subheadline.weight(.semibold))
                         Text("Checking cohort deadlines and supervisor assignments…")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     } else if let errorMessage, snapshot == nil {
                         Text("Checkpoints unavailable")
                             .font(.subheadline.weight(.semibold))
                         Text(errorMessage)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     } else if let snapshot {
                         if let nextDate = snapshot.nextCheckpointDate {
                             Text("Next checkpoint · \(nextDate.formatted(.dateTime.day().month(.abbreviated)))")
@@ -237,13 +237,13 @@ struct CoordinatorView: View {
 
                         Text(checkpointSummary(for: snapshot))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     } else {
                         Text("Next checkpoint")
                             .font(.subheadline.weight(.semibold))
                         Text("Sign in as an authorized coordinator to load cohort checkpoints.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
 
@@ -279,7 +279,7 @@ struct CoordinatorView: View {
             ForEach(warnings, id: \.self) { warning in
                 Text(warning)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -355,7 +355,7 @@ struct CoordinatorView: View {
                 VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                     Label("Unable to load assignments", systemImage: "exclamationmark.triangle")
                         .font(.subheadline.weight(.semibold))
-                    if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(.secondary) }
+                    if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(UfuqTheme.secondaryText) }
                     Button("Try again") {
                         Task { await load() }
                     }
@@ -372,7 +372,7 @@ struct CoordinatorView: View {
             }
             if showBlockers && blockerStore.namesUnavailable {
                 Label("Some student names are unavailable.", systemImage: "exclamationmark.triangle")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
             if !blockers.isEmpty || !projects.isEmpty {
                 UfuqGlassCard {
@@ -430,7 +430,7 @@ struct CoordinatorView: View {
                 Text("Supervisor access pending").font(.subheadline.weight(.semibold)).foregroundStyle(assignmentColor)
                 Text(studentNames).font(.headline)
                 Text("Project created \(item.createdAt.formatted(date: .abbreviated, time: .omitted))")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 Button("Grant project access") {
                     if full { fullQueueAssignment = item } else { assigningSupervisor = item }
                 }
@@ -471,7 +471,7 @@ struct CoordinatorView: View {
 
             Text(item.supportingDescription)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
 
             Divider()
 
@@ -702,7 +702,7 @@ private struct CoordinatorManagementSection: View {
 
     @Environment(AuthenticatedSession.self) private var session
     @Environment(\.colorScheme) private var colorScheme
-    @State private var confirmedCount: Int?
+    @State private var pendingMeetingCount: Int?
     @State private var registrationCount: Int?
     @State private var countsUnavailable = false
     @State private var requestID = UUID()
@@ -717,7 +717,7 @@ private struct CoordinatorManagementSection: View {
                 NavigationLink {
                     MeetingsView()
                 } label: {
-                    UfuqManagementRow(title: "Meetings", symbol: "calendar", color: UfuqTheme.action, count: confirmedCount)
+                    UfuqManagementRow(title: "Meetings", symbol: "calendar", color: UfuqTheme.action, count: pendingMeetingCount)
                 }
                 UfuqManagementDivider()
                 NavigationLink {
@@ -777,7 +777,7 @@ private struct CoordinatorManagementSection: View {
                 HStack {
                     Label("Some counts unavailable", systemImage: "exclamationmark.triangle")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                     Spacer()
                     Button("Retry") { Task { await loadPendingCounts() } }
                         .font(.caption.weight(.semibold))
@@ -794,7 +794,7 @@ private struct CoordinatorManagementSection: View {
         let currentRequest = UUID()
         requestID = currentRequest
         registrationCount = nil
-        confirmedCount = nil
+        pendingMeetingCount = nil
         countsUnavailable = false
         guard !isPreview, let uid = session.account?.id, session.role == .coordinator else { return }
 
@@ -818,7 +818,9 @@ private struct CoordinatorManagementSection: View {
             let meetings = try await FirebaseTeamMeetingService().load(projects: projects, uid: uid, coordinator: true)
             guard isCurrent() else { return }
             let now = Date()
-            confirmedCount = meetings.filter { $0.listState(uid: uid, active: true, at: now) == .confirmed }.count
+            pendingMeetingCount = MeetingDashboardCounts(states: meetings.map {
+                $0.listState(uid: uid, active: true, at: now)
+            }).awaitingResponse
         } catch {
             guard isCurrent() else { return }
             countsUnavailable = true

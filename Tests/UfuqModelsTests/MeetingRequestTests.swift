@@ -2,6 +2,15 @@ import Foundation
 import Testing
 @testable import UfuqModels
 
+@Test func meetingBadgeIncludesOutgoingInvitesButOnlyIncomingNeedsMyReply() {
+    let counts = MeetingDashboardCounts(states: [.waiting, .responseNeeded, .confirmed,
+        .inactive, .past, .declined, .expired, .cancelled, .allDeclined])
+    #expect(counts.awaitingResponse == 2)
+    #expect(counts.responseNeeded == 1)
+    #expect(counts.confirmed == 1)
+    #expect(MeetingDashboardCounts(states: [.confirmed]).awaitingResponse == 0)
+}
+
 @Test func meetingPermissionsDependOnTimeParticipantAndStatus() {
     let now = Date()
     func meeting(_ status: MeetingRequest.Status, scheduled: Bool? = nil) -> MeetingRequest {

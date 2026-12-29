@@ -1007,6 +1007,10 @@ struct SupervisorStudentProgressView: View {
                     if let date = node.milestone?.approvedAt {
                         Text("Approved \(date.formatted(date: .abbreviated, time: .omitted))")
                     }
+                    if let milestone = node.milestone,
+                       milestone.stage == .launch || milestone.stage == .landing {
+                        PartnerMilestoneDecisionStatus(milestoneID: milestone.id)
+                    }
                 }
                 .font(.footnote)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1310,8 +1314,17 @@ struct SupervisorSubmissionCard: View {
 
             Text("Submitted \(submission.submittedAt.formatted(date: .abbreviated, time: .shortened))")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
 
+            if let fields = submission.fieldResponses {
+                ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
+                    if field.type == .text {
+                        Text(field.title).font(.subheadline.weight(.semibold))
+                        Text(field.text.isEmpty ? "Not provided" : field.text)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                    }
+                }
+            } else {
             if !submission.completedWork.isEmpty {
                 Text(submission.completedWork)
                     .font(.subheadline)
@@ -1320,13 +1333,15 @@ struct SupervisorSubmissionCard: View {
             if !submission.individualContribution.isEmpty {
                 Text("Individual contribution: \(submission.individualContribution)")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
 
             if !submission.nextAction.isEmpty {
                 Text("Next action: \(submission.nextAction)")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
+            }
+
             }
 
             if !submission.evidenceFiles.isEmpty {

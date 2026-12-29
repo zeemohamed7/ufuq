@@ -470,3 +470,45 @@ test('a student can withdraw a competing reserved offer only after their own acc
  assert.equal((await ok(read('student','applications/'+competing))).get('status'),'withdrawn');
  assert.equal((await ok(read('publisher','offerSeatCounts/listing'))).get('count'),0);
 });
+
+function rejectExpired(id,{uid='publisher',event=true,note=true,seat=true,count=-1,patch={}}={}) {
+ const client=db(uid),batch=writeBatch(client),fields=decisionPayload(id,'rejected',uid);
+ batch.update(doc(client,'applications/'+id),{status:'rejected',offerSeatReserved:false,updatedAt:serverTimestamp(),...patch});
+ if(event) batch.set(doc(client,'applicationEvents/'+fields.eventID),fields.event);
+ if(note) batch.set(doc(client,'users/student/notifications/'+fields.eventID),fields.note);
+ if(seat) batch.set(doc(client,'offerSeatCounts/cleanup-expiry'),{applicationID:id,count:increment(count),updatedAt:serverTimestamp()},{merge:true});
+ return batch.commit();
+}
+
+test('owner rejects an expired unanswered offer atomically and releases its reserved seat exactly once',async()=>{
+ await seed({
+  'opportunities/cleanup-expiry':{id:'cleanup-expiry',publisherID:'publisher',title,status:'published',capacity:1},
+  'offerSeatCounts/cleanup-expiry':{applicationID:'cleanup-expired',count:1,updatedAt:stamp}
+ });
+ await application('cleanup-expired','offered',{opportunityID:'cleanup-expiry',offer:{...offer,responseDeadline:stamp},offerSeatReserved:true});
+ for(const uid of ['student','otherPublisher','coordinator','supervisor','suspended']) {
+  await no(rejectExpired('cleanup-expired',{uid}));
+ }
+ await no(rejectExpired('cleanup-expired',{event:false}));
+ await no(rejectExpired('cleanup-expired',{note:false}));
+ await no(rejectExpired('cleanup-expired',{seat:false}));
+ await no(rejectExpired('cleanup-expired',{count:0}));
+ await no(rejectExpired('cleanup-expired',{count:-2}));
+ await no(rejectExpired('cleanup-expired',{patch:{studentID:'otherStudent'}}));
+ await ok(rejectExpired('cleanup-expired'));
+ assert.equal((await ok(read('student','applications/cleanup-expired'))).data().status,'rejected');
+ assert.equal((await ok(read('publisher','offerSeatCounts/cleanup-expiry'))).data().count,0);
+ await ok(read('student','users/student/notifications/cleanup-expired_rejected'));
+ await no(rejectExpired('cleanup-expired'));
+});
+
+test('cleanup cannot reject unexpired or accepted offers; legacy expiry does not need another seat release',async()=>{
+ for(const [id,status,deadline] of [
+  ['cleanup-future','offered',offer.responseDeadline],['cleanup-accepted','accepted',stamp]
+ ]) {
+  await application(id,status,{offer:{...offer,responseDeadline:deadline},offerSeatReserved:true});
+  await no(rejectExpired(id,{seat:false}));
+ }
+ await application('cleanup-legacy','offered',{offer:{...offer,responseDeadline:stamp},offerSeatReserved:false});
+ await ok(rejectExpired('cleanup-legacy',{seat:false}));
+});

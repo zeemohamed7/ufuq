@@ -12,7 +12,7 @@ The current stage appears beneath the project header when an assigned milestone 
 
 ## Project discussion
 
-Students open **Journey → Project discussion**, supervisors open the discussion from a project or student progress, and assigned industry partners open **Overview → Project workspaces → project → Quick Actions → Project discussion**. All three roles share the same conversation, including messages sent before a partner joined. The screen identifies the audience; private blocker reports remain separate. Only current, active assigned participants can read history; completed or cancelled projects are read-only. Partner messages are labelled “Industry partner”. Publish the matching Firestore rules before hosted testing.
+Students open **Journey → Quick Actions → Project discussion**, supervisors open the discussion from a project or student progress, and assigned industry partners open **Overview → Project workspaces → project → Quick Actions → Project discussion**. All three roles share the same conversation, including messages sent before a partner joined. The screen identifies the audience; private blocker reports remain separate. Only current, active assigned participants can read history; completed or cancelled projects are read-only. Partner messages are labelled “Industry partner”. Publish the matching Firestore rules before hosted testing.
 
 To check, send messages in both directions using assigned student, supervisor and partner accounts, including an earlier message. Confirm an unrelated or suspended partner cannot access the discussion, then check that a completed project allows reading but not sending.
 
@@ -70,7 +70,7 @@ These lists currently fetch their complete authorized datasets and paginate thei
 
 ## Shared files
 
-Students open **Journey → Shared files**. Supervisors open a student under **Students** and select **Shared files**, or open a project workspace. Industry partners open **Overview → Project workspaces → project → Quick Actions → Shared files**.
+Students open **Journey → Quick Actions → Shared files**. Supervisors open a student under **Students** and select **Shared files**, or open a project workspace. Industry partners open **Overview → Project workspaces → project → Quick Actions → Shared files**.
 
 The screen only displays shared PDFs; it does not display or create a project brief. Pull to refresh.
 
@@ -79,7 +79,7 @@ Use the existing Cloudinary raw upload preset configured by `CloudinaryProposalU
 ### Manual checks
 
 1. As the assigned partner, upload a readable PDF up to 7 MiB. Check its filename, uploader, date and size.
-2. As an enrolled student, refresh, preview the PDF and save a copy to Files. No upload or removal control should appear.
+2. As an enrolled student, refresh, preview the PDF and save a copy to Files. Upload a second PDF. Confirm that only your own file has a removal control.
 3. As an assigned supervisor, open the same file and add another PDF. Check that each uploader can only remove their own file. Cancel once, then confirm removal and refresh as the student.
 4. Check a revoked account, an oversized PDF, an offline upload and an empty project. Academic submissions stay separate.
 

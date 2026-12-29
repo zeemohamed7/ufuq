@@ -8,7 +8,7 @@ struct UfuqManagementList<Content: View>: View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
             Text(title)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .padding(.horizontal, UfuqTheme.contentSpacing)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0, content: content)
@@ -46,7 +46,7 @@ struct UfuqManagementRow: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(UfuqTheme.ink)
                 if let subtitle {
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                    Text(subtitle).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
             Spacer(minLength: UfuqTheme.compactSpacing)
@@ -62,7 +62,7 @@ struct UfuqManagementRow: View {
             }
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)

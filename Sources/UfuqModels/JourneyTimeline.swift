@@ -16,6 +16,7 @@ public struct JourneyTimeline: Sendable {
         public let title: String?
         public let dueDate: Date?
         public let milestone: Milestone?
+        public let submissionRequirements: [StageSubmissionRequirement]?
 
         public var planetAsset: String {
             let palette = JourneyStage.defaults
@@ -60,12 +61,13 @@ public struct JourneyTimeline: Sendable {
                 let title = definition.title?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let milestone = byStage[definition.stage]?.first
                 return Node(stage: definition.stage, id: definition.stage.rawValue, index: index, title: title == "" ? nil : title,
-                            dueDate: milestone?.dueAt ?? definition.dueDate, milestone: milestone)
+                            dueDate: milestone?.dueAt ?? definition.dueDate, milestone: milestone,
+                            submissionRequirements: definition.submissionRequirements?.first?.isRequired != nil ? definition.submissionRequirements : nil)
             }
         } else {
             // Legacy projects with no readable template retain their assigned records.
             nodes = ordered.enumerated().map { index, record in
-                Node(stage: record.stage, id: record.id, index: index, title: nil, dueDate: record.dueAt, milestone: record)
+                Node(stage: record.stage, id: record.id, index: index, title: nil, dueDate: record.dueAt, milestone: record, submissionRequirements: nil)
             }
         }
         milestones = nodes.compactMap(\.milestone)
@@ -99,5 +101,29 @@ extension JourneyTimeline {
         if current?.status == .changesRequested { return .revise }
         guard let urgent = urgentCheckpoint(at: date) else { return nil }
         return urgent.days < 0 ? .overdue : .dueSoon
+    }
+}
+
+public extension JourneyStage {
+    // Proposal and Reflection 1 can be started together.
+    var submissionPrerequisite: JourneyStage? {
+        guard let index = Self.defaults.firstIndex(of: self), index >= 2 else { return nil }
+        return Self.defaults[index - 1]
+    }
+}
+
+public extension JourneyTimeline {
+    func submittedPrerequisite(for milestone: Milestone) -> Milestone? {
+        guard let stage = milestone.stage.submissionPrerequisite else { return nil }
+        return milestones.first {
+            $0.stage == stage && $0.projectID == milestone.projectID && $0.studentID == milestone.studentID &&
+            [.pendingReview, .approved, .changesRequested, .notApplicable].contains($0.status)
+        }
+    }
+
+    func canSubmit(_ milestone: Milestone) -> Bool {
+        JourneyStage.defaults.contains(milestone.stage) &&
+        [.upcoming, .inProgress, .changesRequested].contains(milestone.status) &&
+        (milestone.stage.submissionPrerequisite == nil || submittedPrerequisite(for: milestone) != nil)
     }
 }

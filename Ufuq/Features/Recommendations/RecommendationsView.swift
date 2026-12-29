@@ -58,9 +58,10 @@ struct RecommendationsView: View {
             if !highlights.isEmpty {
                 Text(highlights.joined(separator: " · ")).font(.subheadline)
             }
+            aiStatusLine
             DisclosureGroup("How matches are ranked") {
-                Text("Matching runs on your device. Each matching skill adds \(RecommendationMatcher.skillPoints) points, your development goal adds \(RecommendationMatcher.goalPoints), and each matching interest adds \(RecommendationMatcher.interestPoints) for up to \(RecommendationMatcher.maximumInterestMatches) interests. No profile data goes to an AI service.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                Text("Matching runs on your device. Each matching skill adds \(RecommendationMatcher.skillPoints) points, your development goal adds \(RecommendationMatcher.goalPoints), and each matching interest adds \(RecommendationMatcher.interestPoints) for up to \(RecommendationMatcher.maximumInterestMatches) interests. Each skill a listing asks for that is found in your CV text adds \(CVEvidenceMatcher.pointsPerSkill) more points, up to \(CVEvidenceMatcher.maximumSkills) skills. Apple's on-device AI reads the listing, but a skill only counts when the same words really appear in your CV. No profile data goes to an AI service.")
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .font(.subheadline.weight(.medium)).tint(UfuqTheme.action)
@@ -75,7 +76,7 @@ struct RecommendationsView: View {
             UfuqGlassCard {
                 Label("Unable to load recommendations", systemImage: "exclamationmark.triangle")
                     .font(.headline)
-                Text(message).font(.subheadline).foregroundStyle(.secondary)
+                Text(message).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 Button("Retry") { Task { await reload() } }
                     .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
             }
@@ -112,12 +113,13 @@ struct RecommendationsView: View {
                         ForEach(match.reasons, id: \.self) { reason in
                             Label(reason, systemImage: "checkmark.circle")
                         }
+                        evidenceBlock(for: match)
                         if !opportunity.skillClusters.isEmpty {
                             let gaps = model.gaps(for: match)
                             Text("Skill gaps").fontWeight(.semibold)
                             Text(gaps.isEmpty ? "Your profile covers all the listed skills." :
                                  "Missing from your profile: " + gaps.map(\.displayName).joined(separator: ", "))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -126,11 +128,113 @@ struct RecommendationsView: View {
                     HStack {
                         Text("Why this match?").fontWeight(.semibold)
                         Spacer()
-                        Text("\(match.score) pts").foregroundStyle(UfuqTheme.action)
+                        Text("\(model.totalScore(for: match)) pts").foregroundStyle(UfuqTheme.action)
                     }
                 }
                 .font(.subheadline).tint(UfuqTheme.action)
             }
+        }
+    }
+
+    // MARK: - CV analysis (on-device AI)
+
+    @ViewBuilder private var aiStatusLine: some View {
+        switch model.aiStatus {
+        case .analysing:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text("Reading your CV on this device…")
+            }
+            .font(.footnote).foregroundStyle(.secondary)
+        case .done:
+            Label("Matched using your profile and CV", systemImage: "checkmark.seal")
+                .font(.footnote).foregroundStyle(.secondary)
+        case .noCV:
+            Label("Upload a CV with selectable text for CV matching", systemImage: "doc.badge.plus")
+                .font(.footnote).foregroundStyle(.secondary)
+        case .unavailable:
+            Label("Profile-based matches only", systemImage: "info.circle")
+                .font(.footnote).foregroundStyle(.secondary)
+        case .idle:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder private func evidenceBlock(for match: RecommendationMatch) -> some View {
+        if let result = model.evidence[match.opportunityID] {
+            if !result.verified.isEmpty {
+                Text("In your CV").fontWeight(.semibold)
+                ChipFlowLayout(spacing: 6) {
+                    ForEach(result.verified, id: \.requirement) { item in
+                        evidenceChip(RecommendationMatcher.displayInterest(item.requirement),
+                                     symbol: "doc.text", tint: .green, dashed: false)
+                    }
+                }
+                ForEach(result.verified, id: \.requirement) { item in
+                    Text("\(RecommendationMatcher.displayInterest(item.requirement)): “\(item.cvLine)”")
+                        .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            if !result.missing.isEmpty {
+                Text("Not found in your CV").fontWeight(.semibold)
+                ChipFlowLayout(spacing: 6) {
+                    ForEach(Array(result.missing.prefix(4)), id: \.self) { skill in
+                        evidenceChip(RecommendationMatcher.displayInterest(skill),
+                                     symbol: nil, tint: .secondary, dashed: true)
+                    }
+                }
+                Text("No matching words were found. Add the skill to your CV if you have it.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func evidenceChip(_ text: String, symbol: String?, tint: Color, dashed: Bool) -> some View {
+        HStack(spacing: 4) {
+            if let symbol { Image(systemName: symbol).font(.caption2.weight(.bold)) }
+            Text(text).font(.footnote.weight(.medium)).lineLimit(1)
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(tint.opacity(dashed ? 0 : 0.14), in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(tint.opacity(dashed ? 0.5 : 0),
+                                   style: StrokeStyle(lineWidth: 1, dash: dashed ? [3, 3] : []))
+        }
+    }
+}
+
+// MARK: - Wrapping layout for chips
+
+private struct ChipFlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x + size.width > maxWidth, x > 0 {
+                x = 0; y += rowHeight + spacing; rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: widest, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
+                       subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x + size.width > bounds.maxX, x > bounds.minX {
+                x = bounds.minX; y += rowHeight + spacing; rowHeight = 0
+            }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
         }
     }
 }

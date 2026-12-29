@@ -52,3 +52,19 @@ import UfuqModels
         return try JSONDecoder().decode(ProjectBlocker.self, from: JSONSerialization.data(withJSONObject: values))
     }
 }
+
+@Test func blockerEvidenceDecodesAlongsideLegacyReports() throws {
+    var report: [String: Any] = [
+        "id": "r", "studentID": "s", "text": "Access denied", "createdAt": 0, "status": "open"
+    ]
+    func decode() throws -> ProjectBlocker {
+        try JSONDecoder().decode(ProjectBlocker.self, from: JSONSerialization.data(withJSONObject: report))
+    }
+    #expect(try decode().evidence == nil)
+    let key = Data(repeating: 7, count: 32)
+    report["evidence"] = [["id": "a", "name": "screenshot.pdf", "byteCount": 42,
+                           "encryptedURL": "https://example.test/a.json", "key": key.base64EncodedString()]]
+    let file = try #require(try decode().evidence?.first)
+    #expect(file.name == "screenshot.pdf")
+    #expect(file.key == key)
+}

@@ -40,7 +40,7 @@ struct FirebaseProjectFileService {
         }
         let current = try await FirebaseProjectMessagingService().project(id: projectID)
         guard current.canUploadFiles(uid: account.id, role: role) else {
-            throw EncryptedPDFStore.Failure("Only assigned staff can upload to an active project.")
+            throw EncryptedPDFStore.Failure("Only current team members can upload files to an active project.")
         }
         let ref = files.document()
         let asset = try await EncryptedPDFStore.upload(file.data, id: ref.documentID, folder: .projectFiles)

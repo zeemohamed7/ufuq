@@ -8,6 +8,8 @@ struct ProfileView: View {
             StudentProfileView(account: account).id(account.id)
         } else if authentication.role == .coordinator, let account = authentication.account {
             CoordinatorProfileView(account: account).id(account.id)
+        } else if authentication.role == .industryPartner, let account = authentication.account {
+            PartnerProfileView(account: account).id(account.id)
         } else {
             accountList
         }
@@ -44,8 +46,8 @@ struct ProfileView: View {
                     UfuqGlassCard {
                         Label("Unable to Complete the Account Action", systemImage: "exclamationmark.triangle")
                             .font(.headline)
-                        Text(error).foregroundStyle(.secondary)
-                        Text("Try the action again. Contact your coordinator if the problem continues.").font(.footnote).foregroundStyle(.secondary)
+                        Text(error).foregroundStyle(UfuqTheme.secondaryText)
+                        Text("Try the action again. Contact your coordinator if the problem continues.").font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
                 UfuqGlassCard {

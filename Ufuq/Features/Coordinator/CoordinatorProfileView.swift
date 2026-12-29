@@ -76,10 +76,10 @@ struct CoordinatorProfileView: View {
             menuGroup {
                 Button { showingAppearance = true } label: {
                     row("Appearance", symbol: colorScheme == .light ? "sun.max" : "moon") {
-                        Text(appearance.title).font(.footnote).foregroundStyle(.secondary)
+                        Text(appearance.title).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                         Image(systemName: "chevron.right")
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                             .accessibilityHidden(true)
                     }
                 }
@@ -99,7 +99,7 @@ struct CoordinatorProfileView: View {
                 UfuqGlassCard {
                     Label("Unable to complete the account action", systemImage: "exclamationmark.triangle")
                         .font(.headline)
-                    Text(error).font(.subheadline).foregroundStyle(.secondary)
+                    Text(error).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
         }
@@ -120,7 +120,7 @@ struct CoordinatorProfileView: View {
             row(title, symbol: symbol) {
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .accessibilityHidden(true)
             }
         }

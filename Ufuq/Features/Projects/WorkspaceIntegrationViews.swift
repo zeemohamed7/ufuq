@@ -14,7 +14,7 @@ struct WorkspaceMilestonesPreview: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                     if showsProgress || milestones.count != 1 {
-                        Text(project.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        Text(project.title).font(.subheadline.weight(.medium)).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     if showsProgress {
                         CheckpointApprovalProgress(approved: timeline.approvedCount, applicable: timeline.applicableCount)
@@ -27,10 +27,7 @@ struct WorkspaceMilestonesPreview: View {
                         ContentUnavailableView("No milestones assigned", systemImage: "calendar")
                     }
                     ForEach(milestones) { milestone in
-                        let node = timeline.nodes.first { $0.milestone?.id == milestone.id }
-                        MilestoneDetails(milestone: milestone, node: node, count: timeline.nodes.count,
-                            showUpcoming: !isStudentStage || node?.id == timeline.nextUpcomingStageID,
-                            awaitingPriorReview: isStudentStage && (node.map { timeline.awaitsPriorReview(for: $0) } ?? false))
+                        StageDetailsCard(milestone: milestone, timeline: timeline, isStudent: isStudentStage)
                     }
                 }
                 .padding(UfuqTheme.spacing)
@@ -45,6 +42,25 @@ struct WorkspaceMilestonesPreview: View {
         }
         .presentationBackground(.clear)
         .presentationDragIndicator(.visible)
+        .modifier(StageSheetSizing(enabled: !showsProgress && milestones.count == 1))
+    }
+}
+
+struct StageDetailsCard: View {
+    let milestone: Milestone
+    let timeline: JourneyTimeline
+    let isStudent: Bool
+
+    var body: some View {
+        let node = timeline.nodes.first { $0.milestone?.id == milestone.id }
+        let locked = isStudent && (node.map { timeline.isSubmissionLocked(for: $0) } ?? false)
+        MilestoneDetails(
+            milestone: milestone, node: node, count: timeline.nodes.count,
+            submitsInApp: isStudent && milestone.stage.supportsInAppSubmission,
+            showUpcoming: !isStudent || (!locked && node?.id == timeline.nextUpcomingStageID),
+            submissionLocked: locked,
+            prerequisiteTitle: milestone.stage.submissionPrerequisite.flatMap { timeline.title(for: $0) }
+        )
     }
 }
 
@@ -54,15 +70,16 @@ struct MilestoneDetails: View {
     let count: Int
     var submitsInApp = false
     var showUpcoming = true
-    var awaitingPriorReview = false
+    var submissionLocked = false
+    var prerequisiteTitle: String?
     var showsMoodleLink = true
     @Environment(\.dynamicTypeSize) private var typeSize
     private var statusColor: Color {
         if milestone.isLaunchOverdue(dueDate: node?.dueDate) { return UfuqTheme.destructive }
         return switch milestone.status {
-        case .approved: .green
+        case .approved: UfuqTheme.success
         case .changesRequested: UfuqTheme.destructive
-        case .pendingReview: .orange
+        case .pendingReview: UfuqTheme.gold
         case .inProgress: UfuqTheme.gold
         case .upcoming, .notApplicable: UfuqTheme.action
         }
@@ -83,9 +100,9 @@ struct MilestoneDetails: View {
             Divider().padding(.vertical, 2)
             sectionTitle("What to submit", icon: "doc.on.doc", tint: UfuqTheme.action)
             if milestone.requiredEvidence.isEmpty {
-                Text("No evidence listed.").foregroundStyle(.secondary)
+                Text("No evidence listed.").foregroundStyle(UfuqTheme.secondaryText)
             }
-            ForEach(Array(milestone.requiredEvidence.enumerated()), id: \.offset) { index, item in
+            ForEach(Array((node?.submissionRequirements?.map { $0.title + ($0.optional ? " · Optional" : " · Required") } ?? milestone.requiredEvidence).enumerated()), id: \.offset) { index, item in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("\(index + 1)").font(.caption.bold()).foregroundStyle(UfuqTheme.action)
                         .frame(width: 20, height: 20)
@@ -93,11 +110,12 @@ struct MilestoneDetails: View {
                     Text(item).font(.subheadline).textSelection(.enabled)
                 }
             }
-            if awaitingPriorReview, milestone.status == .upcoming {
-                Label("Available after supervisor feedback on the previous stages.", systemImage: "lock")
+            if submissionLocked, milestone.status == .upcoming || milestone.stage.supportsInAppSubmission {
+                let message = milestone.stage.submissionPrerequisite.map { "Submit \(prerequisiteTitle ?? $0.workspaceTitle) first." }
+                Label(message ?? "Available after supervisor feedback on the previous stages.", systemImage: "lock")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else if showsMoodleLink, !submitsInApp, !awaitingPriorReview, let url = milestone.moodleURL, url.scheme == "https" {
+                    .foregroundStyle(UfuqTheme.secondaryText)
+            } else if showsMoodleLink, !submitsInApp, !submissionLocked, let url = milestone.moodleURL, url.scheme == "https" {
                 Link(destination: url) { Label("Open Moodle", systemImage: "arrow.up.right.square") }
                     .buttonStyle(UfuqPrimaryButtonStyle())
             }
@@ -202,5 +220,22 @@ extension Milestone {
 
     func stageStatusTitle(dueDate: Date? = nil) -> String {
         isLaunchOverdue(dueDate: dueDate) ? "Overdue" : status.workspaceTitle
+    }
+}
+
+struct StageSheetSizing: ViewModifier {
+    var enabled = true
+    @State private var height: CGFloat = 400
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                // Include the inline navigation bar above the scrollable content.
+                ceil(geometry.contentSize.height + max(64, geometry.contentInsets.top))
+            } action: { _, measured in
+                if enabled, measured > 64 { height = measured }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .presentationDetents(enabled ? [.height(height)] : [.large])
     }
 }

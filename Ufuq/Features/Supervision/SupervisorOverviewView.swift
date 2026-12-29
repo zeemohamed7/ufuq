@@ -18,9 +18,14 @@ struct SupervisorOverviewView: View {
     @State private var selectedFilter: QueueFilter = .all
     @State private var selectedItem: SupervisorQueueItem?
     @State private var fullQueueSelectedItem: SupervisorQueueItem?
-    @State private var meetingCount: Int?
+    @State private var attendance: [AttendanceFollowUp]?
+    @State private var selectedAttendance: AttendanceFollowUp?
+    @State private var fullQueueAttendance: AttendanceFollowUp?
+    @State private var meetingCounts: MeetingDashboardCounts?
     @State private var meetingCountError = false
     @State private var meetingRequestID = UUID()
+    @State private var selectedBlocker: BlockerQueueItem?
+    @State private var fullQueueBlocker: BlockerQueueItem?
     @State private var blockerStore = SupervisorBlockerStore()
     @State private var requestID = UUID()
     @State private var snapshot: SupervisionSnapshot?
@@ -34,6 +39,21 @@ struct SupervisorOverviewView: View {
         case missed = "Missed"
         case review = "Review"
         case followUp = "Follow-up"
+        case blockers = "Blockers"
+    }
+
+    private enum QueueEntry: Identifiable {
+        case milestone(SupervisorQueueItem)
+        case blocker(BlockerQueueItem)
+        case attendance(AttendanceFollowUp)
+
+        var id: String {
+            switch self {
+            case .attendance(let item): item.id
+            case .milestone(let item): "milestone/\(item.id)"
+            case .blocker(let item): "blocker/\(item.id)"
+            }
+        }
     }
 
     // MARK: - Derived State
@@ -42,16 +62,23 @@ struct SupervisorOverviewView: View {
         snapshot?.queueItems ?? []
     }
 
-    private var filteredItems: [SupervisorQueueItem] {
+    private var filteredItems: [QueueEntry] {
+        let followUps = (attendance ?? []).map(QueueEntry.attendance)
         switch selectedFilter {
         case .all:
-            return queueItems
+            // The blocker store already sorts by urgency, then newest first.
+            let open = blockerStore.openItems
+            let urgent = open.prefix { $0.report.urgency == .high }
+            return urgent.map(QueueEntry.blocker) + queueItems.map(QueueEntry.milestone)
+                + open.dropFirst(urgent.count).map(QueueEntry.blocker) + followUps
         case .missed:
-            return queueItems.filter { $0.kind == .overdue }
+            return queueItems.filter { $0.kind == .overdue }.map(QueueEntry.milestone)
         case .review:
-            return queueItems.filter { $0.category == .review }
+            return queueItems.filter { $0.category == .review }.map(QueueEntry.milestone)
         case .followUp:
-            return queueItems.filter { $0.category == .followUp }
+            return queueItems.filter { $0.category == .followUp }.map(QueueEntry.milestone) + followUps
+        case .blockers:
+            return blockerStore.openItems.map(QueueEntry.blocker)
         }
     }
 
@@ -102,6 +129,9 @@ struct SupervisorOverviewView: View {
             await load()
         }
         .task(id: sessionTaskKey) { await loadMeetings() }
+        .onReceive(NotificationCenter.default.publisher(for: MeetingAttendanceService.changed)) { _ in
+            Task { await loadMeetings() }
+        }
         .task(id: sessionTaskKey) { await loadBlockers() }
         .refreshable {
             await load()
@@ -160,7 +190,7 @@ struct SupervisorOverviewView: View {
                     UfuqDashboardKPICard(
                         title: "Meetings",
                         symbol: "calendar",
-                        value: meetingCount.map { String($0) } ?? "—",
+                        value: meetingCounts.map { String($0.confirmed) } ?? "—",
                         color: UfuqTheme.action
                     )
                     .accessibilityHint("Open upcoming meetings and requests")
@@ -172,14 +202,22 @@ struct SupervisorOverviewView: View {
     private func loadMeetings() async {
         let request = UUID()
         meetingRequestID = request
-        meetingCount = nil
+        meetingCounts = nil
+        attendance = nil
         meetingCountError = false
         guard !isDemo, let uid = authentication.account?.id, authentication.role == .supervisor else { return }
         do {
-            let count = try await FirebaseMeetingService().confirmedCount(uid: uid, role: .supervisor)
+            let service = FirebaseMeetingService()
+            let inbox = try await service.load(uid: uid, role: .supervisor)
+            let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid)
+            let count = service.dashboardCounts(uid: uid, role: .supervisor, inbox: inbox, team: team)
             guard !Task.isCancelled, meetingRequestID == request,
                   authentication.account?.id == uid, authentication.role == .supervisor else { return }
-            meetingCount = count
+            meetingCounts = count
+            let pending = try await MeetingAttendanceService.followUps(inbox: inbox, team: team, uid: uid)
+            guard !Task.isCancelled, meetingRequestID == request,
+                  authentication.account?.id == uid, authentication.role == .supervisor else { return }
+            attendance = pending
         } catch {
             guard !Task.isCancelled, meetingRequestID == request,
                   authentication.account?.id == uid, authentication.role == .supervisor else { return }
@@ -217,7 +255,11 @@ struct SupervisorOverviewView: View {
                 }
                 .background { WorkspaceBackground().ignoresSafeArea() }
                 .workspaceScreenTitle("Action queue", presentation: .pushed)
-                .refreshable { await load() }
+                .refreshable {
+                    await load()
+                    await loadBlockers()
+                    await loadMeetings()
+                }
                 .sheet(item: $fullQueueSelectedItem) { item in
                     studentDetails(item)
                 }
@@ -233,37 +275,91 @@ struct SupervisorOverviewView: View {
         ) {
             filterBar
 
-            if isLoading && snapshot == nil {
-                UfuqCard {
-                    UfuqLoadingView("Loading supervision queue…")
-                }
-            } else if let errorMessage, snapshot == nil {
-                UfuqCard {
-                    Label("Unable to load supervision queue", systemImage: "exclamationmark.triangle")
-                        .font(.headline)
+            let includesBlockers = !isDemo && (selectedFilter == .all || selectedFilter == .blockers)
+            let includesMilestones = selectedFilter != .blockers
+            let waitingForBlockers = includesBlockers && blockerStore.openCount == nil
+            let waitingForMilestones = includesMilestones && snapshot == nil
+            let waitingForAttendance = !isDemo && attendance == nil && (selectedFilter == .all || selectedFilter == .followUp)
+            let entries = filteredItems
+            if waitingForAttendance && meetingCountError {
+                queueError("Couldn’t check meeting attendance.") { await loadMeetings() }
+            }
 
-                    Text(errorMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            if waitingForMilestones, let errorMessage {
+                queueError(errorMessage) { await load() }
+            }
+            if waitingForBlockers, let error = blockerStore.error {
+                queueError(error) { await loadBlockers() }
+            }
+            if (waitingForMilestones && isLoading) || (waitingForBlockers && blockerStore.loading) ||
+                (waitingForAttendance && !meetingCountError) {
+                UfuqLoadingView("Loading supervision queue…")
+            }
 
-                    Button("Try again") {
-                        Task { await load() }
-                    }
-                    .buttonStyle(UfuqPrimaryButtonStyle())
-                }
-            } else if filteredItems.isEmpty {
-                UfuqEmptyActionQueue(message: queueItems.isEmpty
-                    ? "No submissions or checkpoints need your attention."
-                    : "There are no items in this category.")
-            } else {
-                let items = full ? filteredItems : Array(filteredItems.prefix(3))
+            if !entries.isEmpty {
+                let items = full ? entries : Array(entries.prefix(3))
                 UfuqGlassCard {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         if index > 0 { Divider() }
-                        queueRow(item, full: full)
+                        switch item {
+                        case .attendance(let task):
+                            attendanceRow(task, full: full)
+                        case .milestone(let milestone):
+                            queueRow(milestone, full: full)
+                        case .blocker(let blocker):
+                            BlockerActionRow(item: blocker, presentation: .supervisorDashboard) {
+                                if full { fullQueueBlocker = blocker } else { selectedBlocker = blocker }
+                            }
+                        }
+                    }
+                }
+            } else if !waitingForMilestones && !waitingForBlockers && !waitingForAttendance {
+                UfuqEmptyActionQueue(message: selectedFilter == .all
+                    ? "You’re all caught up."
+                    : selectedFilter == .blockers ? "No open blockers." : "There are no items in this category.")
+            }
+        }
+        .sheet(item: full ? $fullQueueAttendance : $selectedAttendance) { task in
+            NavigationStack {
+                WorkspacePage(title: "Record attendance") {
+                    Text(task.project.title).font(.headline)
+                    Text(task.meeting.startsAt, format: .dateTime.day().month().year().hour().minute())
+                    MeetingAttendanceView(meeting: task.meeting, project: task.project, names: task.names)
+                }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { selectedAttendance = nil; fullQueueAttendance = nil }
                     }
                 }
             }
+        }
+        .sheet(item: full ? $fullQueueBlocker : $selectedBlocker, onDismiss: {
+            Task { await loadBlockers() }
+        }) { item in
+            ProjectBlockersView(projectID: item.project.id, initialReportID: item.report.id)
+        }
+    }
+
+    private func attendanceRow(_ task: AttendanceFollowUp, full: Bool) -> some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+            Label("Attendance unconfirmed", systemImage: "calendar.badge.clock")
+                .font(.subheadline.bold()).foregroundStyle(UfuqTheme.action)
+            Text(task.project.title).font(.headline)
+            Text(task.meeting.startsAt, format: .dateTime.day().month().year().hour().minute())
+                .font(.subheadline).foregroundStyle(.secondary)
+            Button("Record attendance") {
+                if full { fullQueueAttendance = task } else { selectedAttendance = task }
+            }
+            .buttonStyle(UfuqPrimaryButtonStyle())
+        }
+    }
+
+    private func queueError(_ message: String, retry: @escaping () async -> Void) -> some View {
+        HStack {
+            Label(message, systemImage: "exclamationmark.triangle")
+                .font(.footnote).foregroundStyle(.secondary)
+            Spacer()
+            Button("Retry") { Task { await retry() } }.frame(minHeight: 44)
         }
     }
 
@@ -278,27 +374,32 @@ struct SupervisorOverviewView: View {
                 case .missed: "exclamationmark.circle"
                 case .review: "doc.text.magnifyingglass"
                 case .followUp: "clock.arrow.circlepath"
+                case .blockers: "flag"
                 }
             }
         )
     }
 
     private func filterLabel(_ filter: QueueFilter) -> String {
-        guard snapshot != nil else { return filter.rawValue }
-        return "\(filter.rawValue) \(filterCount(filter))"
-    }
-
-    private func filterCount(_ filter: QueueFilter) -> Int {
+        let blockers = isDemo ? 0 : blockerStore.openCount
+        let pending = isDemo ? 0 : attendance?.count
+        let count: Int?
         switch filter {
         case .all:
-            return queueItems.count
+            guard let pending, let blockers, snapshot != nil else { return filter.rawValue }
+            count = queueItems.count + blockers + pending
         case .missed:
-            return queueItems.filter { $0.kind == .overdue }.count
+            count = snapshot?.queueItems.filter { $0.kind == .overdue }.count
         case .review:
-            return queueItems.filter { $0.category == .review }.count
+            count = snapshot?.queueItems.filter { $0.category == .review }.count
         case .followUp:
-            return queueItems.filter { $0.category == .followUp }.count
+            guard let pending else { return filter.rawValue }
+            count = snapshot.map { $0.queueItems.filter { $0.category == .followUp }.count + pending }
+        case .blockers:
+            count = blockers
         }
+        guard let count else { return filter.rawValue }
+        return "\(filter.rawValue) \(count)"
     }
 
     private func queueRow(_ item: SupervisorQueueItem, full: Bool) -> some View {
@@ -320,7 +421,7 @@ struct SupervisorOverviewView: View {
                 Text(status.title).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
                 Text(item.studentLabel).font(.headline)
                 Text("\(item.projectTitle) · \(item.milestoneTitle)")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 Group {
                     switch item.kind {
                     case .needsReview:
@@ -339,7 +440,7 @@ struct SupervisorOverviewView: View {
                         }
                     }
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 if item.category == .followUp {
                     NavigationLink {
                         SupervisorStudentProgressView(
@@ -385,7 +486,7 @@ struct SupervisorOverviewView: View {
 
             Text(item.detailsText)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 
@@ -403,7 +504,7 @@ struct SupervisorOverviewView: View {
                             .font(.title2.bold())
 
                         Text("\(item.projectTitle) · \(item.stageName)")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
 
                         Text(item.milestoneTitle)
                             .font(.subheadline.weight(.semibold))
@@ -415,11 +516,11 @@ struct SupervisorOverviewView: View {
                         if item.applicableMilestonesCount > 0 {
                             Text("\(item.approvedMilestonesCount) of \(item.applicableMilestonesCount) milestones approved")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         } else {
                             Text("No applicable stages")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
 
@@ -429,7 +530,7 @@ struct SupervisorOverviewView: View {
                                 .font(.headline)
                             Text(item.instructions)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
 
@@ -440,7 +541,7 @@ struct SupervisorOverviewView: View {
 
                             Text("Submitted \(submission.submittedAt.formatted(date: .abbreviated, time: .shortened))")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
 
                             if !submission.completedWork.isEmpty {
                                 Text(submission.completedWork)
@@ -450,7 +551,7 @@ struct SupervisorOverviewView: View {
                             if !submission.individualContribution.isEmpty {
                                 Text("Individual contribution: \(submission.individualContribution)")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(UfuqTheme.secondaryText)
                             }
 
                             if !submission.evidenceFiles.isEmpty {
@@ -490,7 +591,7 @@ struct SupervisorOverviewView: View {
                                     .font(.headline)
                                 Text("No external Moodle URL is configured on this milestone record yet.")
                                     .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(UfuqTheme.secondaryText)
                             }
                         }
                     }
@@ -501,7 +602,7 @@ struct SupervisorOverviewView: View {
                                 .font(.headline)
                             Text("Approving milestones or requesting changes requires trusted backend actions and cannot be performed directly from the client.")
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                 }
@@ -531,7 +632,7 @@ struct SupervisorOverviewView: View {
         VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
             UfuqManagementList(title: "FOLLOW-UP") {
                 NavigationLink { MeetingsView() } label: {
-                    UfuqManagementRow(title: "Meetings", symbol: "calendar", color: UfuqTheme.action, count: meetingCount)
+                    UfuqManagementRow(title: "Meetings", symbol: "calendar", color: UfuqTheme.action, count: meetingCounts?.awaitingResponse)
                 }
                 UfuqManagementDivider()
                 NavigationLink { SupervisorBlockerQueueView(store: blockerStore) } label: {
@@ -563,7 +664,7 @@ struct SupervisorOverviewView: View {
                 HStack {
                     Label("Some counts unavailable", systemImage: "exclamationmark.triangle")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                     Spacer()
                     Button("Retry") {
                         Task {
