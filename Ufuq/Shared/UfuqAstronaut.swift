@@ -23,6 +23,8 @@ enum CrewRole: String {
 
 struct UfuqCrew: View {
     let role: CrewRole
+    var concerned = false
+    var celebrating = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var visible = true
@@ -41,6 +43,7 @@ struct UfuqCrew: View {
                 }
             }
             .offset(y: -2.5 * sin(seconds * .pi / 2))
+            .overlay { if celebrating && !paused { StarBurst() } }
         }
         .frame(width: 58, height: 60)
         .onScrollVisibilityChange { visible = $0 }
@@ -50,13 +53,15 @@ struct UfuqCrew: View {
     @ViewBuilder private func artwork(_ seconds: Double) -> some View {
         let phase = seconds.truncatingRemainder(dividingBy: 6)
         let wave = phase < 1.6 ? sin(phase * .pi * 2.5) * sin(phase * .pi / 1.6) : 0
-        SpaceCrew(role: role, wave: wave)
+        SpaceCrew(role: role, wave: concerned ? 0 : celebrating ? sin(seconds * 10) : wave,
+                  concerned: concerned)
     }
 }
 
 private struct SpaceCrew: View {
     let role: CrewRole
     let wave: Double
+    let concerned: Bool
 
     private var suit: LinearGradient { role.suit }
 
@@ -82,7 +87,7 @@ private struct SpaceCrew: View {
                 }
                 .offset(y: 12)
             Capsule().fill(role.accent).frame(width: 24, height: 6).offset(y: 6)
-            CrewHelmet(role: role).offset(y: -10)
+            CrewHelmet(role: role, concerned: concerned).offset(y: -10)
             if role != .control {
                 Image(systemName: "sparkle").font(.system(size: 11, weight: .bold))
                     .foregroundStyle(UfuqTheme.gold).offset(x: 21, y: -23)
@@ -95,6 +100,7 @@ private struct SpaceCrew: View {
 
 private struct CrewHelmet: View {
     let role: CrewRole
+    let concerned: Bool
 
     var body: some View {
         ZStack {
@@ -108,8 +114,8 @@ private struct CrewHelmet: View {
                 .frame(width: 33, height: 24)
                 .overlay {
                     HStack(spacing: 8) {
-                        Capsule().frame(width: 3, height: 6)
-                        Capsule().frame(width: 3, height: 6)
+                        Capsule().frame(width: 3, height: 6).rotationEffect(.degrees(concerned ? 25 : 0))
+                        Capsule().frame(width: 3, height: 6).rotationEffect(.degrees(concerned ? -25 : 0))
                     }
                     .foregroundStyle(.white)
                     Capsule().fill(.white.opacity(0.65)).frame(width: 8, height: 2)

@@ -87,8 +87,9 @@ struct PlacementOnboardingView: View {
         private var loadingView: some View {
             ZStack {
                 WorkspaceBackground()
-                UfuqLoadingView("Checking your placement…")
-                    .foregroundStyle(UfuqTheme.ink)
+                UfuqPageLoadingView()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Loading placement")
             }
 
         }

@@ -72,6 +72,7 @@ struct LiveApplicationForm: View {
     @State private var sharingConsent = false
     @State private var submissionSucceeded = false
     @Environment(\.showSuccess) private var showSuccess
+    @Environment(\.showApplicationSubmitted) private var showApplicationSubmitted
     @State private var message: String?
     @State private var initialized = false
     @State private var showingCVPicker = false
@@ -83,12 +84,13 @@ struct LiveApplicationForm: View {
         return store.profile?.cv?.fileName
     }
     private var wordCount: Int { motivation.split(whereSeparator: { $0.isWhitespace }).count }
-    private var canReview: Bool {
-        store.pendingCV == nil && store.profile != nil &&
-        ApplicationSubmissionValidation.message(
-            motivation: motivation, experience: experience, consent: true,
+    private var validationMessage: String? {
+        if store.pendingCV != nil { return "Save your CV before continuing." }
+        if store.profile == nil { return "Complete your student profile before applying." }
+        return ApplicationSubmissionValidation.message(
+            motivation: motivation, experience: experience, consent: !reviewing || sharingConsent,
             eligibility: eligibilityConfirmed, hasCV: cvFileName != nil,
-            status: opportunity.status, deadline: opportunity.applicationDeadline) == nil
+            status: opportunity.status, deadline: opportunity.applicationDeadline)
     }
 
     var body: some View {
@@ -170,6 +172,12 @@ struct LiveApplicationForm: View {
                             eligibilityConfirmation
                         }
                     }
+                    if let validationMessage {
+                        Label(validationMessage, systemImage: "info.circle")
+                            .font(.subheadline)
+                            .foregroundStyle(UfuqTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(UfuqTheme.spacing)
                 .padding(.bottom, 24)
@@ -178,10 +186,24 @@ struct LiveApplicationForm: View {
             }
             .background { WorkspaceBackground() }
             .foregroundStyle(UfuqTheme.ink)
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(reviewing ? "Review application" : "Apply")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                actions
+                Group {
+                    if let field = focusedApplicationField {
+                        HStack {
+                            if field == "motivation" {
+                                Button("Next") { focusedApplicationField = "experience" }
+                            }
+                            Spacer()
+                            Button("Done") { focusedApplicationField = nil }
+                        }
+                        .frame(minHeight: 44)
+                    } else {
+                        actions
+                    }
+                }
                     .padding(.horizontal, UfuqTheme.spacing)
                     .padding(.vertical, UfuqTheme.contentSpacing)
                     .background(UfuqTheme.background)
@@ -352,7 +374,7 @@ struct LiveApplicationForm: View {
                     submitApplication()
                 }
                     .buttonStyle(WorkspaceActionStyle(primary: true))
-                    .disabled(!canReview || !sharingConsent)
+                    .disabled(validationMessage != nil)
                 Button(saving ? "Saving…" : "Save draft") {
                     focusedApplicationField = nil
                     saveDraft()
@@ -365,7 +387,7 @@ struct LiveApplicationForm: View {
                     focusedApplicationField = nil
                     reviewing = true
                 }
-                    .buttonStyle(WorkspaceActionStyle(primary: true)).disabled(!canReview)
+                    .buttonStyle(WorkspaceActionStyle(primary: true)).disabled(validationMessage != nil)
                 Button(saving ? "Saving…" : "Save draft") {
                     focusedApplicationField = nil
                     saveDraft()
@@ -410,7 +432,7 @@ struct LiveApplicationForm: View {
                     motivation: motivation, experience: experience,
                     eligibility: eligibilityConfirmed, consent: sharingConsent)
                 submissionSucceeded = true
-                showSuccess("Application submitted")
+                showApplicationSubmitted()
             } catch {
                 submissionSucceeded = false
                 message = error.localizedDescription

@@ -11,12 +11,14 @@ final class CoordinatorBlockerStore {
     private(set) var hasLoaded = false
     private(set) var namesUnavailable = false
     private var requestID = UUID()
+    private var ownerID: String?
 
     var openItems: [BlockerQueueItem] {
         items.filter { $0.report.status == .open }
     }
 
     func clear() {
+        ownerID = nil
         requestID = UUID()
         items = []
         loading = false
@@ -26,13 +28,14 @@ final class CoordinatorBlockerStore {
     }
 
     func load(uid: String) async {
+        if ownerID != uid {
+            clear()
+            ownerID = uid
+        }
         let request = UUID()
         requestID = request
-        items = []
-        loading = true
+        loading = !hasLoaded
         failed = false
-        hasLoaded = false
-        namesUnavailable = false
         defer { if requestID == request { loading = false } }
         do {
             let projects = try await FirebaseProjectService().projects(uid: uid, role: .coordinator)
@@ -106,6 +109,9 @@ final class CoordinatorBlockerStore {
             hasLoaded = true
         } catch {
             guard !Task.isCancelled, requestID == request else { return }
+            items = []
+            hasLoaded = false
+            namesUnavailable = false
             failed = true
         }
     }

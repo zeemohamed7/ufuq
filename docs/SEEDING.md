@@ -16,7 +16,23 @@ Use the [team testing plan](TESTING.md) for individual assignments, negative cas
 | Shahad Mohammed | [02 Discovery and alerts](#f02) | [09 Horizon](#f09) | — | [03](#f03), [07](#f07) |
 | Sara Alsobah | [01 Profile and CV](#f01) | [10 AI recommendations](#f10) | — | [02 Discovery](#f02), [04](#f04) |
 
-## Start or reset
+## Replace the shared Firebase demo (maintainer only)
+
+**This deletes every Firebase Authentication account and every document in the default Firestore database of `ufuq-afa76`, including nested collections.** No backup or automatic rollback. Ask everyone to sign out and stop testing first. Existing Cloudinary assets, Storage objects, rules, indexes and project settings stay in place.
+
+1. From the directory with `firebase.json`, run `npm ci` once. Use Google Application Default Credentials with Auth and Firestore admin access (`gcloud auth application-default login` if needed).
+2. Run `npm run seed:preview`. This reads the user count and root collection names without writing anything.
+3. Only for a full reset, run `npm run seed:firebase -- --confirm=ufuq-afa76`. It uploads synthetic CVs and encrypted files using the app’s Cloudinary presets and checks each download before deletion. A failed upload can leave Cloudinary assets. If replacement fails after deletion, fix the error and rerun the full reset with testing still paused.
+4. Wait for **Verified hosted accounts**. The terminal shows the private login file in your home folder (`ufuq-demo-*.tsv`). Each run generates fresh passwords. Share only the needed logins privately. Never commit the file.
+5. Launch the normal Ufuq scheme with `--use-firebase-emulators` disabled. Check Ghassan’s coordinator dashboard, Zainab’s shared brief and Fatima’s blocker evidence. Everyone shares this database. Use the local steps below for repeatable tests and emulator email links.
+
+### Change hosted demo passwords without resetting data
+
+For a temporary shared login, set `UFUQ_DEMO_PASSWORD` privately in your shell and run `npm run seed:passwords -- --confirm=ufuq-afa76`. Then unset the variable. This checks every demo UID and email before updating Firebase Authentication, including the coordinator. It leaves Firestore untouched. Share the password privately. The previous TSV passwords will no longer work. A full reseed generates fresh individual passwords again.
+
+For a disposable rehearsal run `npm run seed:check` after installing both sets of local dependencies below. This uses isolated emulator ports and simulated Cloudinary uploads.
+
+## Start or reset locally
 
 1. Open `Ufuq.xcodeproj` in Xcode 26.6 or later. Check that the team's private `Ufuq/GoogleService-Info.plist` is present. See [Firebase setup](FIREBASE_SETUP.md). Use Node.js 22 or 24 and Java 21.
 2. From the folder containing `firebase.json`, run the first two commands once, then the last command for each session.
@@ -134,6 +150,7 @@ Use the [team testing plan](TESTING.md) for individual assignments, negative cas
 1. As Reema, inspect the Figma and Illustrator CV, then open **Explore → Orbit Radar**. Look for **Accessible checkout redesign**. Compare the match reasons with the listing and CV. The two radar markers highlight up to two profile matches.
 2. On a supported device with Apple Intelligence available and a reachable test CV, compare each quoted line with the source. Identify a requirement with no supporting evidence. Keep hiring decisions separate from suggestions.
 3. Compare Mariam's consent-off state before enabling recommendations. See [coverage limits](#coverage-limits) for device and ranking limitations.
+4. As `eng-fatima`, open **Applicants → Best match**. Filter to one listing. Open a consenting applicant and inspect **Why this match**. When CV evidence is available, compare **Show CV lines** with the submitted CV. Check **Newest** restores submission order and that unscored applicants remain visible.
 
 <a id="f11"></a>
 ### 11 · Academic Account and Cohort Management
@@ -242,7 +259,7 @@ These have local Auth credentials but do not all start with workspace access. Te
 
 ## Coverage limits
 
-- **Feature 10** — This checkout has student matching. Partner-side applicant ranking needs separate verification on a build containing it. A simulator profile score is insufficient evidence of on-device AI.
+- **Feature 10** — Student and partner matching both need device verification. Without Apple Intelligence, expect profile-only results. Use a supported device with reachable, readable CVs to verify extracted listing requirements and quoted evidence.
 
 - **Explore** has 15 published opportunities, 9 closed listings and Hamed’s draft. The exact eligibility values are **ICT**, **Engineering**, **Business**, **Logistics** and **Creative Media**. Each has three published listings. Try the programme filter alone, then combine it with location, deadline or search. All programmes clears the area filter.
 - **CLP structure** has two published versions in Semester 1. Compare the original proposal with the added risk register in version 2. Existing projects retain their version. Engineering and Logistics start without templates. Previous semester is inactive.

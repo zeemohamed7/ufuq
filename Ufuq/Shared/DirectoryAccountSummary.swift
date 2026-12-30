@@ -128,6 +128,7 @@ struct DirectoryAccessButton: View {
 }
 
 struct DirectoryGlassButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -140,6 +141,8 @@ struct DirectoryGlassButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 50)
             .contentShape(Rectangle())
             .ufuqGlass(radius: 16, tint: UfuqTheme.accent.opacity(0.12), interactive: enabled)
+            .scaleEffect(configuration.isPressed && !reduced ? 0.97 : 1)
+            .animation(reduced ? nil : .easeOut(duration: 0.13), value: configuration.isPressed)
             .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.5)
     }
 }

@@ -16,7 +16,7 @@ struct UfuqAccountDirectoryRow: View {
             }
             Spacer(minLength: 4)
             Text(status)
-                .font(.caption2.weight(.semibold))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(isActive ? UfuqTheme.success : UfuqTheme.gold)
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))

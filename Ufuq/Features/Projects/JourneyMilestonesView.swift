@@ -428,7 +428,13 @@ struct JourneyPlanetarySummary: View {
     let timeline: JourneyTimeline
     var onSelect: ((Milestone) -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var approvedID: String? = nil
     @State private var launched = false
+
+    private var origin: CGFloat? {
+        guard let approvedID, let node = timeline.nodes.first(where: { $0.milestone?.id == approvedID }) else { return nil }
+        return timeline.nodes.count == 1 ? 0.5 : CGFloat(node.index) / CGFloat(timeline.nodes.count - 1)
+    }
 
     private var destination: CGFloat? {
         guard onSelect != nil, let current = timeline.current,
@@ -469,6 +475,9 @@ struct JourneyPlanetarySummary: View {
                             }
                     }
                     .frame(width: size, height: size)
+                    .overlay {
+                        if approved, node.milestone?.id == approvedID, !reduceMotion { StarBurst() }
+                    }
                     Group {
                         if let onSelect, let stage = node.milestone {
                             Button { onSelect(stage) } label: {
@@ -487,7 +496,7 @@ struct JourneyPlanetarySummary: View {
                     .position(x: inset + span * t, y: count == 1 ? 50 : 30 + 184 * (t - 0.5) * (t - 0.5))
                 }
                 if let destination {
-                    JourneyRocket(progress: launched || reduceMotion ? destination : 0,
+                    JourneyRocket(progress: launched || reduceMotion ? destination : (origin ?? destination),
                                   inset: inset, span: span, single: count == 1)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)

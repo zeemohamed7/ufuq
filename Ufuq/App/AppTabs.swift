@@ -223,8 +223,9 @@ struct AppTabs: View {
     private var launchLoading: some View {
         ZStack {
             WorkspaceBackground()
-            UfuqLoadingView("Checking your placement…")
-                .foregroundStyle(UfuqTheme.ink)
+            UfuqPageLoadingView()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Loading placement")
         }
     }
 
@@ -267,6 +268,13 @@ struct AppTabs: View {
         selectedTab = .home
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    private func tabLabel(_ title: LocalizedStringKey, _ icon: String, _ tab: AppTab) -> some View {
+        Label(title, systemImage: icon)
+            .symbolEffect(.bounce, value: !reduced && selectedTab == tab)
+    }
+
     private var tabs: some View {
         TabView(selection: Binding(get: { selectedTab }, set: { tab in
             guard tab != selectedTab else { return }
@@ -274,7 +282,7 @@ struct AppTabs: View {
         })) {
             switch authentication.role {
             case .student:
-                Tab("Home", systemImage: "house", value: AppTab.home) {
+                Tab(value: AppTab.home) {
                     destination("Home") {
                         HomeView(
                             projectToOpenFromLaunch: $projectToOpenFromLaunch,
@@ -282,41 +290,44 @@ struct AppTabs: View {
                             widgetSubmissionRoute: $submissionRouteToOpen
                         )
                     }
-                }
+                } label: { tabLabel("Home", "house", .home) }
                 if let project = studentPlacement.project {
-                    Tab("Journey", systemImage: "point.topleft.down.to.point.bottomright.curvepath", value: AppTab.journey) {
+                    Tab(value: AppTab.journey) {
                         destination("Journey") {
                             PlacementOnboardingView.PlacementJourneyEntryView(project: project, presentation: .root)
                                 .id(project.id)
                         }
-                    }
+                    } label: { tabLabel("Journey", "point.topleft.down.to.point.bottomright.curvepath", .journey) }
                 } else {
-                    Tab("Explore", systemImage: "safari", value: AppTab.explore) { destination("Explore") { DiscoveryView() } }
+                    Tab(value: AppTab.explore) { destination("Explore") { DiscoveryView() } } label: { tabLabel("Explore", "safari", .explore) }
                 }
             case .supervisor:
-                Tab("Home", systemImage: "house", value: AppTab.home) {
+                Tab(value: AppTab.home) {
                     destination("Home") {
                         SupervisorOverviewView(isDemo: false, onShowStudents: { selectedTab = .students })
                     }
-                }
-                Tab("Students", systemImage: "person.2", value: AppTab.students) { destination("Students") { SupervisionView(isDemo: false) } }
+                } label: { tabLabel("Home", "house", .home) }
+                Tab(value: AppTab.students) { destination("Students") { SupervisionView(isDemo: false) } } label: { tabLabel("Students", "person.2", .students) }
             case .industryPartner:
-                Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { IndustryPartnerDashboardView() } }
-                Tab("Postings", systemImage: "list.bullet.rectangle", value: AppTab.postings) { destination("Postings") { PublishingView(presentation: .root) } }
+                Tab(value: AppTab.home) { destination("Home") { IndustryPartnerDashboardView() } } label: { tabLabel("Home", "house", .home) }
+                Tab(value: AppTab.postings) { destination("Postings") { PublishingView(presentation: .root) } } label: { tabLabel("Postings", "list.bullet.rectangle", .postings) }
             case .coordinator:
-                Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { CoordinatorView() } }
-                Tab("Cohort", systemImage: "person.3", value: AppTab.cohort) { destination("Cohort") { CohortsView() } }
+                Tab(value: AppTab.home) { destination("Home") { CoordinatorView() } } label: { tabLabel("Home", "house", .home) }
+                Tab(value: AppTab.cohort) { destination("Cohort") { CohortsView() } } label: { tabLabel("Cohort", "person.3", .cohort) }
             case nil:
-                Tab("Welcome", systemImage: "house", value: AppTab.home) { SignInView() }
+                Tab(value: AppTab.home) { SignInView() } label: { tabLabel("Welcome", "house", .home) }
             }
             if authentication.role != nil {
-                Tab("Chat", systemImage: "bubble.left.and.bubble.right", value: AppTab.chat) {
+                Tab(value: AppTab.chat) {
                     destination("Chat") { ChatInboxView(store: chatStore) }
-                }
+                } label: { tabLabel("Chat", "bubble.left.and.bubble.right", .chat) }
                 .badge(chatStore.unreadCount)
-                Tab("Profile", systemImage: "person.crop.circle", value: AppTab.profile) { destination("Profile") { ProfileView() } }
+                Tab(value: AppTab.profile) { destination("Profile") { ProfileView() } } label: { tabLabel("Profile", "person.crop.circle", .profile) }
             }
         }
+        // Retain dashboard state on back navigation only within this signed-in session.
+        .id(authentication.account?.id)
+        .sensoryFeedback(.selection, trigger: selectedTab)
         .environment(postingExit)
         .environment(tabController)
         .alert("Unsaved changes", isPresented: Binding(

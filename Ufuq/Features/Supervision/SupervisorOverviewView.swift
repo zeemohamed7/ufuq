@@ -238,8 +238,6 @@ struct SupervisorOverviewView: View {
     private func loadMeetings() async {
         let request = UUID()
         meetingRequestID = request
-        meetingCounts = nil
-        attendance = nil
         meetingCountError = false
         guard !isDemo, let uid = authentication.account?.id, authentication.role == .supervisor else { return }
         do {
@@ -257,6 +255,8 @@ struct SupervisorOverviewView: View {
         } catch {
             guard !Task.isCancelled, meetingRequestID == request,
                   authentication.account?.id == uid, authentication.role == .supervisor else { return }
+            meetingCounts = nil
+            attendance = nil
             meetingCountError = true
         }
     }
@@ -270,7 +270,7 @@ struct SupervisorOverviewView: View {
     }
 
     private func statValue(_ formatter: (SupervisionSnapshot) -> String) -> String {
-        if isLoading {
+        if isLoading && snapshot == nil {
             return "…"
         }
         if let snapshot = verifiedSnapshot {
@@ -359,7 +359,8 @@ struct SupervisorOverviewView: View {
             } else if !waitingForMilestones && !waitingForBlockers && !waitingForAttendance {
                 UfuqEmptyActionQueue(message: selectedFilter == .all
                     ? "You’re all caught up."
-                    : selectedFilter == .blockers ? "No open blockers." : "There are no items in this category.")
+                    : selectedFilter == .blockers ? "No open blockers." : "There are no items in this category.",
+                    crew: selectedFilter == .all ? .guide : nil)
             }
         }
         .sheet(item: full ? $fullQueueAttendance : $selectedAttendance) { task in
@@ -451,7 +452,7 @@ struct SupervisorOverviewView: View {
             if full { fullQueueSelectedItem = item } else { selectedItem = item }
         } label: {
             UfuqActionQueueCard(symbol: status.symbol, tint: tint, status: status.title,
-                                title: item.studentLabel, subtitle: item.milestoneTitle)
+                                title: item.studentLabel, subtitle: item.milestoneTitle, urgent: item.kind == .overdue)
         }
         .buttonStyle(.plain)
     }
@@ -622,7 +623,6 @@ struct SupervisorOverviewView: View {
 
         let request = UUID()
         requestID = request
-        snapshot = nil
         errorMessage = nil
         isLoading = true
         defer { if requestID == request { isLoading = false } }
@@ -635,17 +635,14 @@ struct SupervisorOverviewView: View {
         }
 
         do {
-            let loaded = try await SupervisorDashboardService().fetchSnapshot(uid: account.id) { partial in
-                guard !Task.isCancelled, requestID == request,
-                      authentication.account?.id == account.id, authentication.role == .supervisor else { return }
-                snapshot = partial
-            }
+            let loaded = try await SupervisorDashboardService().fetchSnapshot(uid: account.id)
             guard !Task.isCancelled, requestID == request, authentication.account?.id == account.id,
                   authentication.role == .supervisor else { return }
             snapshot = loaded
         } catch {
             guard !Task.isCancelled, requestID == request,
                   authentication.account?.id == account.id, authentication.role == .supervisor else { return }
+            snapshot = nil
             errorMessage = error.localizedDescription
         }
     }

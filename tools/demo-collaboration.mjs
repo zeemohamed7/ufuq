@@ -1,6 +1,6 @@
 import {encryptedFile} from './demo-files.mjs';
 
-export function collaboration({create,names,day,coordinator}){
+export function collaboration({create,names,day,coordinator,suffix = ''}){
   const root = id=>'projects/opportunity_'+id;
   const campus=root('campus'), network=root('network'), audit=root('audit');
   function message(path,id,senderID,text,offset,extra={}){
@@ -51,8 +51,8 @@ export function collaboration({create,names,day,coordinator}){
     category:'teamConflict',urgency:'medium',text:'We need to divide the testing tasks before our next review.'});
   create(audit+'/blockers/device',{id:'device',studentID:'fatima',createdAt:day(-5),status:'open',
     category:'technicalIssue',urgency:'high',text:'The accessibility lab device is still locked. Testing is blocked.',
-    escalated:true,escalatedAt:day(-3),escalatedBy:'fatima',evidence:[{id:'ticket',name:'Lab ticket.pdf',
-      ...encryptedFile('blocker-evidence','ticket','Lab support ticket 1042',
+    escalated:true,escalatedAt:day(-3),escalatedBy:'fatima',evidence:[{id:'ticket'+suffix,name:'Lab ticket.pdf',
+      ...encryptedFile('blocker-evidence','ticket'+suffix,'Lab support ticket 1042',
         ['Device: test iPhone 04','Issue: device locked during screen reader testing.','Status: awaiting lab administrator.'])}]});
   const conversation=audit+'/blockers/device/conversations/coordinator';
   create(conversation,{id:coordinator,studentID:'fatima',coordinatorName:names[coordinator],createdAt:day(-2)});

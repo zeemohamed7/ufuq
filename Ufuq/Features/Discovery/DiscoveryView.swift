@@ -13,6 +13,8 @@ struct DiscoveryView: View {
 }
 
 private struct LiveDiscoveryContent: View {
+    @Namespace private var bannerSpace
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var store: LiveApplications
     @State private var savedStore: SavedOpportunitiesStore
 
@@ -129,7 +131,7 @@ private struct LiveDiscoveryContent: View {
                 savedLinkButton
             }
             if loading {
-                UfuqPageLoadingView("Loading opportunities…").frame(maxWidth: .infinity)
+                ListingSkeleton(message: "Loading opportunities…").frame(maxWidth: .infinity)
             } else if let error = store.error ?? savedStore.errorMessage {
                 UfuqGlassCard {
                     Label("Couldn’t refresh Explore", systemImage: "exclamationmark.triangle").font(.headline)
@@ -149,7 +151,7 @@ private struct LiveDiscoveryContent: View {
             }
             if !results.isEmpty {
                 OpportunityGrid(opportunities: results, savedStore: savedStore,
-                                visibleCount: $visibleCount, selectedID: $selectedID, showsBanner: true, showRequirements: true, showsTotal: false)
+                                visibleCount: $visibleCount, selectedID: $selectedID, showsBanner: true, showRequirements: true, showsTotal: false, zoomSpace: reduced ? nil : bannerSpace)
             }
         }
         .scrollDismissesKeyboard(.interactively)
@@ -166,6 +168,7 @@ private struct LiveDiscoveryContent: View {
         .navigationDestination(item: $selectedID) { id in
             if let opportunity = store.opportunities.first(where: { $0.id == id }) {
                 OpportunityDetailView(opportunity: opportunity, savedStore: savedStore)
+                    .opportunityTransition(id: id, space: bannerSpace, reduced: reduced)
             }
         }
         .toolbar(.visible, for: .tabBar)
@@ -791,5 +794,12 @@ private struct LiveOpportunityDetail: View {
     private func load() async {
         await store.load()
         loaded = store.error == nil
+    }
+}
+
+private extension View {
+    @ViewBuilder func opportunityTransition(id: String, space: Namespace.ID, reduced: Bool) -> some View {
+        if reduced { self }
+        else { navigationTransition(.zoom(sourceID: id, in: space)) }
     }
 }

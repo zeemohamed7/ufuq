@@ -18,6 +18,7 @@ struct PlacementOfferTermsView: View {
 struct PlacementOfferComposer: View {
     @Environment(\.dismiss) private var dismiss
     @State private var terms = ""
+    @FocusState private var editingTerms: Bool
     @State private var deadline = Date().addingTimeInterval(7 * 24 * 60 * 60)
     @State private var reviewing = false
     @State private var sending = false
@@ -40,10 +41,14 @@ struct PlacementOfferComposer: View {
                         Text("Offer Terms").font(.headline)
                         TextField("Describe the placement terms", text: $terms, axis: .vertical)
                             .lineLimit(4...10)
+                            .focused($editingTerms)
                             .padding(UfuqTheme.contentSpacing)
                             .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
                             .accessibilityLabel("Offer terms")
-                        if offer.terms.unicodeScalars.count > PlacementOffer.maximumTermsLength {
+                        if offer.terms.isEmpty {
+                            Text("Enter the placement terms to review the offer.")
+                                .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+                        } else if offer.terms.unicodeScalars.count > PlacementOffer.maximumTermsLength {
                             Text("Keep the terms within 5,000 characters.")
                                 .font(.footnote).foregroundStyle(UfuqTheme.destructive)
                         }
@@ -53,9 +58,17 @@ struct PlacementOfferComposer: View {
                         .buttonStyle(WorkspaceActionStyle(primary: true))
                         .disabled(!offer.isValid(at: Date()))
                 }
+                if deadline <= .now {
+                    Text("Choose a future response deadline.").foregroundStyle(UfuqTheme.destructive)
+                }
                 if let errorMessage { Text(errorMessage).font(.footnote).foregroundStyle(UfuqTheme.destructive) }
             }
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { editingTerms = false }
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(sending)
                 }

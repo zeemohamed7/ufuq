@@ -27,6 +27,10 @@ struct HomeView: View {
 
 private struct StudentDashboard: View {
     let account: UserAccount
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var previousApproved = 0
+    @State private var newApproval: String?
+    @State private var celebrating = false
     @State private var project: Project?
     @State private var timeline: JourneyTimeline?
     @State private var selectedStage: Milestone?
@@ -80,6 +84,15 @@ private struct StudentDashboard: View {
             if project != nil { followUp }
             opportunities
         }
+        .task(id: newApproval) {
+            guard newApproval != nil else { return }
+            celebrating = true
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled {
+                previousApproved = timeline?.approvedCount ?? 0
+                celebrating = false
+            }
+        }
         .sheet(item: $selectedStage) { stage in
             if let project, let timeline {
                 WorkspaceMilestonesPreview(project: project, milestones: [stage],
@@ -96,7 +109,9 @@ private struct StudentDashboard: View {
             let items = loading ? [] : actions(at: context.date)
             let priority = greetingTask(in: items)
             let label = CrewGreeting(role: .student, greeting: greeting, count: loading ? nil : items.count,
-                                     prompt: priority?.prompt, incomplete: !loading && incomplete)
+                                     prompt: priority?.prompt, incomplete: !loading && incomplete,
+                                     concerned: items.contains { if case .overdue = $0 { true } else { false } },
+                                     celebrating: celebrating)
             if let priority {
                 NavigationLink { priority.destination(account: account, project: project) } label: { label }
                     .buttonStyle(.plain)
@@ -160,8 +175,15 @@ private struct StudentDashboard: View {
                 }
             }
             if let timeline, timeline.applicableCount > 0 {
-                JourneyPlanetarySummary(timeline: timeline, onSelect: { selectedStage = $0 })
-                Text("\(timeline.approvedCount) of \(timeline.applicableCount) approved")
+                JourneyPlanetarySummary(timeline: timeline, onSelect: { selectedStage = $0 },
+                                        approvedID: newApproval)
+                HStack(spacing: 4) {
+                    RisingCount(celebrating || reduced ? timeline.approvedCount : previousApproved)
+                        .animation(reduced ? nil : .easeOut(duration: 0.7), value: celebrating)
+                    Text("of \(timeline.applicableCount) approved")
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(timeline.approvedCount) of \(timeline.applicableCount) approved")
                     .font(.footnote).foregroundStyle(UfuqTheme.glassCaption)
             }
             NavigationLink { journey } label: { Text("Open journey") }
@@ -275,7 +297,7 @@ private struct StudentDashboard: View {
     @MainActor private func load() async {
         let id = UUID()
         requestID = id
-        loading = true
+        // Keep the existing dashboard and scroll position during background refreshes.
         guard FirebaseBootstrap.status == .ready else {
             projectFailed = true
             loading = false
@@ -297,14 +319,29 @@ private struct StudentDashboard: View {
         projectFailed = projects == nil
         project = active
         timeline = progress
+        celebrating = false
+        newApproval = nil
+        if let active, let progress, !progress.templateUnavailable, !progress.milestones.isEmpty {
+            let key = "ufuq.approvals.\(account.id).\(active.id)"
+            let approved = progress.milestones.filter { $0.status == .approved }.map(\.id)
+            // First load establishes a baseline, so old approvals never trigger a flight.
+            let previous = UserDefaults.standard.stringArray(forKey: key) ?? approved
+            newApproval = approved.last { !previous.contains($0) }
+            previousApproved = newApproval == nil ? approved.count : min(previous.count, approved.count)
+            UserDefaults.standard.set(approved, forKey: key)
+        } else {
+            previousApproved = progress?.approvedCount ?? 0
+        }
         profile = catalogue.profile
         applications = catalogue.error == nil ? catalogue.applications : nil
         offerTitles = Dictionary(catalogue.opportunities.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         meetings = projects == nil ? nil : totals
         loading = false
         horizonFailed = false
-        horizonSnapshot = nil
-        guard let projects else { return }
+        guard let projects else {
+            horizonSnapshot = nil
+            return
+        }
         if let active, let progress {
             ProgressWidgetBridge.syncStudentProject(active, timeline: progress)
         } else if active == nil {
@@ -405,7 +442,8 @@ private struct StudentQueue: View {
                 Text("Some actions couldn’t be checked. Refresh Home to try again.")
                     .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             } else {
-                UfuqEmptyActionQueue(message: items.isEmpty ? "You’re up to date." : "Nothing needs attention in this filter.")
+                UfuqEmptyActionQueue(message: items.isEmpty ? "You’re up to date." : "Nothing needs attention in this filter.",
+                                     crew: items.isEmpty ? .student : nil)
             }
         } else {
             VStack(spacing: UfuqTheme.contentSpacing) {
@@ -416,6 +454,11 @@ private struct StudentQueue: View {
                         item.row
                             .padding(.horizontal, UfuqTheme.contentSpacing)
                             .ufuqGlass()
+                            .background(alignment: .leading) {
+                                if case .overdue = item {
+                                    UrgentGlow(tint: UfuqTheme.destructive).frame(width: 44)
+                                }
+                            }
                     }
                 }
             }

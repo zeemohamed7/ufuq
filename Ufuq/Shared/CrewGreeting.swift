@@ -6,11 +6,13 @@ struct CrewGreeting: View {
     let count: Int?
     let prompt: String?
     var incomplete = false
+    var concerned = false
+    var celebrating = false
 
     var body: some View {
         HStack(spacing: 16) {
             if let role {
-                UfuqCrew(role: role)
+                UfuqCrew(role: role, concerned: concerned, celebrating: celebrating)
                     .scaleEffect(1.24)
                     .frame(width: 76, height: 84)
                     .background(Circle().fill(role.accent.opacity(0.28)).blur(radius: 15))

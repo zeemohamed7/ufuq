@@ -22,10 +22,16 @@ struct UfuqActionQueueHeader<Destination: View>: View {
 struct UfuqEmptyActionQueue: View {
     var title = "No pending actions"
     let message: String
+    var crew: CrewRole? = nil
 
     var body: some View {
         ContentUnavailableView {
-            Label(title, systemImage: "checkmark.circle")
+            VStack(spacing: 8) {
+                if let crew {
+                    UfuqCrew(role: crew).overlay(alignment: .bottomTrailing) { DrawnCheck() }
+                } else { DrawnCheck() }
+                Text(title).font(.title3.bold())
+            }
         } description: {
             Text(message)
         }
@@ -38,6 +44,7 @@ struct UfuqActionQueueCard: View {
     let status: String
     let title: String
     var subtitle: String? = nil
+    var urgent = false
 
     var body: some View {
         UfuqGlassCard {
@@ -47,6 +54,7 @@ struct UfuqActionQueueCard: View {
                     .foregroundStyle(tint)
                     .frame(width: 40, height: 40)
                     .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                    .background { if urgent { UrgentGlow(tint: tint) } }
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(status).font(.subheadline.weight(.semibold)).foregroundStyle(tint)

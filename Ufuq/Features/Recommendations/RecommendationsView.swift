@@ -89,6 +89,7 @@ struct RecommendationsView: View {
                 }
                 WorkspaceSection(title: "Top match") {
                     listing(top)
+                        .overlay { LightSweep().clipShape(RoundedRectangle(cornerRadius: UfuqTheme.radius)) }
                 }
                 if model.matches.count > 1 {
                     WorkspaceSection(title: "More matches") {
@@ -167,12 +168,12 @@ struct RecommendationsView: View {
                 ChipFlowLayout(spacing: 6) {
                     ForEach(result.verified, id: \.requirement) { item in
                         evidenceChip(RecommendationMatcher.displayInterest(item.requirement),
-                                     symbol: "doc.text", tint: .green, dashed: false)
+                                     symbol: "doc.text", tint: UfuqTheme.success, dashed: false)
                     }
                 }
                 ForEach(result.verified, id: \.requirement) { item in
                     Text("\(RecommendationMatcher.displayInterest(item.requirement)): “\(item.cvLine)”")
-                        .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
                 }
             }
             if !result.missing.isEmpty {
@@ -206,14 +207,14 @@ struct RecommendationsView: View {
 
 // MARK: - Wrapping layout for chips
 
-private struct ChipFlowLayout: Layout {
+struct ChipFlowLayout: Layout {
     var spacing: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
             if x + size.width > maxWidth, x > 0 {
                 x = 0; y += rowHeight + spacing; rowHeight = 0
             }
@@ -228,7 +229,7 @@ private struct ChipFlowLayout: Layout {
                        subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
             if x + size.width > bounds.maxX, x > bounds.minX {
                 x = bounds.minX; y += rowHeight + spacing; rowHeight = 0
             }

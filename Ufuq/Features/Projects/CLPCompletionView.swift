@@ -6,6 +6,7 @@ struct CLPCompletionView: View {
     let timeline: JourneyTimeline
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
+    @State private var landed = false
 
     private var completed: Bool { timeline.isComplete }
     private var stages: [JourneyTimeline.Node] { timeline.nodes.filter { $0.milestone != nil } }
@@ -32,6 +33,12 @@ struct CLPCompletionView: View {
             .ufuqGlass()
         }
         .onAppear {
+            if completed, let first = timeline.milestones.first {
+                let key = "ufuq.landing.\(first.studentID).\(first.projectID)"
+                let seen = UserDefaults.standard.bool(forKey: key)
+                UserDefaults.standard.set(true, forKey: key)
+                withAnimation(reduceMotion || seen ? nil : .spring(duration: 1.1)) { landed = true }
+            }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { appeared = true }
         }
     }
@@ -50,6 +57,16 @@ struct CLPCompletionView: View {
                     .font(.caption).foregroundStyle(UfuqTheme.action)
                     .offset(x: 78, y: 26)
                 if completed {
+                    UfuqCrew(role: .student)
+                        .offset(x: -49, y: landed || reduceMotion ? -33 : -96)
+                    HStack(spacing: 0) {
+                        Rectangle().frame(width: 2, height: 40)
+                        Text("Ufuq").font(.caption2.bold()).padding(4)
+                            .foregroundStyle(UfuqTheme.onAction).background(UfuqTheme.action)
+                            .offset(y: -10)
+                    }
+                    .scaleEffect(y: landed || reduceMotion ? 1 : 0, anchor: .bottom)
+                    .offset(x: -9, y: -39)
                     Image(systemName: "checkmark.seal.fill")
                         .font(.title).foregroundStyle(UfuqTheme.success)
                         .padding(8)

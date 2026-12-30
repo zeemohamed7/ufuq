@@ -206,6 +206,8 @@ private struct HorizonView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top) {
                     SkillConstellationEmblem(skill: summary.skill, size: 46)
+                        .saturation(summary.verifiedCount > 0 ? 1 : 0.35)
+                        .revealReward(summary.verifiedCount > 0 ? "skill.\(uid).\(summary.skill.rawValue)" : nil)
                     Spacer(minLength: 4)
                     if summary.verifiedCount > 0 {
                         Image(systemName: "checkmark.seal.fill")
@@ -258,7 +260,12 @@ private struct HorizonView: View {
             LazyVStack(spacing: UfuqTheme.contentSpacing) {
                 ForEach(awards.prefix(visibleCount)) { award in
                     UfuqGlassCard {
-                        Label(award.kind.title, systemImage: "medal.fill")
+                        Label {
+                            Text(award.kind.title)
+                        } icon: {
+                            Image(systemName: "medal.fill")
+                                .revealReward("award.\(uid).\(award.id)", haptic: true)
+                        }
                             .font(.headline).foregroundStyle(UfuqTheme.action)
                         if let record = records.first(where: { $0.id == award.projectID }) {
                             Text(record.project.title).font(.subheadline)

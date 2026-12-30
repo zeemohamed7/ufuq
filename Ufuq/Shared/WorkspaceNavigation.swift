@@ -92,7 +92,10 @@ struct DashboardPage<Header: View, Content: View>: View {
             .frame(maxWidth: 650, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .background { WorkspaceBackground().ignoresSafeArea() }
+        .background {
+            WorkspaceBackground().ignoresSafeArea()
+            if session.role == .student { OrbitSky() }
+        }
         .foregroundStyle(UfuqTheme.ink)
         .navigationTitle(greetingVisible ? "" : "Home")
         .navigationBarTitleDisplayMode(.inline)
