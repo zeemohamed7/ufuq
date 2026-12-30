@@ -21,6 +21,7 @@ struct EditProfileView: View {
             recommendationsSection
         }
         .onAppear { viewModel.startEditing() }
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
     }
     
