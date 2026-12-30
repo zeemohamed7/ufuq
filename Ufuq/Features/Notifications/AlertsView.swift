@@ -490,6 +490,8 @@ private struct RoleNotificationsView: View {
             if let blockerID = item.blockerID, let coordinatorID = item.coordinatorID {
                 PrivateBlockerConversationView(projectID: item.recordID, blockerID: blockerID,
                                                coordinatorID: coordinatorID)
+            } else if item.blockerID != nil {
+                ProjectBlockersView(projectID: item.recordID)
             } else {
                 ContentUnavailableView("Message unavailable", systemImage: "exclamationmark.triangle",
                                        description: Text("This notification is missing its conversation details."))

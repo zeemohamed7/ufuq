@@ -1114,14 +1114,94 @@ service cloud.firestore {
           B().createdAt == request.time && T(id).status == 'published';
       }
       match /notifications/{id} {
+        function safeKey(v) {
+          return v is string && v.size() > 0 && v.size() <= 200 && !v.matches('.*/.*');
+        }
+        function validBlockerEventNotification(r, n) {
+          let o = B();
+          let j = o.recordID;
+          let b = o.blockerID;
+          let l = /databases/$(database)/documents/projects/$(j)/blockers/$(b);
+          let p = K(j);
+          let a = getAfter(l).data;
+          let t = p.get('title', '').trim();
+          return J() && r != C() &&
+            o.keys().hasOnly(['id','recipientID','title','message','destination','recordID','blockerID','createdAt','readAt']) &&
+            o.keys().hasAll(['id','recipientID','title','message','destination','recordID','blockerID','createdAt','readAt']) &&
+            o.id == n && o.recipientID == r &&
+            o.destination == 'blockerMessage' && o.createdAt == request.time && o.readAt == null &&
+            safeKey(j) && safeKey(b) && a.id == b &&
+            ((n == j + '_' + b + '_reported' &&
+              !exists(l) &&
+              a.createdAt == request.time && a.status == 'open' &&
+              a.get('escalated', false) == false && !('reportedBy' in a) &&
+              a.studentID == C() && r in p.get('supervisorIDs', []) &&
+              o.title == 'Blocker reported' &&
+              o.message == (t.size() > 0 ? 'A student reported a blocker for ' + t + '.' : 'A student reported a blocker.')) ||
+             (n == j + '_' + b + '_escalated' &&
+              (exists(l)
+                ? (get(l).data.get('escalated', false) == false && get(l).data.status == 'open')
+                : (a.createdAt == request.time && a.reportedBy == C())) &&
+              a.escalated == true && a.escalatedAt == request.time && a.escalatedBy == C() &&
+              a.status == 'open' &&
+              (p.get('coordinatorIDs', []).size() > 0
+                ? r in p.coordinatorIDs
+                : r == U(p.cohortID).createdBy) &&
+              i3(r, p.cohortID) &&
+              o.title == 'Blocker escalated' &&
+              o.message == (t.size() > 0 ? 'A blocker was escalated for ' + t + '.' : 'A blocker was escalated for review.')) ||
+             (n == j + '_' + b + '_resolved' &&
+              exists(l) && get(l).data.status == 'open' &&
+              a.status == 'resolved' && a.resolvedAt == request.time && a.resolvedBy == C() &&
+              (r == a.studentID || (a.get('escalated', false) == true && r in p.get('supervisorIDs', []))) &&
+              o.title == 'Blocker resolved' &&
+              o.message == (t.size() > 0 ? 'A blocker for ' + t + ' was marked as resolved.' : 'A reported blocker was marked as resolved.')));
+        }
+        function validPartnerDecisionNotification(r, n) {
+          let o = B();
+          let i = o.recordID;
+          let m = W(i);
+          let s = m.get('currentSubmissionID', '');
+          let d = /databases/$(database)/documents/partnerProjectDecisions/$(s);
+          let e = getAfter(d).data;
+          let p = K(e.projectID);
+          let t = p.get('title', '').trim();
+          let a = e.partnerName.trim().size() > 0 ? e.partnerName.trim() : 'An industry partner';
+          let u = r == e.studentID;
+          return J() && r != C() &&
+            o.keys().hasOnly(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+            o.keys().hasAll(['id','recipientID','title','message','destination','recordID','createdAt','readAt']) &&
+            o.id == n && o.recipientID == r &&
+            o.destination == 'submission' && o.createdAt == request.time && o.readAt == null &&
+            safeKey(i) && safeKey(s) &&
+            !exists(d) && e.createdAt == request.time &&
+            e.id == s && e.submissionID == s && e.milestoneID == i &&
+            e.partnerID == C() && C() in p.get('industryPartnerIDs', []) &&
+            (u || r in p.get('supervisorIDs', [])) &&
+            ((e.kind == 'proposalApproval' &&
+              n == s + '_partnerApproved' &&
+              o.title == 'Partner approved proposal' &&
+              o.message == (u
+                ? (t.size() > 0 ? a + ' approved your project proposal for ' + t + '.' : a + ' approved your project proposal.')
+                : (t.size() > 0 ? a + ' approved the project proposal for ' + t + '.' : a + ' approved the project proposal.'))) ||
+             (e.kind == 'finalSignOff' &&
+              n == s + '_partnerSignedOff' &&
+              o.title == 'Partner final sign-off' &&
+              o.message == (u
+                ? (t.size() > 0 ? a + ' signed off on your final delivery for ' + t + '.' : a + ' signed off on your final delivery.')
+                : (t.size() > 0 ? a + ' signed off on the final delivery for ' + t + '.' : a + ' signed off on the final delivery.'))));
+        }
         allow create: if B().get('destination', '') == 'blockerMessage'
-          ? e5(uid, id)
+          ? ('coordinatorID' in B()
+             ? e5(uid, id)
+             : validBlockerEventNotification(uid, id))
           : B().get('destination', '') == 'meeting'
           ? e4(uid, id)
           : B().get('destination', '') == 'milestone'
           ? dt(uid, id)
           : B().get('destination', '') == 'submission'
           ? (id.matches('.*_submitted') ? dr(uid, id)
+             : id.matches('.*_(partnerApproved|partnerSignedOff)') ? validPartnerDecisionNotification(uid, id)
              : ds(uid, id))
           : B().get('destination', '') == 'project'
             ? du(uid, id)
@@ -2675,36 +2755,36 @@ service cloud.firestore {
     function hd(fields, responses, i, hasPDF) {
       return i >= fields.size() || hc(fields[i], responses[i], hasPDF);
     }
-    function he(m, sub, fields) {
-      let answers = sub.fieldResponses;
-      let hasPDF = sub.evidence.size() == 1;
-      return fields.size() <= 8 && answers is list && answers.size() == fields.size() &&
-        sub.completedWork is string && sub.completedWork.size() <= 5000 &&
-        sub.individualContribution is string && sub.individualContribution.size() <= 5000 &&
-        sub.nextAction is string && sub.nextAction.size() <= 5000 && sub.evidence.size() <= 1 &&
-        hd(fields, answers, 0, hasPDF) && hd(fields, answers, 1, hasPDF) &&
-        hd(fields, answers, 2, hasPDF) && hd(fields, answers, 3, hasPDF) &&
-        hd(fields, answers, 4, hasPDF) && hd(fields, answers, 5, hasPDF) &&
-        hd(fields, answers, 6, hasPDF) && hd(fields, answers, 7, hasPDF) &&
-        ((m.stage == 'launch' && !('launchMilestoneID' in sub) && !('prerequisiteMilestoneID' in sub)) ||
-         (hl(m.stage) && !('launchMilestoneID' in sub) &&
-          (m.stage == 'orbit' ? !('prerequisiteMilestoneID' in sub) : hn(m, sub, m.stage == 'firstContact' ? 'orbit' : m.stage == 'checkpoint' ? 'firstContact' : 'checkpoint'))) ||
-         (hm(m.stage) && !('launchMilestoneID' in sub) &&
-          hn(m, sub, m.stage == 'landing' ? 'finalOrbit' : 'alignment')));
+    function he(m, s, f) {
+      let a = s.fieldResponses;
+      let h = s.evidence.size() == 1;
+      return f.size() <= 8 && a is list && a.size() == f.size() &&
+        s.completedWork is string && s.completedWork.size() <= 5000 &&
+        s.individualContribution is string && s.individualContribution.size() <= 5000 &&
+        s.nextAction is string && s.nextAction.size() <= 5000 && s.evidence.size() <= 1 &&
+        hd(f, a, 0, h) && hd(f, a, 1, h) &&
+        hd(f, a, 2, h) && hd(f, a, 3, h) &&
+        hd(f, a, 4, h) && hd(f, a, 5, h) &&
+        hd(f, a, 6, h) && hd(f, a, 7, h) &&
+        ((m.stage == 'launch' && !('launchMilestoneID' in s) && !('prerequisiteMilestoneID' in s)) ||
+         (hl(m.stage) &&
+          (m.stage == 'orbit' ? !('prerequisiteMilestoneID' in s) : hn(m, s, m.stage == 'firstContact' ? 'orbit' : m.stage == 'checkpoint' ? 'firstContact' : 'checkpoint'))) ||
+         (hm(m.stage) &&
+          hn(m, s, m.stage == 'landing' ? 'finalOrbit' : 'alignment')));
     }
-    function hf(sub) {
-      let before = W(sub.milestoneID);
-      let fields = ha(before);
-      let configured = fields.size() > 0 && fields[0].get('isRequired', null) is bool;
-      return ((configured && he(before, sub, fields)) ||
-         (!configured && !('fieldResponses' in sub) && ((before.stage == 'launch' && !('launchMilestoneID' in sub) && !('prerequisiteMilestoneID' in sub) &&
-          sub.completedWork == '' && sub.nextAction == '' && sub.individualContribution == '' &&
-          sub.evidence.size() == 1) ||
-          (hl(before.stage) && hr(before, sub)) ||
-          (hm(before.stage) && ho(before, sub)))));
+    function hf(s) {
+      let b = W(s.milestoneID);
+      let f = ha(b);
+      let c = f.size() > 0 && f[0].get('isRequired', null) is bool;
+      return (b.stage == 'launch' || approvedLaunch(s.launchMilestoneID, b)) && ((c && he(b, s, f)) ||
+         (!c && !('fieldResponses' in s) && ((b.stage == 'launch' && !('launchMilestoneID' in s) && !('prerequisiteMilestoneID' in s) &&
+          s.completedWork == '' && s.nextAction == '' && s.individualContribution == '' &&
+          s.evidence.size() == 1) ||
+          (hl(b.stage) && hr(b, s)) ||
+          (hm(b.stage) && ho(b, s)))));
     }
     function hg(m) {
-      return m.status != 'approved' && (m.get('currentSubmissionID', '') == '' ||
+      return m.status != 'approved' && (m.status == 'changesRequested' || m.get('currentSubmissionID', '') == '' ||
         !exists(/databases/$(database)/documents/partnerProjectDecisions/$(m.currentSubmissionID)));
     }
     function hh(id, sub) {
@@ -2726,26 +2806,29 @@ service cloud.firestore {
          (E('industryPartner') && C() in p.industryPartnerIDs) ||
          (E('supervisor') && C() in p.supervisorIDs && Q(p.cohortID)) || F(p.cohortID));
     }
-    function hj(d, sub, m) {
-      let proposal = W(d.proposalMilestoneID);
-      let approval = b9(proposal.currentSubmissionID);
-      return m.stage == 'landing' && m.status == 'approved' &&
-        proposal.stage == 'launch' && proposal.projectID == sub.projectID && proposal.studentID == sub.studentID &&
-        approval.kind == 'proposalApproval' && approval.milestoneID == d.proposalMilestoneID &&
-        approval.submissionID == proposal.currentSubmissionID && approval.projectID == sub.projectID && approval.studentID == sub.studentID;
+    function approvedLaunch(id, s) {
+      let p = W(id);
+      let a = b9(p.currentSubmissionID);
+      return p.stage == 'launch' && p.status == 'approved' &&
+        p.projectID == s.projectID && p.studentID == s.studentID &&
+        a.kind == 'proposalApproval' && a.milestoneID == id &&
+        a.submissionID == p.currentSubmissionID && a.projectID == s.projectID && a.studentID == s.studentID;
+    }
+    function hj(d, s, m) {
+      return m.stage == 'landing' && m.status == 'approved' && approvedLaunch(d.proposalMilestoneID, s);
     }
     function hk(id, d) {
-      let sub = b8(id);
-      let m = W(sub.milestoneID);
-      let p = K(sub.projectID);
-      return hh(id, sub) && C() != sub.studentID &&
+      let s = b8(id);
+      let m = W(s.milestoneID);
+      let p = K(s.projectID);
+      return hh(id, s) && C() != s.studentID &&
         d.keys().hasOnly(['id','submissionID','milestoneID','projectID','studentID','partnerID','partnerName','kind','feedback','proposalMilestoneID','createdAt']) &&
-        d.id == id && d.submissionID == id && d.milestoneID == sub.milestoneID && d.projectID == sub.projectID && d.studentID == sub.studentID &&
+        d.id == id && d.submissionID == id && d.milestoneID == s.milestoneID && d.projectID == s.projectID && d.studentID == s.studentID &&
         d.partnerID == C() && d.partnerName is string && d.partnerName.size() > 0 &&
         d.partnerName == H(C()).displayName &&
         d.feedback is string && d.feedback.size() <= 2000 && d.createdAt == request.time &&
-        ((d.kind == 'proposalApproval' && m.stage == 'launch' && p.status == 'active' && d.proposalMilestoneID == sub.milestoneID) ||
-         (d.kind == 'finalSignOff' && hj(d, sub, m)));
+        ((d.kind == 'proposalApproval' && m.stage == 'launch' && p.status in ['active','completed'] && d.proposalMilestoneID == s.milestoneID) ||
+         (d.kind == 'finalSignOff' && hj(d, s, m)));
     }
     function hl(stage) {
       return stage in ['orbit', 'firstContact', 'checkpoint', 'alignment'];
@@ -2781,14 +2864,14 @@ service cloud.firestore {
     function hq(value) {
       return value is string && value.size() <= 5000 && value.matches('(?s).*[^[:space:]].*');
     }
-    function hr(before, sub) {
-      return !('launchMilestoneID' in sub) && (before.stage == 'orbit' ? !('prerequisiteMilestoneID' in sub) :
-        hn(before, sub, before.stage == 'firstContact' ? 'orbit' :
-          before.stage == 'checkpoint' ? 'firstContact' : 'checkpoint')) &&
-        hq(sub.completedWork) && hq(sub.nextAction) &&
-        hq(sub.individualContribution) &&
-        (sub.evidence.size() == 1 ||
-          (sub.evidence == [] && before.stage in ['orbit', 'alignment']));
+    function hr(b, s) {
+      return (b.stage == 'orbit' ? !('prerequisiteMilestoneID' in s) :
+        hn(b, s, b.stage == 'firstContact' ? 'orbit' :
+          b.stage == 'checkpoint' ? 'firstContact' : 'checkpoint')) &&
+        hq(s.completedWork) && hq(s.nextAction) &&
+        hq(s.individualContribution) &&
+        (s.evidence.size() == 1 ||
+          (s.evidence == [] && b.stage in ['orbit', 'alignment']));
     }
     function hs(id, before, next) {
       let sid = next.currentSubmissionID;
