@@ -7,6 +7,8 @@ struct CLPCompletionView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
     @State private var landed = false
+    @State private var stampLanded = false
+    @Environment(\.scenePhase) private var scenePhase
 
     private var completed: Bool { timeline.isComplete }
     private var stages: [JourneyTimeline.Node] { timeline.nodes.filter { $0.milestone != nil } }
@@ -32,6 +34,9 @@ struct CLPCompletionView: View {
             .padding(16)
             .ufuqGlass()
         }
+        .overlay {
+            if completed { JourneyStarConfetti() }
+        }
         .onAppear {
             if completed, let first = timeline.milestones.first {
                 let key = "ufuq.landing.\(first.studentID).\(first.projectID)"
@@ -41,62 +46,118 @@ struct CLPCompletionView: View {
             }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { appeared = true }
         }
+        .task(id: completed) {
+            guard completed, !stampLanded else { return }
+            guard !reduceMotion, scenePhase == .active else { stampLanded = true; return }
+            do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.64)) { stampLanded = true }
+        }
+        .onChange(of: reduceMotion) { _, reduced in
+            if reduced { stampLanded = true }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { stampLanded = true }
+        }
+    }
+
+    private var landing: some View {
+        ZStack {
+            Circle().fill(UfuqTheme.action.opacity(0.08))
+                .frame(width: 132, height: 132)
+            JourneyPlanetArtwork(asset: "JourneyLanding", showsOrbit: true)
+                .frame(width: 148, height: 148)
+            Image(systemName: "sparkle")
+                .font(.title3).foregroundStyle(UfuqTheme.action)
+                .offset(x: -76, y: -36)
+            Image(systemName: "sparkle")
+                .font(.caption).foregroundStyle(UfuqTheme.action)
+                .offset(x: 78, y: 26)
+            UfuqCrew(role: .student)
+                .offset(x: -49, y: landed || reduceMotion ? -33 : -96)
+            HStack(spacing: 0) {
+                Rectangle().frame(width: 2, height: 40)
+                Text("Ufuq").font(.caption2.bold()).padding(4)
+                    .foregroundStyle(UfuqTheme.onAction).background(UfuqTheme.action)
+                    .offset(y: -10)
+            }
+            .scaleEffect(y: landed || reduceMotion ? 1 : 0, anchor: .bottom)
+            .offset(x: -9, y: -39)
+            Image(systemName: "checkmark.seal.fill")
+                .font(.title).foregroundStyle(UfuqTheme.success)
+                .padding(8)
+                .background(UfuqTheme.surface, in: Circle())
+                .offset(x: 48, y: 46)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 16)
+        .accessibilityHidden(true)
     }
 
     private var celebration: some View {
-        VStack(spacing: UfuqTheme.contentSpacing) {
-            ZStack {
-                Circle().fill(UfuqTheme.action.opacity(0.08))
-                    .frame(width: 132, height: 132)
-                JourneyPlanetArtwork(asset: "JourneyLanding", showsOrbit: true)
-                    .frame(width: 148, height: 148)
-                Image(systemName: "sparkle")
-                    .font(.title3).foregroundStyle(UfuqTheme.action)
-                    .offset(x: -76, y: -36)
-                Image(systemName: "sparkle")
-                    .font(.caption).foregroundStyle(UfuqTheme.action)
-                    .offset(x: 78, y: 26)
-                if completed {
-                    UfuqCrew(role: .student)
-                        .offset(x: -49, y: landed || reduceMotion ? -33 : -96)
-                    HStack(spacing: 0) {
-                        Rectangle().frame(width: 2, height: 40)
-                        Text("Ufuq").font(.caption2.bold()).padding(4)
-                            .foregroundStyle(UfuqTheme.onAction).background(UfuqTheme.action)
-                            .offset(y: -10)
-                    }
-                    .scaleEffect(y: landed || reduceMotion ? 1 : 0, anchor: .bottom)
-                    .offset(x: -9, y: -39)
-                    Image(systemName: "checkmark.seal.fill")
-                        .font(.title).foregroundStyle(UfuqTheme.success)
-                        .padding(8)
-                        .background(UfuqTheme.surface, in: Circle())
-                        .offset(x: 48, y: 46)
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            HStack {
+                Label("CLP · Journey pass", systemImage: "sparkles")
+                    .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+                Spacer(minLength: 8)
+                Image(systemName: "globe.europe.africa")
+                    .font(.title2).foregroundStyle(UfuqTheme.action)
+                    .accessibilityHidden(true)
+            }
+            Text(completed ? "What a journey." : "Your next chapter awaits.")
+                .font(.largeTitle.bold())
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text(projectTitle).font(.subheadline.weight(.medium))
+                .foregroundStyle(UfuqTheme.secondaryText)
+            if completed {
+                landing
+            } else {
+                JourneyPlanetarySummary(timeline: timeline)
+                    .accessibilityHidden(true)
+            }
+            JourneyTicketDivider()
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 16) {
+                    completionSummary
+                    Spacer(minLength: 0)
+                    journeyStamp
+                }
+                VStack(alignment: .leading, spacing: 16) {
+                    completionSummary
+                    journeyStamp
                 }
             }
-            .frame(height: 156)
-            .accessibilityHidden(true)
-            .scaleEffect(appeared || reduceMotion ? 1 : 0.97)
-            VStack(spacing: UfuqTheme.compactSpacing) {
-                Text(completed ? "You made it!" : "Your CLP journey")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.action)
-                Text(completed ? "Journey complete" : "Keep exploring")
-                    .font(.title.bold()).multilineTextAlignment(.center)
-                    .accessibilityAddTraits(.isHeader)
-                Text(projectTitle).font(.subheadline.weight(.medium))
-                    .multilineTextAlignment(.center).foregroundStyle(UfuqTheme.secondaryText)
-            }
-            Label("\(timeline.approvedCount) of \(timeline.applicableCount) milestones approved",
-                  systemImage: completed ? "checkmark.circle.fill" : "circle.lefthalf.filled")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(completed ? UfuqTheme.success : UfuqTheme.action)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(UfuqTheme.action.opacity(0.08), in: Capsule())
-                .multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(UfuqTheme.spacing)
         .ufuqGlass(tint: UfuqTheme.action.opacity(0.08))
+    }
+
+    private var completionSummary: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Milestones approved").font(.caption)
+                .foregroundStyle(UfuqTheme.secondaryText)
+            Text("\(timeline.approvedCount) / \(timeline.applicableCount)")
+                .font(.title2.bold()).monospacedDigit()
+            Text(completed ? "Every stage. Every step. Yours." : "Keep going, one stage at a time.")
+                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var journeyStamp: some View {
+        Label(completed ? "JOURNEY COMPLETE" : "IN PROGRESS",
+              systemImage: completed ? "checkmark.seal.fill" : "paperplane")
+            .font(.caption.weight(.heavy))
+            .foregroundStyle(completed ? UfuqTheme.success : UfuqTheme.action)
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(lineWidth: 2) }
+            .padding(4)
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(lineWidth: 1) }
+            .rotationEffect(.degrees(reduceMotion ? 0 : completed && !stampLanded ? -14 : -6))
+            .scaleEffect(reduceMotion || !completed || stampLanded ? 1 : 1.18)
+            .offset(y: reduceMotion || !completed || stampLanded ? 0 : -12)
+            .opacity(reduceMotion || (completed ? stampLanded : appeared) ? 1 : 0)
     }
 
     private func milestoneRow(_ node: JourneyTimeline.Node, index: Int) -> some View {
@@ -136,5 +197,43 @@ struct CLPCompletionView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+
+private struct JourneyStarConfetti: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var falling = false
+    @State private var finished = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            if !finished, !reduceMotion, scenePhase == .active {
+                ForEach(0..<28, id: \.self) { index in
+                    let fraction = CGFloat((index * 37 + 13) % 100) / 100
+                    let delay = Double(index % 7) * 0.08
+                    Image(systemName: index.isMultiple(of: 3) ? "sparkle" : "star.fill")
+                        .font(.system(size: CGFloat(8 + index % 7)))
+                        .foregroundStyle(index.isMultiple(of: 3) ? UfuqTheme.gold : UfuqTheme.action)
+                        .rotationEffect(.degrees(falling ? Double(index * 31 + 140) : Double(index * 13)))
+                        .position(x: geometry.size.width * fraction,
+                                  y: falling ? geometry.size.height + 24 : -24 - CGFloat(index % 5) * 18)
+                        .offset(x: falling ? CGFloat(index.isMultiple(of: 2) ? 24 : -24) : 0)
+                        .opacity(falling ? 0 : 0.95)
+                        .animation(.easeIn(duration: 2.8 + Double(index % 4) * 0.2).delay(delay), value: falling)
+                }
+            }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task {
+            guard !reduceMotion else { return }
+            do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+            falling = true
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            finished = true
+        }
     }
 }

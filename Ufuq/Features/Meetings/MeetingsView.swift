@@ -66,6 +66,7 @@ struct MeetingStateBadge: View {
 struct MeetingsView: View {
     var projectID: String?
     @Environment(AuthenticatedSession.self) private var session
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var inbox = FirebaseMeetingService.Inbox()
     @State private var loading = true
     @State private var failed = false
@@ -199,7 +200,7 @@ struct MeetingsView: View {
                 }
                 group("Response needed", responses.filter { shown.contains($0.id) }, now, uid, role)
                 group("Waiting for responses", waiting.filter { shown.contains($0.id) }, now, uid, role)
-                group("Upcoming", upcoming.filter { shown.contains($0.id) }, now, uid, role)
+                group("Upcoming", upcoming.filter { shown.contains($0.id) }, now, uid, role, asTimeline: !typeSize.isAccessibilitySize)
                 group("History", history.filter { shown.contains($0.id) }, now, uid, role)
                 UfuqPaginationControl(visibleCount: $visibleCount, total: items.count, pageSize: 5)
             }
@@ -210,24 +211,40 @@ struct MeetingsView: View {
     }
 
     @ViewBuilder private func group(_ title: String, _ items: [MeetingListItem], _ now: Date,
-                                    _ uid: String, _ role: UserRole) -> some View {
+                                    _ uid: String, _ role: UserRole, asTimeline: Bool = false) -> some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                 Text(title.uppercased()).font(.caption.bold()).foregroundStyle(UfuqTheme.secondaryText)
-                ForEach(items) { item in
-                    let state = item.state(uid: uid, role: role, inbox: inbox, at: now)
-                    switch item {
-                    case .request(let request):
-                        meetingCard(participant(request), item: item, state: state,
-                                    proposed: request.rescheduleStartsAt, teams: request.mode == .teams) {
-                            selected = request
-                        }
-                    case .team(let meeting):
-                        if inbox.project(meeting.projectID) != nil {
-                            meetingCard(meeting.agenda, item: item, state: state,
-                                        proposed: meeting.rescheduleStartsAt, teams: meeting.mode == .teams) {
-                                selectedTeam = meeting
+                VStack(spacing: asTimeline ? 0 : UfuqTheme.contentSpacing) {
+                    ForEach(items) { item in
+                        if asTimeline {
+                            HStack(alignment: .top, spacing: 12) {
+                                VStack(spacing: 2) {
+                                    Text(item.startsAt, format: .dateTime.month(.abbreviated))
+                                        .font(.caption2.weight(.semibold)).textCase(.uppercase)
+                                    Text(item.startsAt, format: .dateTime.day())
+                                        .font(.title3.bold()).monospacedDigit()
+                                    Text(item.startsAt, format: .dateTime.year())
+                                        .font(.caption2).foregroundStyle(UfuqTheme.secondaryText)
+                                }
+                                .foregroundStyle(UfuqTheme.action)
+                                .frame(width: 52, height: 64)
+                                .background(UfuqTheme.action.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                                .accessibilityElement(children: .combine)
+                                meetingItemCard(item, now, uid, role, compactDate: true)
                             }
+                            .padding(.bottom, item.id == items.last?.id ? 0 : 12)
+                            .background(alignment: .topLeading) {
+                                if item.id != items.last?.id {
+                                    Rectangle().fill(UfuqTheme.action.opacity(0.25))
+                                        .frame(width: 1)
+                                        .padding(.top, 64)
+                                        .offset(x: 26)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                        } else {
+                            meetingItemCard(item, now, uid, role)
                         }
                     }
                 }
@@ -235,23 +252,51 @@ struct MeetingsView: View {
         }
     }
 
+    @ViewBuilder private func meetingItemCard(_ item: MeetingListItem, _ now: Date,
+                                              _ uid: String, _ role: UserRole, compactDate: Bool = false) -> some View {
+        let state = item.state(uid: uid, role: role, inbox: inbox, at: now)
+        switch item {
+        case .request(let request):
+            meetingCard(participant(request), item: item, state: state,
+                        proposed: request.rescheduleStartsAt, teams: request.mode == .teams, compactDate: compactDate) {
+                selected = request
+            }
+        case .team(let meeting):
+            if inbox.project(meeting.projectID) != nil {
+                meetingCard(meeting.agenda, item: item, state: state,
+                            proposed: meeting.rescheduleStartsAt, teams: meeting.mode == .teams, compactDate: compactDate) {
+                    selectedTeam = meeting
+                }
+            }
+        }
+    }
+
     private func meetingCard(_ title: String, item: MeetingListItem, state: MeetingListState,
-                             proposed: Date?, teams: Bool, open: @escaping () -> Void) -> some View {
+                             proposed: Date?, teams: Bool, compactDate: Bool = false, open: @escaping () -> Void) -> some View {
         let pending = state == .responseNeeded || state == .waiting
         let newTime = pending ? proposed : nil
         let badge = MeetingStateBadge(state: state, rescheduling: newTime != nil)
         return Button(action: open) {
             UfuqGlassCard {
                 HStack(spacing: UfuqTheme.contentSpacing) {
-                    Image(systemName: teams ? "video" : "building.columns")
+                    if !compactDate {
+                        Image(systemName: teams ? "video" : "building.columns")
                         .foregroundStyle(badge.tint)
                         .frame(width: 40, height: 40)
                         .background(badge.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                         .accessibilityLabel(teams ? "Microsoft Teams" : "On campus")
+                    }
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title).font(.headline).lineLimit(2)
-                        Text(newTime ?? item.startsAt, format: .dateTime.day().month().year().hour().minute())
-                            .font(.subheadline).foregroundStyle(.secondary)
+                        if compactDate {
+                            Text(item.startsAt, format: .dateTime.weekday(.abbreviated).hour().minute())
+                                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                            Label(teams ? "Microsoft Teams" : "On campus", systemImage: teams ? "video" : "building.2")
+                                .font(.caption).foregroundStyle(UfuqTheme.action)
+                        } else {
+                            Text(newTime ?? item.startsAt, format: .dateTime.day().month().year().hour().minute())
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
                         if newTime != nil {
                             Text("New time proposed").font(.caption.bold()).foregroundStyle(badge.tint)
                         } else if !pending && state != .confirmed {
@@ -656,9 +701,7 @@ struct TeamMeetingComposer: View {
 
 private extension View {
     func meetingField() -> some View {
-        let shape = RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-        return background(UfuqTheme.surface.opacity(0.65), in: shape)
-            .overlay { shape.strokeBorder(UfuqTheme.ink.opacity(0.4)).allowsHitTesting(false) }
+        ufuqGlass(radius: UfuqTheme.controlRadius)
             .contentShape(Rectangle())
     }
 }
@@ -779,18 +822,10 @@ private struct MeetingDetailSheet: View {
                                               names: [request.studentID: participant])
                     }
                     if let proposed = request.rescheduleStartsAt {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("PROPOSED NEW TIME").font(.footnote.bold()).foregroundStyle(UfuqTheme.secondaryText)
-                            Text(proposed.formatted(.dateTime.weekday(.wide).day().month().year().hour().minute()))
-                                .font(.title3.bold())
-                            if request.canRespondToReschedule(uid: uid, at: .now) {
-                                Text("Accept the new time, or decline it to keep the current meeting time.")
-                                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
-                            } else {
-                                Text("Waiting for the other participant to respond.")
-                                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
-                            }
-                        }
+                        ProposedMeetingTimeCard(date: proposed, message:
+                            request.canRespondToReschedule(uid: uid, at: .now)
+                                ? "Declining keeps your current meeting time."
+                                : "Waiting for the other participant to respond.")
                     } else if canProposeReschedule {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("PROPOSE A NEW TIME").font(.footnote.bold()).foregroundStyle(UfuqTheme.secondaryText)

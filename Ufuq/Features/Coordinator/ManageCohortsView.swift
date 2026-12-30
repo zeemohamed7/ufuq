@@ -604,7 +604,7 @@ private struct CohortFormSheet: View {
                 .submitLabel(field == .name ? .next : .done)
                 .onSubmit { focused = field == .name ? .year : nil }
                 .padding(14)
-                .background(UfuqTheme.surface.opacity(0.65), in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                .ufuqGlass(radius: UfuqTheme.controlRadius)
                 .overlay {
                     RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
                         .strokeBorder(focused == field ? UfuqTheme.action : UfuqTheme.ink.opacity(0.4),

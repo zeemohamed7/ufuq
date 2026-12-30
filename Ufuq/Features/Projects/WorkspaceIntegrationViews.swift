@@ -86,30 +86,16 @@ struct MilestoneDetails: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 16) {
             header
             if milestone.status == .notApplicable, let reason = milestone.exemptionReason, !reason.isEmpty {
-                Divider()
-                sectionTitle("Exemption", icon: "info.circle", tint: UfuqTheme.gold)
-                Text(reason).font(.subheadline)
-            }
-            Divider().padding(.vertical, 2)
-            sectionTitle("What to do", icon: "text.alignleft", tint: UfuqTheme.action)
-            Text(milestone.instructions.isEmpty ? "No instructions provided." : instructions)
-                .font(.subheadline).lineSpacing(2).textSelection(.enabled)
-            Divider().padding(.vertical, 2)
-            sectionTitle("What to submit", icon: "doc.on.doc", tint: UfuqTheme.action)
-            if milestone.requiredEvidence.isEmpty {
-                Text("No evidence listed.").foregroundStyle(UfuqTheme.secondaryText)
-            }
-            ForEach(Array((node?.submissionRequirements?.map { $0.title + ($0.optional ? " · Optional" : " · Required") } ?? milestone.requiredEvidence).enumerated()), id: \.offset) { index, item in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(index + 1)").font(.caption.bold()).foregroundStyle(UfuqTheme.action)
-                        .frame(width: 20, height: 20)
-                        .background(UfuqTheme.action.opacity(0.12), in: Circle())
-                    Text(item).font(.subheadline).textSelection(.enabled)
+                UfuqGlassCard {
+                    sectionTitle("Exemption", icon: "info.circle", tint: UfuqTheme.gold)
+                    Text(reason).font(.subheadline)
                 }
             }
+            StageMissionBriefing(text: milestone.instructions.isEmpty ? "No instructions provided." : instructions)
+            StageRequirementsCard(requirements: node?.submissionRequirements, legacy: milestone.requiredEvidence)
             if submissionLocked, milestone.status == .upcoming || milestone.stage.supportsInAppSubmission {
                 let message = milestone.stage.submissionPrerequisite.map { "Submit \(prerequisiteTitle ?? $0.workspaceTitle) first." }
                 Label(message ?? "Available after supervisor feedback on the previous stages.", systemImage: "lock")
@@ -122,7 +108,7 @@ struct MilestoneDetails: View {
         }
         .foregroundStyle(UfuqTheme.ink)
         .padding(16)
-        .ufuqGlass(tint: UfuqTheme.accent.opacity(0.15))
+        .ufuqGlass(tint: UfuqTheme.accent.opacity(0.08))
     }
 
     private var instructions: String {
@@ -134,8 +120,8 @@ struct MilestoneDetails: View {
         HStack(spacing: UfuqTheme.compactSpacing) {
             VStack(alignment: .leading, spacing: 5) {
                 if let node {
-                    Text("Stage \(node.index + 1) of \(count) · \(node.stage.workspaceName)")
-                        .font(.subheadline.bold()).foregroundStyle(UfuqTheme.action)
+                    Text("MISSION \(node.index + 1) · \(node.stage.workspaceName.uppercased())")
+                        .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
                 }
                 Text(node?.title ?? milestone.stage.workspaceTitle)
                     .font(.title2.bold()).accessibilityAddTraits(.isHeader)
@@ -237,5 +223,53 @@ struct StageSheetSizing: ViewModifier {
             }
             .scrollBounceBehavior(.basedOnSize)
             .presentationDetents(enabled ? [.height(height)] : [.large])
+    }
+}
+
+
+struct StageMissionBriefing: View {
+    let text: String
+    var body: some View {
+        UfuqGlassCard {
+            Label("Your mission", systemImage: "paperplane")
+                .font(.headline).accessibilityAddTraits(.isHeader)
+            Text(text).font(.subheadline).lineSpacing(3)
+                .foregroundStyle(UfuqTheme.secondaryText).textSelection(.enabled)
+        }
+    }
+}
+
+struct StageRequirementsCard: View {
+    let requirements: [StageSubmissionRequirement]?
+    let legacy: [String]
+
+    var body: some View {
+        UfuqGlassCard {
+            Label("What to submit", systemImage: "square.stack.3d.up")
+                .font(.headline).accessibilityAddTraits(.isHeader)
+            if let requirements, !requirements.isEmpty {
+                ForEach(Array(requirements.enumerated()), id: \.offset) { index, requirement in
+                    if index > 0 { Divider() }
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: requirement.type == .pdf ? "doc.richtext" : "text.alignleft")
+                            .foregroundStyle(UfuqTheme.action).frame(width: 24)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(requirement.title).font(.subheadline.weight(.medium))
+                            Text(requirement.optional ? "Optional" : "Required")
+                                .font(.caption.weight(.medium)).foregroundStyle(UfuqTheme.action)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } else if !legacy.isEmpty {
+                ForEach(Array(legacy.enumerated()), id: \.offset) { index, title in
+                    if index > 0 { Divider() }
+                    Label(title, systemImage: "doc.text").font(.subheadline)
+                }
+            } else {
+                Text("No evidence listed.").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+            }
+        }
     }
 }

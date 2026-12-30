@@ -85,23 +85,12 @@ private struct HorizonView: View {
         snapshot ?? initialSnapshot ?? .empty
     }
 
-    private var activeProfile: StudentProfile? {
-        profile ?? initialProfile
-    }
-
-    private var headerSubtitle: String {
-        let programme = activeProfile?.programme.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let prefix = programme.isEmpty ? "Bahrain Polytechnic" : programme
-        return "\(prefix) · \(displaySnapshot.totalCompetenciesCount) employability skills"
-    }
-
     private var gridColumns: [GridItem] {
         let count = dynamicTypeSize.isAccessibilitySize ? 1 : 2
         return Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: count)
     }
 
     @ViewBuilder private var skills: some View {
-        headerSection
         navigationShortcuts
         skillsHeader
         LazyVGrid(columns: gridColumns, spacing: 12) {
@@ -109,19 +98,6 @@ private struct HorizonView: View {
                 skillCard(summary)
             }
         }
-    }
-
-    private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Your employability horizon")
-                .font(.title2.bold())
-                .foregroundStyle(UfuqTheme.ink)
-                .accessibilityAddTraits(.isHeader)
-            Text(headerSubtitle)
-                .font(.subheadline)
-                .foregroundStyle(UfuqTheme.secondaryText)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var navigationShortcuts: some View {
@@ -211,8 +187,10 @@ private struct HorizonView: View {
                     Spacer(minLength: 4)
                     if summary.verifiedCount > 0 {
                         Image(systemName: "checkmark.seal.fill")
-                            .font(.caption)
+                            .font(.title3.weight(.semibold))
                             .foregroundStyle(UfuqTheme.action)
+                            .padding(6)
+                            .background(UfuqTheme.action.opacity(0.14), in: Circle())
                             .accessibilityHidden(true)
                     }
                 }
@@ -257,25 +235,9 @@ private struct HorizonView: View {
             ContentUnavailableView("No awards yet", systemImage: "medal",
                 description: Text("Earn awards through approved milestones and completed projects."))
         } else {
-            LazyVStack(spacing: UfuqTheme.contentSpacing) {
-                ForEach(awards.prefix(visibleCount)) { award in
-                    UfuqGlassCard {
-                        Label {
-                            Text(award.kind.title)
-                        } icon: {
-                            Image(systemName: "medal.fill")
-                                .revealReward("award.\(uid).\(award.id)", haptic: true)
-                        }
-                            .font(.headline).foregroundStyle(UfuqTheme.action)
-                        if let record = records.first(where: { $0.id == award.projectID }) {
-                            Text(record.project.title).font(.subheadline)
-                        }
-                        if let date = award.date {
-                            Text("Awarded \(date.formatted(date: .abbreviated, time: .omitted))")
-                                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
-                        }
-                    }
-                }
+            VStack(spacing: UfuqTheme.contentSpacing) {
+                HorizonAwardsPassport(uid: uid, awards: Array(awards.prefix(visibleCount)),
+                    projectTitles: Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.project.title) }))
                 pagination(awards.count)
             }
         }
@@ -325,7 +287,7 @@ private struct HorizonView: View {
     }
 }
 
-private extension AchievementKind {
+extension AchievementKind {
     var title: String {
         switch self {
         case .firstProjectCompleted: "First project completed"

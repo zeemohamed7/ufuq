@@ -81,6 +81,13 @@ struct PlacementProvisioning: Sendable {
         fields["createdAt"] = timestamp
         let projectRef = db.collection("projects").document(id)
         let existing = try transaction.getDocument(projectRef)
+        // Keep the published Timestamp intact. Decoding through Date and encoding
+        // it again can round fractional seconds and fail exact rule comparisons.
+        let published = try transaction.getDocument(db.collection("journeyTemplates").document(project.journeyTemplateID))
+        guard let publishedStages = published.get("stages") as? [[String: Any]],
+              publishedStages.count == template.stages.count else {
+            throw Self.problem("The placement’s Journey template changed. Please retry acceptance.")
+        }
         transaction.setData(["projectID": id], forDocument: slot)
         if existing.exists {
             guard existing.get("cohortID") as? String == project.cohortID,
@@ -107,6 +114,15 @@ struct PlacementProvisioning: Sendable {
                                       status: index == 0 ? .inProgress : .upcoming,
                                       exemptionReason: nil, approvedAt: nil)
             var record = try Firestore.Encoder().encode(milestone)
+            if let due = publishedStages[index]["dueDate"] as? Timestamp {
+                record["dueAt"] = due
+            } else if let seconds = publishedStages[index]["dueDate"] as? Double {
+                // Legacy templates store seconds since Apple's reference date;
+                // their rule contract compares integer Unix milliseconds.
+                let milliseconds = Int64((seconds + 978_307_200) * 1_000)
+                record["dueAt"] = Timestamp(seconds: milliseconds / 1_000,
+                                             nanoseconds: Int32(milliseconds % 1_000) * 1_000_000)
+            }
             record["applicationID"] = applicationID
             record["stageIndex"] = index
             transaction.setData(record, forDocument: db.collection("milestones").document(key))

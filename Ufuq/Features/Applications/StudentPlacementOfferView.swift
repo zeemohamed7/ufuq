@@ -105,7 +105,12 @@ struct StudentPlacementOfferView: View {
                     feedback = Feedback(title: "Offer declined", message: "You can find this application in History.")
                 }
             } catch {
-                feedback = Feedback(title: "Unable to respond", message: error.localizedDescription)
+                let failure = error as NSError
+                let message = failure.domain == FirestoreErrorDomain &&
+                    failure.code == FirestoreErrorCode.permissionDenied.rawValue
+                    ? "Your response couldn’t be saved. Refresh the offer and try again. If this continues, ask your coordinator to check your placement access."
+                    : error.localizedDescription
+                feedback = Feedback(title: "Unable to respond", message: message)
             }
         }
     }

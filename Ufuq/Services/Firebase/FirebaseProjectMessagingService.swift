@@ -210,17 +210,61 @@ struct ProjectRoom: Identifiable, Hashable, Sendable {
         guard !isDirect, let adminID, Auth.auth().currentUser?.uid == adminID else {
             throw FirebaseProjectMessagingService.ServiceError.accessUnavailable
         }
-        let fields: [String: Any]
+        let ref = Self.collection(projectID).document(id)
         switch edit {
-        case .rename(let title): fields = ["title": title.trimmingCharacters(in: .whitespacesAndNewlines)]
-        case .add(let uid): fields = ["memberIDs": FieldValue.arrayUnion([uid])]
+        case .rename(let title):
+            try await ref.updateData(["title": title.trimmingCharacters(in: .whitespacesAndNewlines)])
+        case .transfer(let uid):
+            try await ref.updateData(["adminID": uid])
+        case .add(let uid):
+            try await changeMembership(projectID: projectID, subjectID: uid, adding: true)
         case .addCoordinator(let uid):
-            fields = ["memberIDs": FieldValue.arrayUnion([uid]), "coordinatorID": uid,
-                      "coordinatorName": DiscussionMember.coordinatorLabel]
-        case .remove(let uid): fields = ["memberIDs": FieldValue.arrayRemove([uid])]
-        case .transfer(let uid): fields = ["adminID": uid]
+            try await changeMembership(projectID: projectID, subjectID: uid, adding: true, coordinator: true)
+        case .remove(let uid):
+            try await changeMembership(projectID: projectID, subjectID: uid, adding: false)
         }
-        try await Self.collection(projectID).document(id).updateData(fields)
+    }
+
+    func leave(projectID: String) async throws {
+        guard let uid = Auth.auth().currentUser?.uid, !isDirect else {
+            throw FirebaseProjectMessagingService.ServiceError.accessUnavailable
+        }
+        try await changeMembership(projectID: projectID, subjectID: uid, adding: false)
+    }
+
+    private func changeMembership(projectID: String, subjectID: String, adding: Bool, coordinator: Bool = false) async throws {
+        guard let actor = Auth.auth().currentUser?.uid, !isDirect else {
+            throw FirebaseProjectMessagingService.ServiceError.accessUnavailable
+        }
+        let ref = Self.collection(projectID).document(id)
+        _ = try await Firestore.firestore().runTransaction { transaction, errorPointer in
+            do {
+                let before = try transaction.getDocument(ref)
+                guard let members = before.get("memberIDs") as? [String], members.contains(actor),
+                      adding ? !members.contains(subjectID) : members.contains(subjectID) else {
+                    throw FirebaseProjectMessagingService.ServiceError.accessUnavailable
+                }
+                let revision = (before.get("membershipRevision") as? Int ?? 0) + 1
+                let eventID = "membership_\(revision)"
+                let after = adding ? members + [subjectID] : members.filter { $0 != subjectID }
+                var fields: [String: Any] = ["memberIDs": after, "membershipRevision": revision]
+                if coordinator {
+                    fields["coordinatorID"] = subjectID
+                    fields["coordinatorName"] = DiscussionMember.coordinatorLabel
+                }
+                transaction.updateData(fields, forDocument: ref)
+                transaction.setData([
+                    "id": eventID, "senderID": actor,
+                    "text": adding ? "Member added" : "Member removed",
+                    "createdAt": FieldValue.serverTimestamp(),
+                    "membershipEvent": ["kind": adding ? "added" : "removed", "subjectID": subjectID]
+                ], forDocument: ref.collection("messages").document(eventID))
+                return nil
+            } catch {
+                errorPointer?.pointee = error as NSError
+                return nil
+            }
+        }
     }
 
     static func open(project: String, members: Set<String>, title: String, coordinator: UserAccount? = nil, invitedCoordinator: String? = nil) async throws -> Self {
@@ -298,6 +342,7 @@ struct DiscussionMember: Identifiable {
 
 extension FirebaseProjectMessagingService {
     func change(project: String, message: ProjectMessage, text: String?, mentions: [String]) async throws -> ProjectMessage {
+        guard message.membershipEvent == nil else { throw ServiceError.accessUnavailable }
         let ref = messages(projectID: project).document(message.id)
         var update: [String: Any] = ["text": text ?? "Message deleted", "editedAt": FieldValue.serverTimestamp(),
                                      "mentionIDs": FieldValue.delete()]

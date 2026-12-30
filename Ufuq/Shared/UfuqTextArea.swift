@@ -28,7 +28,7 @@ struct UfuqTextArea: View {
                 .tint(UfuqTheme.action)
                 .padding(14)
                 .frame(maxWidth: .infinity, minHeight: optional ? 96 : 120, alignment: .topLeading)
-                .background(UfuqTheme.surface.opacity(0.65), in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                .ufuqGlass(radius: UfuqTheme.controlRadius)
                 .overlay {
                     RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
                         .strokeBorder(focus.wrappedValue ? UfuqTheme.action : UfuqTheme.ink.opacity(0.4),

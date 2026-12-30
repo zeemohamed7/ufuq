@@ -18,7 +18,6 @@ struct EditProfileView: View {
             progress
             contactSection
             aboutSection
-            skillsSection
             recommendationsSection
         }
         .onAppear { viewModel.startEditing() }
@@ -50,7 +49,7 @@ struct EditProfileView: View {
                 .accessibilityLabel(title)
                 .padding(14)
                 .frame(minHeight: 48)
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                .ufuqGlass(radius: 12)
                 .overlay {
                     RoundedRectangle(cornerRadius: 12)
                         .stroke(focused == title ? UfuqTheme.action : UfuqTheme.border,
@@ -63,14 +62,13 @@ struct EditProfileView: View {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    // Contact & links, About you, Skills & goal, Recommendations.
+    // Contact & links, About you, Recommendations.
     // Recommendations is a choice, so it counts as complete either way.
     private var sectionDone: [Bool] {
         [
             viewModel.githubError == nil && viewModel.linkedInError == nil,
             !isBlank(viewModel.draftIntroduction) && !introTooLong
                 && !isBlank(viewModel.draftInterests),
-            !viewModel.draftSkills.isEmpty && viewModel.draftGoal != nil,
             true
         ]
     }
@@ -177,75 +175,4 @@ struct EditProfileView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
     
-    private var skillsSection: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            heading("Skills & goal")
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Skills").font(.subheadline.weight(.semibold))
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 145))],
-                          alignment: .leading, spacing: 8) {
-                    ForEach(SkillCluster.allCases, id: \.self) { skill in
-                        skillChip(skill)
-                    }
-                }
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Development goal").font(.subheadline.weight(.semibold))
-                Picker("Development goal", selection: $viewModel.draftGoal) {
-                    Text("None").tag(SkillCluster?.none)
-                    ForEach(SkillCluster.allCases, id: \.self) { skill in
-                        Text(skill.editLabel).tag(SkillCluster?.some(skill))
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .tint(UfuqTheme.action)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 48)
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).stroke(UfuqTheme.border) }
-            }
-        }
-    }
-
-    private func skillChip(_ skill: SkillCluster) -> some View {
-        let selected = viewModel.draftSkills.contains(skill)
-        return Button {
-            if selected {
-                viewModel.draftSkills.remove(skill)
-            } else {
-                viewModel.draftSkills.insert(skill)
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Text(skill.editLabel)
-                if selected { Image(systemName: "checkmark") }
-            }
-            .font(.subheadline)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .foregroundStyle(selected ? UfuqTheme.onAction : UfuqTheme.ink)
-            .background(selected ? UfuqTheme.action : UfuqTheme.surface, in: Capsule())
-            .overlay { Capsule().stroke(UfuqTheme.border) }
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(selected ? "Selected" : "Not selected")
-    }
-}
-
-private extension SkillCluster {
-    var editLabel: String {
-        switch self {
-        case .communication: "Communication"
-        case .teamwork: "Teamwork"
-        case .problemSolving: "Problem solving"
-        case .planningAndOrganization: "Planning & organisation"
-        case .learning: "Learning"
-        case .initiativeAndEnterprise: "Initiative & enterprise"
-        case .selfManagement: "Self-management"
-        case .technology: "Technology"
-        }
-    }
 }

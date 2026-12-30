@@ -35,16 +35,7 @@ struct JourneyMilestonesView: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(project.title).font(.title.bold()).accessibilityAddTraits(.isHeader)
-                        HStack(spacing: 6) {
-                            Circle().fill(project.status == .active ? UfuqTheme.success : .secondary).frame(width: 8, height: 8)
-                            Text(project.status.rawValue.capitalized).bold()
-                                .foregroundStyle(project.status == .active ? UfuqTheme.success : UfuqTheme.ink)
-                            Text("· Started \(project.createdAt.formatted(.dateTime.day().month(.abbreviated).year()))")
-                                .foregroundStyle(UfuqTheme.secondaryText)
-                        }.font(.subheadline)
-                    }
+                    ProjectMissionHeader(project: project)
                     if progressStudentID != nil && project.studentIDs.count > 1 { progressPicker }
                     if isCoordinator {
                         group("Progress") { journey }
@@ -217,10 +208,24 @@ struct JourneyMilestonesView: View {
             }
         } label: {
             let index = project.studentIDs.firstIndex(of: progressStudentID ?? "") ?? 0
-            Label(names[progressStudentID ?? ""] ?? "Student \(index + 1)", systemImage: "person")
-                .font(.headline)
-            Image(systemName: "chevron.up.chevron.down")
+            let name = names[progressStudentID ?? ""] ?? "Student \(index + 1)"
+            HStack(spacing: 12) {
+                UserAvatar(userID: progressStudentID, name: name, size: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Student progress").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                    Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.down").font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.action).accessibilityHidden(true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .ufuqGlass(radius: 16, interactive: true)
         }
+        .buttonStyle(.plain)
         .tint(UfuqTheme.action)
         .accessibilityHint("Choose a student to view their progress")
     }
@@ -297,9 +302,9 @@ struct JourneyMilestonesView: View {
     }
 
     private var team: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        UfuqGlassCard {
             HStack {
-                heading("Team")
+                Label("Your crew", systemImage: "person.2").font(.headline).foregroundStyle(UfuqTheme.action)
                 Spacer()
                 let s = project.studentIDs.count
                 let t = project.supervisorIDs.count

@@ -70,7 +70,7 @@ private struct AttendanceRow: View {
                 if status == .attended && role == .supervisor {
                     SupervisorSkillSelection(
                         selection: $skills,
-                        guidance: "Select the skills to verify in Horizon when you save attendance."
+                        guidance: "Choose skills to verify when saving attendance."
                     )
                 }
                 if saveFailed {

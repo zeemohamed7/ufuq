@@ -10,6 +10,17 @@ public struct ProjectMessage: Codable, Identifiable, Hashable, Sendable {
     public var editedAt: Date?
     public var deletedAt: Date?
     public var mentionIDs: [String]?
+    public var membershipEvent: MembershipEvent?
+
+    public struct MembershipEvent: Codable, Hashable, Sendable {
+        public enum Kind: String, Codable, Hashable, Sendable { case added, removed }
+        public let kind: Kind
+        public let subjectID: String
+        public init(kind: Kind, subjectID: String) {
+            self.kind = kind
+            self.subjectID = subjectID
+        }
+    }
 
     public func isNewer(thanDeletion cutoff: Date?) -> Bool {
         guard let cutoff else { return true }
@@ -52,7 +63,7 @@ public struct MessageReadPosition: Equatable, Comparable, Sendable {
 
 extension ProjectMessage {
     public func continues(_ previous: Self?, calendar: Calendar = .current) -> Bool {
-        guard let previous, senderID == previous.senderID,
+        guard membershipEvent == nil, let previous, previous.membershipEvent == nil, senderID == previous.senderID,
               let date = createdAt, let earlier = previous.createdAt else { return false }
         return calendar.isDate(date, inSameDayAs: earlier)
     }

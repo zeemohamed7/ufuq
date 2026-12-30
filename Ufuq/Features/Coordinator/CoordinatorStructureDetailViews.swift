@@ -8,6 +8,7 @@
 import SwiftUI
 import UfuqModels
 
+
 struct StructureDateField: View {
     let title: String
     @Binding var date: Date?
@@ -77,6 +78,8 @@ struct StructureStageEditorSheet: View {
     @State private var evidenceItems: [StageSubmissionRequirement]
     @State private var newEvidenceText = ""
     @State private var newEvidenceType: StageSubmissionType = .pdf
+    @State private var addingDeliverable = false
+    @State private var newEvidenceOptional = false
     @State private var daysAfterStart: Int
     @State private var dueDate: Date?
     @State private var validationMessage: String?
@@ -220,11 +223,6 @@ struct StructureStageEditorSheet: View {
                 UfuqTheme.background.opacity(0.65),
                 in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
             )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
             .onChange(of: instructions) { _, _ in
                 validationMessage = nil
             }
@@ -233,83 +231,102 @@ struct StructureStageEditorSheet: View {
 
     private var editableEvidenceCard: some View {
         UfuqGlassCard {
-            Text("What to submit")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-
+            HStack {
+                Text("What to submit").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Text("\(evidenceItems.count)/8").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+            }
+            Text("Add each deliverable, then choose how students should submit it.")
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             if evidenceItems.isEmpty {
-                Text("No specific evidence items listed yet.")
-                    .font(.subheadline)
-                    .foregroundStyle(UfuqTheme.secondaryText)
-            } else {
-                ForEach(Array(evidenceItems.enumerated()), id: \.offset) { index, item in
-                    if index > 0 {
-                        Divider()
-                    }
-                    HStack(spacing: UfuqTheme.contentSpacing) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            TextField("Requirement", text: $evidenceItems[index].title)
-                                .font(.subheadline)
-                            Picker("Submission type for \(item.title)", selection: $evidenceItems[index].type) {
-                                Text("Text").tag(StageSubmissionType.text)
-                                Text("PDF").tag(StageSubmissionType.pdf)
-                            }
-                            .pickerStyle(.segmented)
-                            Toggle("Optional field", isOn: $evidenceItems[index].optional)
-                                .font(.subheadline)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                        Button(role: .destructive) {
-                            evidenceItems.remove(at: index)
-                        } label: {
-                            Image(systemName: "minus.circle.fill")
-                                .foregroundStyle(UfuqTheme.destructive)
-                                .frame(minWidth: 36, minHeight: 36)
+                Text("No deliverables yet. Tap Add deliverable to create one.")
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+            }
+            ForEach(Array(evidenceItems.enumerated()), id: \.offset) { index, item in
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Deliverable \(index + 1)").font(.caption.weight(.semibold))
+                            .foregroundStyle(UfuqTheme.action)
+                        Spacer()
+                        Button(role: .destructive) { evidenceItems.remove(at: index) } label: {
+                            Image(systemName: "trash").frame(minWidth: 44, minHeight: 44)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Remove \(item.title)")
                     }
+                    deliverableName($evidenceItems[index].title)
+                    submissionFormat(for: item.title, selection: $evidenceItems[index].type)
+                    Toggle("Optional deliverable", isOn: $evidenceItems[index].optional)
+                        .font(.subheadline).tint(UfuqTheme.action)
                 }
+                .padding(12)
+                .ufuqGlass(radius: 16)
             }
-
-            Picker("New requirement submission type", selection: $newEvidenceType) {
-                Text("Text").tag(StageSubmissionType.text)
-                Text("PDF").tag(StageSubmissionType.pdf)
-            }
-            .pickerStyle(.segmented)
-
-            HStack(spacing: UfuqTheme.compactSpacing) {
-                TextField("Add evidence requirement", text: $newEvidenceText)
-                    .font(.subheadline)
-                    .submitLabel(.done)
-                    .onSubmit {
-                        appendEvidenceItem()
+            if addingDeliverable {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("New deliverable").font(.subheadline.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    deliverableName($newEvidenceText)
+                    submissionFormat(for: newEvidenceText, selection: $newEvidenceType)
+                    Toggle("Optional deliverable", isOn: $newEvidenceOptional)
+                        .font(.subheadline).tint(UfuqTheme.action)
+                    VStack(spacing: 10) {
+                        Button { appendEvidenceItem() } label: {
+                            Label("Save deliverable", systemImage: "checkmark")
+                        }
+                        .buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
+                        .disabled(newEvidenceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || evidenceItems.count >= 8)
+                        Button("Cancel") { cancelNewDeliverable() }
+                            .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 14)
+                                    .strokeBorder(UfuqTheme.action.opacity(0.45))
+                                    .allowsHitTesting(false)
+                            }
                     }
-                    .padding(.horizontal, UfuqTheme.contentSpacing)
-                    .frame(minHeight: 44)
-                    .background(
-                        UfuqTheme.background.opacity(0.65),
-                        in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                    )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                            .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                            .allowsHitTesting(false)
-                    }
-
-                Button("Add") {
-                    appendEvidenceItem()
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(UfuqTheme.action)
-                .frame(minWidth: 48, minHeight: 44)
-                .disabled(newEvidenceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || evidenceItems.count >= 8)
+                .padding(12)
+                .ufuqGlass(radius: 16, tint: UfuqTheme.action.opacity(0.08))
+            } else {
+                Button { addingDeliverable = true } label: {
+                    Label("Add deliverable", systemImage: "plus.circle")
+                }
+                .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
+                .disabled(evidenceItems.count >= 8)
             }
-            .padding(.top, 4)
-            Text("Up to 8 fields. PDF requirements are supplied together in one PDF.")
+            Text("Up to 8 deliverables. Students combine all PDF deliverables into one PDF upload.")
                 .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
         }
+    }
+
+    private func deliverableName(_ text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Deliverable name").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+            TextField("e.g. Project proposal document", text: text)
+                .font(.subheadline).textInputAutocapitalization(.sentences)
+                .padding(12).frame(minHeight: 44)
+                .background(UfuqTheme.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityLabel("Deliverable name")
+        }
+    }
+
+    private func submissionFormat(for name: String, selection: Binding<StageSubmissionType>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("How students submit this deliverable")
+                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+            Picker("Submission format for \(name.isEmpty ? "new deliverable" : name)", selection: selection) {
+                Text("Text response").tag(StageSubmissionType.text)
+                Text("PDF upload").tag(StageSubmissionType.pdf)
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    private func cancelNewDeliverable() {
+        newEvidenceText = ""
+        newEvidenceType = .pdf
+        newEvidenceOptional = false
+        addingDeliverable = false
     }
 
     private var editableScheduleCard: some View {
@@ -352,8 +369,8 @@ struct StructureStageEditorSheet: View {
     private func appendEvidenceItem() {
         let trimmed = newEvidenceText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, evidenceItems.count < 8 else { return }
-        evidenceItems.append(StageSubmissionRequirement(title: trimmed, type: newEvidenceType))
-        newEvidenceText = ""
+        evidenceItems.append(StageSubmissionRequirement(title: trimmed, type: newEvidenceType, isRequired: !newEvidenceOptional))
+        cancelNewDeliverable()
     }
 
     private func applyChanges() {
@@ -573,47 +590,11 @@ struct StructurePublishReviewView: View {
 struct DraftSavedConfirmationOverlay: View {
     let onContinueEditing: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        ZStack {
-            Color.black
-                .opacity(colorScheme == .dark ? 0.66 : 0.48)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
+        UfuqConfirmationOverlay(title: "Draft saved",
+                                message: "Your work is saved and has not been submitted or published.",
+                                actionTitle: "Continue Editing", action: onContinueEditing)
 
-            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                Text("Draft saved")
-                    .font(.title3.bold())
-                    .foregroundStyle(UfuqTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
-
-                Text("Your work is saved and has not been submitted or published.")
-                    .font(.subheadline)
-                    .foregroundStyle(UfuqTheme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Button(action: onContinueEditing) {
-                    Text("Continue Editing")
-                }
-                .buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
-                .padding(.top, UfuqTheme.compactSpacing)
-            }
-            .padding(UfuqTheme.spacing)
-            .frame(maxWidth: 360, alignment: .leading)
-            .background(
-                UfuqTheme.surface,
-                in: RoundedRectangle(cornerRadius: UfuqTheme.radius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .padding(.horizontal, UfuqTheme.spacing)
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
-        }
     }
 }
 
@@ -623,49 +604,13 @@ struct StructurePublishedConfirmationOverlay: View {
     var failedNotifications = 0
     let onDone: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        ZStack {
-            Color.black
-                .opacity(colorScheme == .dark ? 0.66 : 0.48)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
+        UfuqConfirmationOverlay(title: "CLP structure published",
+                                message: failedNotifications > 0
+                                    ? "The changes are live. Couldn’t confirm delivery of \(failedNotifications) \(failedNotifications == 1 ? "notification" : "notifications"). Let the cohort know separately."
+                                    : "The updated milestone structure is live.",
+                                actionTitle: "Done", action: onDone)
 
-            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                Text("CLP structure published")
-                    .font(.title3.bold())
-                    .foregroundStyle(UfuqTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
-
-                if failedNotifications > 0 {
-                    UfuqFeedback(kind: .warning, message:
-                        "The changes are live. Couldn’t confirm delivery of \(failedNotifications) \(failedNotifications == 1 ? "notification" : "notifications"). Let the cohort know separately.")
-                } else {
-                    UfuqFeedback(kind: .success, message: "The updated milestone structure is live.")
-                }
-
-                Button(action: onDone) {
-                    Text("Done")
-                }
-                .buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
-                .padding(.top, UfuqTheme.compactSpacing)
-            }
-            .padding(UfuqTheme.spacing)
-            .frame(maxWidth: 360, alignment: .leading)
-            .background(
-                UfuqTheme.surface,
-                in: RoundedRectangle(cornerRadius: UfuqTheme.radius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .padding(.horizontal, UfuqTheme.spacing)
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
-        }
     }
 }
 

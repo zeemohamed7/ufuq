@@ -62,8 +62,6 @@ final class ProfileViewModel {
 
     var draftIntroduction = ""
     var draftInterests = ""            // typed like "Mobile apps, Accessibility"
-    var draftSkills: Set<SkillCluster> = []
-    var draftGoal: SkillCluster?
     var draftConsent = false
     var draftGitHub = ""
     var draftLinkedIn = ""
@@ -99,8 +97,6 @@ final class ProfileViewModel {
         guard let profile else { return }
         draftIntroduction = profile.introduction
         draftInterests = profile.interests.joined(separator: ", ")
-        draftSkills = Set(profile.skills)
-        draftGoal = profile.developmentGoal
         draftConsent = profile.recommendationConsent
         draftGitHub = profile.githubURL ?? ""
         draftLinkedIn = profile.linkedInURL ?? ""
@@ -115,19 +111,12 @@ final class ProfileViewModel {
         defer { saving = false }
 
         let interests = parsedInterests
-        let skills = SkillCluster.allCases.filter { draftSkills.contains($0) }
         var fields: [String: Any] = [
             "introduction": draftIntroduction,
             "interests": interests,
-            "skills": skills.map(\.rawValue),
             "recommendationConsent": draftConsent,
             "updatedAt": FieldValue.serverTimestamp()
         ]
-        if let goal = draftGoal {
-            fields["developmentGoal"] = goal.rawValue
-        } else {
-            fields["developmentGoal"] = FieldValue.delete()
-        }
         // Only touch the link fields when they changed, so saving other
         // profile fields keeps working until the rules are deployed.
         let github = ProfileLink.normalized(draftGitHub, kind: .github)
@@ -145,8 +134,6 @@ final class ProfileViewModel {
             // Show what was saved without reloading.
             profile?.introduction = draftIntroduction
             profile?.interests = interests
-            profile?.skills = skills
-            profile?.developmentGoal = draftGoal
             profile?.recommendationConsent = draftConsent
             profile?.updatedAt = Date()
             profile?.githubURL = github

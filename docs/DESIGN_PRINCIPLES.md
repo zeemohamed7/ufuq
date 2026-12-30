@@ -139,3 +139,14 @@ Sheet-based selectors use `UfuqFilterChip` as their button label. Search accesso
 use `UfuqFilterIcon` so the icon size, 52 pt target and glass treatment match.
 Do not restyle these controls in feature views. Keep form data pickers distinct
 from list filters; their existing form behavior remains appropriate.
+
+
+### Shared card and confirmation surfaces
+
+`UfuqCard` is a compatibility wrapper around `UfuqGlassCard`: older feature views
+inherit the same glass surface, spacing and accessibility fallback as newer ones.
+Use `ufuqGlass(radius:)` for custom panels and form fields instead of adding a
+solid surface rectangle plus a second decorative border. Preserve focus, error
+and selection outlines. `UfuqConfirmationOverlay` owns the shared glass success
+popup layout, with content fitting and scrolling for larger text. Native system
+alerts retain platform styling.

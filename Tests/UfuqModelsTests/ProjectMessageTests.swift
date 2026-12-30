@@ -2,6 +2,27 @@ import Foundation
 import Testing
 import UfuqModels
 
+@Test func membershipActivityBreaksBubbleGroupingOnBothSides() {
+    let date = Date(timeIntervalSince1970: 123456)
+    let before = ProjectMessage(id: "a", senderID: "admin", text: "Hello", createdAt: date)
+    var event = ProjectMessage(id: "membership_1", senderID: "admin", text: "Member added", createdAt: date)
+    event.membershipEvent = .init(kind: .added, subjectID: "peer")
+    let after = ProjectMessage(id: "b", senderID: "admin", text: "Welcome", createdAt: date)
+    #expect(!event.continues(before))
+    #expect(!after.continues(event))
+    #expect(after.continues(before))
+}
+
+@Test func membershipActivityDecodesWithoutBreakingLegacyMessages() throws {
+    let old = ProjectMessage(id: "old", senderID: "admin", text: "Hello", createdAt: nil)
+    let decoder = JSONDecoder()
+    let encoder = JSONEncoder()
+    #expect(try decoder.decode(ProjectMessage.self, from: encoder.encode(old)).membershipEvent == nil)
+    var event = old
+    event.membershipEvent = .init(kind: .removed, subjectID: "peer")
+    #expect(try decoder.decode(ProjectMessage.self, from: encoder.encode(event)).membershipEvent == event.membershipEvent)
+}
+
 @Test func projectMessageTextValidationPreservesMultilineContent() {
     #expect(ProjectMessage.validatedText("  First line\nSecond line  ") == "First line\nSecond line")
     #expect(ProjectMessage.validatedText(String(repeating: "m", count: ProjectMessage.maximumLength))?.count == 2_000)

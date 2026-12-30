@@ -257,6 +257,13 @@ struct AppTabs: View {
               let route = widgetRouter.consume() else {
             return
         }
+        if route.action == .viewProgress {
+            submissionRouteToOpen = nil
+            projectToOpenFromLaunch = nil
+            openProjectsFromWidget = false
+            selectedTab = studentPlacement.project == nil ? .explore : .journey
+            return
+        }
         submissionRouteToOpen = route.action == .addUpdate ? route : nil
         if let projectID = route.projectID {
             openProjectsFromWidget = false
@@ -375,7 +382,7 @@ struct AppTabs: View {
 
     @ViewBuilder
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        WorkspaceNavigation(onHome: { postingExit.request { selectedTab = .home } }) {
+        WorkspaceNavigation(onHome: { postingExit.request { selectedTab = .home } }, showsNotifications: title != "Chat") {
             if (authentication.role == .supervisor && (title == "Home" || title == "Students" || title == "Reviews")) ||
                 (authentication.role == .coordinator && (title == "Home" || title == "Cohort" || title == "Structure")) {
                 content()

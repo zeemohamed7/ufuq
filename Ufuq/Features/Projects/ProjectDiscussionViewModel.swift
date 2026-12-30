@@ -9,6 +9,8 @@ final class ProjectDiscussionViewModel {
     private(set) var project: Project?
     private(set) var messages: [ProjectMessage] = []
     private(set) var studentNames: [String: String] = [:]
+    private(set) var membershipNames: [String: String] = [:]
+    private var attemptedMembershipLookups: Set<String> = []
     private(set) var isLoading = false
     private(set) var isLoadingOlder = false
     private(set) var isSending = false
@@ -37,7 +39,7 @@ final class ProjectDiscussionViewModel {
     }
 
     func change(_ message: ProjectMessage, text: String?) async -> Bool {
-        guard let project, canSend, message.senderID == accountID, message.deletedAt == nil,
+        guard let project, canSend, message.membershipEvent == nil, message.senderID == accountID, message.deletedAt == nil,
               !isSending, let key = activeSessionKey else { return false }
         isSending = true
         defer { isSending = false }
@@ -76,6 +78,7 @@ final class ProjectDiscussionViewModel {
         }
         guard activeSessionKey == key, ids == service.room?.memberIDs, !Task.isCancelled else { return }
         members = roster
+        membershipNames.merge(Dictionary(uniqueKeysWithValues: roster.map { ($0.id, $0.name) })) { _, new in new }
         receipts = [:]
         receiptListeners.forEach { $0.remove() }
         receiptListeners = roster.filter { $0.id != accountID }.map { member in
@@ -223,6 +226,8 @@ final class ProjectDiscussionViewModel {
         role = nil
         project = nil
         messages = []
+        membershipNames = [:]
+        attemptedMembershipLookups = []
         studentNames = [:]
         attemptedNameLookups = []
         olderCursor = nil
@@ -262,6 +267,7 @@ final class ProjectDiscussionViewModel {
     func retryParticipantNames() {
         guard let sessionKey = activeSessionKey else { return }
         attemptedNameLookups = Set(studentNames.keys)
+        attemptedMembershipLookups = Set(membershipNames.keys)
         namesError = nil
         resolveNames(for: messages, sessionKey: sessionKey)
     }
@@ -353,7 +359,17 @@ final class ProjectDiscussionViewModel {
 
     private func resolveNames(for messages: [ProjectMessage], sessionKey: String?) {
         guard let project, let sessionKey else { return }
-        let studentIDs = Set(messages.map(\.senderID))
+        let subjects = Set(messages.compactMap { $0.membershipEvent?.subjectID })
+            .subtracting(membershipNames.keys).subtracting(attemptedMembershipLookups)
+        if !subjects.isEmpty {
+            attemptedMembershipLookups.formUnion(subjects)
+            Task { @MainActor [weak self] in
+                let roster = await DiscussionMember.roster(project, ids: Array(subjects))
+                guard let self, self.activeSessionKey == sessionKey, !Task.isCancelled else { return }
+                self.membershipNames.merge(Dictionary(uniqueKeysWithValues: roster.map { ($0.id, $0.name) })) { _, new in new }
+            }
+        }
+        let studentIDs = Set(messages.map(\.senderID) + messages.compactMap { $0.membershipEvent?.subjectID })
             .intersection(project.studentIDs)
             .subtracting(attemptedNameLookups)
         guard !studentIDs.isEmpty else { return }

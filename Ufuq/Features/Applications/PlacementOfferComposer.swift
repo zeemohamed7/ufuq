@@ -43,7 +43,7 @@ struct PlacementOfferComposer: View {
                             .lineLimit(4...10)
                             .focused($editingTerms)
                             .padding(UfuqTheme.contentSpacing)
-                            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))
+                            .ufuqGlass(radius: UfuqTheme.controlRadius)
                             .accessibilityLabel("Offer terms")
                         if offer.terms.isEmpty {
                             Text("Enter the placement terms to review the offer.")

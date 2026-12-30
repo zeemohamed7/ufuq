@@ -12,6 +12,10 @@ struct PlacementOnboardingView: View {
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var passOpened = false
+    @State private var routeProgress: CGFloat = 0
     @State private var opportunity: Opportunity?
     @State private var timeline = JourneyTimeline(milestones: [])
     @State private var loadingPreview = true
@@ -160,6 +164,22 @@ struct PlacementOnboardingView: View {
         .task(id: "\(project.id)/\(project.journeyTemplateID)/\(authentication.account?.id ?? "")") {
             await loadPreview()
         }
+        .task(id: loadingPreview) {
+            guard !loadingPreview, !passOpened else { return }
+            guard !reduceMotion, scenePhase == .active else {
+                passOpened = true; routeProgress = 1; return
+            }
+            do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+            withAnimation(.easeOut(duration: 0.45)) { passOpened = true }
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            withAnimation(.easeInOut(duration: 0.9)) { routeProgress = 1 }
+        }
+        .onChange(of: reduceMotion) { _, reduced in
+            if reduced { passOpened = true; routeProgress = 1 }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { passOpened = true; routeProgress = 1 }
+        }
     }
 
     private var hero: some View {
@@ -173,7 +193,7 @@ struct PlacementOnboardingView: View {
                         Text("Welcome, \(firstName)")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.gold)
                     }
-                    Text("Ready for liftoff?").font(.largeTitle.bold())
+                    Text("Your next chapter.").font(.largeTitle.bold())
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                 }
@@ -186,7 +206,7 @@ struct PlacementOnboardingView: View {
                 }
                 .accessibilityHidden(true)
             }
-            Text("Your placement is ready. Let’s begin your CLP journey.")
+            Text("Your placement is ready for boarding.")
                 .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -195,23 +215,29 @@ struct PlacementOnboardingView: View {
     }
 
     private var placementDetails: some View {
-        UfuqGlassCard {
-            HStack(alignment: .top, spacing: 14) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("CLP · Boarding pass", systemImage: "ticket")
+                    .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+                Spacer()
+                Image(systemName: "paperplane.fill")
+                    .foregroundStyle(UfuqTheme.action).accessibilityHidden(true)
+            }
+            HStack(alignment: .top, spacing: 10) {
                 opportunityImage
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Your placement").font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
                     Text(project.title)
-                        .font(.title3.weight(.semibold))
+                        .font(.headline)
                         .accessibilityAddTraits(.isHeader)
                     if let organization = opportunity?.organizationName.trimmingCharacters(in: .whitespacesAndNewlines),
                        !organization.isEmpty {
-                        Text(organization).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                        Text(organization).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
                 Spacer(minLength: 0)
             }
             if let opportunity {
-                Divider()
+                JourneyTicketDivider(verticalPadding: 2)
                 let layout = typeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
                     : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
@@ -237,6 +263,11 @@ struct PlacementOnboardingView: View {
                 }
             }
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .ufuqGlass()
+        .rotation3DEffect(.degrees(passOpened || reduceMotion ? 0 : -14), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.35)
+        .opacity(passOpened || reduceMotion ? 1 : 0.35)
         .accessibilityElement(children: .contain)
     }
 
@@ -249,8 +280,8 @@ struct PlacementOnboardingView: View {
                     imagePlaceholder
                 }
             }
-            .frame(width: 68, height: 68)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .frame(width: 44, height: 44)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
             .accessibilityLabel("Placement cover image")
         } else {
             imagePlaceholder
@@ -259,10 +290,10 @@ struct PlacementOnboardingView: View {
 
     private var imagePlaceholder: some View {
         Image(systemName: "building.2.crop.circle")
-            .font(.title)
+            .font(.title3)
             .foregroundStyle(UfuqTheme.action)
-            .frame(width: 68, height: 68)
-            .background(UfuqTheme.action.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+            .frame(width: 44, height: 44)
+            .background(UfuqTheme.action.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
             .accessibilityHidden(true)
     }
 
@@ -296,7 +327,7 @@ struct PlacementOnboardingView: View {
     private var journeyPreview: some View {
         UfuqGlassCard {
             HStack(alignment: .firstTextBaseline) {
-                Text("Your Journey")
+                Text("Your flight plan")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
@@ -325,11 +356,8 @@ struct PlacementOnboardingView: View {
                     .font(.subheadline)
                     .foregroundStyle(UfuqTheme.secondaryText)
             } else {
-                JourneyPlanetarySummary(timeline: timeline)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Your Journey")
-                    .accessibilityValue("\(timeline.nodes.count) stages")
                 if let stage = firstApplicableStage {
+                    FirstStageBoardingRoute(node: stage, progress: reduceMotion ? 1 : routeProgress)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("First applicable milestone")
                             .font(.caption.weight(.semibold))
