@@ -193,7 +193,11 @@ struct ProjectDiscussionView: View {
                         case .date(let title):
                             dateSeparator(title)
                         case .message(let message, let first, let last):
-                            messageRow(message, first: first, last: last)
+                            if let event = message.membershipEvent {
+                                membershipActivity(event)
+                            } else {
+                                messageRow(message, first: first, last: last)
+                            }
                         }
                     }
                     if let namesError = viewModel.namesError {
@@ -235,7 +239,8 @@ struct ProjectDiscussionView: View {
         var result: [ProjectDiscussionEntry] = []
         var previousDate: Date?
         let messages = query.isEmpty ? viewModel.messages : viewModel.messages.filter {
-            $0.deletedAt == nil && $0.text.localizedCaseInsensitiveContains(query)
+            $0.deletedAt == nil && ($0.text.localizedCaseInsensitiveContains(query) ||
+                $0.membershipEvent.map { membershipActivityTitle($0).localizedCaseInsensitiveContains(query) } == true)
         }
         for (index, message) in messages.enumerated() {
             if let date = message.createdAt,
@@ -458,6 +463,30 @@ struct ProjectDiscussionView: View {
             .background(UfuqTheme.surface.opacity(0.82), in: Capsule())
             .frame(maxWidth: .infinity)
             .accessibilityLabel("Messages from \(title)")
+    }
+
+    private func membershipActivityTitle(_ event: ProjectMessage.MembershipEvent) -> String {
+        let name = event.subjectID == authentication.account?.id ? "You"
+            : viewModel.members.first(where: { $0.id == event.subjectID })?.name
+                ?? viewModel.membershipNames[event.subjectID]
+                ?? viewModel.studentNames[event.subjectID]
+                ?? viewModel.project?.supervisorDisplayName(for: event.subjectID)
+                ?? (event.subjectID == room?.coordinatorID ? room?.coordinatorName : nil)
+                ?? "A member"
+        let verb = event.subjectID == authentication.account?.id ? "were" : "was"
+        return event.kind == .added ? "\(name) \(verb) added to the group" : "\(name) \(verb) removed from the group"
+    }
+
+    private func membershipActivity(_ event: ProjectMessage.MembershipEvent) -> some View {
+        Text(membershipActivityTitle(event))
+            .font(.caption.weight(.medium))
+            .foregroundStyle(UfuqTheme.secondaryText)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, UfuqTheme.contentSpacing).padding(.vertical, 6)
+            .background(UfuqTheme.surface.opacity(0.82), in: Capsule())
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
     }
 
     private func inlineError(_ message: String, actionTitle: String, action: @escaping () -> Void) -> some View {

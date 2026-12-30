@@ -41,7 +41,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | projects/{projectID}/messages | ProjectMessage | Shared project discussion for assigned students, supervisors and industry partners |
 | projects/{projectID}/rooms/{roomID} | ProjectRoom | Project-scoped direct or named group chat |
 | users/{uid}/chatPreferences/{key} | Inbox preference | Owner-only archive state and optional room deletion cutoff |
-| projects/{projectID}/rooms/{roomID}/messages | ProjectMessage | Visible only to room members who retain project access |
+| projects/{projectID}/rooms/{roomID}/messages | ProjectMessage | Visible only to room members who retain project access; optional `membershipEvent: {kind: added/removed, subjectID}` is an immutable system entry bound atomically to the room's incrementing `membershipRevision` and ID `membership_{revision}` |
 | offerSeatCounts | — | Occupied seats per opportunity, including open reservations and accepted offers |
 | activePlacements | Student placement lookup | ID = student UID. Contains only projectID. Created or replaced atomically during acceptance. |
 | projectMemberships | ProjectMembership | ID = applicationID; links accepted application to project/student |
