@@ -31,9 +31,10 @@ private struct StudentDashboard: View {
     @State private var previousApproved = 0
     @State private var newApproval: String?
     @State private var celebrating = false
+    @State private var selectedStage: Milestone?
+    @State private var showingJourney = false
     @State private var project: Project?
     @State private var timeline: JourneyTimeline?
-    @State private var selectedStage: Milestone?
     @State private var projectFailed = false
     @State private var horizonFailed = false
     @State private var horizonSnapshot: HorizonProgressSnapshot?
@@ -99,6 +100,7 @@ private struct StudentDashboard: View {
                                            timeline: timeline, isStudentStage: true)
             }
         }
+        .navigationDestination(isPresented: $showingJourney) { journey }
         .toolbar(.visible, for: .tabBar)
         .task { await load() }
         .refreshable { await load() }
@@ -177,18 +179,11 @@ private struct StudentDashboard: View {
             if let timeline, timeline.applicableCount > 0 {
                 JourneyPlanetarySummary(timeline: timeline, onSelect: { selectedStage = $0 },
                                         approvedID: newApproval)
-                HStack(spacing: 4) {
-                    RisingCount(celebrating || reduced ? timeline.approvedCount : previousApproved)
-                        .animation(reduced ? nil : .easeOut(duration: 0.7), value: celebrating)
-                    Text("of \(timeline.applicableCount) approved")
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(timeline.approvedCount) of \(timeline.applicableCount) approved")
-                    .font(.footnote).foregroundStyle(UfuqTheme.glassCaption)
             }
-            NavigationLink { journey } label: { Text("Open journey") }
-                .buttonStyle(UfuqPrimaryButtonStyle())
         }
+        .contentShape(RoundedRectangle(cornerRadius: UfuqTheme.radius, style: .continuous))
+        .onTapGesture { showingJourney = true }
+        .accessibilityAction(named: Text("Open journey")) { showingJourney = true }
     }
 
     private func deadline(_ due: Date, at now: Date) -> some View {
