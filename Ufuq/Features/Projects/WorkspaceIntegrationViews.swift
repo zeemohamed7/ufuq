@@ -14,7 +14,7 @@ struct WorkspaceMilestonesPreview: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                     if showsProgress || milestones.count != 1 {
-                        Text(project.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        Text(project.title).font(.subheadline.weight(.medium)).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     if showsProgress {
                         CheckpointApprovalProgress(approved: timeline.approvedCount, applicable: timeline.applicableCount)
@@ -27,10 +27,7 @@ struct WorkspaceMilestonesPreview: View {
                         ContentUnavailableView("No milestones assigned", systemImage: "calendar")
                     }
                     ForEach(milestones) { milestone in
-                        let node = timeline.nodes.first { $0.milestone?.id == milestone.id }
-                        MilestoneDetails(milestone: milestone, node: node, count: timeline.nodes.count,
-                            showUpcoming: !isStudentStage || node?.id == timeline.nextUpcomingStageID,
-                            awaitingPriorReview: isStudentStage && (node.map { timeline.awaitsPriorReview(for: $0) } ?? false))
+                        StageDetailsCard(milestone: milestone, timeline: timeline, isStudent: isStudentStage)
                     }
                 }
                 .padding(UfuqTheme.spacing)
@@ -45,6 +42,25 @@ struct WorkspaceMilestonesPreview: View {
         }
         .presentationBackground(.clear)
         .presentationDragIndicator(.visible)
+        .modifier(StageSheetSizing(enabled: !showsProgress && milestones.count == 1))
+    }
+}
+
+struct StageDetailsCard: View {
+    let milestone: Milestone
+    let timeline: JourneyTimeline
+    let isStudent: Bool
+
+    var body: some View {
+        let node = timeline.nodes.first { $0.milestone?.id == milestone.id }
+        let locked = isStudent && (node.map { timeline.isSubmissionLocked(for: $0) } ?? false)
+        MilestoneDetails(
+            milestone: milestone, node: node, count: timeline.nodes.count,
+            submitsInApp: isStudent && milestone.stage.supportsInAppSubmission,
+            showUpcoming: !isStudent || (!locked && node?.id == timeline.nextUpcomingStageID),
+            submissionLocked: locked,
+            prerequisiteTitle: milestone.stage.submissionPrerequisite.flatMap { timeline.title(for: $0) }
+        )
     }
 }
 
@@ -54,57 +70,45 @@ struct MilestoneDetails: View {
     let count: Int
     var submitsInApp = false
     var showUpcoming = true
-    var awaitingPriorReview = false
+    var submissionLocked = false
+    var prerequisiteTitle: String?
     var showsMoodleLink = true
     @Environment(\.dynamicTypeSize) private var typeSize
     private var statusColor: Color {
         if milestone.isLaunchOverdue(dueDate: node?.dueDate) { return UfuqTheme.destructive }
         return switch milestone.status {
-        case .approved: .green
+        case .approved: UfuqTheme.success
         case .changesRequested: UfuqTheme.destructive
-        case .pendingReview: .orange
+        case .pendingReview: UfuqTheme.gold
         case .inProgress: UfuqTheme.gold
         case .upcoming, .notApplicable: UfuqTheme.action
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 16) {
             header
             if milestone.status == .notApplicable, let reason = milestone.exemptionReason, !reason.isEmpty {
-                Divider()
-                sectionTitle("Exemption", icon: "info.circle", tint: UfuqTheme.gold)
-                Text(reason).font(.subheadline)
-            }
-            Divider().padding(.vertical, 2)
-            sectionTitle("What to do", icon: "text.alignleft", tint: UfuqTheme.action)
-            Text(milestone.instructions.isEmpty ? "No instructions provided." : instructions)
-                .font(.subheadline).lineSpacing(2).textSelection(.enabled)
-            Divider().padding(.vertical, 2)
-            sectionTitle("What to submit", icon: "doc.on.doc", tint: UfuqTheme.action)
-            if milestone.requiredEvidence.isEmpty {
-                Text("No evidence listed.").foregroundStyle(.secondary)
-            }
-            ForEach(Array(milestone.requiredEvidence.enumerated()), id: \.offset) { index, item in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(index + 1)").font(.caption.bold()).foregroundStyle(UfuqTheme.action)
-                        .frame(width: 20, height: 20)
-                        .background(UfuqTheme.action.opacity(0.12), in: Circle())
-                    Text(item).font(.subheadline).textSelection(.enabled)
+                UfuqGlassCard {
+                    sectionTitle("Exemption", icon: "info.circle", tint: UfuqTheme.gold)
+                    Text(reason).font(.subheadline)
                 }
             }
-            if awaitingPriorReview, milestone.status == .upcoming {
-                Label("Available after supervisor feedback on the previous stages.", systemImage: "lock")
+            StageMissionBriefing(text: milestone.instructions.isEmpty ? "No instructions provided." : instructions)
+            StageRequirementsCard(requirements: node?.submissionRequirements, legacy: milestone.requiredEvidence)
+            if submissionLocked, milestone.status == .upcoming || milestone.stage.supportsInAppSubmission {
+                let message = milestone.stage.submissionPrerequisite.map { "Submit \(prerequisiteTitle ?? $0.workspaceTitle) first." }
+                Label(message ?? "Available after supervisor feedback on the previous stages.", systemImage: "lock")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else if showsMoodleLink, !submitsInApp, !awaitingPriorReview, let url = milestone.moodleURL, url.scheme == "https" {
+                    .foregroundStyle(UfuqTheme.secondaryText)
+            } else if showsMoodleLink, !submitsInApp, !submissionLocked, let url = milestone.moodleURL, url.scheme == "https" {
                 Link(destination: url) { Label("Open Moodle", systemImage: "arrow.up.right.square") }
                     .buttonStyle(UfuqPrimaryButtonStyle())
             }
         }
         .foregroundStyle(UfuqTheme.ink)
         .padding(16)
-        .ufuqGlass(tint: UfuqTheme.accent.opacity(0.15))
+        .ufuqGlass(tint: UfuqTheme.accent.opacity(0.08))
     }
 
     private var instructions: String {
@@ -116,8 +120,8 @@ struct MilestoneDetails: View {
         HStack(spacing: UfuqTheme.compactSpacing) {
             VStack(alignment: .leading, spacing: 5) {
                 if let node {
-                    Text("Stage \(node.index + 1) of \(count) · \(node.stage.workspaceName)")
-                        .font(.subheadline.bold()).foregroundStyle(UfuqTheme.action)
+                    Text("MISSION \(node.index + 1) · \(node.stage.workspaceName.uppercased())")
+                        .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
                 }
                 Text(node?.title ?? milestone.stage.workspaceTitle)
                     .font(.title2.bold()).accessibilityAddTraits(.isHeader)
@@ -202,5 +206,70 @@ extension Milestone {
 
     func stageStatusTitle(dueDate: Date? = nil) -> String {
         isLaunchOverdue(dueDate: dueDate) ? "Overdue" : status.workspaceTitle
+    }
+}
+
+struct StageSheetSizing: ViewModifier {
+    var enabled = true
+    @State private var height: CGFloat = 400
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                // Include the inline navigation bar above the scrollable content.
+                ceil(geometry.contentSize.height + max(64, geometry.contentInsets.top))
+            } action: { _, measured in
+                if enabled, measured > 64 { height = measured }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .presentationDetents(enabled ? [.height(height)] : [.large])
+    }
+}
+
+
+struct StageMissionBriefing: View {
+    let text: String
+    var body: some View {
+        UfuqGlassCard {
+            Label("Your mission", systemImage: "paperplane")
+                .font(.headline).accessibilityAddTraits(.isHeader)
+            Text(text).font(.subheadline).lineSpacing(3)
+                .foregroundStyle(UfuqTheme.secondaryText).textSelection(.enabled)
+        }
+    }
+}
+
+struct StageRequirementsCard: View {
+    let requirements: [StageSubmissionRequirement]?
+    let legacy: [String]
+
+    var body: some View {
+        UfuqGlassCard {
+            Label("What to submit", systemImage: "square.stack.3d.up")
+                .font(.headline).accessibilityAddTraits(.isHeader)
+            if let requirements, !requirements.isEmpty {
+                ForEach(Array(requirements.enumerated()), id: \.offset) { index, requirement in
+                    if index > 0 { Divider() }
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: requirement.type == .pdf ? "doc.richtext" : "text.alignleft")
+                            .foregroundStyle(UfuqTheme.action).frame(width: 24)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(requirement.title).font(.subheadline.weight(.medium))
+                            Text(requirement.optional ? "Optional" : "Required")
+                                .font(.caption.weight(.medium)).foregroundStyle(UfuqTheme.action)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } else if !legacy.isEmpty {
+                ForEach(Array(legacy.enumerated()), id: \.offset) { index, title in
+                    if index > 0 { Divider() }
+                    Label(title, systemImage: "doc.text").font(.subheadline)
+                }
+            } else {
+                Text("No evidence listed.").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+            }
+        }
     }
 }

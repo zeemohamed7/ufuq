@@ -11,13 +11,19 @@ struct LaunchMilestoneView: View {
     @State private var completedWork = ""
     @State private var nextAction = ""
     @State private var individualContribution = ""
+    @State private var configuredAnswers: [Int: String] = [:]
+    @State private var editingExisting = false
+    @State private var preparingEdit = false
+    @State private var approvalChecked = false
+    @State private var partnerLocked = false
     @State private var showingPicker = false
     @State private var selectedFile: CVFile?
     @State private var submitting = false
     @State private var submissionError: String?
+    @State private var submissionCelebration: UUID?
     @State private var submitted = false
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.dismiss) private var dismiss
     @State private var history: [Revision]?
     @State private var historyFailed = false
     @State private var previewRevision: Revision?
@@ -30,18 +36,28 @@ struct LaunchMilestoneView: View {
     }
 
     private var isReflection: Bool { milestone.stage.isBiweeklyReflection }
-    private var reviewedPrerequisite: Milestone? {
-        timeline.milestones.first {
-            $0.stage == milestone.stage.submissionPrerequisite && ($0.status == .approved || $0.status == .changesRequested ||
-                                    ($0.currentVersion ?? 0) > 1 || (!isReflection && $0.status == .notApplicable))
+    private var submittedPrerequisite: Milestone? {
+        timeline.submittedPrerequisite(for: milestone)
+    }
+    private var configuredRequirements: [StageSubmissionRequirement]? {
+        timeline.nodes.first { $0.milestone?.id == milestone.id }?.submissionRequirements
+    }
+    private var configuredResponses: [StageFieldResponse] {
+        (configuredRequirements ?? []).enumerated().map { index, field in
+            StageFieldResponse(title: field.title, type: field.type, text: field.type == .text ? configuredAnswers[index] ?? "" : "")
         }
     }
+    private var configuredValid: Bool {
+        guard let configuredRequirements else { return false }
+        return StageFieldPolicy.isValid(requirements: configuredRequirements, responses: configuredResponses, hasPDF: selectedFile != nil)
+    }
     private var evidenceRequired: Bool {
-        !isReflection || milestone.stage == .firstContact || milestone.stage == .checkpoint
+        if let configuredRequirements { return configuredRequirements.contains { $0.type == .pdf && !$0.optional } }
+        return !isReflection || milestone.stage == .firstContact || milestone.stage == .checkpoint
     }
     private var openForSubmission: Bool {
-        !submitted && (milestone.status == .inProgress || milestone.status == .changesRequested ||
-                       (milestone.stage != .launch && milestone.status == .upcoming))
+        approvalChecked && !partnerLocked && !submitted && (editingExisting || (history?.isEmpty == true &&
+            timeline.canSubmit(milestone)))
     }
     private var validReflection: Bool {
         [completedWork, nextAction, individualContribution].allSatisfy {
@@ -53,11 +69,44 @@ struct LaunchMilestoneView: View {
         NavigationStack {
             WorkspacePage(title: "Stage details") {
                 stageHeader
+                if let latest = history?.first {
+                    ForEach(latest.reviews) { review in
+                        supervisorFeedbackCard(review)
+                    }
+                }
                 if openForSubmission {
-                    if let prerequisite = milestone.stage.submissionPrerequisite, reviewedPrerequisite == nil {
-                        Label("Available after supervisor feedback on \(prerequisite.workspaceName).", systemImage: "lock")
+                    StageRequirementsCard(requirements: configuredRequirements, legacy: milestone.requiredEvidence)
+                }
+                if milestone.stage == .launch || milestone.stage == .landing {
+                    Label(milestone.stage == .launch
+                          ? "Your project’s industry partner can view this proposal and record their approval."
+                          : "Your project’s industry partner can view this delivery and record final sign-off.",
+                          systemImage: "building.2")
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+                }
+                if approvalChecked && !partnerLocked && !editingExisting,
+                   displayedMilestone.status == .pendingReview || displayedMilestone.status == .changesRequested,
+                   let latest = history?.first, !latest.reviews.contains(where: { $0.decision == .approved }) {
+                    Button(preparingEdit ? "Loading submission…" : "Edit submission") { Task { await beginEditing() } }
+                        .buttonStyle(WorkspaceActionStyle()).disabled(preparingEdit || submitting)
+                }
+                if partnerLocked {
+                    Label("Editing is locked after industry partner approval.", systemImage: "lock")
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                }
+                if editingExisting {
+                    Text("Saving creates a new revision and keeps the previous submission in history.")
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+                    Button("Cancel editing") { editingExisting = false; selectedFile = nil }
+                        .disabled(submitting)
+                }
+                if openForSubmission {
+                    if let prerequisite = milestone.stage.submissionPrerequisite, submittedPrerequisite == nil {
+                        Label("Submit \(prerequisite.workspaceName) first.", systemImage: "lock")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
+                    } else if configuredRequirements != nil {
+                        configuredForm
                     } else if isReflection {
                         reflectionForm
                     } else {
@@ -65,7 +114,15 @@ struct LaunchMilestoneView: View {
                     }
                 }
 
+                if !openForSubmission, let submissionError {
+                    Text(submissionError).font(.subheadline).foregroundStyle(UfuqTheme.destructive)
+                }
                 submissionHistory
+                if milestone.stage == .launch || milestone.stage == .landing,
+                   let latest = history?.first {
+                    PartnerDecisionReceipt(submissionID: latest.id,
+                                           kind: milestone.stage == .launch ? .proposalApproval : .finalSignOff)
+                }
             }
             .background { WorkspaceBackground().ignoresSafeArea() }
             .toolbar {
@@ -88,8 +145,23 @@ struct LaunchMilestoneView: View {
                 ProposalPDFPreview(submission: revision.submission)
             }
         }
+        .overlay(alignment: .top) {
+            if let submissionCelebration {
+                SubmissionLaunchCelebration()
+                    .padding(.horizontal, UfuqTheme.spacing)
+                    .padding(.top, 64)
+                    .id(submissionCelebration)
+                    .task {
+                        do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                        if self.submissionCelebration == submissionCelebration {
+                            self.submissionCelebration = nil
+                        }
+                    }
+            }
+        }
         .presentationBackground(.clear)
         .presentationDragIndicator(.visible)
+        .modifier(StageSheetSizing())
     }
 
     private var evidenceTitle: String {
@@ -103,24 +175,15 @@ struct LaunchMilestoneView: View {
 
     private var submissionForm: some View {
         VStack(alignment: .leading, spacing: 32) {
-            if !milestone.requiredEvidence.isEmpty {
-                VStack(alignment: .leading, spacing: 22) {
-                    formHeading("What to submit")
-                    ForEach(milestone.requiredEvidence, id: \.self) { evidence in
-                        Label(evidence, systemImage: "doc.text")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-            }
             VStack(alignment: .leading, spacing: 22) {
                 formHeading("Your submission")
                 Text(evidenceTitle).font(.subheadline.weight(.semibold))
                 if milestone.stage == .finalOrbit {
                     Text("Include the thesis and employability skills reflection in one PDF.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 } else if milestone.stage == .landing {
                     Text("Combine the exported presentation slides, poster, and viva readiness checklist in one PDF.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 evidenceUpload
             }
@@ -155,17 +218,17 @@ struct LaunchMilestoneView: View {
                     .ufuqGlass(radius: UfuqTheme.controlRadius, interactive: true)
             }
             .buttonStyle(.plain).disabled(submitting)
-            Text("PDF up to 7 MiB").font(.caption).foregroundStyle(.secondary)
+            Text("PDF up to 7 MiB").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 
     private var submitButton: some View {
-        Button(submitting ? "Submitting…" : milestone.stage.submissionAction) {
+        Button(submitting ? "Submitting…" : editingExisting ? "Save changes" : milestone.stage.submissionAction) {
             focusedReflectionField = nil
             Task { await submit() }
         }
         .buttonStyle(UfuqPrimaryButtonStyle())
-        .disabled(submitting || (evidenceRequired && selectedFile == nil) || (isReflection && !validReflection))
+        .disabled(submitting || (evidenceRequired && selectedFile == nil) || (configuredRequirements != nil ? !configuredValid : (isReflection && !validReflection)))
     }
 
     private var stageHeader: some View {
@@ -173,14 +236,19 @@ struct LaunchMilestoneView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: UfuqTheme.contentSpacing) {
                 VStack(alignment: .leading, spacing: 8) {
+                    if let node {
+                        Text("MISSION \(node.index + 1) · \(milestone.stage.workspaceName.uppercased())")
+                            .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+                    }
                     Text(node?.title ?? milestone.stage.workspaceTitle)
                         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Text(milestone.stage.workspaceName).font(.subheadline).foregroundStyle(UfuqTheme.action)
                     CheckpointStatusLabel(
-                        title: displayedMilestone.status == .pendingReview ? "Awaiting review" : displayedMilestone.stageStatusTitle(dueDate: node?.dueDate),
+                        title: displayedMilestone.status == .approved ? "Approved by supervisor"
+                            : displayedMilestone.status == .pendingReview ? "Awaiting review"
+                            : displayedMilestone.stageStatusTitle(dueDate: node?.dueDate),
                         tint: displayedMilestone.isLaunchOverdue(dueDate: node?.dueDate) || displayedMilestone.status == .changesRequested
                             ? UfuqTheme.destructive
-                            : (displayedMilestone.status == .approved ? .green : UfuqTheme.action)
+                            : (displayedMilestone.status == .approved ? UfuqTheme.success : UfuqTheme.action)
                     )
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -191,14 +259,41 @@ struct LaunchMilestoneView: View {
             }
             if let due = milestone.dueAt ?? node?.dueDate {
                 Label("Due \(due.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
             if openForSubmission && !milestone.instructions.isEmpty {
-                Text(milestone.instructions.replacingOccurrences(of: " in Moodle.", with: " in Ufuq."))
-                    .font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
+                StageMissionBriefing(text: milestone.instructions.replacingOccurrences(of: " in Moodle.", with: " in Ufuq."))
             }
         }
-        .padding(.bottom, UfuqTheme.contentSpacing)
+        .padding(16)
+        .ufuqGlass(tint: UfuqTheme.accent.opacity(0.08))
+    }
+
+    private var configuredForm: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            formHeading("Your submission")
+            ForEach(Array((configuredRequirements ?? []).enumerated()), id: \.offset) { index, field in
+                if field.type == .text {
+                    reflectionField(field.title + (field.optional ? " (optional)" : ""),
+                                    text: Binding(get: { configuredAnswers[index] ?? "" }, set: { configuredAnswers[index] = $0 }))
+                }
+            }
+            if let fields = configuredRequirements, fields.contains(where: { $0.type == .pdf }) {
+                UfuqGlassCard {
+                    ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
+                        if field.type == .pdf {
+                            Label(field.title + (field.optional ? " · Optional" : " · Required"), systemImage: "doc.text")
+                                .font(.subheadline)
+                        }
+                    }
+                    Text("Combine the document requirements in one PDF.")
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+                    evidenceUpload
+                }
+            }
+            submitButton
+            if let submissionError { Text(submissionError).foregroundStyle(UfuqTheme.destructive) }
+        }
     }
 
     private var reflectionForm: some View {
@@ -215,7 +310,7 @@ struct LaunchMilestoneView: View {
                 if !milestone.requiredEvidence.isEmpty {
                     ForEach(milestone.requiredEvidence, id: \.self) { evidence in
                         Label(evidence, systemImage: "doc.text")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
                 evidenceUpload
@@ -246,7 +341,7 @@ struct LaunchMilestoneView: View {
                 .focused($focusedReflectionField, equals: title)
                 .padding(14)
                 .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                .ufuqGlass(radius: 12)
                 .overlay {
                     RoundedRectangle(cornerRadius: 12)
                         .strokeBorder(focusedReflectionField == title ? UfuqTheme.action : UfuqTheme.border,
@@ -269,7 +364,7 @@ struct LaunchMilestoneView: View {
     @ViewBuilder
     private var submissionHistory: some View {
         if historyFailed {
-            Text("Couldn’t load submissions.").foregroundStyle(.secondary)
+            Text("Couldn’t load submissions.").foregroundStyle(UfuqTheme.secondaryText)
             Button("Try again") { Task { await loadHistory() } }.frame(minHeight: 44)
         } else if let history {
             if let latest = history.first {
@@ -279,14 +374,14 @@ struct LaunchMilestoneView: View {
                         if let date = latest.submission.submittedAt {
                             Divider().frame(height: 16)
                             Text(date.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Revision \(latest.submission.version)").font(.subheadline.weight(.semibold))
                         if let date = latest.submission.submittedAt {
                             Text(date.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                 }
@@ -294,35 +389,37 @@ struct LaunchMilestoneView: View {
                 .padding(UfuqTheme.contentSpacing)
                 .ufuqGlass(radius: UfuqTheme.controlRadius)
 
-                revisionDetails(latest, showsRevision: false, showsTimestamp: false, showsCards: true)
+                revisionDetails(latest, showsRevision: false, showsTimestamp: false, showsCards: true, showsReviews: false)
 
                 DisclosureGroup {
-                    ForEach(history) { revision in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Revision \(revision.submission.version)")
-                                .font(.subheadline.weight(.semibold))
-                            if let date = revision.submission.submittedAt {
-                                Text(date.formatted(date: .abbreviated, time: .shortened))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
+                    VStack(spacing: 0) {
+                        ForEach(history) { revision in
                             if revision.id != latest.id {
-                                revisionDetails(revision, showsRevision: false, showsTimestamp: false)
+                                Divider().padding(.leading, 44)
                             }
+                            revisionHistoryRow(revision, isLatest: revision.id == latest.id)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 4)
                     }
+                    .padding(.top, 12)
                 } label: {
-                    Label("Submission history", systemImage: "clock.arrow.circlepath")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minHeight: 32)
+                    HStack(spacing: 12) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.title3).foregroundStyle(UfuqTheme.action)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Submission history").font(.headline)
+                            Text("\(history.count) \(history.count == 1 ? "revision" : "revisions") · Tap a revision to explore")
+                                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                        }
+                    }
+                    .frame(minHeight: 44)
                 }
                 .tint(UfuqTheme.action)
-                .padding(UfuqTheme.contentSpacing)
-                .ufuqGlass(radius: UfuqTheme.controlRadius)
-            } else {
+                .padding(UfuqTheme.spacing)
+                .ufuqGlass(radius: UfuqTheme.radius)
+            } else if timeline.canSubmit(milestone) && !submitted {
                 Label("No submissions yet", systemImage: "clock")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
         } else {
             VStack(alignment: .leading, spacing: 16) {
@@ -345,16 +442,61 @@ struct LaunchMilestoneView: View {
         }
     }
 
-    private func revisionDetails(_ revision: Revision, showsRevision: Bool = true, showsTimestamp: Bool = true, showsCards: Bool = false) -> some View {
+    private func revisionHistoryRow(_ revision: Revision, isLatest: Bool) -> some View {
+        DisclosureGroup {
+            revisionDetails(revision, showsRevision: false, showsTimestamp: false,
+                            showsReviews: !isLatest)
+                .padding(.top, 8)
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Text("\(revision.submission.version)")
+                    .font(.caption.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(UfuqTheme.action)
+                    .frame(minWidth: 32, minHeight: 32)
+                    .background(UfuqTheme.action.opacity(isLatest ? 0.18 : 0.08), in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            Text("Revision \(revision.submission.version)").font(.subheadline.weight(.semibold))
+                            if isLatest { latestRevisionLabel }
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Revision \(revision.submission.version)").font(.subheadline.weight(.semibold))
+                            if isLatest { latestRevisionLabel }
+                        }
+                    }
+                    if let date = revision.submission.submittedAt {
+                        Text(date.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                    }
+                }
+                .foregroundStyle(UfuqTheme.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, 8)
+            .frame(minHeight: 52)
+        }
+        .tint(UfuqTheme.action)
+    }
+
+    private var latestRevisionLabel: some View {
+        Text("Latest").font(.caption2.weight(.semibold))
+            .foregroundStyle(UfuqTheme.action)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(UfuqTheme.action.opacity(0.12), in: Capsule())
+    }
+
+    private func revisionDetails(_ revision: Revision, showsRevision: Bool = true, showsTimestamp: Bool = true, showsCards: Bool = false, showsReviews: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: isReflection ? 20 : 8) {
             if showsRevision {
                 Text("Revision \(revision.submission.version)").font(.subheadline.weight(.semibold))
             }
             if showsTimestamp, let submittedAt = revision.submission.submittedAt {
                 Text(submittedAt.formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             }
-            if isReflection {
+            if isReflection || revision.submission.fieldResponses != nil {
                 ReflectionResponses(submission: revision.submission, showsCards: showsCards)
             }
             if let file = revision.submission.evidence.first {
@@ -377,36 +519,119 @@ struct LaunchMilestoneView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Preview \(file.fileName)")
             }
-            ForEach(revision.reviews) { review in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(review.decision == .approved ? "Approved" : "Changes requested")
-                        .font(.subheadline.bold())
-                    if !review.feedback.isEmpty { Text(review.feedback).textSelection(.enabled) }
-                    ForEach(Array(review.requestedChanges.enumerated()), id: \.offset) { _, change in
-                        Label(change, systemImage: "circle")
-                    }
+            if showsReviews {
+                ForEach(revision.reviews) { review in
+                    supervisorFeedbackCard(review)
                 }
             }
         }
         .padding(.vertical, 6)
     }
 
+    private func supervisorFeedbackCard(_ review: SubmissionReview) -> some View {
+        let approved = review.decision == .approved
+        let tint = approved ? UfuqTheme.success : UfuqTheme.action
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: approved ? "checkmark.bubble" : "text.bubble")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 40, height: 40)
+                    .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Supervisor feedback")
+                        .font(.caption.weight(.medium)).foregroundStyle(UfuqTheme.secondaryText)
+                    Text(approved ? "Approved by supervisor" : "Changes requested")
+                        .font(.headline).foregroundStyle(tint)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+            if !review.feedback.isEmpty {
+                Text(review.feedback).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !review.requestedChanges.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Your next steps").font(.subheadline.weight(.semibold))
+                    ForEach(Array(review.requestedChanges.enumerated()), id: \.offset) { index, change in
+                        HStack(alignment: .top, spacing: 10) {
+                            Text("\(index + 1)").font(.caption.bold()).foregroundStyle(tint)
+                                .frame(minWidth: 24, minHeight: 24)
+                                .background(tint.opacity(0.12), in: Circle())
+                                .accessibilityHidden(true)
+                            Text(change).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            if approved && !review.verifiedSkills.isEmpty {
+                Label(review.verifiedSkills.map(\.horizonTitle).joined(separator: ", "), systemImage: "checkmark.seal")
+                    .font(.subheadline).foregroundStyle(UfuqTheme.action)
+            }
+            Text(review.createdAt.formatted(date: .abbreviated, time: .shortened))
+                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(UfuqTheme.spacing)
+        .ufuqGlass(radius: UfuqTheme.radius)
+    }
+
+    private func beginEditing() async {
+        guard !preparingEdit, !submitting else { return }
+        preparingEdit = true; submissionError = nil
+        defer { preparingEdit = false }
+        do {
+            let db = Firestore.firestore()
+            let current = try await db.collection("milestones").document(milestone.id).getDocument(source: .server)
+            guard ["pendingReview", "changesRequested"].contains(current.get("status") as? String ?? ""),
+                  let sid = current.get("currentSubmissionID") as? String else {
+                throw LaunchProposalService.Failure("This submission is no longer open for editing.")
+            }
+            guard try await PartnerProjectApprovalService.decision(submissionID: sid) == nil else {
+                partnerLocked = true
+                throw LaunchProposalService.Failure("Editing is locked after industry partner approval.")
+            }
+            let existing = try await db.collection("progressSubmissions").document(sid)
+                .getDocument(source: .server).data(as: ProgressSubmission.self)
+            var file: CVFile?
+            if let evidence = existing.evidence.first {
+                let data = try await LaunchProposalService.pdf(existing)
+                file = try CVFile.validate(data: data, name: evidence.fileName)
+            }
+            try Task.checkCancellation()
+            completedWork = existing.completedWork
+            individualContribution = existing.individualContribution
+            nextAction = existing.nextAction
+            configuredAnswers = Dictionary(uniqueKeysWithValues: (existing.fieldResponses ?? []).enumerated().map { ($0.offset, $0.element.text) })
+            selectedFile = file
+            submitted = false
+            editingExisting = true
+        } catch { if !Task.isCancelled { submissionError = error.localizedDescription } }
+    }
+
     private func submit() async {
         guard !submitting, !evidenceRequired || selectedFile != nil else { return }
         var reflection: LaunchProposalService.Reflection?
         if isReflection {
-            guard let reviewedPrerequisite, validReflection else { return }
-            reflection = .init(launchID: reviewedPrerequisite.id, completedWork: completedWork,
+            guard configuredRequirements != nil ? configuredValid : validReflection else { return }
+            reflection = .init(completedWork: completedWork,
                                nextAction: nextAction, individualContribution: individualContribution)
         }
-        let prerequisiteID = !isReflection ? reviewedPrerequisite?.id : nil
-        guard isReflection || milestone.stage.submissionPrerequisite == nil || prerequisiteID != nil else { return }
+        let prerequisiteID = timeline.submittedPrerequisite(for: milestone)?.id
+        guard editingExisting || timeline.canSubmit(milestone) else { return }
         submitting = true
         submissionError = nil
         defer { submitting = false }
         do {
-            try await LaunchProposalService.submit(file: selectedFile, milestone: milestone, reflection: reflection, prerequisiteID: prerequisiteID)
+            if configuredRequirements != nil, !configuredValid { return }
+            try await LaunchProposalService.submit(file: selectedFile, milestone: milestone, reflection: reflection,
+                                                   prerequisiteID: prerequisiteID,
+                                                   fieldResponses: configuredRequirements == nil ? nil : configuredResponses)
             submitted = true
+            submissionCelebration = UUID()
+
+            editingExisting = false
             selectedFile = nil
             await loadHistory()
             await onSubmitted()
@@ -417,6 +642,7 @@ struct LaunchMilestoneView: View {
 
     private func loadHistory() async {
         historyFailed = false
+        approvalChecked = false
         let db = Firestore.firestore()
         do {
             let snapshot = try await db.collection("progressSubmissions")
@@ -439,6 +665,12 @@ struct LaunchMilestoneView: View {
             }
             guard !Task.isCancelled else { return }
             history = revisions.sorted { $0.submission.version > $1.submission.version }
+            partnerLocked = false
+            if let latest = history?.first,
+               milestone.stage == .launch || milestone.stage == .landing {
+                partnerLocked = try await PartnerProjectApprovalService.decision(submissionID: latest.id) != nil
+            }
+            approvalChecked = true
         } catch {
             guard !Task.isCancelled else { return }
             historyFailed = true
@@ -503,7 +735,15 @@ struct ReflectionResponses: View {
     var showsCards = false
 
     var body: some View {
-        if showsCards {
+        if let fields = submission.fieldResponses {
+            VStack(alignment: .leading, spacing: 16) {
+                ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
+                    if field.type == .text {
+                        responseCard(field.title, text: field.text.isEmpty ? "Not provided" : field.text, icon: "text.alignleft")
+                    }
+                }
+            }
+        } else if showsCards {
             VStack(spacing: 16) {
                 responseCard("Work completed", text: submission.completedWork, icon: "checkmark.circle")
                 responseCard("Your contribution", text: submission.individualContribution, icon: "person.2")
@@ -542,7 +782,7 @@ struct ReflectionResponses: View {
 
     private func response(_ title: String, text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.secondaryText)
             Text(text).font(.body).lineSpacing(3).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

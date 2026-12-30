@@ -4,6 +4,7 @@ import UfuqModels
 
 struct OpportunityEditorView: View {
     let readOnly: Bool
+    @Environment(\.showSuccess) private var showSuccess
     let onSaved: () -> Void
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(OpportunityExitGuard.self) private var exitGuard
@@ -32,6 +33,24 @@ struct OpportunityEditorView: View {
     }
     private var muted: Color { scheme == .dark ? Color(red: 0.72, green: 0.74, blue: 0.83) : Color(red: 0.30, green: 0.33, blue: 0.41) }
     private var completion: [Bool] { editor.draft.sectionCompletion() }
+    private var publishIssue: String? {
+        let draft = editor.draft
+        if let message = draft.validationMessage { return message }
+        let required = [("title", draft.title), ("organization name", draft.organizationName),
+                        ("summary", draft.description), ("location", draft.location),
+                        ("eligibility requirements", draft.eligibility)]
+        if let missing = required.first(where: { $0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            return "Add the \(missing.0) before publishing."
+        }
+        if draft.startDate == nil { return "Choose a start date." }
+        if draft.endDate == nil { return "Choose an end date." }
+        if let issue = draft.endDateError ?? draft.deadlineError { return issue }
+        guard let deadline = draft.applicationDeadline, deadline > .now else {
+            return "Choose a future application deadline."
+        }
+        return completion.allSatisfy { $0 } ? nil : "Set at least one available place."
+    }
+
     private var places: Binding<Int> {
         Binding(get: { max(1, Int(editor.draft.capacityText) ?? 1) }, set: { editor.draft.capacityText = String(max(1, $0)) })
     }
@@ -46,7 +65,7 @@ struct OpportunityEditorView: View {
                     Text(editable ? "Publish when you're ready to share this opportunity with students." : "Existing applications are kept.")
                         .foregroundStyle(muted)
                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                    .ufuqGlass(radius: 14)
                     .overlay { RoundedRectangle(cornerRadius: 14).stroke(UfuqTheme.action.opacity(0.4)) }
                 progress
                 coverImageSection
@@ -55,7 +74,7 @@ struct OpportunityEditorView: View {
                     field("Organization name", text: $editor.draft.organizationName, limit: 200)
                     if organizationLoadFailed {
                         Text("Couldn’t load your organization name. You can enter it above.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     field("Summary", text: $editor.draft.description, multiline: true, limit: 20000)
                     field("Objectives (optional)", text: $editor.draft.objectives, multiline: true, limit: 5000)
@@ -106,7 +125,16 @@ struct OpportunityEditorView: View {
         .scrollDismissesKeyboard(.interactively)
         .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink).tint(UfuqTheme.action)
-        .safeAreaInset(edge: .bottom, spacing: 0) { if editable { footer } }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if editable, focused != nil {
+                Button("Done") { focused = nil }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
+                    .padding(.horizontal, UfuqTheme.spacing)
+                    .background(UfuqTheme.background)
+            } else if editable {
+                footer
+            }
+        }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.visible, for: .tabBar)
@@ -242,11 +270,11 @@ struct OpportunityEditorView: View {
     private func field(_ title: String, text: Binding<String>, multiline: Bool = false, limit: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.subheadline.weight(.semibold))
-            TextField(title, text: text, axis: multiline ? .vertical : .horizontal)
+            TextField(title, text: text, prompt: Text(title).foregroundStyle(UfuqTheme.secondaryText), axis: multiline ? .vertical : .horizontal)
                 .lineLimit(multiline ? 3...Int.max : 1...1)
                 .focused($focused, equals: title)
                 .padding(14).frame(minHeight: 48)
-                .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                .ufuqGlass(radius: 12)
                 .overlay { RoundedRectangle(cornerRadius: 12).stroke(focused == title ? UfuqTheme.action : UfuqTheme.border, lineWidth: focused == title ? 2 : 1) }
                 .accessibilityLabel(title)
             if text.wrappedValue.unicodeScalars.count > limit { validation("Use at most \(limit) characters.") }
@@ -260,7 +288,7 @@ struct OpportunityEditorView: View {
             mode("On-site", .onsite)
             mode("Hybrid", .hybrid)
             mode("Remote", .remote)
-        }.padding(4).background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+        }.padding(4).ufuqGlass(radius: 14)
             .accessibilityElement(children: .contain).accessibilityLabel("Work mode")
     }
     private func mode(_ title: String, _ value: WorkingArrangement) -> some View {
@@ -293,20 +321,16 @@ struct OpportunityEditorView: View {
     }
     private var previewSheet: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    OpportunityDetailContent(draft: editor.draft)
+            OpportunityDetailPage(title: "Preview", draft: editor.draft) {
                     if let error = editor.error { validation(error) }
                     if editable {
-                        if !completion.allSatisfy({ $0 }) { validation("Complete the required fields and correct any date errors before publishing.") }
+                        if let publishIssue { validation(publishIssue) }
                         Button(publishing ? "Publishing…" : "Publish opportunity") { Task { await publish() } }
                             .buttonStyle(UfuqPrimaryButtonStyle())
-                            .disabled(publishing || editor.saving || !authorized || !completion.allSatisfy { $0 })
+                            .disabled(publishing || editor.saving || !authorized || publishIssue != nil)
                     }
-                }.padding(UfuqTheme.spacing)
-            }.background { WorkspaceBackground() }.foregroundStyle(UfuqTheme.ink)
-                .navigationTitle("Preview").navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { preview = false }.disabled(publishing) }
+            }
+            .toolbar { Button("Done") { preview = false }.disabled(publishing) }
         }.interactiveDismissDisabled(publishing)
     }
     private func validation(_ message: String) -> some View {
@@ -329,7 +353,10 @@ struct OpportunityEditorView: View {
     private func save() async {
         guard authorized, let uid = authentication.account?.id else { return }
         focused = nil
-        if await editor.save(uid: uid) { onSaved() }
+        if await editor.save(uid: uid) {
+            onSaved()
+            if !editor.dirty { showSuccess("Opportunity draft saved") }
+        }
         updateExitGuard()
     }
     private func publish() async {
@@ -342,6 +369,7 @@ struct OpportunityEditorView: View {
             editor.record?.status = .published
             onSaved()
             preview = false
+            showSuccess("Opportunity published")
         } catch { editor.error = error.localizedDescription }
     }
 }
@@ -382,7 +410,7 @@ private struct OpportunityDateInput: View {
                 }
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                     .padding(.horizontal, 12)
-                    .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                    .ufuqGlass(radius: 12)
                     .overlay { RoundedRectangle(cornerRadius: 12).stroke(choosing ? UfuqTheme.action : UfuqTheme.border, lineWidth: choosing ? 2 : 1) }
             }.accessibilityLabel(title)
                 .accessibilityValue(value?.formatted(.dateTime.day().month(.wide).year()) ?? "Not set")

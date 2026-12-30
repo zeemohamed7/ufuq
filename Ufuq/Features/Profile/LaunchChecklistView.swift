@@ -31,7 +31,7 @@ struct LaunchChecklistView: View {
                     Label("Profile not set up yet", systemImage: "person.crop.circle.badge.questionmark")
                         .font(.headline)
                     Text("Your student profile has not been created yet.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             } else {
                 summaryCard
@@ -104,7 +104,7 @@ struct LaunchChecklistView: View {
     private func readinessTitle(ready: Int, total: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Ready to apply").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            Text("\(ready) of \(total) complete").font(.subheadline).foregroundStyle(.secondary)
+            Text("\(ready) of \(total) complete").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -171,7 +171,7 @@ struct LaunchChecklistView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(stepTitle(step.kind)).font(.headline)
                 Text(step.isReady ? "Ready" : stepDetail(step.kind, profile: profile))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 if step.kind == .cvReview, profile.cv != nil {
                     NavigationLink {
                         CVChecklistView(viewModel: viewModel)
@@ -192,7 +192,7 @@ struct LaunchChecklistView: View {
                         }
                     } label: {
                         Label(step.kind == .cv ? "Upload CV" :
-                              (step.kind == .skillsAndInterests && !profile.skills.isEmpty ? "Add interests" : "Complete profile"),
+                              (step.kind == .interests ? "Add interests" : "Complete profile"),
                               systemImage: step.kind == .cv ? "arrow.up.doc" : "pencil")
                             .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
                             .padding(.horizontal, UfuqTheme.contentSpacing)
@@ -214,7 +214,7 @@ struct LaunchChecklistView: View {
     private func stepTitle(_ kind: LaunchStepKind) -> String {
         switch kind {
         case .profile: "Complete your profile"
-        case .skillsAndInterests: "Add skills & interests"
+        case .interests: "Add interests"
         case .cv: "Upload your CV"
         case .cvReview: "Review CV readiness"
         }
@@ -224,11 +224,10 @@ struct LaunchChecklistView: View {
         switch kind {
         case .profile:
             return "\(viewModel.account.displayName) · \(profile.programme)"
-        case .skillsAndInterests:
-            let parts = profile.skills.map(\.displayName) + profile.interests
-            if profile.skills.isEmpty { return "Choose your skills and interests." }
-            if profile.interests.isEmpty { return "Add interests to complete this step." }
-            return parts.prefix(3).joined(separator: " · ")
+        case .interests:
+            let interests = profile.interests.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            if interests.isEmpty { return "Add interests to complete this step." }
+            return interests.prefix(3).joined(separator: " · ")
         case .cv:
             guard let cv = profile.cv else { return "Many opportunities require a CV." }
             let size = ByteCountFormatter.string(fromByteCount: Int64(cv.byteCount), countStyle: .file)

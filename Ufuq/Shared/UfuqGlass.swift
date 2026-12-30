@@ -52,13 +52,57 @@ private struct UfuqGlass: ViewModifier {
 }
 
 struct UfuqGlassCard<Content: View>: View {
+    var surfaceOpacity: Double = 0
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing, content: content)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(UfuqTheme.spacing)
+            .background(UfuqTheme.surface.opacity(surfaceOpacity), in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
             .ufuqGlass()
             .foregroundStyle(UfuqTheme.ink)
+    }
+}
+
+/// Shared success confirmation, matching card surfaces across the app.
+struct UfuqConfirmationOverlay: View {
+    let title: String
+    let message: String
+    let actionTitle: String
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(scheme == .dark ? 0.58 : 0.35)
+                .ignoresSafeArea().accessibilityHidden(true)
+            ViewThatFits(in: .vertical) {
+                card.fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    card.frame(maxWidth: .infinity)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            .padding(.horizontal, UfuqTheme.spacing)
+            .padding(.vertical, 24)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+        }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Text(message).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(actionTitle, action: action)
+                .buttonStyle(UfuqPrimaryButtonStyle())
+                .padding(.top, UfuqTheme.compactSpacing)
+        }
+        .foregroundStyle(UfuqTheme.ink)
+        .padding(UfuqTheme.spacing)
+        .frame(maxWidth: 360, alignment: .leading)
+        .ufuqGlass()
     }
 }

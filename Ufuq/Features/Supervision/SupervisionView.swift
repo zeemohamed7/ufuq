@@ -14,6 +14,7 @@ struct SupervisionView: View {
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var requestID = UUID()
     @State private var snapshot: SupervisionSnapshot?
@@ -33,6 +34,7 @@ struct SupervisionView: View {
 
     private enum StudentFilter: String, CaseIterable {
         case all = "All"
+        case missed = "Missed"
         case review = "Review"
         case followUp = "Follow-up"
         case waiting = "Waiting"
@@ -40,6 +42,7 @@ struct SupervisionView: View {
         var symbol: String {
             switch self {
             case .all: "tray"
+            case .missed: "exclamationmark.circle"
             case .review: "doc.text.magnifyingglass"
             case .followUp: "clock.arrow.circlepath"
             case .waiting: "hourglass"
@@ -61,6 +64,7 @@ struct SupervisionView: View {
         func matches(_ filter: StudentFilter) -> Bool {
             switch filter {
             case .all: true
+            case .missed: record?.hasMissedUpdate == true
             case .review: record?.actionKind == .moodle
             case .followUp: record?.statusTone == .revision || isOverdue
             case .waiting: record == nil
@@ -68,7 +72,7 @@ struct SupervisionView: View {
         }
 
         var isOverdue: Bool {
-            record?.statusTone == .attention && record?.currentDueAt != nil
+            record?.hasMissedUpdate == true || (record?.statusTone == .attention && record?.currentDueAt != nil)
         }
     }
 
@@ -111,8 +115,12 @@ struct SupervisionView: View {
         }
     }
 
+    private var missedStudentsCount: Int {
+        (snapshot?.assignedStudents ?? []).filter(\.hasMissedUpdate).count
+    }
+
     private var sessionTaskKey: String {
-        "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isDemo)"
+        "\(authentication.account?.id ?? "none")-\(authentication.role?.rawValue ?? "none")-\(isDemo)-\(SupervisorRefreshCenter.shared.revision)"
     }
 
     // MARK: - Body
@@ -123,15 +131,27 @@ struct SupervisionView: View {
                 if isDemo {
                     Label("Preview data", systemImage: "eye").font(.caption).foregroundStyle(UfuqTheme.action)
                 }
-                StudentListSearchBar(search: $search, sort: $sort, includesStudentID: false) {
-                    filter = .all
-                }
                 let all = entries
-                UfuqFilterBar(label: "Student status", selection: $filter, options: StudentFilter.allCases,
-                              title: { option in
-                    guard let snapshot, !snapshot.isLoadingDetails else { return option.rawValue }
-                    return "\(option.rawValue) \(all.filter { $0.matches(option) }.count)"
-                }, symbol: { $0.symbol })
+                UfuqSearchFilters {
+                    StudentListSearchBar(search: $search, sort: $sort, includesStudentID: false) {
+                        filter = .all
+                    }
+                    UfuqFilterBar(label: "Student status", selection: $filter, options: StudentFilter.allCases,
+                                  title: { option in
+                        guard let snapshot, !snapshot.isLoadingDetails else { return option.rawValue }
+                        return "\(option.rawValue) \(all.filter { $0.matches(option) }.count)"
+                    }, symbol: { $0.symbol })
+                }
+                if missedStudentsCount > 0 {
+                    Label(
+                        missedStudentsCount == 1
+                            ? "1 student has a missed progress update"
+                            : "\(missedStudentsCount) students have missed progress updates",
+                        systemImage: "exclamationmark.circle.fill"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme))
+                }
                 if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
                 studentsContentSection(filtered(all), hasEntries: !all.isEmpty)
             }
@@ -165,9 +185,7 @@ struct SupervisionView: View {
     @ViewBuilder
     private func studentsContentSection(_ students: [Entry], hasEntries: Bool) -> some View {
         if isLoading && snapshot == nil {
-            UfuqCard {
-                UfuqLoadingView("Loading assigned students…")
-            }
+            UfuqPageLoadingView("Loading assigned students…")
         } else if let errorMessage, snapshot == nil {
             UfuqCard {
                 Label("Unable to Load Assigned Students", systemImage: "exclamationmark.triangle")
@@ -175,7 +193,7 @@ struct SupervisionView: View {
 
                 Text(errorMessage)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 Button("Try again") {
                     Task { await load() }
@@ -203,22 +221,39 @@ struct SupervisionView: View {
                     Group {
                         if let student = entry.record {
                             StudentProgressCard(
-                                name: entry.name, identifier: studentNumbers[entry.studentID], onViewStudent: { selectedEntry = entry },
+                                userID: entry.studentID, name: entry.name, identifier: studentNumbers[entry.studentID], onViewStudent: { selectedEntry = entry },
                                 status: student.statusLabel,
                                 statusColor: SupervisionToneStyle.color(for: student.statusTone, colorScheme: colorScheme),
                                 project: student.projectTitle,
                                 milestone: student.applicableMilestonesCount == 0
-                                    ? student.supportingText : student.currentStageName,
+                                    ? student.supportingText : student.currentMilestoneTitle,
                                 approved: student.approvedMilestonesCount,
                                 total: student.applicableMilestonesCount,
                                 dueAt: student.approvedMilestonesCount < student.applicableMilestonesCount
                                     ? student.currentDueAt : nil,
                                 compact: true, overdue: entry.isOverdue
                             ) {
-                                studentActionLink(student)
+                                VStack(alignment: .leading, spacing: 8) {
+                                    if student.hasMissedUpdate && student.statusLabel != "Missed update" {
+                                        Label(
+                                            student.missedMilestonesCount == 1
+                                                ? "1 missed progress update"
+                                                : "\(student.missedMilestonesCount) missed progress updates",
+                                            systemImage: "exclamationmark.circle.fill"
+                                        )
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme))
+                                    }
+                                    let layout = dynamicTypeSize.isAccessibilitySize
+                                        ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 4))
+                                        : AnyLayout(HStackLayout(spacing: 10))
+                                    layout { studentActionLink(student) }
+                                        .frame(maxWidth: .infinity, alignment: .trailing)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         } else {
-                            StudentProgressCard(name: entry.name, identifier: studentNumbers[entry.studentID], onViewStudent: { selectedEntry = entry }, status: "Waiting", statusColor: UfuqTheme.gold,
+                            StudentProgressCard(userID: entry.studentID, name: entry.name, identifier: studentNumbers[entry.studentID], onViewStudent: { selectedEntry = entry }, status: "Waiting", statusColor: UfuqTheme.gold,
                                                 project: "Awaiting placement or project access", milestone: "",
                                                 approved: 0, total: 0, dueAt: nil, compact: true) {
                                 EmptyView()
@@ -238,7 +273,6 @@ struct SupervisionView: View {
     }
 
     @ViewBuilder private func studentActionLink(_ student: AssignedStudentRecord) -> some View {
-        let stage = JourneyStage.defaults.first { $0.workspaceName == student.currentStageName }
         NavigationLink {
             SupervisorStudentProgressView(student: student, isDemo: isDemo)
         } label: {
@@ -248,13 +282,7 @@ struct SupervisionView: View {
         .accessibilityLabel("View progress for \(student.studentLabel)")
         if student.actionKind == .moodle {
             NavigationLink {
-                if !isDemo, let milestoneID = student.currentMilestoneID,
-                   let stage, stage.supportsInAppSubmission {
-                    LaunchProposalReviewView(milestoneID: milestoneID, title: student.currentMilestoneTitle,
-                                             isReflection: stage.isBiweeklyReflection, onReviewed: { await load() })
-                } else {
-                    SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(student: student), isDemo: isDemo)
-                }
+                SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(student: student), isDemo: isDemo)
             } label: {
                 Text("Review")
             }
@@ -346,7 +374,7 @@ private struct SupervisorContactView: View {
     var body: some View {
         WorkspacePage(title: "Student Details") {
             if let contact {
-                DirectoryAccountSummary(name: contact.displayName, status: contact.accountStatus) {
+                DirectoryAccountSummary(userID: contact.id, name: contact.displayName, status: contact.accountStatus) {
                     DirectoryDetailRow("Student ID", contact.universityStudentNumber ?? "Not recorded",
                                        symbol: "person.text.rectangle")
                     Divider()
@@ -356,12 +384,12 @@ private struct SupervisorContactView: View {
                 }
                 DirectoryEmailButton(entry: contact)
             } else if loading {
-                ProgressView("Loading student details")
+                UfuqPageLoadingView("Loading student details…")
             } else {
                 Text(name).font(.title2.bold())
                 UfuqGlassCard { placement }
                 Text("Contact details unavailable. Check your connection and assignment.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 if !cohortIDs.isEmpty {
                     Button("Try again") { Task { await load() } }
                 }

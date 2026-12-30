@@ -105,10 +105,37 @@ public enum StageSubmissionType: String, Codable, CaseIterable, Sendable {
 public struct StageSubmissionRequirement: Codable, Equatable, Sendable {
     public var title: String
     public var type: StageSubmissionType
+    /// Missing in older templates, which retain their original submission policy.
+    public var isRequired: Bool?
+    public var optional: Bool {
+        get { isRequired == false }
+        set { isRequired = !newValue }
+    }
 
-    public init(title: String, type: StageSubmissionType) {
+    public init(title: String, type: StageSubmissionType, isRequired: Bool? = true) {
         self.title = title
         self.type = type
+        self.isRequired = isRequired
+    }
+}
+
+public struct StageFieldResponse: Codable, Equatable, Hashable, Sendable {
+    public let title: String
+    public let type: StageSubmissionType
+    public let text: String
+    public init(title: String, type: StageSubmissionType, text: String) {
+        self.title = title; self.type = type; self.text = text
+    }
+}
+
+public enum StageFieldPolicy {
+    public static func isValid(requirements: [StageSubmissionRequirement], responses: [StageFieldResponse], hasPDF: Bool) -> Bool {
+        guard (1...8).contains(requirements.count), requirements.count == responses.count else { return false }
+        return zip(requirements, responses).allSatisfy { requirement, response in
+            guard response.title == requirement.title, response.type == requirement.type else { return false }
+            if requirement.type == .pdf { return response.text.isEmpty && (requirement.optional || hasPDF) }
+            return response.text.count <= 5000 && (requirement.optional || !response.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
     }
 }
 
@@ -211,6 +238,11 @@ public struct Milestone: Codable, Identifiable, Sendable {
     public var exemptionReason: String?
     public var approvedAt: Date?
     public var currentVersion: Int?
+    public var stageIndex: Int?
+    public var feedbackRecorded: Bool?
+    public var hasSupervisorFeedback: Bool {
+        status == .approved || status == .changesRequested || (feedbackRecorded ?? ((currentVersion ?? 0) > 1))
+    }
     public init(
         id: String,
         projectID: String,
@@ -224,7 +256,9 @@ public struct Milestone: Codable, Identifiable, Sendable {
         status: MilestoneStatus,
         exemptionReason: String?,
         approvedAt: Date?,
-        currentVersion: Int? = nil
+        currentVersion: Int? = nil,
+        stageIndex: Int? = nil,
+        feedbackRecorded: Bool? = nil
     ) {
         self.id = id
         self.projectID = projectID
@@ -239,11 +273,14 @@ public struct Milestone: Codable, Identifiable, Sendable {
         self.exemptionReason = exemptionReason
         self.approvedAt = approvedAt
         self.currentVersion = currentVersion
+        self.stageIndex = stageIndex
+        self.feedbackRecorded = feedbackRecorded
     }
 }
 
 /// Each submitted revision is a separate immutable document; drafts may be edited.
 public struct ProgressSubmission: Codable, Identifiable, Sendable {
+    public var fieldResponses: [StageFieldResponse]?
     public var id: String
     public var projectID: String
     public var milestoneID: String
@@ -274,8 +311,10 @@ public struct ProgressSubmission: Codable, Identifiable, Sendable {
         skillCluster: SkillCluster?,
         skillReflection: String?,
         submittedAt: Date?,
-        createdAt: Date
+        createdAt: Date,
+        fieldResponses: [StageFieldResponse]? = nil
     ) {
+        self.fieldResponses = fieldResponses
         self.id = id
         self.projectID = projectID
         self.milestoneID = milestoneID

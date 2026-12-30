@@ -212,7 +212,7 @@ public struct ProgressWidgetSnapshot: Codable, Equatable, Sendable {
         }
 
         let stageName = current.stage.widgetDisplayName(customTitle: timeline.title(for: current.stage))
-        let canAddUpdate = isMilestoneOpenForUpdate(current, in: timeline)
+        let canAddUpdate = timeline.canSubmit(current)
         let smallFooter: String
         let mediumSubtitle: String
 
@@ -229,7 +229,7 @@ public struct ProgressWidgetSnapshot: Codable, Equatable, Sendable {
                 mediumSubtitle = "\(stageName) · Next progress update"
             } else if JourneyStage.defaults.contains(current.stage) {
                 smallFooter = "Next: \(stageName)"
-                mediumSubtitle = "\(stageName) · Waiting on prior review"
+                mediumSubtitle = "\(stageName) · Waiting on prior submission"
             } else {
                 smallFooter = "Next: \(stageName)"
                 mediumSubtitle = "\(stageName) · Open stage details"
@@ -252,25 +252,6 @@ public struct ProgressWidgetSnapshot: Codable, Equatable, Sendable {
             canAddUpdate: canAddUpdate,
             updatedAt: now
         )
-    }
-
-    private static func isMilestoneOpenForUpdate(_ milestone: Milestone, in timeline: JourneyTimeline) -> Bool {
-        guard JourneyStage.defaults.contains(milestone.stage) else { return false }
-        let openStatus = milestone.status == .inProgress ||
-            milestone.status == .changesRequested ||
-            (milestone.stage != .launch && milestone.status == .upcoming)
-        guard openStatus else { return false }
-
-        guard let prerequisite = milestone.stage.widgetSubmissionPrerequisite else { return true }
-        let isBiweekly = [.orbit, .firstContact, .checkpoint, .alignment].contains(milestone.stage)
-        return timeline.milestones.contains { candidate in
-            candidate.stage == prerequisite && (
-                candidate.status == .approved ||
-                candidate.status == .changesRequested ||
-                (candidate.currentVersion ?? 0) > 1 ||
-                (!isBiweekly && candidate.status == .notApplicable)
-            )
-        }
     }
 }
 
@@ -295,15 +276,6 @@ public extension JourneyStage {
             return customTitle
         }
         return widgetShortName
-    }
-
-    var widgetSubmissionPrerequisite: JourneyStage? {
-        switch self {
-        case .orbit, .firstContact, .checkpoint, .alignment: .launch
-        case .finalOrbit: .alignment
-        case .landing: .finalOrbit
-        default: nil
-        }
     }
 }
 

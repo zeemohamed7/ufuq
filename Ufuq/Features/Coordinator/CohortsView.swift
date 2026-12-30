@@ -58,7 +58,6 @@ struct CohortsView: View {
 
     @State private var assignmentSelection: CohortAssignmentSelection?
     @State private var selectedStudentRecord: CoordinatorCohortStudentRecord?
-    @State private var assignmentConfirmation: SupervisorAssignmentConfirmation?
 
     init(
         previewConfig: PreviewConfig = .none,
@@ -122,7 +121,6 @@ struct CohortsView: View {
                         .foregroundStyle(UfuqTheme.action)
                 }
                 searchSection
-                filterBarSection
 
                 if let snapshot, !snapshot.warnings.isEmpty {
                     warningsBanner(snapshot.warnings)
@@ -163,23 +161,12 @@ struct CohortsView: View {
             CoordinatorAssignSupervisorView(
                 item: selection.projectItem,
                 focusStudent: selection.student,
-                observedSupervisors: snapshot?.observedSupervisors ?? [],
-                onAssigned: { confirmation in
-                    assignmentConfirmation = confirmation
-                }
+                observedSupervisors: snapshot?.observedSupervisors ?? []
             )
         }
         .navigationDestination(item: $selectedStudentRecord) { record in
             StudentDirectoryDestination(studentID: record.student.id,
                                         cohortID: selectedCohortID ?? record.student.cohortID)
-        }
-        .overlay {
-            if let assignmentConfirmation {
-                SupervisorAssignmentConfirmationOverlay(
-                    confirmation: assignmentConfirmation,
-                    onDone: { self.assignmentConfirmation = nil }
-                )
-            }
         }
     }
 
@@ -201,7 +188,7 @@ struct CohortsView: View {
     // MARK: - Search
 
     private var searchSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+        UfuqSearchFilters {
             StudentListSearchBar(search: $searchText, sort: $selectedSort, includesStudentID: true,
                                  hasScope: selectedProgrammeID != nil || selectedCohortID != nil) {
                 selectedProgrammeID = nil
@@ -210,6 +197,7 @@ struct CohortsView: View {
             }
             AcademicFilterRow(programmes: availableProgrammes, programmeID: $selectedProgrammeID,
                               cohorts: filteredAvailableCohorts, cohortID: $selectedCohortID)
+            filterBarSection
         }
         .onChange(of: selectedProgrammeID) { _, _ in
             selectedCohortID = nil
@@ -260,7 +248,7 @@ struct CohortsView: View {
             ForEach(warnings, id: \.self) { warning in
                 Text(warning)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -281,7 +269,6 @@ struct CohortsView: View {
                     ) {
                         HStack(spacing: UfuqTheme.contentSpacing) {
                             Text("Progress")
-                            Text("Details")
                         }
                         .font(.subheadline.weight(.semibold))
                         .frame(minHeight: 44)
@@ -300,7 +287,7 @@ struct CohortsView: View {
 
                 Text(errorMessage)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
 
                 Button("Try again") {
                     Task { await load() }
@@ -316,7 +303,7 @@ struct CohortsView: View {
                 )
             }
         } else if filteredAndSortedStudents.isEmpty {
-            emptyFilteredStateCard
+            emptyFilteredState
         } else {
             LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 ForEach(visibleStudents) { record in
@@ -355,52 +342,32 @@ struct CohortsView: View {
         return "Students enrolled in your authorized cohort will appear here once profiles or projects are created."
     }
 
-    private var emptyFilteredStateCard: some View {
-        let trimmedQuery = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let title: String
-        let symbol: String
-        let description: String
-
-        if !trimmedQuery.isEmpty {
-            title = "No matching students or projects"
-            symbol = "magnifyingglass"
-            description = "No cohort records matched “\(trimmedQuery)” under the \(selectedFilter.rawValue.lowercased()) filter."
-        } else {
-            switch selectedFilter {
-            case .needsAction:
-                title = "No students requiring action"
-                symbol = "checkmark.circle"
-                description = "All cohort projects currently have assigned supervisors and no overdue checkpoints."
-            case .unassigned:
-                title = "No unassigned students"
-                symbol = "person.badge.shield.checkmark"
-                description = "No students are waiting for a supervisor."
-            case .overdue:
-                title = "No overdue checkpoints"
-                symbol = "calendar.badge.checkmark"
-                description = "No incomplete student milestones are currently past their due date."
-            case .all:
-                title = "No students found"
-                symbol = "person.3"
-                description = "No student records are currently available."
-            }
+    private var emptyFilteredState: some View {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let message: String = switch selectedFilter {
+        case .needsAction: "No students need action."
+        case .unassigned: "No students are waiting for a supervisor."
+        case .overdue: "No overdue checkpoints."
+        case .all: "No students found."
         }
 
-        return UfuqCard {
-            ContentUnavailableView(
-                title,
-                systemImage: symbol,
-                description: Text(description)
-            )
-
-            if !trimmedQuery.isEmpty || selectedFilter != .all {
+        return VStack(spacing: 4) {
+            Text(query.isEmpty ? message : "No results for “\(query)”.")
+                .foregroundStyle(.secondary)
+            if !query.isEmpty || selectedFilter != .all {
                 Button("Reset search and filters") {
                     searchText = ""
                     selectedFilter = .all
                 }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: false))
+                .buttonStyle(.plain)
+                .foregroundStyle(UfuqTheme.action)
+                .frame(minHeight: 44)
             }
         }
+        .font(.subheadline)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 12)
     }
 
     @ViewBuilder
@@ -574,7 +541,7 @@ struct CoordinatorCohortStudentCard: View {
 
     var body: some View {
         StudentProgressCard(
-            name: record.student.label,
+            userID: record.student.id, name: record.student.label,
             identifier: record.student.displayIdentifier,
             onViewStudent: onViewStudent,
             status: shortStatus,

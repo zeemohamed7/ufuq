@@ -79,22 +79,33 @@ struct UfuqDashboardKPICard: View {
         .accessibilityValue(value == "…" ? "Loading" : value == "—" ? "Unavailable" : value)
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var shown = false
+
+    @ViewBuilder private var number: some View {
+        if let n = Int(value) {
+            RisingCount(reduced || shown ? n : 0)
+                .animation(reduced ? nil : .easeOut(duration: 0.55), value: shown ? n : 0)
+                .onAppear { shown = true }
+        } else { Text(value) }
+    }
+
     private func iconCard(_ symbol: String) -> some View {
         VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
             Image(systemName: symbol)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
-            Text(value)
+            number
                 .font(.title2.bold())
                 .monospacedDigit()
                 .contentTransition(.numericText())
                 .foregroundStyle(color)
             Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(UfuqTheme.secondaryText)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(UfuqTheme.compactSpacing)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -111,7 +122,7 @@ struct UfuqDashboardKPICard: View {
                 .font(.system(size: labelSize))
                 .foregroundStyle(UfuqTheme.ink.opacity(0.82))
                 .fixedSize(horizontal: false, vertical: true)
-            Text(value)
+            number
                 .font(.system(size: valueSize, weight: .bold))
                 .monospacedDigit()
                 .contentTransition(.numericText())

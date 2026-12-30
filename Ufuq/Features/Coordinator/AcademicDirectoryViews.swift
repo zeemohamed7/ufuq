@@ -86,29 +86,30 @@ struct AcademicDirectoryView: View {
                     }
 
                     Text("Directory").font(.title3.bold())
-                    UfuqSearchField(title: role == .student ? "Search students" : "Search supervisors",
-                                    text: $searchText)
+                    UfuqSearchFilters {
+                        UfuqSearchField(title: role == .student ? "Search students" : "Search supervisors",
+                                        text: $searchText)
 
-                    AcademicFilterRow(programmes: programmes, programmeID: $selectedProgrammeID,
-                                      cohorts: filteredCohorts, cohortID: $selectedCohortID)
+                        AcademicFilterRow(programmes: programmes, programmeID: $selectedProgrammeID,
+                                          cohorts: filteredCohorts, cohortID: $selectedCohortID)
 
-                    UfuqFilterBar(
-                        label: "Account status", selection: $selectedStatus, options: StatusFilter.allCases,
-                        title: { $0.rawValue }, symbol: { status in
-                            switch status {
-                            case .all: "person.2"
-                            case .active: "checkmark.circle"
-                            case .inactive: "pause.circle"
+                        UfuqFilterBar(
+                            label: "Account status", selection: $selectedStatus, options: StatusFilter.allCases,
+                            title: { $0.rawValue }, symbol: { status in
+                                switch status {
+                                case .all: "person.2"
+                                case .active: "checkmark.circle"
+                                case .inactive: "pause.circle"
+                                }
                             }
-                        }
-                    )
-
+                        )
+                    }
                     if let directoryError {
                         unavailable("Unable to Load Directory", message: directoryError) {
                             Task { await loadEntries() }
                         }
                     } else if loadingEntries {
-                        UfuqLoadingView("Loading academic accounts…")
+                        UfuqPageLoadingView("Loading academic accounts…")
                     } else if filteredAccounts.isEmpty {
                         ContentUnavailableView(
                             role == .student ? "No Students Found" : "No Supervisors Found",
@@ -200,7 +201,7 @@ struct AcademicDirectoryView: View {
 
     private func directoryRow(_ account: AcademicDirectoryAccount) -> some View {
         let entry = account.entry
-        return UfuqAccountDirectoryRow(name: entry.displayName, email: entry.email,
+        return UfuqAccountDirectoryRow(userID: entry.id, name: entry.displayName, email: entry.email,
                                        status: account.isActive ? "Active" : "Inactive",
                                        isActive: account.isActive)
     }
@@ -274,7 +275,7 @@ struct StudentDirectoryDestination: View {
                         ContentUnavailableView("Student details unavailable", systemImage: "person.crop.circle.badge.exclamationmark")
                         Button("Try again") { retry += 1 }.buttonStyle(UfuqPrimaryButtonStyle())
                     } else {
-                        UfuqLoadingView("Loading student…").frame(maxWidth: .infinity)
+                        UfuqPageLoadingView("Loading student…").frame(maxWidth: .infinity)
                     }
                 }
             }
@@ -310,7 +311,7 @@ private struct AcademicDirectoryDetailView: View {
 
     var body: some View {
         WorkspacePage(title: entry.role == .student ? "Student Details" : "Supervisor Details") {
-            DirectoryAccountSummary(name: entry.displayName, status: entry.accountStatus) {
+            DirectoryAccountSummary(userID: entry.id, name: entry.displayName, status: entry.accountStatus) {
                 if entry.role == .student {
                     DirectoryDetailRow("Student ID", entry.universityStudentNumber ?? "Not recorded", symbol: "person.text.rectangle")
                     Divider()
@@ -353,7 +354,7 @@ private struct AcademicDirectoryDetailView: View {
                     if account.cohortEntries.count > 1 {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(cohortName(cohortEntry)).font(.headline).accessibilityAddTraits(.isHeader)
-                            Text(programmeName(cohortEntry)).font(.subheadline).foregroundStyle(.secondary)
+                            Text(programmeName(cohortEntry)).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                         }
                     }
                     if entry.role == .student, let cohort {
@@ -423,7 +424,7 @@ struct CohortAccessCard: View {
                          : "\(displayName) will regain access to \(cohortName), including any projects still assigned to them.")
                 }
             } else if accessError == nil { UfuqLoadingView() }
-            if let accessError { Text(accessError).foregroundStyle(.secondary) }
+            if let accessError { Text(accessError).foregroundStyle(UfuqTheme.secondaryText) }
         }
         .task(id: "\(uid)_\(cohortID)") {
             membershipActive = nil
@@ -442,38 +443,28 @@ struct AcademicFilterRow: View {
     var cohortID: Binding<String?>? = nil
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                if !programmes.isEmpty {
-                    Menu {
-                        Picker("Programme", selection: $programmeID) {
-                            Text("All programmes").tag(String?.none)
-                            ForEach(programmes) { programme in
-                                Text(programme.name).tag(Optional(programme.id))
-                            }
+        UfuqFilterRow {
+            if !programmes.isEmpty {
+                UfuqFilterMenu(label: "Programme", value: programmes.first { $0.id == programmeID }?.name, fallback: "All programmes") {
+                    Picker("Programme", selection: $programmeID) {
+                        Text("All programmes").tag(String?.none)
+                        ForEach(programmes) { programme in
+                            Text(programme.name).tag(Optional(programme.id))
                         }
-                    } label: {
-                        UfuqFilterChip(label: "Programme", value: programmes.first { $0.id == programmeID }?.name,
-                             fallback: "All programmes")
                     }
                 }
-                if let cohorts, let cohortID {
-                    Menu {
-                        Picker("Cohort", selection: cohortID) {
-                            Text("All cohorts").tag(String?.none)
-                            ForEach(cohorts) { cohort in
-                                Text("\(cohort.name) · \(cohort.academicYear)\(cohort.isActive ? "" : " · Inactive")")
-                                    .tag(Optional(cohort.id))
-                            }
+            }
+            if let cohorts, let cohortID {
+                UfuqFilterMenu(label: "Cohort", value: cohorts.first { $0.id == cohortID.wrappedValue }?.name, fallback: "All cohorts") {
+                    Picker("Cohort", selection: cohortID) {
+                        Text("All cohorts").tag(String?.none)
+                        ForEach(cohorts) { cohort in
+                            Text("\(cohort.name) · \(cohort.academicYear)\(cohort.isActive ? "" : " · Inactive")")
+                                .tag(Optional(cohort.id))
                         }
-                    } label: {
-                        UfuqFilterChip(label: "Cohort", value: cohorts.first { $0.id == cohortID.wrappedValue }?.name,
-                             fallback: "All cohorts")
                     }
                 }
             }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .scrollClipDisabled()
     }
 }

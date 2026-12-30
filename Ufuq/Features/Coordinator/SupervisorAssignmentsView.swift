@@ -11,7 +11,6 @@ struct SupervisorAssignmentsView: View {
     @State private var loadingProjects = false
 
     @State private var selectedProject: Project?
-    @State private var confirmation: SupervisorAssignmentConfirmation?
 
     private let academicService = FirebaseAcademicAccessService()
     private let projectService = FirebaseProjectService()
@@ -26,7 +25,7 @@ struct SupervisorAssignmentsView: View {
     var body: some View {
         WorkspacePage(title: "Supervisor access") {
             if loadingCatalogue {
-                UfuqLoadingView("Loading cohorts…")
+                UfuqPageLoadingView("Loading cohorts…")
             } else if let catalogueError {
                 unavailable(catalogueError) { Task { await loadCatalogue() } }
             } else if cohorts.isEmpty {
@@ -43,11 +42,11 @@ struct SupervisorAssignmentsView: View {
                 if !cohort.isActive {
                     Label("This cohort is inactive. You can remove existing access. New access is paused.",
                           systemImage: "pause.circle")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 WorkspaceSection(title: "Projects") {
                     if loadingProjects {
-                        UfuqLoadingView("Loading cohort projects…")
+                        UfuqPageLoadingView("Loading cohort projects…")
                     } else if let projectError {
                         unavailable(projectError) { Task { await loadProjects() } }
                     } else if projects.isEmpty {
@@ -65,14 +64,7 @@ struct SupervisorAssignmentsView: View {
         }
         .sheet(item: $selectedProject) { project in
             if let cohort = cohorts.first(where: { $0.id == project.cohortID }) {
-                CoordinatorAssignSupervisorView(project: project, cohort: cohort, projects: projects) {
-                    confirmation = $0
-                }
-            }
-        }
-        .overlay {
-            if let confirmation {
-                SupervisorAssignmentConfirmationOverlay(confirmation: confirmation) { self.confirmation = nil }
+                CoordinatorAssignSupervisorView(project: project, cohort: cohort, projects: projects)
             }
         }
         .task(id: CoordinatorRefreshCenter.shared.revision) { await loadCatalogue() }

@@ -10,7 +10,7 @@ struct UfuqPaginationControl: View {
             HStack(spacing: UfuqTheme.compactSpacing) {
                 Text("Showing \(min(visibleCount, total)) of \(total)")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                 Spacer()
                 if visibleCount < total {
                     Button {

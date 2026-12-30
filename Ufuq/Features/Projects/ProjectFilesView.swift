@@ -1,13 +1,18 @@
+import FirebaseFirestore
 import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
 import UfuqModels
 
 struct ProjectFilesView: View {
+    @Environment(\.showSuccess) private var showSuccess
     let projectID: String
     @Environment(AuthenticatedSession.self) private var session
     @State private var project: Project?
     @State private var files: [ProjectFile] = []
+    @State private var cursor: DocumentSnapshot?
+    @State private var loadingMore = false
+    @State private var pageFailed = false
     @State private var loading = true
     @State private var loadFailed = false
     @State private var picking = false
@@ -16,6 +21,10 @@ struct ProjectFilesView: View {
     @State private var operation: String?
     @State private var failure: String?
     @State private var loadID = UUID()
+    @State private var fileLimit = 10
+    @State private var filesListener: ListenerRegistration?
+    @State private var listenerID = UUID()
+    @State private var visible = false
 
     private var service: FirebaseProjectFileService { FirebaseProjectFileService(projectID: projectID) }
     private var key: String { "\(projectID)/\(session.account?.id ?? "")/\(session.role?.rawValue ?? "")" }
@@ -36,11 +45,11 @@ struct ProjectFilesView: View {
                         .accessibilityAddTraits(.isHeader)
                     Text("PDFs shared with your project team.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
                 fileSection
             } else if loading {
-                UfuqLoadingView("Loading project…").frame(maxWidth: .infinity)
+                UfuqPageLoadingView("Loading project…").frame(maxWidth: .infinity)
             } else {
                 ContentUnavailableView("Project unavailable", systemImage: "folder.badge.questionmark",
                     description: Text("Check your connection and project access."))
@@ -48,12 +57,21 @@ struct ProjectFilesView: View {
             }
         }
         .task(id: key) {
+            visible = true
+            fileLimit = 10
+            files = []
             project = nil
             preview = nil
             removing = nil
             failure = nil
             await load()
         }
+        .onDisappear {
+            visible = false
+            loadID = UUID()
+            stopListening()
+        }
+        .scrollBounceBehavior(.always, axes: .vertical)
         .refreshable { await load() }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.pdf]) { result in
             switch result {
@@ -62,7 +80,7 @@ struct ProjectFilesView: View {
             }
         }
         .sheet(item: $preview) { file in
-            ProjectPDFPreview(file: file, service: service)
+            ProjectPDFPreview(fileName: file.fileName) { try await service.download(file) }
         }
         .alert("Remove this PDF from the project?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }
@@ -83,7 +101,7 @@ struct ProjectFilesView: View {
             HStack {
                 Text("Files").font(.headline).accessibilityAddTraits(.isHeader)
                 if !loading && !loadFailed && !files.isEmpty {
-                    Text("\(files.count)").font(.subheadline).foregroundStyle(.secondary)
+                    Text(cursor == nil ? "\(files.count)" : "\(files.count)+").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 Spacer()
             }
@@ -101,7 +119,7 @@ struct ProjectFilesView: View {
                         .font(.title2).foregroundStyle(UfuqTheme.destructive)
                     Text("Couldn’t load files").font(.headline)
                     Text("Check your connection and project access.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     retry.foregroundStyle(UfuqTheme.action)
                 }
                 .multilineTextAlignment(.center)
@@ -118,16 +136,28 @@ struct ProjectFilesView: View {
                     Text("No files yet").font(.headline)
                     Text(canUpload ? "Upload a PDF to share it with your project team." :
                          "Files shared by your project team will appear here.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, UfuqTheme.spacing)
             } else {
-                UfuqCard {
+                LazyVStack(spacing: UfuqTheme.contentSpacing) {
                     ForEach(files) { file in
-                        if file.id != files.first?.id { Divider() }
-                        fileRow(file)
+                        UfuqGlassCard { fileRow(file) }
+                    }
+                }
+                if loadingMore {
+                    UfuqLoadingView("Loading more files…")
+                } else if let cursor {
+                    if pageFailed {
+                        UfuqFeedback(kind: .error, message: "Couldn’t load more files.") {
+                            Task { await loadMore(after: cursor) }
+                        }
+                    } else {
+                        Button("Load more files") { Task { await loadMore(after: cursor) } }
+                            .buttonStyle(DirectoryGlassButtonStyle())
+                            .disabled(loading || operation != nil)
                     }
                 }
             }
@@ -139,7 +169,7 @@ struct ProjectFilesView: View {
                 .buttonStyle(UfuqPrimaryButtonStyle())
                 .disabled(loading || operation != nil)
                 Text("PDF up to 7 MiB.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
         }.padding(.bottom, 32)
     }
@@ -154,11 +184,11 @@ struct ProjectFilesView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(file.fileName).font(.subheadline.bold()).lineLimit(2).truncationMode(.middle)
                         Text("PDF · \(file.byteCount.formatted(.byteCount(style: .file))) · \(file.uploadedAt.formatted(date: .abbreviated, time: .omitted))")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text(file.uploaderName).font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                        Text(file.uploaderName).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).multilineTextAlignment(.leading)
             if canUpload && session.account?.id == file.uploadedBy {
@@ -170,21 +200,76 @@ struct ProjectFilesView: View {
     }
 
     private func load() async {
+        stopListening()
         let token = UUID()
+        let requestedKey = key
         loadID = token
+        loadingMore = false
+        pageFailed = false
+        cursor = nil
         loading = true
         defer { if token == loadID { loading = false } }
         do {
             let current = try await FirebaseProjectMessagingService().project(id: projectID)
-            let records = try? await service.list()
-            guard token == loadID, !Task.isCancelled else { return }
+            let records = try? await service.list(limit: fileLimit)
+            guard token == loadID, requestedKey == key, visible, !Task.isCancelled else { return }
             project = current
-            files = records ?? []
+            files = records?.files ?? []
+            cursor = records?.next
             loadFailed = records == nil
+            if records != nil { startListening() }
         } catch {
-            guard token == loadID else { return }
+            guard token == loadID, requestedKey == key, visible, !Task.isCancelled else { return }
             project = nil
             files = []
+        }
+    }
+
+    private func loadMore(after cursor: DocumentSnapshot) async {
+        guard !loading, !loadingMore, operation == nil, self.cursor === cursor else { return }
+        let token = loadID
+        let requestedKey = key
+        let nextLimit = fileLimit + 10
+        loadingMore = true
+        pageFailed = false
+        defer { if token == loadID { loadingMore = false } }
+        do {
+            let page = try await service.list(limit: nextLimit)
+            guard token == loadID, requestedKey == key, visible, !Task.isCancelled else { return }
+            fileLimit = nextLimit
+            files = page.files
+            self.cursor = page.next
+            startListening()
+        } catch {
+            guard token == loadID, requestedKey == key, visible, !Task.isCancelled else { return }
+            pageFailed = true
+        }
+    }
+
+    private func stopListening() {
+        filesListener?.remove()
+        filesListener = nil
+        listenerID = UUID()
+    }
+
+    private func startListening() {
+        stopListening()
+        guard visible, project != nil, session.account != nil else { return }
+        let token = listenerID
+        let generation = loadID
+        let requestedKey = key
+        filesListener = service.listen(limit: fileLimit) { result in
+            Task { @MainActor in
+                guard visible, token == listenerID, generation == loadID, requestedKey == key else { return }
+                switch result {
+                case .success(let page):
+                    files = page.files
+                    cursor = page.next
+                    loadFailed = false
+                case .failure:
+                    loadFailed = true
+                }
+            }
         }
     }
 
@@ -195,6 +280,7 @@ struct ProjectFilesView: View {
         defer { operation = nil }
         do {
             try await service.upload(url: url, account: account, role: role)
+            showSuccess("File shared with the project")
             await load()
         } catch let error as CVFile.ValidationError { failure = error.localizedDescription }
         catch let error as EncryptedPDFStore.Failure { failure = error.localizedDescription }
@@ -208,6 +294,7 @@ struct ProjectFilesView: View {
         defer { operation = nil }
         do {
             try await service.delete(file)
+            showSuccess("File removed")
             await load()
         } catch { failure = "Couldn’t remove this file. Refresh and try again." }
     }
@@ -226,9 +313,9 @@ private struct PDFExport: FileDocument {
     }
 }
 
-private struct ProjectPDFPreview: View {
-    let file: ProjectFile
-    let service: FirebaseProjectFileService
+struct ProjectPDFPreview: View {
+    let fileName: String
+    let download: () async throws -> Data
     @Environment(\.dismiss) private var dismiss
     @State private var document: PDFDocument?
     @State private var export: PDFExport?
@@ -252,11 +339,11 @@ private struct ProjectPDFPreview: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { WorkspaceBackground() }
-            .navigationTitle(file.fileName).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(fileName).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task { await load() }
             .fileExporter(isPresented: $saving, document: export, contentType: .pdf,
-                          defaultFilename: String(file.fileName.dropLast(4))) { result in
+                          defaultFilename: String(fileName.dropLast(4))) { result in
                 if case .failure = result { saveFailed = true } else { saveFailed = false }
             }
         }
@@ -265,7 +352,7 @@ private struct ProjectPDFPreview: View {
     private func load() async {
         failed = false
         do {
-            let bytes = try await service.download(file)
+            let bytes = try await download()
             guard let pdf = PDFDocument(data: bytes), !pdf.isLocked, pdf.pageCount > 0 else { failed = true; return }
             document = pdf
             export = PDFExport(data: bytes)

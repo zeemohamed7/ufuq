@@ -75,9 +75,16 @@ struct FirebaseHorizonService {
         let reviews = try await loadReviews(for: submissions, in: db)
         try Task.checkCancellation()
 
-        let meetingInbox = (try? await FirebaseMeetingService().load(uid: uid, role: .student, resolveNames: false))
-        let teamMeetings = (try? await FirebaseTeamMeetingService().load(projects: projects, uid: uid)) ?? []
-        let achievements = await loadAchievements(uid: uid, in: db)
+        let meetingInbox = try await FirebaseMeetingService().load(uid: uid, role: .student, resolveNames: false)
+        let teamMeetings = try await FirebaseTeamMeetingService().load(projects: projects, uid: uid)
+        var attendance: [String: MeetingAttendance] = [:]
+        let meetings = meetingInbox.requests.map(AttendanceMeeting.individual) + teamMeetings.map(AttendanceMeeting.team)
+        for meeting in meetings {
+            guard let project = meetingInbox.project(meeting.projectID),
+                  meeting.students(in: project, at: .now).contains(uid) else { continue }
+            try Task.checkCancellation()
+            attendance[meeting.id] = try await MeetingAttendanceService.record(meeting, studentID: uid)
+        }
         try Task.checkCancellation()
 
         let snapshot = CompetencyProgressBuilder.build(
@@ -86,9 +93,9 @@ struct FirebaseHorizonService {
             timelinesByProjectID: timelinesByProjectID,
             submissions: submissions,
             reviews: reviews,
-            meetingRequests: meetingInbox?.requests ?? [],
+            meetingRequests: meetingInbox.requests,
             teamMeetings: teamMeetings,
-            achievements: achievements,
+            attendanceByMeeting: attendance,
             profile: profile
         )
         return (snapshot, profile)
@@ -112,17 +119,5 @@ struct FirebaseHorizonService {
             }
         }
         return collected
-    }
-
-    private func loadAchievements(uid: String, in db: Firestore) async -> [EarnedAchievement] {
-        guard let snapshot = try? await db.collection("users").document(uid)
-            .collection("achievements").getDocuments(source: .server) else {
-            return []
-        }
-        return snapshot.documents.compactMap { document in
-            guard let record = try? document.data(as: EarnedAchievement.self),
-                  record.id == document.documentID else { return nil }
-            return record
-        }
     }
 }

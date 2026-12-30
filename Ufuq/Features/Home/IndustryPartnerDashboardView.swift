@@ -8,6 +8,8 @@ struct IndustryPartnerDashboardView: View {
     @State private var error: String?
     @State private var meetingCount: Int?
     @State private var meetingError = false
+    @State private var approvalError = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var refreshID = UUID()
     @State private var queueFilter: QueueFilter = .all
 
@@ -37,10 +39,33 @@ struct IndustryPartnerDashboardView: View {
         }
     }
 
+    private enum QueueEntry: Identifiable {
+        case applicants(Opportunity, Int)
+        case approval(PartnerProjectApprovalService.QueueItem)
+
+        var id: String {
+            switch self {
+            case .applicants(let listing, _): "applicants/" + listing.id
+            case .approval(let item): "approval/" + item.id
+            }
+        }
+    }
+
     private struct Snapshot {
         let accountID: String
         let listings: [Opportunity]
         let applications: [Application]
+        let approvals: [PartnerProjectApprovalService.QueueItem]
+
+        func pendingApprovals(_ filter: QueueFilter) -> [PartnerProjectApprovalService.QueueItem] {
+            approvals.filter {
+                switch filter {
+                case .all: true
+                case .review: $0.review.kind == .proposalApproval
+                case .followUp: $0.review.kind == .finalSignOff
+                }
+            }
+        }
 
         var deadlines: [Opportunity] {
             listings.filter { $0.status == .published && ($0.applicationDeadline ?? .distantPast) > .now }
@@ -69,14 +94,49 @@ struct IndustryPartnerDashboardView: View {
         return snapshot
     }
 
+    @ViewBuilder private func partnerGreeting(_ greeting: String) -> some View {
+        if let item = current?.approvals.first {
+            let prompt = item.review.kind == .proposalApproval
+                ? "Your team is waiting for you to review the proposal for \(item.project.title)."
+                : "\(item.project.title) is ready for your final sign-off."
+            NavigationLink {
+                PartnerProjectReviewView(item: item.review, studentName: item.studentName)
+                    .onDisappear { Task { await load() } }
+            } label: {
+                CrewGreeting(role: nil, greeting: greeting, count: nil, prompt: prompt)
+            }
+            .buttonStyle(.plain)
+        } else if let current, let pending = oldestPendingApplicant(in: current) {
+            let review = pending.application.status == .submitted
+            let prompt = review ? "You have an application to review for \(pending.listing.title)."
+                : "Let’s follow up with applicants for \(pending.listing.title)."
+            NavigationLink(value: Destination.applicants(pending.listing.id, review ? .toReview : .followUp)) {
+                CrewGreeting(role: nil, greeting: greeting, count: nil, prompt: prompt)
+            }
+            .buttonStyle(.plain)
+        } else {
+            CrewGreeting(role: nil, greeting: greeting, count: current == nil ? nil : 0, prompt: nil,
+                         incomplete: error != nil || approvalError)
+        }
+    }
+
+    private func oldestPendingApplicant(in snapshot: Snapshot) -> (application: Application, listing: Opportunity)? {
+        let listings = Dictionary(grouping: snapshot.listings, by: \.id)
+        let pending = snapshot.applications.filter {
+            ApplicantFilter.pendingAction.includes($0) && listings[$0.opportunityID] != nil
+        }
+        guard let application = pending.min(by: {
+            ($0.submittedAt ?? $0.createdAt) < ($1.submittedAt ?? $1.createdAt)
+        }), let listing = listings[application.opportunityID]?.first else { return nil }
+        return (application, listing)
+    }
+
     var body: some View {
-        ScrollView {
+        DashboardPage(loading: current == nil && error == nil, header: partnerGreeting) {
             LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                 if let error {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Couldn’t refresh your overview.").font(.subheadline.bold())
-                        Text(error).font(.footnote).foregroundStyle(.secondary)
-                        Button("Try again") { Task { await load() } }.buttonStyle(.bordered)
+                    UfuqFeedback(kind: .error, message: "Couldn’t refresh your overview. \(error)") {
+                        Task { await load() }
                     }
                 }
 
@@ -97,8 +157,6 @@ struct IndustryPartnerDashboardView: View {
                         }
                         actionQueueContent(current, full: false)
                     }
-                } else if error == nil {
-                    metrics(nil).redacted(reason: .placeholder).disabled(true).accessibilityHidden(true)
                 }
 
                 management
@@ -107,36 +165,24 @@ struct IndustryPartnerDashboardView: View {
                     if current.deadlines.isEmpty {
                         UfuqManagementList(title: "UPCOMING DEADLINES") {
                             Text("No upcoming posting deadlines.")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                                 .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                         }
                     } else {
-                        UfuqManagementList(title: "UPCOMING DEADLINES") {
-                            ForEach(Array(current.deadlines.prefix(3).enumerated()), id: \.element.id) { index, listing in
+                        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                            Text("UPCOMING DEADLINES").font(.caption.bold()).foregroundStyle(.secondary)
+                            ForEach(Array(current.deadlines.prefix(3))) { listing in
                                 if let due = listing.applicationDeadline {
                                     NavigationLink(value: Destination.posting(listing.id)) {
-                                        deadlineTimelineRow(listing, due: due, first: index == 0,
-                                                            last: index == min(current.deadlines.count, 3) - 1)
-                                    }
+                                        UfuqGlassCard { deadlineRow(listing, due: due) }
+                                    }.buttonStyle(.plain)
                                 }
                             }
                         }
                     }
-                } else if error == nil {
-                    UfuqManagementList(title: "UPCOMING DEADLINES") {
-                        UfuqManagementRow(title: "Opportunity name", symbol: "calendar", color: deadlineTint,
-                                          subtitle: "Closing date")
-                            .redacted(reason: .placeholder).accessibilityHidden(true)
-                    }
                 }
             }
-            .padding(UfuqTheme.spacing)
-            .frame(maxWidth: 650)
-            .frame(maxWidth: .infinity)
         }
-        .background { WorkspaceBackground().ignoresSafeArea() }
-        .foregroundStyle(UfuqTheme.ink)
-        .workspaceScreenTitle("Home", presentation: .root)
         .navigationDestination(for: Destination.self) { route in
             switch route {
             case .posting(let id):
@@ -158,9 +204,12 @@ struct IndustryPartnerDashboardView: View {
             await load()
         }
         .refreshable { await load() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await load() } }
+        }
     }
 
-    private func deadlineTimelineRow(_ listing: Opportunity, due: Date, first: Bool, last: Bool) -> some View {
+    private func deadlineRow(_ listing: Opportunity, due: Date) -> some View {
         HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
             VStack(spacing: 2) {
                 Text(due.formatted(.dateTime.day())).font(.title3.bold()).monospacedDigit()
@@ -170,21 +219,11 @@ struct IndustryPartnerDashboardView: View {
             .frame(width: 44)
             .accessibilityHidden(true)
 
-            VStack(spacing: 0) {
-                Rectangle().fill(deadlineTint.opacity(0.3)).frame(width: 1)
-                    .opacity(first ? 0 : 1)
-                Circle().fill(deadlineTint).frame(width: 8, height: 8)
-                Rectangle().fill(deadlineTint.opacity(0.3)).frame(width: 1)
-                    .opacity(last ? 0 : 1)
-            }
-            .frame(width: 12)
-            .accessibilityHidden(true)
-
             Text(listing.title).font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .padding(.vertical, 4)
             Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -194,27 +233,49 @@ struct IndustryPartnerDashboardView: View {
     }
 
     private func actionQueueContent(_ snapshot: Snapshot, full: Bool) -> some View {
-        let queue = snapshot.reviewQueue(filter: queueFilter)
+        let queue: [QueueEntry] = snapshot.pendingApprovals(queueFilter).map { .approval($0) } +
+            snapshot.reviewQueue(filter: queueFilter).map { .applicants($0.listing, $0.count) }
         let items = full ? queue : Array(queue.prefix(3))
         return VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
             UfuqFilterBar(
                 label: "Action queue filter", selection: $queueFilter, options: QueueFilter.allCases,
-                title: { "\($0.rawValue) \(snapshot.count($0.applicantFilter))" },
+                title: { "\($0.rawValue) \(snapshot.count($0.applicantFilter) + snapshot.pendingApprovals($0).count)" },
                 symbol: { $0.symbol }
             )
-            if queue.isEmpty {
-                UfuqEmptyActionQueue(message: queueFilter == .all
-                    ? "No applications need your attention."
-                    : "There are no items in this category.")
-            } else {
+            if approvalError {
                 UfuqGlassCard {
-                    ForEach(Array(items.enumerated()), id: \.element.listing.id) { index, item in
-                        if index > 0 { Divider() }
-                        queueRow(item.listing, count: item.count)
+                    Label("Partner approvals couldn’t be refreshed", systemImage: "exclamationmark.triangle")
+                        .font(.subheadline.weight(.semibold))
+                    Button("Try again") { Task { await load() } }
+                        .buttonStyle(DirectoryGlassButtonStyle())
+                }
+            }
+            if queue.isEmpty && !approvalError {
+                UfuqEmptyActionQueue(title: queueFilter == .all ? "All systems clear" : "Nothing in this category", message: queueFilter == .all
+                    ? "No applications or project approvals need your attention."
+                    : "There are no items in this category.")
+            } else if !queue.isEmpty {
+                ForEach(items, id: \.id) { item in
+                    switch item {
+                    case .applicants(let listing, let count): queueRow(listing, count: count)
+                    case .approval(let approval): approvalRow(approval)
                     }
                 }
             }
         }
+    }
+
+    private func approvalRow(_ item: PartnerProjectApprovalService.QueueItem) -> some View {
+        NavigationLink {
+            PartnerProjectReviewView(item: item.review, studentName: item.studentName)
+                .onDisappear { Task { await load() } }
+        } label: {
+            UfuqActionQueueCard(
+                symbol: item.review.kind == .proposalApproval ? "doc.text.magnifyingglass" : "checkmark.seal",
+                tint: UfuqTheme.action, status: item.review.title, title: item.project.title,
+                subtitle: item.studentName)
+        }
+        .buttonStyle(.plain)
     }
 
     private func queueRow(_ listing: Opportunity, count: Int) -> some View {
@@ -224,24 +285,13 @@ struct IndustryPartnerDashboardView: View {
         case .review: "Review applications"
         case .followUp: "Follow up"
         }
-        return HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
-            Image(systemName: queueFilter.symbol)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tint)
-                .frame(width: 40, height: 40)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Text("\(count) \(count == 1 ? "application" : "applications")")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(tint)
-                Text(listing.title).font(.headline)
-                NavigationLink(value: Destination.applicants(listing.id, queueFilter.applicantFilter)) {
-                    Text(action).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(UfuqPrimaryButtonStyle())
-                .accessibilityLabel("\(action) for \(listing.title)")
-            }
+        return NavigationLink(value: Destination.applicants(listing.id, queueFilter.applicantFilter)) {
+            UfuqActionQueueCard(symbol: queueFilter.symbol, tint: tint,
+                                status: "\(count) \(count == 1 ? "application" : "applications")",
+                                title: listing.title)
         }
+        .buttonStyle(.plain)
+        .accessibilityHint(action)
     }
 
     @ViewBuilder private func applicants(_ filter: ApplicantFilter) -> some View {
@@ -257,13 +307,13 @@ struct IndustryPartnerDashboardView: View {
             }
             UfuqManagementDivider()
             NavigationLink { applicants(.openOffers) } label: {
-                UfuqManagementRow(title: "Open offers", symbol: "envelope.open", color: .green,
+                UfuqManagementRow(title: "Open offers", symbol: "envelope.open", color: UfuqTheme.success,
                                   count: current?.count(.openOffers))
             }
         }
         if meetingError {
             HStack {
-                Text("Meeting count unavailable.").font(.footnote).foregroundStyle(.secondary)
+                Text("Meeting count unavailable.").font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 Spacer()
                 Button("Retry") { Task { await load() } }
             }
@@ -294,7 +344,7 @@ struct IndustryPartnerDashboardView: View {
                 metric("To review", snapshot?.count(.toReview) ?? 0, symbol: "doc.text.magnifyingglass", tint: deadlineTint)
             }
             NavigationLink { applicants(.openOffers) } label: {
-                metric("Open offers", snapshot?.count(.openOffers) ?? 0, symbol: "envelope.open", tint: .green)
+                metric("Open offers", snapshot?.count(.openOffers) ?? 0, symbol: "envelope.open", tint: UfuqTheme.success)
             }
         }
         .buttonStyle(.plain)
@@ -314,15 +364,22 @@ struct IndustryPartnerDashboardView: View {
         refreshID = request
         error = nil
         meetingError = false
-        async let meetings: Int? = try? FirebaseMeetingService().confirmedCount(uid: account.id, role: .industryPartner)
+        approvalError = false
+        async let pendingApprovals: [PartnerProjectApprovalService.QueueItem]? = try? PartnerProjectApprovalService.pendingActions(uid: account.id)
+        async let meetings: Int? = try? FirebaseMeetingService().dashboardCounts(uid: account.id, role: .industryPartner).awaitingResponse
         let store = PublisherApplicationsViewModel(account: account)
         await store.load()
         guard !Task.isCancelled, request == refreshID, authentication.account?.id == account.id,
               authentication.role == .industryPartner else { return }
+        let approvals = await pendingApprovals
+        guard !Task.isCancelled, request == refreshID, authentication.account?.id == account.id,
+              authentication.role == .industryPartner else { return }
+        approvalError = approvals == nil
         if let message = store.errorMessage {
             error = message
         } else {
-            snapshot = Snapshot(accountID: account.id, listings: store.listings, applications: store.applications)
+            snapshot = Snapshot(accountID: account.id, listings: store.listings, applications: store.applications,
+                                approvals: approvals ?? [])
         }
         let count = await meetings
         guard !Task.isCancelled, request == refreshID, authentication.account?.id == account.id,

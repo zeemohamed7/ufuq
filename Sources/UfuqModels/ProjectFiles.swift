@@ -27,6 +27,7 @@ extension Project {
     public func canUploadFiles(uid: String, role: UserRole) -> Bool {
         guard status == .active else { return false }
         switch role {
+        case .student: return studentIDs.contains(uid)
         case .supervisor: return supervisorIDs.contains(uid)
         case .industryPartner: return industryPartnerIDs.contains(uid)
         default: return false

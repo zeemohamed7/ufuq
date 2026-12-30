@@ -47,7 +47,7 @@ Keep these tabs in the documented order:
 
 | Role | Tabs |
 | --- | --- |
-| Student | Home, Explore, Journey, Profile |
+| Student | Home, Explore (Journey after an active placement), Chat, Profile |
 | Supervisor | Overview, Students, Reviews, Profile |
 | Industry partner | Overview, Postings, Applicants, Profile |
 | Coordinator | Overview, Cohort, Structure, Profile |
@@ -57,3 +57,6 @@ Saved / alerts contains Saved and Notifications segments. Industry partners mana
 On a fresh app launch, the adaptive light/dark splash uses the supplied Figma logo and brand text. The splash advances automatically after at least two seconds, once the session check finishes. Signed-out users land on Sign in. The splash respects Reduce Motion.
 
 The four tabs per role follow the Figma screenshots supplied on 17 November 2026, superseding the older document. Profile is a bottom tab, with no duplicate header avatar. Notifications remain in the header; saved opportunities are accessible from Explore, and supervisor meetings from Overview. Use semantic SF Symbols for each destination.
+
+
+Student navigation changes its second tab from Explore to Journey when an active assigned placement is confirmed. It opens the placement onboarding/journey entry directly, retains Chat and Profile, and returns to Explore when the placement ends or access is removed. The active-placement pointer and project are observed for updates after offer acceptance.

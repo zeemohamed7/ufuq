@@ -7,26 +7,14 @@ struct PartnerRegistrationList: View {
     @Binding var visibleCount: Int
 
     var body: some View {
-        VStack(spacing: UfuqTheme.compactSpacing) {
-            VStack(spacing: 0) {
-                ForEach(Array(requests.prefix(visibleCount))) { request in
-                    NavigationLink {
-                        PartnerRegistrationReviewView(request: request)
-                    } label: {
-                        RegistrationListRow(request: request)
-                    }
-                    .buttonStyle(.plain)
-
-                    if request.id != requests.prefix(visibleCount).last?.id {
-                        Divider().padding(.leading, 48)
-                    }
+        VStack(spacing: UfuqTheme.contentSpacing) {
+            ForEach(Array(requests.prefix(visibleCount))) { request in
+                NavigationLink {
+                    PartnerRegistrationReviewView(request: request)
+                } label: {
+                    UfuqGlassCard { RegistrationListRow(request: request) }
                 }
-            }
-            .padding(8)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
+                .buttonStyle(.plain)
             }
             UfuqPaginationControl(visibleCount: $visibleCount, total: requests.count, pageSize: 10)
         }
@@ -92,10 +80,6 @@ struct PartnerRegistrationReviewView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
                     .background(UfuqTheme.action.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    }
                 }
 
                 if let reason = request.rejectionReason {
@@ -181,7 +165,7 @@ struct PartnerRegistrationReviewView: View {
     private var statusColor: Color {
         switch request.status {
         case .pending: UfuqTheme.gold
-        case .approved: .green
+        case .approved: UfuqTheme.success
         case .rejected: UfuqTheme.destructive
         }
     }
@@ -231,7 +215,7 @@ struct PartnerRegistrationReviewView: View {
         Text(title)
             .font(.caption.weight(.bold))
             .tracking(0.8)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(UfuqTheme.secondaryText)
     }
 
     private func review(approve: Bool, reason: String) async {
@@ -281,17 +265,17 @@ private struct RegistrationListRow: View {
                     .lineLimit(1)
                 Text("\(request.contactName) · \(request.email)")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
             Text(request.createdAt.formatted(.relative(presentation: .named)))
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .lineLimit(1)
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 4)
@@ -330,11 +314,7 @@ private struct RegistrationDetailsCard<Content: View>: View {
             content
         }
         .padding(6)
-        .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
-        }
+        .ufuqGlass(radius: 18)
     }
 }
 
@@ -356,7 +336,7 @@ private struct RegistrationInfoRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                 Text(value)
                     .font(.subheadline)
                     .textSelection(.enabled)
@@ -369,7 +349,7 @@ private struct RegistrationInfoRow: View {
                 } label: {
                     Image(systemName: "doc.on.doc")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }

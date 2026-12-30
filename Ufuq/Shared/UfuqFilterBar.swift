@@ -83,7 +83,8 @@ struct UfuqFilterChip: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(value ?? fallback).lineLimit(1).frame(maxWidth: 210)
+            Text(value ?? fallback).lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: 210).fixedSize(horizontal: false, vertical: true)
             Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
         }
         .font(.subheadline)
@@ -93,5 +94,48 @@ struct UfuqFilterChip: View {
         .frame(minHeight: 44)
         .glassControl(selected: value != nil)
         .accessibilityLabel("\(label), \(value ?? fallback)")
+    }
+}
+
+
+/// All dropdown filters share the same label, glass surface and menu behavior.
+struct UfuqFilterMenu<Content: View>: View {
+    let label: String
+    let value: String?
+    let fallback: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Menu(content: content) {
+            UfuqFilterChip(label: label, value: value, fallback: fallback)
+        }
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+    }
+}
+
+/// Keep chip spacing, scrolling and glass shadows consistent across screens.
+struct UfuqFilterRow<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: UfuqTheme.compactSpacing, content: content)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollClipDisabled()
+    }
+}
+
+struct UfuqFilterIcon: View {
+    let symbol: String
+    var selected = false
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(selected ? UfuqTheme.action : UfuqTheme.ink)
+            .frame(width: 52, height: 52)
+            .glassControl(selected: selected, radius: 16)
     }
 }

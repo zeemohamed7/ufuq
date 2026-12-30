@@ -50,7 +50,7 @@ struct MeetingStateBadge: View {
     var tint: Color {
         switch state {
         case .responseNeeded, .waiting: UfuqTheme.gold
-        case .confirmed: .green
+        case .confirmed: UfuqTheme.success
         default: .secondary
         }
     }
@@ -66,6 +66,7 @@ struct MeetingStateBadge: View {
 struct MeetingsView: View {
     var projectID: String?
     @Environment(AuthenticatedSession.self) private var session
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var inbox = FirebaseMeetingService.Inbox()
     @State private var loading = true
     @State private var failed = false
@@ -74,7 +75,7 @@ struct MeetingsView: View {
     @State private var selectedTeam: ProjectMeeting?
     @State private var teamMeetings: [ProjectMeeting] = []
     @State private var teamFailed = false
-    @State private var confirmation: String?
+    @Environment(\.showSuccess) private var showSuccess
     @State private var refreshID = UUID()
     @State private var visibleCount = 5
 
@@ -102,12 +103,8 @@ struct MeetingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Meetings").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                if let confirmation {
-                    Label(confirmation, systemImage: "checkmark.circle").foregroundStyle(.green)
-                }
                 if loading {
-                    UfuqLoadingView("Loading meetings…").frame(maxWidth: .infinity)
+                    UfuqPageLoadingView("Loading meetings…").frame(maxWidth: .infinity)
                 } else if failed {
                     Text("Couldn’t load meetings. Check your connection and project access.")
                     Button("Try again") { Task { await load() } }.buttonStyle(UfuqPrimaryButtonStyle())
@@ -125,7 +122,7 @@ struct MeetingsView: View {
                               ? "An active project with an assigned student or supervisor is required."
                               : "An active project with another assigned participant is needed to request a meeting.",
                               systemImage: "info.circle")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     if teamFailed {
                         Label("Couldn’t load project team meetings. Check your connection and try again.",
@@ -141,6 +138,7 @@ struct MeetingsView: View {
         }
         .foregroundStyle(UfuqTheme.ink)
         .background { WorkspaceBackground() }
+        .navigationTitle("Meetings")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: key) {
             visibleCount = 5
@@ -148,19 +146,13 @@ struct MeetingsView: View {
             selected = nil
             selectedTeam = nil
             teamMeetings = []
-            confirmation = nil
             inbox = .init()
             await load()
         }
         .refreshable { await load() }
-        .task(id: confirmation) {
-            guard confirmation != nil else { return }
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled { confirmation = nil }
-        }
         .sheet(item: $selected) { request in
             if let account = session.account, let role = session.role {
-                MeetingDetailSheet(request: request, uid: account.id, role: role,
+                MeetingDetailSheet(request: request, uid: account.id, role: role, project: inbox.project(request.projectID),
                                    title: inbox.project(request.projectID)?.title ?? "",
                                    participant: participant(request), active: inbox.active(request)) {
                     selected = nil
@@ -208,7 +200,7 @@ struct MeetingsView: View {
                 }
                 group("Response needed", responses.filter { shown.contains($0.id) }, now, uid, role)
                 group("Waiting for responses", waiting.filter { shown.contains($0.id) }, now, uid, role)
-                group("Upcoming", upcoming.filter { shown.contains($0.id) }, now, uid, role)
+                group("Upcoming", upcoming.filter { shown.contains($0.id) }, now, uid, role, asTimeline: !typeSize.isAccessibilitySize)
                 group("History", history.filter { shown.contains($0.id) }, now, uid, role)
                 UfuqPaginationControl(visibleCount: $visibleCount, total: items.count, pageSize: 5)
             }
@@ -219,46 +211,106 @@ struct MeetingsView: View {
     }
 
     @ViewBuilder private func group(_ title: String, _ items: [MeetingListItem], _ now: Date,
-                                    _ uid: String, _ role: UserRole) -> some View {
+                                    _ uid: String, _ role: UserRole, asTimeline: Bool = false) -> some View {
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title.uppercased()).font(.caption.bold()).foregroundStyle(.secondary)
-                VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+                Text(title.uppercased()).font(.caption.bold()).foregroundStyle(UfuqTheme.secondaryText)
+                VStack(spacing: asTimeline ? 0 : UfuqTheme.contentSpacing) {
                     ForEach(items) { item in
-                        if item.id != items.first?.id { Divider() }
-                        switch item {
-                        case .request(let request):
-                            Button { selected = request } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        Text(participant(request)).font(.headline)
-                                        if projectID == nil { Text(inbox.project(request.projectID)?.title ?? "").font(.subheadline) }
-                                        Text(request.startsAt, format: .dateTime.day().month().year().hour().minute())
-                                            .font(.subheadline.weight(.medium))
-                                        HStack {
-                                            MeetingStateBadge(state: item.state(uid: uid, role: role, inbox: inbox, at: now),
-                                                              rescheduling: request.rescheduleStartsAt != nil)
-                                            Text("· \(request.modeTitle)").foregroundStyle(.secondary)
-                                        }.font(.footnote)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
-                                }.padding(.vertical, 14).contentShape(Rectangle())
-                            }.buttonStyle(.plain).multilineTextAlignment(.leading)
-                        case .team(let meeting):
-                            if let project = inbox.project(meeting.projectID) {
-                                Button { selectedTeam = meeting } label: {
-                                    TeamMeetingRow(meeting: meeting, project: project, uid: uid, names: inbox.names,
-                                                   state: item.state(uid: uid, role: role, inbox: inbox, at: now))
-                                }.buttonStyle(.plain)
+                        if asTimeline {
+                            HStack(alignment: .top, spacing: 12) {
+                                VStack(spacing: 2) {
+                                    Text(item.startsAt, format: .dateTime.month(.abbreviated))
+                                        .font(.caption2.weight(.semibold)).textCase(.uppercase)
+                                    Text(item.startsAt, format: .dateTime.day())
+                                        .font(.title3.bold()).monospacedDigit()
+                                    Text(item.startsAt, format: .dateTime.year())
+                                        .font(.caption2).foregroundStyle(UfuqTheme.secondaryText)
+                                }
+                                .foregroundStyle(UfuqTheme.action)
+                                .frame(width: 52, height: 64)
+                                .background(UfuqTheme.action.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                                .accessibilityElement(children: .combine)
+                                meetingItemCard(item, now, uid, role, compactDate: true)
                             }
+                            .padding(.bottom, item.id == items.last?.id ? 0 : 12)
+                            .background(alignment: .topLeading) {
+                                if item.id != items.last?.id {
+                                    Rectangle().fill(UfuqTheme.action.opacity(0.25))
+                                        .frame(width: 1)
+                                        .padding(.top, 64)
+                                        .offset(x: 26)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                        } else {
+                            meetingItemCard(item, now, uid, role)
                         }
                     }
                 }
-                .padding(.horizontal, 16)
-                .ufuqGlass(radius: 20)
             }
         }
+    }
+
+    @ViewBuilder private func meetingItemCard(_ item: MeetingListItem, _ now: Date,
+                                              _ uid: String, _ role: UserRole, compactDate: Bool = false) -> some View {
+        let state = item.state(uid: uid, role: role, inbox: inbox, at: now)
+        switch item {
+        case .request(let request):
+            meetingCard(participant(request), item: item, state: state,
+                        proposed: request.rescheduleStartsAt, teams: request.mode == .teams, compactDate: compactDate) {
+                selected = request
+            }
+        case .team(let meeting):
+            if inbox.project(meeting.projectID) != nil {
+                meetingCard(meeting.agenda, item: item, state: state,
+                            proposed: meeting.rescheduleStartsAt, teams: meeting.mode == .teams, compactDate: compactDate) {
+                    selectedTeam = meeting
+                }
+            }
+        }
+    }
+
+    private func meetingCard(_ title: String, item: MeetingListItem, state: MeetingListState,
+                             proposed: Date?, teams: Bool, compactDate: Bool = false, open: @escaping () -> Void) -> some View {
+        let pending = state == .responseNeeded || state == .waiting
+        let newTime = pending ? proposed : nil
+        let badge = MeetingStateBadge(state: state, rescheduling: newTime != nil)
+        return Button(action: open) {
+            UfuqGlassCard {
+                HStack(spacing: UfuqTheme.contentSpacing) {
+                    if !compactDate {
+                        Image(systemName: teams ? "video" : "building.columns")
+                        .foregroundStyle(badge.tint)
+                        .frame(width: 40, height: 40)
+                        .background(badge.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                        .accessibilityLabel(teams ? "Microsoft Teams" : "On campus")
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).font(.headline).lineLimit(2)
+                        if compactDate {
+                            Text(item.startsAt, format: .dateTime.weekday(.abbreviated).hour().minute())
+                                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                            Label(teams ? "Microsoft Teams" : "On campus", systemImage: teams ? "video" : "building.2")
+                                .font(.caption).foregroundStyle(UfuqTheme.action)
+                        } else {
+                            Text(newTime ?? item.startsAt, format: .dateTime.day().month().year().hour().minute())
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        if newTime != nil {
+                            Text("New time proposed").font(.caption.bold()).foregroundStyle(badge.tint)
+                        } else if !pending && state != .confirmed {
+                            badge.font(.caption)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .multilineTextAlignment(.leading)
     }
 
     private func participant(_ request: MeetingRequest) -> String {
@@ -267,7 +319,7 @@ struct MeetingsView: View {
     }
 
     private func didSave(_ message: String) {
-        confirmation = message
+        showSuccess(message)
         Task { await load() }
     }
 
@@ -302,13 +354,11 @@ struct MeetingsView: View {
 }
 
 private extension MeetingRequest {
-    var modeTitle: String { mode == .teams ? "Microsoft Teams" : "On campus" }
-
     func badge(at now: Date, active: Bool) -> some View {
         let label = status == .accepted && scheduledBySupervisor == true ? "Scheduled" : status.rawValue.capitalized
         let title = status == .pending && startsAt <= now ? "Expired" :
             !active && isUpcoming(at: now) ? "Inactive" : label
-        let color: Color = (title == "Scheduled" || title == "Accepted") ? .green : title == "Pending" ? UfuqTheme.gold : .secondary
+        let color: Color = (title == "Scheduled" || title == "Accepted") ? UfuqTheme.success : title == "Pending" ? UfuqTheme.gold : .secondary
         return HStack(spacing: 5) {
             Circle().fill(color).frame(width: 8, height: 8)
             Text(title).foregroundStyle(color).bold()
@@ -350,15 +400,7 @@ private struct MeetingParticipantPicker: View {
         VStack(alignment: .leading, spacing: 0) {
             if expanded {
                 HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search name or role", text: $search)
-                        .textFieldStyle(.plain).autocorrectionDisabled().focused($searching)
-                        .submitLabel(.search)
-                    if !search.isEmpty {
-                        Button { search = "" } label: {
-                            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
-                        }.accessibilityLabel("Clear search")
-                    }
+                    UfuqSearchField(title: "Search name or role", text: $search, focus: $searching)
                     Button("Done") {
                         expanded = false
                         search = ""
@@ -374,12 +416,12 @@ private struct MeetingParticipantPicker: View {
                     expanded = true
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: "person.2").foregroundStyle(.secondary)
+                        Image(systemName: "person.2").foregroundStyle(UfuqTheme.secondaryText)
                         Text(roster.isEmpty ? "No eligible participants" : summary)
                             .lineLimit(2).multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                         if invited.count > 1 { Text("\(invited.count)").foregroundStyle(UfuqTheme.action) }
-                        Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     .frame(minHeight: 48).contentShape(Rectangle())
                 }
@@ -400,9 +442,9 @@ private struct MeetingParticipantPicker: View {
         }
         let full = selected.count >= MeetingNotifications.maximumInvitees
         Text(full ? "Invite limit reached. Deselect someone to add another person." : "\(selected.count) selected")
-            .font(.caption).foregroundStyle(.secondary).padding(.vertical, 6)
+            .font(.caption).foregroundStyle(UfuqTheme.secondaryText).padding(.vertical, 6)
         if matches.isEmpty {
-            Text("No matching participants").foregroundStyle(.secondary).padding(.bottom, 12)
+            Text("No matching participants").foregroundStyle(UfuqTheme.secondaryText).padding(.bottom, 12)
         }
         ForEach(matches.prefix(limit)) { person in
             let checked = selected.contains(person.id)
@@ -413,7 +455,7 @@ private struct MeetingParticipantPicker: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(person.name).multilineTextAlignment(.leading)
-                        Text(person.role).font(.caption).foregroundStyle(.secondary)
+                        Text(person.role).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     Spacer()
                     Image(systemName: checked ? "checkmark.circle.fill" : "circle")
@@ -436,6 +478,7 @@ struct TeamMeetingComposer: View {
     let academicInvitees: [String: Set<String>]?
     let sent: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(AuthenticatedSession.self) private var session
     @State private var projectID = ""
     @State private var invitees: Set<String> = []
     @State private var startsAt = Calendar.current.date(byAdding: .day, value: 1, to: .now) ?? .now
@@ -479,20 +522,26 @@ struct TeamMeetingComposer: View {
                 VStack(alignment: .leading, spacing: 20) {
                     if let project {
                         field("Project") {
-                            Menu {
-                                ForEach(projects) { item in
-                                    Button(item.title) {
-                                        if projectID != item.id { projectID = item.id }
+                            if session.role == .student {
+                                value(project.title, "folder", multiline: true)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel("Project, \(project.title)")
+                            } else {
+                                Menu {
+                                    ForEach(projects) { item in
+                                        Button(item.title) {
+                                            if projectID != item.id { projectID = item.id }
+                                        }
                                     }
-                                }
-                            } label: { value(project.title, "folder", menu: true) }
+                                } label: { value(project.title, "folder", menu: true) }
+                            }
                         }
                         field("Invite participants") {
                             MeetingParticipantPicker(project: project, names: names, candidates: candidates,
                                                      selected: $invitees)
                                 .id(project.id)
                             Text("Invite up to \(MeetingNotifications.maximumInvitees) people. Each invitee responds separately.")
-                                .font(.footnote).foregroundStyle(.secondary)
+                                .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                         }
                         dateAndTime
                         if startsAt <= .now {
@@ -504,6 +553,13 @@ struct TeamMeetingComposer: View {
                             UfuqTextArea(label: "Agenda", prompt: "What would you like to discuss?",
                                          text: $agenda, focus: $typing)
                             MeetingCounter(text: agenda)
+                            if invitees.isEmpty || MeetingRequest.validated(agenda) == nil {
+                                Text(invitees.isEmpty ? "Select at least one participant." :
+                                     agenda.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                     ? "Enter a meeting agenda." : "Shorten the agenda to \(MeetingRequest.limit) characters.")
+                                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
                         if let error {
                             Text(error)
@@ -538,18 +594,36 @@ struct TeamMeetingComposer: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func value(_ title: String, _ icon: String, menu: Bool = false) -> some View {
+    private func value(_ title: String, _ icon: String, menu: Bool = false, multiline: Bool = false) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: icon).foregroundStyle(.secondary).accessibilityHidden(true)
+            Image(systemName: icon).foregroundStyle(UfuqTheme.secondaryText).accessibilityHidden(true)
             Text(title).font(.body).multilineTextAlignment(.leading)
-                .lineLimit(menu ? 2 : 1).minimumScaleFactor(0.8)
+                .lineLimit(menu || multiline ? 2 : 1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
-            if menu { Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary) }
+            if menu { Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(UfuqTheme.secondaryText) }
         }
         .foregroundStyle(UfuqTheme.ink)
         .padding(.horizontal, 14).padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: 48)
         .glassControl()
+    }
+
+    private func pickerSheet(_ title: String, presented: Binding<Bool>,
+                             @ViewBuilder picker: () -> some View) -> some View {
+        NavigationStack {
+            ScrollView {
+                picker().frame(maxWidth: .infinity).padding(.horizontal)
+            }
+            .background { WorkspaceBackground() }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { presented.wrappedValue = false }
+                }
+            }
+        }
+        .tint(UfuqTheme.action)
     }
 
     private var dateAndTime: some View {
@@ -559,19 +633,25 @@ struct TeamMeetingComposer: View {
                 Button { typing = false; pickingDate = true } label: {
                     value(startsAt.formatted(.dateTime.day().month().year()), "calendar")
                 }
-                .popover(isPresented: $pickingDate) {
-                    DatePicker("Date", selection: $startsAt, in: Calendar.current.startOfDay(for: .now)...,
-                               displayedComponents: .date)
-                        .datePickerStyle(.graphical).padding().presentationCompactAdaptation(.popover)
+                .sheet(isPresented: $pickingDate) {
+                    pickerSheet("Meeting date", presented: $pickingDate) {
+                        DatePicker("Date", selection: $startsAt, in: Calendar.current.startOfDay(for: .now)...,
+                                   displayedComponents: .date)
+                            .datePickerStyle(.graphical).labelsHidden()
+                    }
+                    .presentationDetents([.large])
                 }
             }
             field("Time") {
                 Button { typing = false; pickingTime = true } label: {
                     value(startsAt.formatted(date: .omitted, time: .shortened), "clock")
                 }
-                .popover(isPresented: $pickingTime) {
-                    DatePicker("Time", selection: $startsAt, displayedComponents: .hourAndMinute)
-                        .datePickerStyle(.wheel).labelsHidden().presentationCompactAdaptation(.popover)
+                .sheet(isPresented: $pickingTime) {
+                    pickerSheet("Meeting time", presented: $pickingTime) {
+                        DatePicker("Time", selection: $startsAt, displayedComponents: .hourAndMinute)
+                            .datePickerStyle(.wheel).labelsHidden()
+                    }
+                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(320), .large])
                 }
             }
         }
@@ -621,9 +701,7 @@ struct TeamMeetingComposer: View {
 
 private extension View {
     func meetingField() -> some View {
-        let shape = RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-        return background(UfuqTheme.surface.opacity(0.65), in: shape)
-            .overlay { shape.strokeBorder(UfuqTheme.ink.opacity(0.4)).allowsHitTesting(false) }
+        ufuqGlass(radius: UfuqTheme.controlRadius)
             .contentShape(Rectangle())
     }
 }
@@ -662,6 +740,7 @@ private struct MeetingLinkField: View {
 }
 
 struct MeetingSummary<Status: View>: View {
+    var userID: String? = nil
     let name: String
     let project: String
     let startsAt: Date
@@ -672,13 +751,14 @@ struct MeetingSummary<Status: View>: View {
 
     var body: some View {
         HStack(spacing: UfuqTheme.contentSpacing) {
-            Group {
-                if group { Image(systemName: "person.2.fill") }
-                else { Text(String(name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)).uppercased()) }
+            if group {
+                Image(systemName: "person.2.fill")
+                    .font(.headline.bold()).foregroundStyle(UfuqTheme.action)
+                    .frame(width: 52, height: 52).background(UfuqTheme.action.opacity(0.15), in: Circle())
+                    .accessibilityHidden(true)
+            } else {
+                UserAvatar(userID: userID, name: name, size: 52)
             }
-            .font(.headline.bold()).foregroundStyle(UfuqTheme.action)
-            .frame(width: 52, height: 52).background(UfuqTheme.action.opacity(0.15), in: Circle())
-            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 Text(name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 status()
@@ -701,6 +781,7 @@ private struct MeetingDetailSheet: View {
     let request: MeetingRequest
     let uid: String
     let role: UserRole
+    let project: Project?
     let title: String
     let participant: String
     let active: Bool
@@ -734,24 +815,20 @@ private struct MeetingDetailSheet: View {
                 }.padding(.horizontal, 20).padding(.top, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    MeetingSummary(name: participant, project: title, startsAt: request.startsAt,
+                    MeetingSummary(userID: request.studentID == uid ? request.supervisorID : request.studentID, name: participant, project: title, startsAt: request.startsAt,
                                    mode: request.mode, agenda: request.agenda) { statusBanner }
+                    if let project {
+                        MeetingAttendanceView(meeting: .individual(request), project: project,
+                                              names: [request.studentID: participant])
+                    }
                     if let proposed = request.rescheduleStartsAt {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("PROPOSED NEW TIME").font(.footnote.bold()).foregroundStyle(.secondary)
-                            Text(proposed.formatted(.dateTime.weekday(.wide).day().month().year().hour().minute()))
-                                .font(.title3.bold())
-                            if request.canRespondToReschedule(uid: uid, at: .now) {
-                                Text("Accept the new time, or decline it to keep the current meeting time.")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            } else {
-                                Text("Waiting for the other participant to respond.")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
+                        ProposedMeetingTimeCard(date: proposed, message:
+                            request.canRespondToReschedule(uid: uid, at: .now)
+                                ? "Declining keeps your current meeting time."
+                                : "Waiting for the other participant to respond.")
                     } else if canProposeReschedule {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("PROPOSE A NEW TIME").font(.footnote.bold()).foregroundStyle(.secondary)
+                            Text("PROPOSE A NEW TIME").font(.footnote.bold()).foregroundStyle(UfuqTheme.secondaryText)
                             DatePicker("New time", selection: $proposedStartsAt, in: Date()...)
                                 .datePickerStyle(.compact)
                         }
@@ -777,7 +854,7 @@ private struct MeetingDetailSheet: View {
 
     private var statusBanner: some View {
         let pending = request.status == .pending && active && request.startsAt > .now
-        let tint: Color = pending ? UfuqTheme.gold : request.status == .accepted && active ? .green : .secondary
+        let tint: Color = pending ? UfuqTheme.gold : request.status == .accepted && active ? UfuqTheme.success : .secondary
         return VStack(alignment: .leading, spacing: 2) {
             request.badge(at: .now, active: active)
             if pending {
@@ -790,7 +867,7 @@ private struct MeetingDetailSheet: View {
 
     private func section(_ label: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(label.uppercased()).font(.footnote.bold()).foregroundStyle(.secondary)
+            Text(label.uppercased()).font(.footnote.bold()).foregroundStyle(UfuqTheme.secondaryText)
             Text(text).font(.body).textSelection(.enabled)
         }
     }
@@ -846,7 +923,7 @@ private struct MeetingDetailSheet: View {
             } else if openFailed {
                 Text("Couldn’t open Teams. Try again.")
             }
-        }.font(.footnote).foregroundStyle(.secondary)
+        }.font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
     }
 
     private func change(_ status: MeetingRequest.Status) async {

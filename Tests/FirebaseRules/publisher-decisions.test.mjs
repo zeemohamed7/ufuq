@@ -470,3 +470,83 @@ test('a student can withdraw a competing reserved offer only after their own acc
  assert.equal((await ok(read('student','applications/'+competing))).get('status'),'withdrawn');
  assert.equal((await ok(read('publisher','offerSeatCounts/listing'))).get('count'),0);
 });
+
+function rejectExpired(id,{uid='publisher',event=true,note=true,seat=true,count=-1,patch={}}={}) {
+ const client=db(uid),batch=writeBatch(client),fields=decisionPayload(id,'rejected',uid);
+ batch.update(doc(client,'applications/'+id),{status:'rejected',offerSeatReserved:false,updatedAt:serverTimestamp(),...patch});
+ if(event) batch.set(doc(client,'applicationEvents/'+fields.eventID),fields.event);
+ if(note) batch.set(doc(client,'users/student/notifications/'+fields.eventID),fields.note);
+ if(seat) batch.set(doc(client,'offerSeatCounts/cleanup-expiry'),{applicationID:id,count:increment(count),updatedAt:serverTimestamp()},{merge:true});
+ return batch.commit();
+}
+
+test('owner rejects an expired unanswered offer atomically and releases its reserved seat exactly once',async()=>{
+ await seed({
+  'opportunities/cleanup-expiry':{id:'cleanup-expiry',publisherID:'publisher',title,status:'published',capacity:1},
+  'offerSeatCounts/cleanup-expiry':{applicationID:'cleanup-expired',count:1,updatedAt:stamp}
+ });
+ await application('cleanup-expired','offered',{opportunityID:'cleanup-expiry',offer:{...offer,responseDeadline:stamp},offerSeatReserved:true});
+ for(const uid of ['student','otherPublisher','coordinator','supervisor','suspended']) {
+  await no(rejectExpired('cleanup-expired',{uid}));
+ }
+ await no(rejectExpired('cleanup-expired',{event:false}));
+ await no(rejectExpired('cleanup-expired',{note:false}));
+ await no(rejectExpired('cleanup-expired',{seat:false}));
+ await no(rejectExpired('cleanup-expired',{count:0}));
+ await no(rejectExpired('cleanup-expired',{count:-2}));
+ await no(rejectExpired('cleanup-expired',{patch:{studentID:'otherStudent'}}));
+ await ok(rejectExpired('cleanup-expired'));
+ assert.equal((await ok(read('student','applications/cleanup-expired'))).data().status,'rejected');
+ assert.equal((await ok(read('publisher','offerSeatCounts/cleanup-expiry'))).data().count,0);
+ await ok(read('student','users/student/notifications/cleanup-expired_rejected'));
+ await no(rejectExpired('cleanup-expired'));
+});
+
+test('cleanup cannot reject unexpired or accepted offers; legacy expiry does not need another seat release',async()=>{
+ for(const [id,status,deadline] of [
+  ['cleanup-future','offered',offer.responseDeadline],['cleanup-accepted','accepted',stamp]
+ ]) {
+  await application(id,status,{offer:{...offer,responseDeadline:deadline},offerSeatReserved:true});
+  await no(rejectExpired(id,{seat:false}));
+ }
+ await application('cleanup-legacy','offered',{offer:{...offer,responseDeadline:stamp},offerSeatReserved:false});
+ await ok(rejectExpired('cleanup-legacy',{seat:false}));
+});
+
+
+test('acceptance preserves fractional published timestamps exactly', async()=>{
+ const opportunityID='fractional-placement', id='student_'+opportunityID;
+ const fractional=Timestamp.fromMillis(1800000000988);
+ const preciseStages=stages.map(s=>({...s,dueDate:fractional}));
+ await seed({
+  ['opportunities/'+opportunityID]:{id:opportunityID,publisherID:'publisher',title,status:'published',capacity:1},
+  'journeyTemplates/A_v1':{id:'A_v1',version:1,publishedAt:stamp,cohortID:'A',stages:preciseStages}
+ });
+ await application(id,'offered',{opportunityID,offer,offerSeatReserved:true});
+ const original=stages.map(s=>s.dueDate);
+ try {
+  // A Date round-trip can move a timestamp by a fraction of a microsecond.
+  stages.forEach(s=>{s.dueDate=new Timestamp(fractional.seconds,fractional.nanoseconds-84)});
+  await no(respond(id,'accepted',{opportunityID}));
+  stages.forEach(s=>{s.dueDate=fractional});
+  await ok(respond(id,'accepted',{opportunityID}));
+  const milestone=(await read('student','milestones/'+id+'_stage_0')).data();
+  assert.ok(milestone.dueAt.isEqual(fractional));
+ } finally {
+  stages.forEach((s,i)=>{s.dueDate=original[i]});
+  await seed({'journeyTemplates/A_v1':{id:'A_v1',version:1,publishedAt:stamp,cohortID:'A',stages}});
+ }
+});
+
+test('Home reads only the signed-in student’s offered applications', async () => {
+  await application('home-offer', 'offered', {offer});
+  await application('home-pending', 'submitted');
+  await application('home-other', 'offered', {studentID: 'another-student', offer});
+  const applications = collection(db('student'), 'applications');
+  const offers = uid => query(applications, where('studentID', '==', uid), where('status', '==', 'offered'));
+  const result = await ok(getDocs(offers('student')));
+  assert.ok(result.docs.some(d => d.id === 'home-offer'));
+  assert.ok(result.docs.every(d => d.data().status === 'offered' && d.data().studentID === 'student'));
+  await no(getDocs(offers('another-student')));
+
+});

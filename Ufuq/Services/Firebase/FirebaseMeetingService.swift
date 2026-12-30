@@ -24,21 +24,25 @@ struct FirebaseMeetingService {
         }
     }
 
-    func confirmedCount(uid: String, role: UserRole) async throws -> Int {
+    func dashboardCounts(uid: String, role: UserRole) async throws -> MeetingDashboardCounts {
         let projects = try await FirebaseProjectService().projects(uid: uid, role: role)
-        return try await dashboardCounts(uid: uid, role: role, projects: projects).confirmed
+        return try await dashboardCounts(uid: uid, role: role, projects: projects)
     }
 
-    func dashboardCounts(uid: String, role: UserRole, projects: [Project]) async throws -> (confirmed: Int, pending: Int) {
+    func dashboardCounts(uid: String, role: UserRole, projects: [Project]) async throws -> MeetingDashboardCounts {
         let inbox = try await loadInbox(uid: uid, role: role, projects: projects, resolveNames: false)
         let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid, coordinator: role == .coordinator)
+        return dashboardCounts(uid: uid, role: role, inbox: inbox, team: team)
+    }
+
+    func dashboardCounts(uid: String, role: UserRole, inbox: Inbox, team: [ProjectMeeting]) -> MeetingDashboardCounts {
         let now = Date()
         let states = inbox.requests.map {
             $0.listState(uid: uid, role: role, active: inbox.active($0), at: now)
         } + team.map {
             $0.listState(uid: uid, active: inbox.project($0.projectID)?.status == .active, at: now)
         }
-        return (states.filter { $0 == .confirmed }.count, states.filter { $0 == .responseNeeded }.count)
+        return MeetingDashboardCounts(states: states)
     }
 
     private func collection(_ id: String) -> CollectionReference {
@@ -55,7 +59,7 @@ struct FirebaseMeetingService {
         return try await loadInbox(uid: uid, role: role, projects: projects, resolveNames: resolveNames)
     }
 
-    private func loadInbox(uid: String, role: UserRole, projects: [Project], resolveNames: Bool) async throws -> Inbox {
+    func loadInbox(uid: String, role: UserRole, projects: [Project], resolveNames: Bool = false) async throws -> Inbox {
         let directory = FirebaseProjectMessagingService()
         var inbox = Inbox(projects: projects)
         if role == .coordinator {
@@ -166,6 +170,7 @@ struct FirebaseMeetingService {
         try MeetingNotifications.add(to: batch, eventID: eventID, event: event, projectID: item.projectID,
                                      meetingID: item.id, kind: "legacy", recipients: [recipient])
         try await batch.commit()
+        SystemNotificationService.shared.scheduleReminderRefresh()
     }
 
     func proposeReschedule(_ item: MeetingRequest, startsAt: Date, uid: String, role: UserRole) async throws {

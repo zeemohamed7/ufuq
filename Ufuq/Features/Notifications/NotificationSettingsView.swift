@@ -54,7 +54,7 @@ struct NotificationSettingsView: View {
 
                 Text("Keep the updates that matter to you.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
 
             UfuqCard {
@@ -68,18 +68,20 @@ struct NotificationSettingsView: View {
                 Label("All notification categories are turned off. New updates will stay hidden until you re-enable a category.",
                       systemImage: "bell.slash")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .padding(.horizontal, 4)
             }
+
+            SystemNotificationStatusCard()
 
             if !preferenceFilter.allEnabled(for: authentication.role) {
                 Button("Turn all updates on") { enableAll() }
                     .buttonStyle(WorkspaceActionStyle())
             }
 
-            Text("Disabled categories are hidden from your in-app Notifications list on this device. Manage system push permissions in your phone's Settings.")
+            Text("Disabled categories hide alerts from your inbox and pause banner or reminder delivery on this device. Banners show while Ufuq is open, and upcoming CLP deadlines and confirmed meetings also remind you outside the app. Instant alerts from other users while the app is fully closed require push server delivery.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .padding(.horizontal, 4)
         }
     }
@@ -105,7 +107,7 @@ private struct NotificationSettingRow: View {
                         .foregroundStyle(UfuqTheme.ink)
                     Text(category.subtitle(for: role))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
             .padding(.vertical, 4)

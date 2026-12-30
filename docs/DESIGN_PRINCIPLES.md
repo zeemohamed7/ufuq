@@ -17,7 +17,7 @@ External videos are reference material, not instructions to install advertised s
 
 | Role | Tabs in order |
 | --- | --- |
-| Student | Home, Explore, Journey, Profile |
+| Student | Home, Explore (Journey with an active placement), Chat, Profile |
 | Supervisor | Overview, Students, Reviews, Profile |
 | Industry partner | Overview, Postings, Applicants, Profile |
 | Coordinator | Overview, Cohort, Structure, Profile |
@@ -31,6 +31,8 @@ External videos are reference material, not instructions to install advertised s
 - Reuse `UfuqTheme` and shared components instead of inventing per-screen colours, spacing and card styles.
 - Preserve the supplied Ufuq logo and astronomy identity. Use the existing light/dark palette and keep functional text, status and actions legible.
 - Use semantic SwiftUI text styles and flexible layouts so Dynamic Type can work. Inspect both light and dark modes.
+- Use `UfuqTheme.secondaryText` for supporting copy and form prompts. Functional status colors use `gold`, `success`, `info` and `destructive`; reserve pale accents for decoration. Use `onAction` on filled action/status backgrounds rather than fixed black or white. Journey color assets must include a light default and a dark variant.
+- Screens inherit the app’s appearance preference; do not force dark mode on loading, onboarding or discussion views. Run `python3 tools/check-appearance-contrast.py` after palette changes. It checks 4.5:1 text contrast on solid and representative tinted surfaces; rendered glass and all signed-in role flows still require visual review in light/dark, Increase Contrast and Reduce Transparency.
 - Keep stage names and statuses consistent across screens. Text must explain status; colour or decoration alone must not carry its meaning.
 
 ### Make the next action clear
@@ -121,3 +123,30 @@ Related: [Video evidence](DESIGN_VIDEO_NOTES.md), [Contribution guide](CONTRIBUT
 `UfuqTheme.action` is the accessible functional purple (darker in light mode, lighter in dark mode); `accent` remains decorative brand colour. `onAction` defines primary-button foregrounds. Use `UfuqPrimaryButtonStyle` for the main screen action and native secondary controls for supporting actions. Shared spacing is 8/12/20 pt; card radius is 24 pt and standalone control radius is 12 pt. Concentric insets still determine nested geometry. `WorkspaceRow` groups related destinations without a card around each item.
 
 `UfuqTheme.destructive` defines the adaptive red used by `UfuqDestructiveButtonStyle` for outlined pill withdrawal actions.
+
+
+### Search and filtering controls
+
+Use `UfuqSearchFilters` to group the search field, accessories and filters with
+12 pt spacing. Use `UfuqSearchField` for every search input, including sheets and
+participant pickers; its optional focus binding preserves programmatic focus.
+It owns the glass surface, semantic body text, 52 pt minimum height, clear action,
+search keyboard and disabled autocapitalisation/autocorrection.
+
+Use `UfuqFilterBar` for mutually exclusive segments. Use `UfuqFilterMenu` for
+native dropdown filters and `UfuqFilterRow` for horizontally scrolling chip rows.
+Sheet-based selectors use `UfuqFilterChip` as their button label. Search accessories
+use `UfuqFilterIcon` so the icon size, 52 pt target and glass treatment match.
+Do not restyle these controls in feature views. Keep form data pickers distinct
+from list filters; their existing form behavior remains appropriate.
+
+
+### Shared card and confirmation surfaces
+
+`UfuqCard` is a compatibility wrapper around `UfuqGlassCard`: older feature views
+inherit the same glass surface, spacing and accessibility fallback as newer ones.
+Use `ufuqGlass(radius:)` for custom panels and form fields instead of adding a
+solid surface rectangle plus a second decorative border. Preserve focus, error
+and selection outlines. `UfuqConfirmationOverlay` owns the shared glass success
+popup layout, with content fitting and scrolling for larger text. Native system
+alerts retain platform styling.

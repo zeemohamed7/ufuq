@@ -14,7 +14,20 @@ enum UfuqTheme {
     static let compactSpacing: CGFloat = 8
     static let contentSpacing: CGFloat = 12
     static let controlRadius: CGFloat = 12
-    static let gold = Color(red: 243/255, green: 201/255, blue: 105/255)
+    // Functional colors must remain readable on both solid and glass surfaces.
+    static let secondaryText = adaptive(light: 0x526077, dark: 0xBCC5D9)
+    // Paired with at least 70% surface behind text on dashboard glass.
+    static let glassCaption = adaptive(light: 0x283552, dark: 0xE2E7F4)
+    static let gold = adaptive(light: 0x795000, dark: 0xF3C969)
+    // Decorative artwork only; functional gold text uses the contrasting token above.
+    static let decorativeGold = adaptive(light: 0xE7B53E, dark: 0xF3C969)
+    static let success = adaptive(light: 0x17633F, dark: 0x83D9AA)
+    static let info = adaptive(light: 0x00637D, dark: 0x75D5FF)
+    // Muted category accents share a similar visual weight on management lists.
+    static let managementPeriwinkle = adaptive(light: 0x465294, dark: 0xAEBBF5)
+    static let managementSand = adaptive(light: 0x705128, dark: 0xDAC49C)
+    static let managementSage = adaptive(light: 0x365E55, dark: 0xA4C8BB)
+    static let managementRose = adaptive(light: 0x82435F, dark: 0xDAADC4)
     static let spacing: CGFloat = 20
     static let radius: CGFloat = 24
 
@@ -46,16 +59,7 @@ struct WorkspaceBackground: View {
 struct UfuqCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) { content }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(UfuqTheme.spacing)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                    .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .foregroundStyle(UfuqTheme.ink)
+        UfuqGlassCard { content }
     }
 }
 
@@ -104,11 +108,11 @@ struct WorkspaceRow: View {
                 .frame(width: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                 Text(title).font(.headline).foregroundStyle(UfuqTheme.ink)
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                Text(subtitle).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

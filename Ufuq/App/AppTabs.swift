@@ -1,4 +1,5 @@
 import SwiftUI
+import FirebaseFirestore
 import UfuqModels
 
 enum AppTab: Hashable {
@@ -17,9 +18,78 @@ final class AppTabController {
     }
 }
 
+
+/// Tracks the server-confirmed placement and follows its current project access.
+@MainActor
+@Observable
+private final class StudentPlacementTabStore {
+    private(set) var project: Project?
+    @ObservationIgnored private var placementListener: ListenerRegistration?
+    @ObservationIgnored private var projectListener: ListenerRegistration?
+    @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var observedProjectID: String?
+
+    func start(studentID: String, initialProjects: [Project]) {
+        stop()
+        project = PlacementOnboarding.nextUnacknowledgedProject(
+            from: initialProjects, studentID: studentID, acknowledgedProjectIDs: [])
+        if let project { observeProject(project.id, studentID: studentID) }
+        let session = generation
+        placementListener = Firestore.firestore().collection("activePlacements").document(studentID)
+            .addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
+                Task { @MainActor in
+                    guard let self, self.generation == session,
+                          error == nil, let snapshot, !snapshot.metadata.isFromCache,
+                          !snapshot.metadata.hasPendingWrites else { return }
+                    if let id = snapshot.get("projectID") as? String, !id.isEmpty, !id.contains("/") {
+                        self.observeProject(id, studentID: studentID)
+                    } else if snapshot.exists {
+                        self.project = nil
+                    }
+                    // Older valid placements may not have a pointer. Their project
+                    // listener still checks status, membership and live permissions.
+                }
+            }
+    }
+
+    private func observeProject(_ id: String, studentID: String) {
+        guard observedProjectID != id else { return }
+        projectListener?.remove()
+        observedProjectID = id
+        if project?.id != id { project = nil }
+        let session = generation
+        projectListener = Firestore.firestore().collection("projects").document(id)
+            .addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
+                Task { @MainActor in
+                    guard let self, self.generation == session, self.observedProjectID == id else { return }
+                    guard error == nil else { self.project = nil; return }
+                    guard let snapshot, !snapshot.metadata.isFromCache,
+                          !snapshot.metadata.hasPendingWrites else { return }
+                    guard let current = try? snapshot.data(as: Project.self),
+                          current.id == id, current.status == .active,
+                          current.studentIDs.contains(studentID) else {
+                        self.project = nil
+                        return
+                    }
+                    self.project = current
+                }
+            }
+    }
+
+    func stop() {
+        generation = UUID()
+        placementListener?.remove(); placementListener = nil
+        projectListener?.remove(); projectListener = nil
+        observedProjectID = nil
+        project = nil
+    }
+}
+
 struct AppTabs: View {
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(WidgetNavigationRouter.self) private var widgetRouter
+    @Environment(SystemNotificationService.self) private var systemNotifications
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var tabController = AppTabController()
     private var selectedTab: AppTab {
@@ -28,9 +98,11 @@ struct AppTabs: View {
     }
     private var postingExit: OpportunityExitGuard { tabController.postingExit }
     @State private var studentLaunchState: StudentLaunchState?
+    @State private var studentPlacement = StudentPlacementTabStore()
     @State private var projectToOpenFromLaunch: String?
     @State private var submissionRouteToOpen: WidgetRoute?
     @State private var openProjectsFromWidget = false
+    @State private var showingSystemAlerts = false
     @State private var chatStore = ChatInboxStore()
 
     private struct StudentLaunchState {
@@ -68,6 +140,7 @@ struct AppTabs: View {
         }
         .onChange(of: authentication.role) { _, role in
             selectedTab = .home
+            studentPlacement.stop()
             if role == .student {
                 studentLaunchState = nil
             } else {
@@ -76,15 +149,51 @@ struct AppTabs: View {
                 openProjectsFromWidget = false
             }
         }
+        .onChange(of: studentPlacement.project?.id) { _, projectID in
+            guard authentication.role == .student else { return }
+            if projectID != nil, selectedTab == .explore { selectedTab = .journey }
+            if projectID == nil, selectedTab == .journey { selectedTab = .explore }
+        }
         .task(id: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") {
+            showingSystemAlerts = false
             guard let uid = authentication.account?.id, let role = authentication.role else {
                 chatStore.stop()
+                systemNotifications.stop()
                 return
             }
             chatStore.start(uid: uid, role: role)
+            await systemNotifications.start(uid: uid, role: role)
+            if systemNotifications.consumePendingAlertsOpen() {
+                showingSystemAlerts = true
+            }
+        }
+        .onChange(of: chatStore.chatAlerts.count) { _, unreadChats in
+            systemNotifications.updateChatUnreadCount(unreadChats)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                Task { await systemNotifications.handleAppDidBecomeActive() }
+            }
+        }
+        .onChange(of: systemNotifications.pendingAlertsOpen) { _, pending in
+            if pending, systemNotifications.consumePendingAlertsOpen() {
+                showingSystemAlerts = true
+            }
+        }
+        .sheet(isPresented: $showingSystemAlerts) {
+            NavigationStack {
+                AlertsView()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showingSystemAlerts = false }
+                        }
+                    }
+            }
+            .environment(chatStore)
         }
         .environment(chatStore)
-        .onDisappear { chatStore.stop() }
+        .modifier(UfuqSuccessHost(sessionKey: "\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")"))
+        .onDisappear { chatStore.stop(); studentPlacement.stop() }
     }
 
     @ViewBuilder private var studentLaunchContent: some View {
@@ -95,9 +204,9 @@ struct AppTabs: View {
             case .checking:
                 launchLoading
             case .onboarding(let project):
-                PlacementOnboardingView(project: project) { startedProject in
-                    projectToOpenFromLaunch = startedProject.id
-                    selectedTab = .home
+                PlacementOnboardingView(project: project) { _ in
+                    projectToOpenFromLaunch = nil
+                    selectedTab = .journey
                     studentLaunchState = StudentLaunchState(accountID: accountID, outcome: .ready)
                     applyPendingWidgetRoute()
                 }
@@ -114,10 +223,10 @@ struct AppTabs: View {
     private var launchLoading: some View {
         ZStack {
             WorkspaceBackground()
-            UfuqLoadingView("Checking your placement…")
-                .foregroundStyle(UfuqTheme.ink)
+            UfuqPageLoadingView()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Loading placement")
         }
-        .preferredColorScheme(.dark)
     }
 
     private func launchFailure(_ message: String) -> some View {
@@ -138,7 +247,6 @@ struct AppTabs: View {
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { WorkspaceBackground() }
-        .preferredColorScheme(.dark)
     }
 
     @MainActor
@@ -147,6 +255,13 @@ struct AppTabs: View {
               let state = studentLaunchState,
               case .ready = state.outcome,
               let route = widgetRouter.consume() else {
+            return
+        }
+        if route.action == .viewProgress {
+            submissionRouteToOpen = nil
+            projectToOpenFromLaunch = nil
+            openProjectsFromWidget = false
+            selectedTab = studentPlacement.project == nil ? .explore : .journey
             return
         }
         submissionRouteToOpen = route.action == .addUpdate ? route : nil
@@ -160,6 +275,13 @@ struct AppTabs: View {
         selectedTab = .home
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    private func tabLabel(_ title: LocalizedStringKey, _ icon: String, _ tab: AppTab) -> some View {
+        Label(title, systemImage: icon)
+            .symbolEffect(.bounce, value: !reduced && selectedTab == tab)
+    }
+
     private var tabs: some View {
         TabView(selection: Binding(get: { selectedTab }, set: { tab in
             guard tab != selectedTab else { return }
@@ -167,7 +289,7 @@ struct AppTabs: View {
         })) {
             switch authentication.role {
             case .student:
-                Tab("Home", systemImage: "house", value: AppTab.home) {
+                Tab(value: AppTab.home) {
                     destination("Home") {
                         HomeView(
                             projectToOpenFromLaunch: $projectToOpenFromLaunch,
@@ -175,32 +297,44 @@ struct AppTabs: View {
                             widgetSubmissionRoute: $submissionRouteToOpen
                         )
                     }
+                } label: { tabLabel("Home", "house", .home) }
+                if let project = studentPlacement.project {
+                    Tab(value: AppTab.journey) {
+                        destination("Journey") {
+                            PlacementOnboardingView.PlacementJourneyEntryView(project: project, presentation: .root)
+                                .id(project.id)
+                        }
+                    } label: { tabLabel("Journey", "point.topleft.down.to.point.bottomright.curvepath", .journey) }
+                } else {
+                    Tab(value: AppTab.explore) { destination("Explore") { DiscoveryView() } } label: { tabLabel("Explore", "safari", .explore) }
                 }
-                Tab("Explore", systemImage: "safari", value: AppTab.explore) { destination("Explore") { DiscoveryView() } }
             case .supervisor:
-                Tab("Home", systemImage: "house", value: AppTab.home) {
+                Tab(value: AppTab.home) {
                     destination("Home") {
                         SupervisorOverviewView(isDemo: false, onShowStudents: { selectedTab = .students })
                     }
-                }
-                Tab("Students", systemImage: "person.2", value: AppTab.students) { destination("Students") { SupervisionView(isDemo: false) } }
+                } label: { tabLabel("Home", "house", .home) }
+                Tab(value: AppTab.students) { destination("Students") { SupervisionView(isDemo: false) } } label: { tabLabel("Students", "person.2", .students) }
             case .industryPartner:
-                Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { IndustryPartnerDashboardView() } }
-                Tab("Postings", systemImage: "list.bullet.rectangle", value: AppTab.postings) { destination("Postings") { PublishingView(presentation: .root) } }
+                Tab(value: AppTab.home) { destination("Home") { IndustryPartnerDashboardView() } } label: { tabLabel("Home", "house", .home) }
+                Tab(value: AppTab.postings) { destination("Postings") { PublishingView(presentation: .root) } } label: { tabLabel("Postings", "list.bullet.rectangle", .postings) }
             case .coordinator:
-                Tab("Home", systemImage: "house", value: AppTab.home) { destination("Home") { CoordinatorView() } }
-                Tab("Cohort", systemImage: "person.3", value: AppTab.cohort) { destination("Cohort") { CohortsView() } }
+                Tab(value: AppTab.home) { destination("Home") { CoordinatorView() } } label: { tabLabel("Home", "house", .home) }
+                Tab(value: AppTab.cohort) { destination("Cohort") { CohortsView() } } label: { tabLabel("Cohort", "person.3", .cohort) }
             case nil:
-                Tab("Welcome", systemImage: "house", value: AppTab.home) { SignInView() }
+                Tab(value: AppTab.home) { SignInView() } label: { tabLabel("Welcome", "house", .home) }
             }
             if authentication.role != nil {
-                Tab("Chat", systemImage: "bubble.left.and.bubble.right", value: AppTab.chat) {
+                Tab(value: AppTab.chat) {
                     destination("Chat") { ChatInboxView(store: chatStore) }
-                }
+                } label: { tabLabel("Chat", "bubble.left.and.bubble.right", .chat) }
                 .badge(chatStore.unreadCount)
-                Tab("Profile", systemImage: "person.crop.circle", value: AppTab.profile) { destination("Profile") { ProfileView() } }
+                Tab(value: AppTab.profile) { destination("Profile") { ProfileView() } } label: { tabLabel("Profile", "person.crop.circle", .profile) }
             }
         }
+        // Retain dashboard state on back navigation only within this signed-in session.
+        .id(authentication.account?.id)
+        .sensoryFeedback(.selection, trigger: selectedTab)
         .environment(postingExit)
         .environment(tabController)
         .alert("Unsaved changes", isPresented: Binding(
@@ -214,13 +348,18 @@ struct AppTabs: View {
     }
 
     @MainActor private func prepareStudentLaunch() async {
-        guard authentication.role == .student, let account = authentication.account else { return }
+        guard authentication.role == .student, let account = authentication.account else {
+            studentPlacement.stop()
+            return
+        }
+        studentPlacement.stop()
         studentLaunchState = StudentLaunchState(accountID: account.id, outcome: .checking)
         projectToOpenFromLaunch = nil
         do {
             let projects = try await FirebaseProjectService().projects(uid: account.id, role: .student)
             guard !Task.isCancelled, authentication.account?.id == account.id,
                   authentication.role == .student else { return }
+            studentPlacement.start(studentID: account.id, initialProjects: projects)
             let acknowledged = try await FirebasePlacementOnboardingService()
                 .acknowledgedProjectIDs(uid: account.id)
             guard !Task.isCancelled, authentication.account?.id == account.id,
@@ -243,11 +382,11 @@ struct AppTabs: View {
 
     @ViewBuilder
     private func destination<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        WorkspaceNavigation(onHome: { postingExit.request { selectedTab = .home } }) {
+        WorkspaceNavigation(onHome: { postingExit.request { selectedTab = .home } }, showsNotifications: title != "Chat") {
             if (authentication.role == .supervisor && (title == "Home" || title == "Students" || title == "Reviews")) ||
                 (authentication.role == .coordinator && (title == "Home" || title == "Cohort" || title == "Structure")) {
                 content()
-            } else if title == "Home" || title == "Explore" || title == "Chat" ||
+            } else if title == "Home" || title == "Explore" || title == "Journey" || title == "Chat" ||
                         ((title == "Postings" || title == "Applicants") && authentication.role == .industryPartner) {
                 content()
             } else if authentication.role == .coordinator &&

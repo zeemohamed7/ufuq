@@ -4,7 +4,11 @@ import UfuqModels
 @MainActor
 @Observable
 final class AuthenticatedSession {
-    private(set) var account: UserAccount?
+    private(set) var account: UserAccount? {
+        didSet {
+            if oldValue?.id != account?.id { UfuqImageCache.shared.clear() }
+        }
+    }
     private(set) var role: UserRole?
     private(set) var busy = false
     private(set) var signingIn = false
@@ -32,7 +36,7 @@ final class AuthenticatedSession {
         } catch {
             account = nil
             role = nil
-            errorMessage = error.localizedDescription
+            errorMessage = FriendlyAuthError.message(for: error)
         }
     }
 
@@ -107,6 +111,7 @@ final class AuthenticatedSession {
         switch access {
         case .active(let verified):
             account = verified; role = verified.roles.first
+            Task { try? await FirebaseProfilePhotoService().synchronizeProjection(uid: verified.id) }
             partnerOnboarding = false; partnerRegistration = nil
             if role != .student {
                 ProgressWidgetBridge.clearForNonStudentOrSignedOut()
@@ -118,30 +123,25 @@ final class AuthenticatedSession {
         }
     }
 
-    func updateStudentName(_ proposedName: String) async throws {
-        guard role == .student, let uid = account?.id else {
-            throw FirebaseAccountService.ServiceError.accessNotProvisioned
-        }
-        let name = proposedName.trimmingCharacters(in: .whitespacesAndNewlines)
-        try await service.updateDisplayName(name)
-        guard account?.id == uid else { return }
-        account?.displayName = name
-    }
-
-    func updateCoordinatorName(_ proposedName: String, introduction: String? = nil) async throws {
+    func updateCoordinatorIntroduction(_ introduction: String) async throws {
         guard role == .coordinator, let uid = account?.id else {
             throw FirebaseAccountService.ServiceError.accessNotProvisioned
         }
-        let name = proposedName.trimmingCharacters(in: .whitespacesAndNewlines)
-        try await service.updateDisplayName(name, coordinatorIntroduction: introduction?.trimmingCharacters(in: .whitespacesAndNewlines))
+        let description = introduction.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await service.updateCoordinatorIntroduction(description)
         guard account?.id == uid else { return }
-        account?.displayName = name
-        if let introduction { account?.introduction = introduction.trimmingCharacters(in: .whitespacesAndNewlines) }
+        account?.introduction = description
+    }
+
+    /// Updates the signed-in person's name or "About me" after a save, so every screen shows it straight away.
+    func updateLocalProfile(displayName: String?, introduction: String?) {
+        if let displayName { account?.displayName = displayName }
+        if let introduction { account?.introduction = introduction }
     }
 
     func updateProfilePhoto(_ data: Data) async throws {
         guard let uid = account?.id, let selectedRole = role,
-              selectedRole == .student || selectedRole == .coordinator else {
+              ProfilePhotoPolicy.uploadPreset(for: selectedRole) != nil else {
             throw FirebaseAccountService.ServiceError.accessNotProvisioned
         }
         let image = try await FirebaseProfilePhotoService().uploadAndSave(data, uid: uid, role: selectedRole)
@@ -150,7 +150,8 @@ final class AuthenticatedSession {
     }
 
     func removeProfilePhoto() async throws {
-        guard let uid = account?.id, role == .student || role == .coordinator else {
+        guard let uid = account?.id, let selectedRole = role,
+              ProfilePhotoPolicy.uploadPreset(for: selectedRole) != nil else {
             throw FirebaseAccountService.ServiceError.accessNotProvisioned
         }
         try await FirebaseProfilePhotoService().remove(uid: uid)
@@ -176,6 +177,7 @@ final class AuthenticatedSession {
             partnerOnboarding = false
             partnerRegistration = nil
             ProgressWidgetBridge.clearForNonStudentOrSignedOut()
+            SystemNotificationService.shared.handleSignOut()
         } catch { errorMessage = error.localizedDescription }
     }
 }

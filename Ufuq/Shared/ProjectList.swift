@@ -22,20 +22,22 @@ struct ProjectList: View {
         let matches = projects.filter { query.isEmpty || $0.title.localizedStandardContains(query) }
         let filtered = matches.filter { status == nil || $0.status == status }
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            UfuqSearchField(title: "Search projects", text: $search)
-            if !activeOnly {
-                UfuqFilterBar(label: "Project status", selection: $status, options: options,
-                              title: { option in
-                    guard let option else { return "All \(matches.count)" }
-                    return "\(option.rawValue.capitalized) \(matches.filter { $0.status == option }.count)"
-                }, symbol: { option in
-                    switch option {
-                    case nil: "tray"
-                    case .active: "folder"
-                    case .completed: "checkmark.circle"
-                    case .cancelled: "xmark.circle"
-                    }
-                })
+            UfuqSearchFilters {
+                UfuqSearchField(title: "Search projects", text: $search)
+                if !activeOnly {
+                    UfuqFilterBar(label: "Project status", selection: $status, options: options,
+                                  title: { option in
+                        guard let option else { return "All \(matches.count)" }
+                        return "\(option.rawValue.capitalized) \(matches.filter { $0.status == option }.count)"
+                    }, symbol: { option in
+                        switch option {
+                        case nil: "tray"
+                        case .active: "folder"
+                        case .completed: "checkmark.circle"
+                        case .cancelled: "xmark.circle"
+                        }
+                    })
+                }
             }
             if filtered.isEmpty {
                 ContentUnavailableView {
@@ -75,7 +77,7 @@ private struct ProjectListRow: View {
 
     var body: some View {
         let unassigned = role == .coordinator && project.status == .active && project.supervisorIDs.isEmpty
-        let tint = unassigned ? Color.orange : UfuqTheme.action
+        let tint = unassigned ? UfuqTheme.gold : UfuqTheme.action
         return HStack(spacing: UfuqTheme.contentSpacing) {
             Image(systemName: unassigned ? "person.badge.plus" : "folder")
                 .foregroundStyle(tint)
@@ -86,10 +88,10 @@ private struct ProjectListRow: View {
                 Text(project.title).font(.subheadline.weight(.semibold))
                 Text(subtitle)
                     .font(.footnote)
-                    .foregroundStyle(unassigned ? tint : Color.secondary)
+                    .foregroundStyle(unassigned ? tint : UfuqTheme.secondaryText)
             }
             Spacer()
-            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(UfuqTheme.secondaryText)
                 .accessibilityHidden(true)
         }
         .padding(.vertical, UfuqTheme.contentSpacing)

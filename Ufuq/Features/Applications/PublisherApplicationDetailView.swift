@@ -6,10 +6,12 @@ struct PublisherApplicationDetailView: View {
     @Environment(AuthenticatedSession.self) private var authentication
     @Bindable var store: PublisherApplicationsViewModel
     let applicationID: String
+    /// Optional: only the applicants list provides ranking. Notification links open this screen without it.
+    var ranking: ApplicantRankingViewModel? = nil
     @State private var composingOffer = false
     @State private var pendingAction: PublisherApplicationAction?
     @State private var feedback: String?
-    @State private var feedbackTitle = "Application"
+    @Environment(\.showSuccess) private var showSuccess
     @State private var activeAction: PublisherApplicationAction?
 
     private var application: Application? { store.applications.first { $0.id == applicationID } }
@@ -19,7 +21,7 @@ struct PublisherApplicationDetailView: View {
             if let application {
                 let listing = store.listings.first { $0.id == application.opportunityID }
                 let snapshot = application.snapshot
-                DirectoryPersonSummary(name: snapshot?.displayName ?? "Applicant details unavailable") {
+                DirectoryPersonSummary(userID: application.studentID, name: snapshot?.displayName ?? "Applicant details unavailable") {
                     SupervisionStatusBadge(text: application.status.publisherTitle, color: application.status.indicatorColor)
                 } details: {
                     DirectoryDetailRow("Opportunity", listing?.title ?? "Opportunity unavailable", symbol: "briefcase")
@@ -36,7 +38,7 @@ struct PublisherApplicationDetailView: View {
                         }
                     } else {
                         Text("The submitted profile snapshot is unavailable. An offer requires a submitted CV.")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     Divider()
                     DirectoryDetailRow("Motivation", application.motivation.isEmpty ? "No motivation recorded." : application.motivation,
@@ -49,6 +51,11 @@ struct PublisherApplicationDetailView: View {
                         Divider()
                         DirectoryDetailRow("Eligibility", "Confirmed by applicant", symbol: "checkmark.circle")
                     }
+                }
+                if let ranking, authentication.role == .industryPartner, ranking.canAssess(application) {
+                    ApplicantMatchExplanation(
+                        score: ranking.score(for: application, listings: store.listings),
+                        analysing: ranking.isAnalysing)
                 }
                 let canReview = application.studentID != store.account.id && listing != nil && listing?.status != .draft
                 let canViewProfile = [.submitted, .reviewing, .shortlisted, .offered, .accepted, .rejected, .declined]
@@ -74,10 +81,10 @@ struct PublisherApplicationDetailView: View {
                     .ufuqGlass()
                 }
                 if let error = store.errorMessage {
-                    Text("Refresh failed: \(error)").font(.footnote).foregroundStyle(.secondary)
+                    Text("Refresh failed: \(error)").font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 if application.studentID == store.account.id {
-                    Text("You cannot review your own application.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("You cannot review your own application.").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 } else if canReview {
                     decisionActions(application)
                 }
@@ -95,8 +102,7 @@ struct PublisherApplicationDetailView: View {
                 PlacementOfferComposer { offer in
                     try await store.update(application, action: .offer, offer: offer)
                 } onSent: {
-                    feedbackTitle = "Offer sent"
-                    feedback = "The student was notified."
+                    showSuccess("Offer sent")
                 }
                 .id(application.id)
             }
@@ -113,7 +119,7 @@ struct PublisherApplicationDetailView: View {
         } message: {
             Text("The student will see that their application was not selected and receive a notification.")
         }
-        .alert(feedbackTitle, isPresented: Binding(
+        .alert("Unable to update application", isPresented: Binding(
             get: { feedback != nil }, set: { if !$0 { feedback = nil } }
         )) {
             Button("OK", role: .cancel) { }
@@ -188,10 +194,8 @@ struct PublisherApplicationDetailView: View {
         defer { activeAction = nil }
         do {
             try await store.update(application, action: action)
-            feedbackTitle = action.successTitle
-            feedback = "The application status and student notification were saved."
+            showSuccess(action.successTitle)
         } catch {
-            feedbackTitle = "Unable to update application"
             feedback = error.localizedDescription
         }
     }

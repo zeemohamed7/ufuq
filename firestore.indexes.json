@@ -39,6 +39,55 @@
         {"fieldPath": "opportunityID", "order": "ASCENDING"},
         {"fieldPath": "status", "order": "ASCENDING"}
       ]
+    },
+    {
+      "collectionGroup": "studentEnrollments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "cohortID", "order": "ASCENDING"},
+        {"fieldPath": "academicSupervisorID", "order": "ASCENDING"},
+        {"fieldPath": "status", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "milestones",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "projectID", "order": "ASCENDING"},
+        {"fieldPath": "studentID", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "progressSubmissions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "projectID", "order": "ASCENDING"},
+        {"fieldPath": "studentID", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "teamMeetings",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "organizerID", "order": "ASCENDING"},
+        {"fieldPath": "coordinatorOrganized", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "applicationReviews",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "applicationID", "order": "ASCENDING"},
+        {"fieldPath": "reviewerID", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "applications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "studentID", "order": "ASCENDING"},
+        {"fieldPath": "status", "order": "ASCENDING"}
+      ]
     }
   ],
   "fieldOverrides": []

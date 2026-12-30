@@ -32,11 +32,31 @@ enum FirebaseBootstrap {
             FirebaseApp.configure(options: options)
         }
 
+        var backend = "hosted"
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--use-firebase-emulators") {
             configureEmulators()
+            backend = "emulator:" + (ProcessInfo.processInfo.environment["UFUQ_FIREBASE_EMULATOR_HOST"] ?? "127.0.0.1")
         }
         #endif
+        // Auth persists across launches, even when the scheme changes Firebase endpoints.
+        let key = "ufuq.auth.backend"
+        let previous = UserDefaults.standard.string(forKey: key)
+        #if DEBUG
+        // Older debug builds could have persisted a local session without recording its origin.
+        let changed = previous != backend
+        #else
+        let changed = previous != nil && previous != backend
+        #endif
+        if changed, Auth.auth().currentUser != nil {
+            do {
+                try Auth.auth().signOut()
+            } catch {
+                status = .invalidConfiguration
+                return
+            }
+        }
+        UserDefaults.standard.set(backend, forKey: key)
         status = .ready
     }
 
@@ -56,4 +76,21 @@ enum FirebaseBootstrap {
         emulatorsConfigured = true
     }
     #endif
+}
+
+// Only the demo's reserved asset version is served by tools/demo-files.mjs.
+enum DemoAsset {
+    nonisolated static func source(for url: URL) -> URL {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--use-firebase-emulators"),
+           url.absoluteString.hasPrefix("https://res.cloudinary.com/hkzrvbvf/raw/upload/v000000/"),
+           var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            components.scheme = "http"
+            components.host = "127.0.0.1"
+            components.port = 9376
+            return components.url ?? url
+        }
+        #endif
+        return url
+    }
 }

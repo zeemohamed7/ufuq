@@ -168,7 +168,7 @@ struct AcademicAccountOnboardingView: View {
         } else if programmes.isEmpty {
             Label("No active programmes are assigned to your coordinator access.",
                   systemImage: "exclamationmark.circle")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
         } else {
             AcademicProgrammeField(programmes: programmes, selection: $selectedProgrammeID)
             AcademicMenuField(
@@ -181,7 +181,7 @@ struct AcademicAccountOnboardingView: View {
             if selectedProgrammeID != nil && availableCohorts.isEmpty {
                 Label("No active cohorts are assigned for this programme.",
                       systemImage: "info.circle")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -193,10 +193,10 @@ struct AcademicAccountOnboardingView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Text("Separate emails with commas, semicolons or new lines.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             Label("\(emailReview.detectedCount) detected · \(emailReview.emails.count) valid and unique",
                   systemImage: "envelope")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             if !emailReview.invalidEmails.isEmpty || !emailReview.duplicateEmails.isEmpty {
                 HStack(spacing: UfuqTheme.spacing) {
                     if !emailReview.invalidEmails.isEmpty {
@@ -205,7 +205,7 @@ struct AcademicAccountOnboardingView: View {
                     }
                     if !emailReview.duplicateEmails.isEmpty {
                         Label("\(emailReview.duplicateEmails.count) duplicate", systemImage: "plus.circle")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                     }
                 }
                 .font(.footnote)
@@ -238,7 +238,7 @@ struct AcademicAccountOnboardingView: View {
                                 Text(issue).font(.footnote).foregroundStyle(UfuqTheme.destructive)
                             } else {
                                 Text("Verified in the university registry")
-                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                             }
                         }
                     }
@@ -250,7 +250,7 @@ struct AcademicAccountOnboardingView: View {
                             addresses: emailReview.duplicateEmails)
             if !emailReview.invalidEmails.isEmpty || !emailReview.duplicateEmails.isEmpty {
                 Text("Invalid and duplicate entries will be skipped.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -343,7 +343,7 @@ struct AcademicAccountOnboardingView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(result.email).font(.subheadline.weight(.medium)).textSelection(.enabled)
                 Text(result.message ?? resultStatus(result.status))
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)

@@ -7,18 +7,49 @@ struct AcademicSupervisorRow: View {
     let cohortID: String
     var coordinatorStudentName: String?
     @State private var supervisor: String?
+    @State private var supervisorID: String?
     @State private var choices: [AcademicDirectoryEntry] = []
     @State private var pending = false
     @State private var failed = false
     @State private var saving = false
 
     var body: some View {
+        Group {
+            if coordinatorStudentName != nil {
+                assignment
+            } else {
+                UfuqGlassCard {
+                    HStack(spacing: 14) {
+                        UfuqCrew(role: .guide)
+                        assignment
+                        if let supervisorID, supervisor != nil, !failed {
+                            NavigationLink {
+                                AcademicConversationView(chat: AcademicChat(
+                                    studentID: studentID, supervisorID: supervisorID, cohort: cohortID))
+                            } label: {
+                                Image(systemName: "bubble.left.fill")
+                                    .foregroundStyle(UfuqTheme.action)
+                                    .frame(width: 44, height: 44)
+                                    .background(UfuqTheme.action.opacity(0.14), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Message your supervisor")
+                        }
+                    }
+                }
+            }
+        }
+        .task(id: "\(studentID)_\(cohortID)") { await load() }
+    }
+
+    private var assignment: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("Supervisor").font(.caption).foregroundStyle(.secondary)
+            Text(coordinatorStudentName == nil ? "Your supervisor" : "Supervisor")
+                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             if failed {
                 Button("Couldn’t load assignment. Retry") { Task { await load() } }
             } else if let supervisor {
-                Text(supervisor).font(.subheadline.weight(.semibold))
+                Text(supervisor).font(coordinatorStudentName == nil ? .headline : .subheadline.weight(.semibold))
             } else if pending {
                 if choices.isEmpty {
                     Text("Assignment pending").font(.subheadline)
@@ -32,18 +63,19 @@ struct AcademicSupervisorRow: View {
             } else { UfuqLoadingView() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: "\(studentID)_\(cohortID)") { await load() }
     }
 
     private func load() async {
         failed = false
         pending = false
         supervisor = nil
+        supervisorID = nil
         choices = []
         do {
             let enrollment = try await Firestore.firestore().collection("studentEnrollments")
                 .document("\(studentID)_\(cohortID)").getDocument(source: .server)
             guard enrollment.get("status") as? String == "active" else { failed = true; return }
+            supervisorID = enrollment.get("academicSupervisorID") as? String
             supervisor = enrollment.get("academicSupervisorName") as? String
             if supervisor == nil {
                 if coordinatorStudentName != nil {

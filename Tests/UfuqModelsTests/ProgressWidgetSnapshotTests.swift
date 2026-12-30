@@ -73,13 +73,12 @@ private func makeMilestone(_ stage: JourneyStage, _ status: MilestoneStatus, ver
     #expect(pendingSnapshot.addUpdateURL == pendingSnapshot.viewProgressURL)
 
     let lockedTimeline = JourneyTimeline(milestones: [
-        makeMilestone(.launch, .upcoming),
-        makeMilestone(.orbit, .upcoming)
+        makeMilestone(.firstContact, .upcoming)
     ])
     let lockedSnapshot = ProgressWidgetSnapshot.active(project: makeProject(), timeline: lockedTimeline)
-    #expect(lockedSnapshot.currentMilestoneID == "m-launch")
+    #expect(lockedSnapshot.currentMilestoneID == "m-firstContact")
     #expect(!lockedSnapshot.canAddUpdate)
-    #expect(lockedSnapshot.mediumSubtitleText == "Launch · Waiting on prior review")
+    #expect(lockedSnapshot.mediumSubtitleText == "First Contact · Waiting on prior submission")
 }
 
 @Test func activeSnapshotHandlesCompletedAndEmptyProjects() {
@@ -128,4 +127,19 @@ private func makeMilestone(_ stage: JourneyStage, _ status: MilestoneStatus, ver
 
     ProgressWidgetStore.save(.noActiveProject(), to: defaults)
     #expect(ProgressWidgetStore.load(from: defaults).status == .noActiveProject)
+}
+
+@Test func submissionOrderRequiresWorkButDoesNotWaitForReview() {
+    let empty = JourneyTimeline(milestones: [])
+    #expect(empty.canSubmit(makeMilestone(.launch, .upcoming)))
+    #expect(empty.canSubmit(makeMilestone(.orbit, .upcoming)))
+    for (prior, stage) in zip(JourneyStage.defaults.dropFirst(), JourneyStage.defaults.dropFirst(2)) {
+        let target = makeMilestone(stage, .upcoming)
+        #expect(!empty.canSubmit(target))
+        for status in [MilestoneStatus.inProgress, .upcoming, .pendingReview, .approved, .changesRequested, .notApplicable] {
+            let timeline = JourneyTimeline(milestones: [makeMilestone(prior, status), target])
+            #expect(timeline.canSubmit(target) == (status != .inProgress && status != .upcoming))
+            #expect(!timeline.canSubmit(makeMilestone(stage, .pendingReview)))
+        }
+    }
 }

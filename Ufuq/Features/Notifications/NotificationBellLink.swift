@@ -4,6 +4,7 @@ import UfuqModels
 
 /// Read-only listener for the signed-in user's unread notifications across all roles.
 struct NotificationBellLink: View {
+    var showsGlass = true
     @Environment(AuthenticatedSession.self) private var authentication
     @AppStorage(NotificationPreferenceCategory.clpDeadlines.storageKey) private var clpDeadlines = true
     @AppStorage(NotificationPreferenceCategory.supervisorFeedback.storageKey) private var supervisorFeedback = true
@@ -65,17 +66,22 @@ struct NotificationBellLink: View {
                 .font(.title3)
                 .foregroundStyle(UfuqTheme.ink)
                 .frame(width: 44, height: 44)
+                .padding(4)
+                .background {
+                    if showsGlass {
+                        Color.clear.ufuqGlass(radius: 26, interactive: true)
+                    }
+                }
                 .contentShape(Circle())
                 .overlay(alignment: .topTrailing) {
                     if let unreadCount, unreadCount > 0 {
-                        Text(unreadCount > 99 ? "99+" : String(unreadCount))
-                            .font(.caption2.weight(.semibold)).monospacedDigit()
-                            .foregroundStyle(UfuqTheme.onAction)
-                            .padding(4).background(UfuqTheme.action, in: Capsule())
+                        UfuqUnreadBadge(count: unreadCount)
+                            .padding(6)
                             .accessibilityHidden(true)
                     }
                 }
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(unreadCount.map { "Notifications, \($0) unread" } ?? "Notifications")
         .task(id: sessionKey) { observeUnread() }
         .onDisappear { stopObserving() }

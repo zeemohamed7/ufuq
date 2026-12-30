@@ -11,7 +11,6 @@ struct JourneyMilestonesView: View {
     @State private var selectedStudentID: String?
     @State private var cohort: Cohort?
     @State private var showingAssignment = false
-    @State private var confirmation: SupervisorAssignmentConfirmation?
     @State private var cohortError = false
     private var isCoordinator: Bool { authentication.role == .coordinator }
     private var progressStudentID: String? {
@@ -25,7 +24,6 @@ struct JourneyMilestonesView: View {
     @State private var error: String?
     @State private var selectedMilestone: Milestone?
     @State private var expanded = false
-    @State private var meetingSummary = "Loading…"
     @State private var partnerName: String?
     @State private var names: [String: String] = [:]
 
@@ -37,16 +35,7 @@ struct JourneyMilestonesView: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(project.title).font(.title.bold()).accessibilityAddTraits(.isHeader)
-                        HStack(spacing: 6) {
-                            Circle().fill(project.status == .active ? Color.green : .secondary).frame(width: 8, height: 8)
-                            Text(project.status.rawValue.capitalized).bold()
-                                .foregroundStyle(project.status == .active ? Color.green : UfuqTheme.ink)
-                            Text("· Started \(project.createdAt.formatted(.dateTime.day().month(.abbreviated).year()))")
-                                .foregroundStyle(.secondary)
-                        }.font(.subheadline)
-                    }
+                    ProjectMissionHeader(project: project)
                     if progressStudentID != nil && project.studentIDs.count > 1 { progressPicker }
                     if isCoordinator {
                         group("Progress") { journey }
@@ -69,7 +58,7 @@ struct JourneyMilestonesView: View {
                     expandedTimeline
                     team
                 }
-                .padding(.horizontal, UfuqTheme.spacing)
+                .padding(.horizontal, WorkspaceStyle.inset)
                 .padding(.vertical, 12)
                 .padding(.bottom, geometry.safeAreaInsets.bottom)
                 .frame(maxWidth: 650)
@@ -92,14 +81,7 @@ struct JourneyMilestonesView: View {
         }
         .sheet(isPresented: $showingAssignment) {
             if isCoordinator, let cohort {
-                CoordinatorAssignSupervisorView(project: project, cohort: cohort, projects: cohortProjects) {
-                    confirmation = $0
-                }
-            }
-        }
-        .overlay {
-            if let confirmation {
-                SupervisorAssignmentConfirmationOverlay(confirmation: confirmation) { self.confirmation = nil }
+                CoordinatorAssignSupervisorView(project: project, cohort: cohort, projects: cohortProjects)
             }
         }
         .task(id: key) {
@@ -125,14 +107,14 @@ struct JourneyMilestonesView: View {
             let name = opportunity.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
             partnerName = name.isEmpty ? nil : name
         }
-        .task(id: key) { await loadMeeting() }
         .refreshable {
             await load()
-            if isCoordinator { await loadCoordinatorContext() } else { await loadMeeting() }
+            if isCoordinator { await loadCoordinatorContext() }
         }
         .sheet(item: $selectedMilestone) { milestone in
             if authentication.role == .student && milestone.stage.supportsInAppSubmission {
                 LaunchMilestoneView(milestone: milestone, timeline: timeline, onSubmitted: { await load() })
+                    .modifier(UfuqSuccessHost(sessionKey: milestone.id))
             } else {
                 WorkspaceMilestonesPreview(project: project, milestones: [milestone], timeline: timeline, isStudentStage: authentication.role == .student)
             }
@@ -140,7 +122,7 @@ struct JourneyMilestonesView: View {
     }
 
     private func heading(_ title: String) -> some View {
-        Text(title).textCase(.uppercase).font(.footnote.bold()).foregroundStyle(.secondary)
+        Text(title).textCase(.uppercase).font(.footnote.bold()).foregroundStyle(UfuqTheme.secondaryText)
             .padding(.leading, 4).accessibilityAddTraits(.isHeader)
     }
 
@@ -173,7 +155,7 @@ struct JourneyMilestonesView: View {
                         count: timeline.nodes.count,
                         submitsInApp: submitsInApp,
                         showUpcoming: !isStudent || node.id == timeline.nextUpcomingStageID,
-                        awaitingPriorReview: isStudent && !submitsInApp && timeline.awaitsPriorReview(for: node),
+                        submissionLocked: isStudent && timeline.isSubmissionLocked(for: node),
                         showsMoodleLink: false
                     )
                 }
@@ -184,36 +166,30 @@ struct JourneyMilestonesView: View {
     }
 
     private var coordinatorActions: some View {
-        group("Actions") {
+        WorkspaceSection(title: "Quick Actions") {
             if cohortError {
                 Button("Retry loading cohort and team") { Task { await loadCoordinatorContext() } }
                     .foregroundStyle(UfuqTheme.action).frame(minHeight: 52)
-                separator
+            } else if cohort == nil {
+                UfuqLoadingView("Loading cohort…")
             }
-            if let cohort {
-                if cohort.isActive || !project.supervisorIDs.isEmpty {
-                    Button { showingAssignment = true } label: {
-                        ProjectProgressRow(
-                            title: project.supervisorIDs.isEmpty ? "Assign supervisor" : "Manage supervisors",
-                            subtitle: cohort.name, icon: "person.badge.shield.checkmark", tint: UfuqTheme.action
-                        )
+            WorkspaceActionGrid {
+                if let cohort {
+                    if cohort.isActive || !project.supervisorIDs.isEmpty {
+                        Button { showingAssignment = true } label: {
+                            WorkspaceActionTile(title: project.supervisorIDs.isEmpty ? "Assign supervisor" : "Manage supervisors",
+                                                icon: "person.badge.shield.checkmark", tint: UfuqTheme.action)
+                        }
                     }
-                    separator
+                    NavigationLink {
+                        CohortsView(initialSearchText: project.title, presentation: .pushed, initialCohort: cohort)
+                    } label: {
+                        WorkspaceActionTile(title: "Cohort progress", icon: "chart.bar", tint: UfuqTheme.info)
+                    }
                 }
-                NavigationLink {
-                    CohortsView(initialSearchText: project.title, presentation: .pushed, initialCohort: cohort)
-                } label: {
-                    ProjectProgressRow(title: "Cohort progress", subtitle: cohort.name,
-                                       icon: "chart.bar", tint: UfuqTheme.action)
+                NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
+                    WorkspaceActionTile(title: "Escalated blockers", icon: "flag", tint: UfuqTheme.destructive)
                 }
-                separator
-            } else if !cohortError {
-                UfuqLoadingView("Loading cohort…").frame(minHeight: 52)
-                separator
-            }
-            NavigationLink { ProjectBlockersView(projectID: project.id) } label: {
-                ProjectProgressRow(title: "Escalated blockers", subtitle: "Review student reports",
-                                   icon: "flag", tint: UfuqTheme.destructive)
             }
         }
     }
@@ -232,10 +208,24 @@ struct JourneyMilestonesView: View {
             }
         } label: {
             let index = project.studentIDs.firstIndex(of: progressStudentID ?? "") ?? 0
-            Label(names[progressStudentID ?? ""] ?? "Student \(index + 1)", systemImage: "person")
-                .font(.headline)
-            Image(systemName: "chevron.up.chevron.down")
+            let name = names[progressStudentID ?? ""] ?? "Student \(index + 1)"
+            HStack(spacing: 12) {
+                UserAvatar(userID: progressStudentID, name: name, size: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Student progress").font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                    Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.down").font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.action).accessibilityHidden(true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .ufuqGlass(radius: 16, interactive: true)
         }
+        .buttonStyle(.plain)
         .tint(UfuqTheme.action)
         .accessibilityHint("Choose a student to view their progress")
     }
@@ -260,21 +250,15 @@ struct JourneyMilestonesView: View {
     }
 
     private var actions: some View {
-        group("Actions") {
-            ProjectDiscussionCard(projectID: project.id)
-            separator
-            NavigationLink { MeetingsView(projectID: project.id) } label: {
-                ProjectProgressRow(title: "Next meeting", subtitle: meetingSummary, icon: "calendar", tint: .mint)
-            }
-            if authentication.role == .student || authentication.role == .supervisor {
-                separator
-                let canReport = authentication.role == .student && project.status == .active
-                NavigationLink {
-                    ProjectBlockersView(projectID: project.id, startReporting: canReport)
-                } label: {
-                    ProjectProgressRow(title: canReport ? "Report a blocker" : "Blockers",
-                                       subtitle: canReport ? "Flag an issue to your supervisor" : "View reports",
-                                       icon: "flag", tint: UfuqTheme.destructive)
+        WorkspaceSection(title: "Quick Actions") {
+            WorkspaceActionGrid {
+                ProjectCollaborationTiles(projectID: project.id)
+                if authentication.role == .student || authentication.role == .supervisor {
+                    let canReport = authentication.role == .student && project.status == .active
+                    NavigationLink { ProjectBlockersView(projectID: project.id, startReporting: canReport) } label: {
+                        WorkspaceActionTile(title: canReport ? "Report a blocker" : "Blockers",
+                                            icon: "flag", tint: UfuqTheme.destructive)
+                    }
                 }
             }
         }
@@ -290,13 +274,7 @@ struct JourneyMilestonesView: View {
 
     private var projectSection: some View {
         group("Project") {
-            NavigationLink {
-                ProjectFilesView(projectID: project.id)
-            } label: {
-                ProjectProgressRow(title: "Shared files", subtitle: "Project PDFs", icon: "doc", tint: .indigo)
-            }
             if let studentID = feedbackStudentID {
-                separator
                 NavigationLink {
                     ProjectFeedbackView(project: project, studentID: studentID,
                                         studentName: names[studentID], milestones: timeline.milestones)
@@ -306,8 +284,8 @@ struct JourneyMilestonesView: View {
                                        subtitle: names[studentID] ?? "Submissions and reviews",
                                        icon: "text.bubble", tint: .indigo)
                 }
+                separator
             }
-            separator
             journey
         }
     }
@@ -324,14 +302,14 @@ struct JourneyMilestonesView: View {
     }
 
     private var team: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        UfuqGlassCard {
             HStack {
-                heading("Team")
+                Label("Your crew", systemImage: "person.2").font(.headline).foregroundStyle(UfuqTheme.action)
                 Spacer()
                 let s = project.studentIDs.count
                 let t = project.supervisorIDs.count
                 Text("\(s) \(s == 1 ? "student" : "students") · \(t) \(t == 1 ? "supervisor" : "supervisors")")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             }
             if authentication.role == .industryPartner, let uid = authentication.account?.id,
                project.industryPartnerIDs.contains(uid) {
@@ -353,14 +331,12 @@ struct JourneyMilestonesView: View {
         let own = id != nil && authentication.account?.id == id
         let value = (own ? authentication.account?.displayName : name) ?? role
         let label = value.isEmpty || value.contains("@") ? role : value
-        let tint: Color = role == "Student" ? .mint : UfuqTheme.action
+        let tint: Color = role == "Student" ? UfuqTheme.success : UfuqTheme.action
         return HStack(spacing: 12) {
-            Text(String(label.split(separator: " ").prefix(2).compactMap(\.first)).uppercased())
-                .font(.subheadline.bold()).foregroundStyle(tint)
-                .frame(width: 40, height: 40).background(tint.opacity(0.15), in: Circle())
+            UserAvatar(userID: id, name: label, tint: tint)
             VStack(alignment: .leading, spacing: 2) {
                 Text(own ? "\(label) · You" : label).font(.subheadline.bold())
-                Text(role).font(.caption).foregroundStyle(.secondary)
+                Text(role).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
             }
         }.accessibilityElement(children: .combine)
     }
@@ -410,33 +386,6 @@ struct JourneyMilestonesView: View {
         }.multilineTextAlignment(.leading).contentShape(Rectangle())
     }
 
-    private func loadMeeting() async {
-        guard !isCoordinator, let uid = authentication.account?.id, let role = authentication.role else { return }
-        do {
-            let inbox = try await FirebaseMeetingService().load(uid: uid, role: role, projectID: project.id, resolveNames: false)
-            let team = try await FirebaseTeamMeetingService().load(projects: inbox.projects, uid: uid)
-            guard !Task.isCancelled, uid == authentication.account?.id else { return }
-            let now = Date()
-            let requestStates = inbox.requests.map {
-                ($0.startsAt, $0.listState(uid: uid, role: role, active: inbox.active($0), at: now))
-            }
-            let teamStates = team.map { ($0.startsAt, $0.listState(uid: uid, active: project.status == .active, at: now)) }
-            let states = requestStates + teamStates
-            let confirmedDates = states.filter { $0.1 == .confirmed }.map(\.0)
-            if let next = confirmedDates.min() {
-                meetingSummary = next.formatted(.dateTime.day().month().hour().minute())
-            } else if states.contains(where: { $0.1 == .responseNeeded }) {
-                meetingSummary = "Response needed"
-            } else if states.contains(where: { $0.1 == .waiting }) {
-                meetingSummary = "Waiting for responses"
-            } else {
-                meetingSummary = "None scheduled"
-            }
-        } catch {
-            if !Task.isCancelled { meetingSummary = "View meetings" }
-        }
-    }
-
     @MainActor private func load() async {
         loading = true
         error = nil
@@ -484,7 +433,13 @@ struct JourneyPlanetarySummary: View {
     let timeline: JourneyTimeline
     var onSelect: ((Milestone) -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var approvedID: String? = nil
     @State private var launched = false
+
+    private var origin: CGFloat? {
+        guard let approvedID, let node = timeline.nodes.first(where: { $0.milestone?.id == approvedID }) else { return nil }
+        return timeline.nodes.count == 1 ? 0.5 : CGFloat(node.index) / CGFloat(timeline.nodes.count - 1)
+    }
 
     private var destination: CGFloat? {
         guard onSelect != nil, let current = timeline.current,
@@ -507,13 +462,27 @@ struct JourneyPlanetarySummary: View {
                 ForEach(timeline.nodes) { node in
                     let t = count == 1 ? 0.5 : CGFloat(node.index) / CGFloat(max(1, count - 1))
                     let current = node.milestone != nil && node.milestone?.id == timeline.current?.id
+                    let approved = node.milestone?.status == .approved
                     let size = current ? diameter * 1.4 : diameter
                     let artwork = ZStack {
                         if current { Image("JourneySummaryHalo").resizable() }
                         JourneyPlanetArtwork(asset: node.planetAsset, phase: Double(node.index))
-                            .opacity(node.opacity(current: current))
+                            .opacity(current || approved ? 1 : min(0.42, node.opacity(current: current)))
+                            .shadow(color: approved ? UfuqTheme.success.opacity(0.65) : .clear, radius: 5)
+                            .overlay(alignment: .bottomTrailing) {
+                                if approved {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: min(15, diameter * 0.48), weight: .bold))
+                                        .foregroundStyle(UfuqTheme.surface, UfuqTheme.success)
+                                        .background(UfuqTheme.surface, in: Circle())
+                                        .accessibilityHidden(true)
+                                }
+                            }
                     }
                     .frame(width: size, height: size)
+                    .overlay {
+                        if approved, node.milestone?.id == approvedID, !reduceMotion { StarBurst() }
+                    }
                     Group {
                         if let onSelect, let stage = node.milestone {
                             Button { onSelect(stage) } label: {
@@ -532,7 +501,7 @@ struct JourneyPlanetarySummary: View {
                     .position(x: inset + span * t, y: count == 1 ? 50 : 30 + 184 * (t - 0.5) * (t - 0.5))
                 }
                 if let destination {
-                    JourneyRocket(progress: launched || reduceMotion ? destination : 0,
+                    JourneyRocket(progress: launched || reduceMotion ? destination : (origin ?? destination),
                                   inset: inset, span: span, single: count == 1)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -586,8 +555,10 @@ private struct PlanetCenters: PreferenceKey {
     }
 }
 
-private struct JourneyStageTimeline: View {
+struct JourneyStageTimeline: View {
     let timeline: JourneyTimeline
+    var showsApprovalDate = false
+    var showsPartnerDecision = false
     let onSelect: (Milestone) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var rowHeight = 148.0
@@ -670,7 +641,10 @@ private struct JourneyStageTimeline: View {
             Text(node.stage.workspaceName)
                 .font(JourneyAppearance.font(12, relativeTo: .caption))
                 .foregroundStyle(JourneyAppearance.muted)
-            if node.milestone?.status != .upcoming || node.id == timeline.nextUpcomingStageID {
+            if node.stage.supportsInAppSubmission && timeline.isSubmissionLocked(for: node) && node.milestone != nil {
+                Label("Submission locked", systemImage: "lock")
+                    .font(.caption).foregroundStyle(JourneyAppearance.muted)
+            } else if node.milestone?.status != .upcoming || node.id == timeline.nextUpcomingStageID {
                 Text(node.milestone?.stageStatusTitle(dueDate: node.dueDate) ?? "Awaiting assignment")
                     .font(JourneyAppearance.font(12, relativeTo: .caption))
                     .foregroundStyle(node.milestone?.isLaunchOverdue(dueDate: node.dueDate) == true
@@ -680,6 +654,15 @@ private struct JourneyStageTimeline: View {
                 Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
                     .font(JourneyAppearance.font(12, relativeTo: .caption))
                     .foregroundStyle(JourneyAppearance.muted)
+            }
+            if showsApprovalDate, let approved = node.milestone?.approvedAt {
+                Text("Approved \(approved.formatted(date: .abbreviated, time: .omitted))")
+                    .font(JourneyAppearance.font(12, relativeTo: .caption))
+                    .foregroundStyle(JourneyAppearance.muted)
+            }
+            if showsPartnerDecision, let milestone = node.milestone,
+               milestone.stage == .launch || milestone.stage == .landing {
+                PartnerMilestoneDecisionStatus(milestoneID: milestone.id)
             }
             if let milestone = node.milestone, milestone.status == .notApplicable, let reason = milestone.exemptionReason, !reason.isEmpty {
                 Text(reason).font(JourneyAppearance.font(12, relativeTo: .caption)).foregroundStyle(JourneyAppearance.muted)
@@ -718,8 +701,11 @@ extension JourneyTimeline {
         nodes.first { $0.milestone?.status == .upcoming }?.id
     }
 
-    func awaitsPriorReview(for node: Node) -> Bool {
-        nodes.prefix { $0.id != node.id }.contains { preceding in
+    func isSubmissionLocked(for node: Node) -> Bool {
+        if let milestone = node.milestone, milestone.stage.supportsInAppSubmission {
+            return [.upcoming, .inProgress, .changesRequested].contains(milestone.status) && !canSubmit(milestone)
+        }
+        return nodes.prefix { $0.id != node.id }.contains { preceding in
             // A decision or exemption clears the review gate.
             preceding.milestone?.status != .approved &&
             preceding.milestone?.status != .changesRequested &&
@@ -731,14 +717,6 @@ extension JourneyTimeline {
 
 extension JourneyStage {
     var supportsInAppSubmission: Bool { Self.defaults.contains(self) }
-
-    var submissionPrerequisite: JourneyStage? {
-        switch self {
-        case .finalOrbit: .alignment
-        case .landing: .finalOrbit
-        default: isBiweeklyReflection ? .launch : nil
-        }
-    }
 
     var submissionAction: String {
         switch self {

@@ -7,7 +7,6 @@ import SwiftUI
 struct ProgrammePickerSheet: View {
     @Binding var selectedProgramme: String
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
 
@@ -25,14 +24,6 @@ struct ProgrammePickerSheet: View {
         ProgrammeOption(title: "Logistics", value: "Logistics"),
         ProgrammeOption(title: "Creative Media", value: "Creative Media")
     ]
-
-    // Figma: light card with white rows, dark card with darker rows.
-    private var cardBackground: Color {
-        colorScheme == .dark ? UfuqTheme.surface : UfuqTheme.background
-    }
-    private var rowBackground: Color {
-        colorScheme == .dark ? UfuqTheme.background : UfuqTheme.surface
-    }
 
     var body: some View {
         ZStack {
@@ -73,11 +64,7 @@ struct ProgrammePickerSheet: View {
         .padding(UfuqTheme.contentSpacing + UfuqTheme.compactSpacing)
         .frame(maxWidth: 340)
         .fixedSize(horizontal: false, vertical: true)
-        .background(cardBackground, in: RoundedRectangle(cornerRadius: UfuqTheme.radius))
-        .overlay {
-            RoundedRectangle(cornerRadius: UfuqTheme.radius)
-                .strokeBorder(UfuqTheme.border, lineWidth: 1)
-        }
+        .ufuqGlass()
         .padding(UfuqTheme.spacing)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
@@ -107,14 +94,7 @@ struct ProgrammePickerSheet: View {
             }
             .padding(.horizontal, UfuqTheme.contentSpacing)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .background(
-                rowBackground,
-                in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: UfuqTheme.controlRadius)
-                    .strokeBorder(isSelected ? UfuqTheme.action : UfuqTheme.border, lineWidth: 1)
-            }
+            .glassControl(selected: isSelected)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -37,19 +37,101 @@ struct FirebaseProjectBlockerService {
     }
 
     func report(id: String, studentID: String, text: String,
-                category: ProjectBlocker.Category, urgency: ProjectBlocker.Urgency) async throws {
+                category: ProjectBlocker.Category, urgency: ProjectBlocker.Urgency, files: [CVFile]) async throws {
         guard let value = ProjectBlocker.validatedText(text) else { throw CocoaError(.coderInvalidValue) }
-        try await reports.document(id).setData([
+        var data: [String: Any] = [
             "id": id, "studentID": studentID, "text": value,
             "category": category.rawValue, "urgency": urgency.rawValue,
             "status": "open", "createdAt": FieldValue.serverTimestamp()
-        ])
+        ]
+        if !files.isEmpty { data["evidence"] = try await upload(files) }
+        try await reports.document(id).setData(data)
     }
 
-    func escalate(id: String, actorID: String) async throws {
-        try await reports.document(id).updateData([
+    func escalate(id: String, actorID: String, files: [CVFile]) async throws {
+        var update: [String: Any] = [
             "escalated": true, "escalatedBy": actorID, "escalatedAt": FieldValue.serverTimestamp()
-        ])
+        ]
+        if !files.isEmpty { update["evidence"] = FieldValue.arrayUnion(try await upload(files)) }
+        try await reports.document(id).updateData(update)
+    }
+
+    private func upload(_ files: [CVFile]) async throws -> [[String: Any]] {
+        guard files.count <= ProjectBlocker.attachmentLimit else { throw CocoaError(.coderInvalidValue) }
+        var attachments: [[String: Any]] = []
+        for file in files {
+            guard file.data.count <= EncryptedPDFStore.maximumSize else { throw CocoaError(.coderInvalidValue) }
+            let id = UUID().uuidString
+            let asset = try await EncryptedPDFStore.upload(file.data, id: id, folder: .blockerEvidence)
+            attachments.append(["id": id, "name": file.name, "byteCount": file.data.count,
+                                "encryptedURL": asset.url.absoluteString, "key": asset.key])
+        }
+        return attachments
+    }
+
+    func download(reportID: String, attachmentID: String) async throws -> Data {
+        let snapshot = try await reports.document(reportID).getDocument(source: .server)
+        let report = try snapshot.data(as: ProjectBlocker.self)
+        guard let file = report.evidence?.first(where: { $0.id == attachmentID }),
+              let url = URL(string: file.encryptedURL) else { throw CocoaError(.fileNoSuchFile) }
+        return try await EncryptedPDFStore.download(url: url, id: file.id, folder: .blockerEvidence,
+                                                    key: file.key, byteCount: file.byteCount)
+    }
+
+    func escalateConcern(
+        studentID: String,
+        supervisorID: String,
+        milestoneID: String?,
+        text: String,
+        category: ProjectBlocker.Category,
+        urgency: ProjectBlocker.Urgency
+    ) async throws {
+        guard let value = ProjectBlocker.validatedText(text) else {
+            throw CocoaError(.coderInvalidValue)
+        }
+        let cleanedMilestone = milestoneID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveMilestoneID = (cleanedMilestone?.isEmpty == false) ? cleanedMilestone : nil
+        let reportID = effectiveMilestoneID.map { "sup_\($0)" } ?? "sup_\(studentID)"
+        let ref = reports.document(reportID)
+        let timestamp = FieldValue.serverTimestamp()
+
+        _ = try await Firestore.firestore().runTransaction { @Sendable transaction, errorPointer in
+            do {
+                let existing = try transaction.getDocument(ref)
+                if existing.exists {
+                    let message = effectiveMilestoneID != nil
+                        ? "An escalation has already been submitted for this milestone."
+                        : "An escalation has already been submitted for this student."
+                    errorPointer?.pointee = NSError(
+                        domain: "FirebaseProjectBlockerService",
+                        code: 1,
+                        userInfo: [NSLocalizedDescriptionKey: message]
+                    )
+                    return nil
+                }
+                var fields: [String: Any] = [
+                    "id": reportID,
+                    "studentID": studentID,
+                    "reportedBy": supervisorID,
+                    "text": value,
+                    "category": category.rawValue,
+                    "urgency": urgency.rawValue,
+                    "status": "open",
+                    "createdAt": timestamp,
+                    "escalated": true,
+                    "escalatedAt": timestamp,
+                    "escalatedBy": supervisorID
+                ]
+                if let effectiveMilestoneID {
+                    fields["milestoneID"] = effectiveMilestoneID
+                }
+                transaction.setData(fields, forDocument: ref)
+                return reportID
+            } catch let error as NSError {
+                errorPointer?.pointee = error
+                return nil
+            }
+        }
     }
 
     func resolve(id: String, resolverID: String, note: String) async throws {

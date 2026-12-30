@@ -83,7 +83,7 @@ struct CVDocumentView: View {
             VStack(spacing: 4) {
                 Text("Upload your CV").font(.headline)
                 Text("Add a PDF so you can apply to opportunities that need a CV.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     .multilineTextAlignment(.center)
             }
             uploadButton(title: "Upload PDF", emphasis: .primary)
@@ -111,7 +111,7 @@ struct CVDocumentView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(cv.fileName).font(.headline).lineLimit(2)
                     Text("\(cv.uploadedAt.formatted(date: .abbreviated, time: .omitted)) · \(ByteCountFormatter.string(fromByteCount: Int64(cv.byteCount), countStyle: .file))")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
             Label("Saved to your profile", systemImage: "checkmark.seal.fill")
@@ -149,7 +149,7 @@ struct CVDocumentView: View {
         UfuqGlassCard {
             Label("CV problem", systemImage: "exclamationmark.triangle")
                 .font(.headline)
-            Text(message).font(.subheadline).foregroundStyle(.secondary)
+            Text(message).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             if viewModel.pendingCV != nil {
                 Button("Retry saving") {
                     Task {
@@ -166,7 +166,7 @@ struct CVDocumentView: View {
         Label("Use a PDF with selectable text. Scanned images can't be read for CV-based recommendations.",
               systemImage: "lightbulb")
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(UfuqTheme.secondaryText)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

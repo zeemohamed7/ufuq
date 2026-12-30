@@ -171,7 +171,7 @@ extension JourneyStageDefinition {
             dueDate: dueDate,
             title: title?.trimmingCharacters(in: .whitespacesAndNewlines),
             submissionRequirements: submissionRequirements?.map {
-                StageSubmissionRequirement(title: $0.title.trimmingCharacters(in: .whitespacesAndNewlines), type: $0.type)
+                StageSubmissionRequirement(title: $0.title.trimmingCharacters(in: .whitespacesAndNewlines), type: $0.type, isRequired: $0.isRequired)
             }.filter { !$0.title.isEmpty }
         )
     }
@@ -634,7 +634,7 @@ final class CoordinatorStructureService {
         stages: [JourneyStageDefinition],
         semesterStartDate: Date?,
         acknowledgedScope: Bool
-    ) async throws -> JourneyTemplate {
+    ) async throws -> (template: JourneyTemplate, failedNotifications: Int) {
         try validateStages(cohortID: cohortID, stages: stages)
 
         guard acknowledgedScope else {
@@ -707,9 +707,9 @@ final class CoordinatorStructureService {
         ], forDocument: db.collection("users").document(uid).collection("notifications").document(coordinatorNoteID))
         try await publishBatch.commit()
 
-        await sendNotificationBatches(targets, templateID: id, in: db)
+        let failures = await sendNotificationBatches(targets, templateID: id, in: db)
 
-        return JourneyTemplate(
+        let template = JourneyTemplate(
             id: id,
             cohortID: cohortID,
             version: draftVersion,
@@ -719,6 +719,7 @@ final class CoordinatorStructureService {
             changeSummary: summaries.supervisor,
             studentChangeSummary: summaries.student
         )
+        return (template, failures)
     }
 
     private struct CLPNotificationTarget {
@@ -881,8 +882,8 @@ final class CoordinatorStructureService {
         _ targets: [CLPNotificationTarget],
         templateID: String,
         in db: Firestore
-    ) async {
-        guard !targets.isEmpty else { return }
+    ) async -> Int {
+        var failures = 0
         var chunks: [[CLPNotificationTarget]] = []
         var current: [CLPNotificationTarget] = []
         var currentCost = 0
@@ -897,23 +898,26 @@ final class CoordinatorStructureService {
         }
         if !current.isEmpty { chunks.append(current) }
 
+        func notificationData(_ target: CLPNotificationTarget) -> [String: Any] {
+            [
+                "id": target.notificationID,
+                "recipientID": target.recipientID,
+                "title": "CLP structure updated",
+                "message": target.message,
+                "destination": NotificationDestination.clpStructure.rawValue,
+                "recordID": templateID,
+                "createdAt": FieldValue.serverTimestamp(),
+                "readAt": NSNull()
+            ]
+        }
+
         for chunk in chunks {
             do {
                 let batch = db.batch()
-                let timestamp = FieldValue.serverTimestamp()
                 for target in chunk {
                     let ref = db.collection("users").document(target.recipientID)
                         .collection("notifications").document(target.notificationID)
-                    batch.setData([
-                        "id": target.notificationID,
-                        "recipientID": target.recipientID,
-                        "title": "CLP structure updated",
-                        "message": target.message,
-                        "destination": NotificationDestination.clpStructure.rawValue,
-                        "recordID": templateID,
-                        "createdAt": timestamp,
-                        "readAt": NSNull()
-                    ], forDocument: ref)
+                    batch.setData(notificationData(target), forDocument: ref)
                 }
                 try await batch.commit()
             } catch {
@@ -921,19 +925,15 @@ final class CoordinatorStructureService {
                 for target in chunk {
                     let ref = db.collection("users").document(target.recipientID)
                         .collection("notifications").document(target.notificationID)
-                    try? await ref.setData([
-                        "id": target.notificationID,
-                        "recipientID": target.recipientID,
-                        "title": "CLP structure updated",
-                        "message": target.message,
-                        "destination": NotificationDestination.clpStructure.rawValue,
-                        "recordID": templateID,
-                        "createdAt": FieldValue.serverTimestamp(),
-                        "readAt": NSNull()
-                    ])
+                    do {
+                        try await ref.setData(notificationData(target))
+                    } catch {
+                        failures += 1
+                    }
                 }
             }
         }
+        return failures
     }
 
     // MARK: - Validation
@@ -950,6 +950,11 @@ final class CoordinatorStructureService {
             throw CoordinatorStructureError.emptyStages
         }
         for stageDef in stages {
+            if let fields = stageDef.submissionRequirements, fields.first?.isRequired != nil,
+               fields.count > 8 || fields.contains(where: { $0.title.count > 200 }) {
+                throw NSError(domain: "CLPStructure", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "Use at most 8 fields with labels of 200 characters or fewer."])
+            }
             let trimmedInstructions = stageDef.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmedInstructions.isEmpty else {
                 throw CoordinatorStructureError.emptyStageInstructions(stageTitle: stageDef.structureTitle)

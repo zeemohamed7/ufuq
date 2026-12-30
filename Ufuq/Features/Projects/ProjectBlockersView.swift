@@ -13,6 +13,9 @@ struct ProjectBlockersView: View {
     @State private var reports: [ProjectBlocker] = []
     @State private var names: [String: String] = [:]
     @State private var draft = ""
+    @State private var reportFiles: [CVFile] = []
+    @State private var escalationFiles: [CVFile] = []
+    @State private var readingFiles = false
     @State private var category: ProjectBlocker.Category?
     @State private var urgency: ProjectBlocker.Urgency?
     @State private var reportID = UUID().uuidString
@@ -23,7 +26,7 @@ struct ProjectBlockersView: View {
     @State private var loading = true
     @State private var saving = false
     @State private var error: String?
-    @State private var confirmation: String?
+    @Environment(\.showSuccess) private var showSuccess
     @State private var note = ""
     @FocusState private var editingNote: Bool
     @FocusState private var typing: Bool
@@ -38,7 +41,7 @@ struct ProjectBlockersView: View {
     private var canReport: Bool { isStudent && project?.status == .active }
     private var showingForm: Bool { canReport && composing }
     private var amber: Color { scheme == .dark ? UfuqTheme.gold : Color(red: 0.57, green: 0.33, blue: 0) }
-    private var green: Color { scheme == .dark ? .mint : Color(red: 0.03, green: 0.42, blue: 0.23) }
+    private var green: Color { scheme == .dark ? UfuqTheme.success : Color(red: 0.03, green: 0.42, blue: 0.23) }
     private var resolvedColor: Color { SupervisionToneStyle.color(for: .approved, colorScheme: scheme) }
 
     var body: some View {
@@ -61,16 +64,18 @@ struct ProjectBlockersView: View {
                 overview
             }
         }
+        .onChange(of: selected?.id) { escalationFiles = [] }
         .task(id: key) {
             composing = startReporting
             project = nil
             reports = []
             names = [:]
             draft = ""
+            reportFiles = []
+            escalationFiles = []
             category = nil
             urgency = nil
             selected = nil
-            confirmation = nil
             reportID = UUID().uuidString
             await loadInitialReport()
         }
@@ -88,66 +93,51 @@ struct ProjectBlockersView: View {
     }
 
     private var overview: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                    if let project, showingForm || reports.isEmpty {
-                        Text(project.title).font(isStudent ? .headline : .subheadline)
-                            .foregroundStyle(isStudent ? UfuqTheme.ink : Color.secondary)
-                    }
-                    if let confirmation {
-                        Label(confirmation, systemImage: "checkmark")
-                            .font(.subheadline.bold()).foregroundStyle(green)
-                            .padding(.horizontal, 16).padding(.vertical, 14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(green.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-                            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(green.opacity(0.5)) }
-                    }
-                    if let project {
-                        if showingForm {
-                            form(project)
-                        } else if canReport {
-                            Button {
-                                confirmation = nil
-                                composing = true
-                            } label: {
-                                Label(draft.isEmpty && category == nil && urgency == nil ? "Report a blocker" : "Resume report",
-                                      systemImage: "flag")
-                            }
-                            .buttonStyle(DirectoryGlassButtonStyle())
-                            .disabled(loading || saving)
-                        } else if project.status != .active {
-                            Label("Project closed · Read only", systemImage: "lock")
+        ScrollView {
+            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+                if let project, showingForm || reports.isEmpty {
+                    Text(project.title).font(isStudent ? .headline : .subheadline)
+                        .foregroundStyle(isStudent ? UfuqTheme.ink : Color.secondary)
+                }
+                if let project {
+                    if showingForm {
+                        form(project)
+                    } else if canReport {
+                        Button {
+                            composing = true
+                        } label: {
+                            Label(draft.isEmpty && reportFiles.isEmpty && category == nil && urgency == nil ? "Report a blocker" : "Resume report",
+                                  systemImage: "flag")
                         }
-                    }
-                    if let error, selected == nil {
-                        Text(error).foregroundStyle(UfuqTheme.destructive)
-                        if project == nil {
-                            Button("Try again") { Task { await load() } }.frame(minHeight: 44)
-                        }
-                    }
-                    if !showingForm {
-                        if loading && reports.isEmpty {
-                            UfuqLoadingView("Loading reports…").frame(maxWidth: .infinity)
-                        } else if let project {
-                            queue(project)
-                        }
+                        .buttonStyle(DirectoryGlassButtonStyle())
+                        .disabled(loading || saving)
+                    } else if project.status != .active {
+                        Label("Project closed · Read only", systemImage: "lock")
                     }
                 }
-                .padding(.horizontal, UfuqTheme.spacing).padding(.vertical, UfuqTheme.spacing)
-                .id("heading")
-                .frame(maxWidth: 650, alignment: .leading).frame(maxWidth: .infinity)
+                if let error, selected == nil {
+                    Text(error).foregroundStyle(UfuqTheme.destructive)
+                    if project == nil {
+                        Button("Try again") { Task { await load() } }.frame(minHeight: 44)
+                    }
+                }
+                if !showingForm {
+                    if loading && reports.isEmpty {
+                        UfuqPageLoadingView("Loading reports…").frame(maxWidth: .infinity)
+                    } else if let project {
+                        queue(project)
+                    }
+                }
             }
-            .onChange(of: confirmation) {
-                if confirmation != nil { proxy.scrollTo("heading", anchor: .top) }
-            }
+            .padding(.horizontal, UfuqTheme.spacing).padding(.vertical, UfuqTheme.spacing)
+            .frame(maxWidth: 650, alignment: .leading).frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if showingForm {
                 Button(saving ? "Sending…" : "Send report") { Task { await save() } }
                     .buttonStyle(UfuqPrimaryButtonStyle())
                     .clipShape(Capsule())
-                    .disabled(loading || saving || category == nil || urgency == nil ||
+                    .disabled(loading || saving || readingFiles || category == nil || urgency == nil ||
                               ProjectBlocker.validatedText(draft) == nil)
                     .frame(maxWidth: 610)
                     .padding(.horizontal, UfuqTheme.spacing).padding(.vertical, 12)
@@ -161,23 +151,6 @@ struct ProjectBlockersView: View {
         .scrollDismissesKeyboard(.interactively)
         .workspaceScreenTitle(screenTitle, presentation: .pushed)
         .toolbar(showingForm ? .hidden : .visible, for: .tabBar)
-        .toolbar {
-            if showingForm {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("My blockers") {
-                        typing = false
-                        error = nil
-                        composing = false
-                    }
-                    .disabled(saving)
-                }
-            }
-        }
-        .task(id: confirmation) {
-            guard confirmation != nil else { return }
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled { confirmation = nil }
-        }
         .refreshable { if !saving && !loading { await load() } }
     }
 
@@ -207,6 +180,8 @@ struct ProjectBlockersView: View {
                     .foregroundStyle(count > ProjectBlocker.limit ? UfuqTheme.destructive :
                                       count >= 1800 ? amber : UfuqTheme.ink.opacity(0.72))
             }.font(.caption).foregroundStyle(UfuqTheme.ink.opacity(0.72))
+            BlockerEvidencePicker(files: $reportFiles, reading: $readingFiles)
+                .disabled(saving).padding(.top, 12)
         }
     }
 
@@ -248,7 +223,7 @@ struct ProjectBlockersView: View {
                 VStack(spacing: 8) { urgencyOptions }
             }
             if let urgency {
-                Text(urgency.description).font(.footnote).foregroundStyle(.secondary)
+                Text(urgency.description).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -284,7 +259,7 @@ struct ProjectBlockersView: View {
     }
 
     private var screenTitle: String {
-        if isStudent { return showingForm ? "Report a blocker" : "My blockers" }
+        if isStudent { return showingForm ? "" : "My blockers" }
         return isCoordinator ? "Escalated blockers" : "Project blockers"
     }
 
@@ -327,6 +302,14 @@ struct ProjectBlockersView: View {
                 VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
                     reportIdentity(report)
                     reportCard(report)
+                    if let files = report.evidence, !files.isEmpty {
+                        BlockerEvidenceList(files: files, reportID: report.id, service: service)
+                    }
+                    if canEscalate && isStudent && (report.evidence?.count ?? 0) < ProjectBlocker.attachmentLimit {
+                        BlockerEvidencePicker(files: $escalationFiles, reading: $readingFiles,
+                                              existingCount: report.evidence?.count ?? 0)
+                            .disabled(saving)
+                    }
                     if let error, canEscalate && !canResolve {
                         Text(error).foregroundStyle(UfuqTheme.destructive)
                     }
@@ -395,7 +378,7 @@ struct ProjectBlockersView: View {
                         confirmEscalation = true
                     }
                     .buttonStyle(UfuqPrimaryButtonStyle()).clipShape(Capsule())
-                    .disabled(saving)
+                    .disabled(saving || readingFiles)
                     .padding(.horizontal, UfuqTheme.spacing).padding(.vertical, 12)
                     .background(UfuqTheme.background).overlay(alignment: .top) { Divider() }
                 }
@@ -418,7 +401,7 @@ struct ProjectBlockersView: View {
                 }
             } message: {
                 Text(confirmEscalation
-                     ? "The authorised coordinator for this cohort will be able to review and resolve it."
+                     ? "Your cohort coordinator will be able to review the report and its evidence."
                      : "The student will see that this report has been resolved.")
             }
             .background { WorkspaceBackground() }
@@ -427,12 +410,12 @@ struct ProjectBlockersView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         if initialReportID != nil { dismiss() } else { selected = nil }
-                    }.disabled(saving)
+                    }.disabled(saving || readingFiles)
                 }
             }
         }
         .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(saving)
+        .interactiveDismissDisabled(saving || readingFiles)
     }
 
     private func studentName(_ report: ProjectBlocker) -> String {
@@ -448,19 +431,12 @@ struct ProjectBlockersView: View {
 
     private func reportIdentity(_ report: ProjectBlocker) -> some View {
         let name = studentName(report)
-        let initials = name.split(whereSeparator: \.isWhitespace).prefix(2)
-            .compactMap(\.first).map(String.init).joined().uppercased()
         return HStack(spacing: UfuqTheme.contentSpacing) {
-            Text(initials)
-                .font(.caption.bold())
-                .foregroundStyle(UfuqTheme.action)
-                .frame(width: 44, height: 44)
-                .background(UfuqTheme.action.opacity(0.15), in: Circle())
-                .accessibilityHidden(true)
+            UserAvatar(userID: report.studentID, name: name, size: 44)
             VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.headline.bold())
                 if let project {
-                    Text(project.title).font(.subheadline).foregroundStyle(.secondary)
+                    Text(project.title).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
         }
@@ -492,7 +468,7 @@ struct ProjectBlockersView: View {
             if let date = report.resolvedAt {
                 Divider()
                 Text("Resolution date · \(date.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 if let response = report.resolutionNote {
                     Text("Resolution note").font(.subheadline.bold())
                     Text(response).textSelection(.enabled)
@@ -510,7 +486,7 @@ struct ProjectBlockersView: View {
 
     private func reportTimestamp(_ report: ProjectBlocker) -> some View {
         Text(report.createdAt, format: .dateTime.day().month(.abbreviated).year().hour().minute())
-            .font(.footnote).foregroundStyle(.secondary)
+            .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             .accessibilityLabel("Reported \(report.createdAt.formatted(date: .abbreviated, time: .shortened))")
     }
 
@@ -519,12 +495,12 @@ struct ProjectBlockersView: View {
         if let category = report.category {
             Label(category.title, systemImage: category.symbol).foregroundStyle(UfuqTheme.action)
         } else {
-            Label("Category not specified", systemImage: "tag").foregroundStyle(.secondary)
+            Label("Category not specified", systemImage: "tag").foregroundStyle(UfuqTheme.secondaryText)
         }
         if let urgency = report.urgency {
             Label("\(urgency.title) urgency", systemImage: urgency.symbol).foregroundStyle(urgencyColor(urgency))
         } else {
-            Label("Urgency not specified", systemImage: "exclamationmark.circle").foregroundStyle(.secondary)
+            Label("Urgency not specified", systemImage: "exclamationmark.circle").foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 
@@ -576,7 +552,6 @@ struct ProjectBlockersView: View {
         let identity = key
         saving = true
         typing = false
-        confirmation = nil
         error = nil
         defer { saving = false }
         do {
@@ -588,9 +563,10 @@ struct ProjectBlockersView: View {
                     return
                 }
                 try await service.report(id: reportID, studentID: uid, text: draft,
-                                         category: category, urgency: urgency)
+                                         category: category, urgency: urgency, files: reportFiles)
             }
             guard identity == key else { return }
+            showSuccess(report == nil ? "Blocker reported" : "Blocker resolved")
             if report != nil && initialReportID != nil {
                 dismiss()
                 return
@@ -598,11 +574,12 @@ struct ProjectBlockersView: View {
             selected = nil
             composing = false
             draft = ""
+            reportFiles = []
+            escalationFiles = []
             category = nil
             urgency = nil
             reportID = UUID().uuidString
             await load()
-            if identity == key { confirmation = report == nil ? "Blocker reported" : "Blocker resolved" }
         } catch {
             guard identity == key else { return }
             self.error = report == nil ? "Couldn’t send. Try again." : "Couldn’t resolve. Try again."
@@ -616,15 +593,15 @@ struct ProjectBlockersView: View {
         error = nil
         defer { saving = false }
         do {
-            try await service.escalate(id: report.id, actorID: uid)
+            try await service.escalate(id: report.id, actorID: uid, files: isStudent ? escalationFiles : [])
             guard identity == key else { return }
+            showSuccess("Blocker escalated to coordinator")
             if initialReportID != nil {
                 dismiss()
                 return
             }
             selected = nil
             await load()
-            if identity == key { confirmation = "Blocker escalated to coordinator" }
         } catch {
             guard identity == key else { return }
             self.error = "Couldn’t escalate. Refresh and try again."

@@ -11,9 +11,33 @@ struct FirebaseProjectFileService {
     }
     private var files: CollectionReference { project.collection("files") }
 
-    func list() async throws -> [ProjectFile] {
-        let snapshot = try await files.order(by: "uploadedAt", descending: true).getDocuments(source: .server)
-        return try snapshot.documents.map { doc in
+    struct Page {
+        let files: [ProjectFile]
+        let next: DocumentSnapshot?
+    }
+
+    func list(after cursor: DocumentSnapshot? = nil, limit: Int = 10) async throws -> Page {
+        var query = files.order(by: "uploadedAt", descending: true).limit(to: limit + 1)
+        if let cursor { query = query.start(afterDocument: cursor) }
+        let records = try await query.getDocuments(source: .server).documents
+        return try Self.page(records, limit: limit)
+    }
+
+    /// Observe the loaded window so inserts and deletions cannot leave gaps between pages.
+    func listen(limit: Int, onChange: @escaping (Result<Page, Error>) -> Void) -> ListenerRegistration {
+        files.order(by: "uploadedAt", descending: true).limit(to: limit + 1)
+            .addSnapshotListener(includeMetadataChanges: true) { snapshot, error in
+                if let error { onChange(.failure(error)); return }
+                guard let snapshot, !snapshot.metadata.isFromCache,
+                      !snapshot.metadata.hasPendingWrites else { return }
+                do { onChange(.success(try Self.page(snapshot.documents, limit: limit))) }
+                catch { onChange(.failure(error)) }
+            }
+    }
+
+    private nonisolated static func page(_ records: [QueryDocumentSnapshot], limit: Int) throws -> Page {
+        let visible = records.prefix(limit)
+        let items = try visible.map { doc in
             let data = doc.data()
             guard let name = data["fileName"] as? String, ProjectFile.validName(name),
                   let size = data["byteCount"] as? Int, let uid = data["uploadedBy"] as? String,
@@ -23,6 +47,7 @@ struct FirebaseProjectFileService {
             return ProjectFile(id: doc.documentID, fileName: name, byteCount: size, uploadedBy: uid,
                                uploaderName: author, uploadedAt: date.dateValue())
         }
+        return Page(files: items, next: records.count > limit ? visible.last : nil)
     }
 
     func upload(url: URL, account: UserAccount, role: UserRole) async throws {
@@ -40,7 +65,7 @@ struct FirebaseProjectFileService {
         }
         let current = try await FirebaseProjectMessagingService().project(id: projectID)
         guard current.canUploadFiles(uid: account.id, role: role) else {
-            throw EncryptedPDFStore.Failure("Only assigned staff can upload to an active project.")
+            throw EncryptedPDFStore.Failure("Only current team members can upload files to an active project.")
         }
         let ref = files.document()
         let asset = try await EncryptedPDFStore.upload(file.data, id: ref.documentID, folder: .projectFiles)

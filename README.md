@@ -30,7 +30,13 @@ Ufuq closes the opportunity and creates the alerts in one transaction. [Firestor
 
 ### Group chats
 
-A new group chat can have **3–20 participants, including the creator**. The creator selects 2–19 people from one active project. Members can leave, but adding someone later requires creating a new group.
+A new project group chat can have **3–20 participants, including the creator**. The creator selects 2–19 people from one active project. The creator is the first admin. Tap the group header to rename the group or add eligible project members. Use the menu beside a participant to remove them or transfer admin. Transfer admin before leaving an active group with other participants.
+
+**Before placement**, a student with an assigned supervisor can create an academic support group with that supervisor and their cohort coordinator. Its three roles are fixed. The student can rename it. It has its own history, separate from the private supervisor chat.
+
+**History is shared in project groups.** People you add can read earlier messages. Removal revokes access to the group and leaves project access unchanged. Direct chats and the main project discussion have no group admin controls.
+
+Deploy the matching Firestore rules before creating groups with the updated app. Existing named groups without an `adminID` keep their previous behaviour. An authorised operator can set that field to a verified current participant's UID after confirming ownership. The app never infers ownership from the order of names.
 
 Ufuq sets the 20-person cap in the app and enforces it in Firestore security rules. The rules check invitees against the project's member list, so the group size is independent of Firestore's transaction access limit.
 
@@ -38,7 +44,7 @@ Ufuq sets the 20-person cap in the app and enforces it in Firestore security rul
 
 See [Seeding and test accounts](docs/SEEDING.md) for first-time setup, logins, the shared
 demo password, test workflows and reset instructions. After setup, run `npm run demo`
-and keep the terminal open while testing.
+and keep the terminal open while testing. Use the [team testing plan](docs/TESTING.md) for named feature cases, light and dark mode coverage, keyboard checks and handoffs.
 
 ## Import university accounts
 
@@ -143,6 +149,14 @@ xcodebuild -project Ufuq.xcodeproj -scheme Ufuq -configuration Debug \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath /tmp/ufuq-derived CODE_SIGNING_ALLOWED=NO build
 ```
+
+## Loading and Firestore lookups
+
+Student Home queries the signed-in student's offers and fetches listing titles for offers still open. Explore and Saved load the catalogue for search and filtering. Shared Files displays ten PDFs per page and fetches one extra record to decide whether to show **Load more files**. Pull to refresh to return to the newest files.
+
+Avatars and opportunity covers share an in-memory image cache with a 32 MiB cost target and an 80-image count target. Switching accounts or signing out clears the decoded images. Private PDFs and access checks bypass this cache.
+
+The [Firestore index configuration](firestore.indexes.json) covers enrolments, milestones, submissions, team meetings, reviewer notes and offers. For a hosted release, review the index differences for the target project, deploy the indexes and wait for them to finish building. Local emulator tests verify query results and permissions. They cannot confirm hosted index readiness or speed.
 
 ## Backend status
 

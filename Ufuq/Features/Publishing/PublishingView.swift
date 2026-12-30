@@ -5,6 +5,8 @@ struct PublishingView: View {
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var scheme
     @State private var readOnly = false
+    @State private var previewing: Opportunity?
+    @State private var showPreview = false
     @State private var reviewing: Opportunity?
     @State private var showApplicants = false
     @State private var applications: [String: [Application]] = [:]
@@ -13,7 +15,7 @@ struct PublishingView: View {
     @State private var loading = true
     @State private var busy = false
     @State private var error: String?
-    @State private var notice: String?
+    @Environment(\.showSuccess) private var showSuccess
     @State private var filter: OpportunityStatus?
     @State private var editing: Opportunity?
     @State private var editorID = UUID()
@@ -45,38 +47,38 @@ struct PublishingView: View {
         let results = searched.filter { filter == nil || $0.status == filter }
         WorkspacePage(title: "Postings", presentation: presentation) {
             if authorized {
-                HStack(spacing: 10) {
-                    UfuqSearchField(title: "Search title or organisation", text: $search)
-                    Button {
-                        readOnly = false
-                        editing = nil
-                        editorID = UUID()
-                        showEditor = true
-                    } label: {
-                        Image(systemName: "plus").font(.headline)
-                            .foregroundStyle(UfuqTheme.action)
-                            .frame(width: 48, height: 48).glassControl()
-                    }
-                    .accessibilityLabel("Create opportunity")
-                    .disabled(busy)
-                }
-                UfuqFilterBar(
-                    label: "Listing status", selection: $filter, options: [nil, .draft, .published, .closed],
-                    title: { status in
-                        let label = status?.rawValue.capitalized ?? "All"
-                        guard !loading, error == nil || !listings.isEmpty else { return label }
-                        let count = status.map { value in searched.filter { $0.status == value }.count } ?? searched.count
-                        return "\(label) \(count)"
-                    }, symbol: { status in
-                        switch status {
-                        case nil: "tray"
-                        case .draft: "square.and.pencil"
-                        case .published: "megaphone"
-                        case .closed: "lock"
+                UfuqSearchFilters {
+                    HStack(spacing: UfuqTheme.compactSpacing) {
+                        UfuqSearchField(title: "Search title or organisation", text: $search)
+                        Button {
+                            readOnly = false
+                            editing = nil
+                            editorID = UUID()
+                            showEditor = true
+                        } label: {
+                            UfuqFilterIcon(symbol: "plus", selected: true)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Create opportunity")
+                        .disabled(busy)
                     }
-                )
-                if let notice { Text(notice).font(.subheadline).foregroundStyle(UfuqTheme.action) }
+                    UfuqFilterBar(
+                        label: "Listing status", selection: $filter, options: [nil, .draft, .published, .closed],
+                        title: { status in
+                            let label = status?.rawValue.capitalized ?? "All"
+                            guard !loading, error == nil || !listings.isEmpty else { return label }
+                            let count = status.map { value in searched.filter { $0.status == value }.count } ?? searched.count
+                            return "\(label) \(count)"
+                        }, symbol: { status in
+                            switch status {
+                            case nil: "tray"
+                            case .draft: "square.and.pencil"
+                            case .published: "megaphone"
+                            case .closed: "lock"
+                            }
+                        }
+                    )
+                }
                 if let error {
                     UfuqGlassCard {
                         Label("Unable to Complete Request", systemImage: "exclamationmark.triangle").font(.headline)
@@ -84,7 +86,7 @@ struct PublishingView: View {
                         Button("Refresh listings") { Task { await load() } }.disabled(busy)
                     }
                 }
-                if loading { UfuqLoadingView("Loading your opportunities…").frame(maxWidth: .infinity) }
+                if loading { UfuqPageLoadingView("Loading your opportunities…").frame(maxWidth: .infinity) }
                 else if results.isEmpty && error == nil {
                     if listings.isEmpty {
                         ContentUnavailableView("No postings yet", systemImage: "doc.text",
@@ -121,6 +123,26 @@ struct PublishingView: View {
         .navigationDestination(isPresented: $showEditor) {
             OpportunityEditorView(original: editing, readOnly: readOnly, onSaved: { Task { await load() } }).id(editorID)
         }
+        .navigationDestination(isPresented: $showPreview) {
+            if let previewing {
+                OpportunityDetailPage(title: "Preview", draft: OpportunityDraft(opportunity: previewing)) {
+                    EmptyView()
+                }
+                .toolbar(.visible, for: .navigationBar)
+                .toolbar {
+                    if authorized, previewing.publisherID == authentication.account?.id,
+                       previewing.status == .draft {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            NavigationLink {
+                                OpportunityEditorView(original: previewing, onSaved: { Task { await load() } })
+                            } label: {
+                                Label("Edit", systemImage: "pencil")
+                            }
+                        }
+                    }
+                }
+            }
+        }
         .navigationDestination(isPresented: $showApplicants) {
             if let reviewing { OpportunityApplicantsView(listing: reviewing) }
         }
@@ -145,7 +167,10 @@ struct PublishingView: View {
     private func listingCard(_ listing: Opportunity) -> some View {
         UfuqGlassCard {
             // Separate sibling controls avoid nesting menu/actions inside a button.
-            Button { open(listing, editing: false) } label: {
+            Button {
+                previewing = listing
+                showPreview = true
+            } label: {
                 VStack(alignment: .leading, spacing: 10) {
                     if let image = listing.coverImage { OpportunityCoverImage(image: image) }
                     HStack(alignment: .top, spacing: 8) {
@@ -155,7 +180,7 @@ struct PublishingView: View {
                                                color: OpportunityPalette.status(listing.status))
                     }
                     Text(listing.organizationName.isEmpty ? "Organisation not set" : listing.organizationName)
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     Text("\(listing.location.isEmpty ? "Location not set" : listing.location) · \(listing.arrangement == .onsite ? "On-site" : listing.arrangement.rawValue.capitalized)")
                         .font(.subheadline)
                     if listing.status == .draft {
@@ -174,7 +199,7 @@ struct PublishingView: View {
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityHint("Opens the listing")
+            }.buttonStyle(.plain).accessibilityHint("Opens the posting preview")
             if listing.status == .closed {
                 Text("Duplicate to post again.").font(.caption)
             }
@@ -226,6 +251,7 @@ struct PublishingView: View {
             guard authentication.account?.id == uid else { return }
             await load()
             open(copy, editing: true)
+            showSuccess("Opportunity copied to drafts")
         } catch { self.error = error.localizedDescription }
     }
 
@@ -239,6 +265,9 @@ struct PublishingView: View {
             let loaded = try await OpportunityPostingService().listings(uid: account.id)
             guard !Task.isCancelled, requestID == request, sessionKey == key else { return }
             listings = loaded
+            if let previewing, let refreshed = loaded.first(where: { $0.id == previewing.id }) {
+                self.previewing = refreshed
+            }
             loading = false
             for listing in loaded where listing.status != .draft {
                 do {
@@ -259,14 +288,14 @@ struct PublishingView: View {
     @MainActor private func perform(_ action: PostingAction) async {
         guard !busy, authorized, let account = authentication.account else { return }
         let key = sessionKey
-        busy = true; error = nil; notice = nil
+        busy = true; error = nil
         defer { busy = false }
         do {
             let service = OpportunityPostingService()
             if action.kind == .delete { try await service.delete(action.listing, uid: account.id) }
             else { try await service.transition(action.listing, action: action.kind.rawValue, uid: account.id) }
             guard sessionKey == key else { return }
-            notice = action.kind == .delete ? "Draft deleted." : "Opportunity closed."
+            showSuccess(action.kind == .delete ? "Draft deleted" : "Opportunity closed")
             await load()
         } catch {
             guard sessionKey == key else { return }

@@ -29,15 +29,16 @@ struct LiveStudentView: View {
 
     private var exploreList: some View {
         List {
-            if store.busy { UfuqLoadingView("Loading…") }
+            if store.busy && store.opportunities.isEmpty { UfuqPageLoadingView("Loading opportunities…") }
             if let error = store.error {
                 Section {
                     Label("Unable to Load Opportunities", systemImage: "exclamationmark.triangle").font(.headline)
-                    Text(error).foregroundStyle(.secondary)
+                    Text(error).foregroundStyle(UfuqTheme.secondaryText)
                     Button("Retry") { Task { await store.load() } }
                 }
             } else {
-                let published = store.opportunities.filter { $0.status == .published }
+                let now = Date()
+                let published = store.opportunities.filter { $0.isOpenForApplications(at: now) }
                 if !store.busy && published.isEmpty {
                     ContentUnavailableView("No Opportunities Yet", systemImage: "safari",
                         description: Text("Published opportunities will appear here."))
@@ -47,7 +48,7 @@ struct LiveStudentView: View {
                         LiveApplicationForm(store: store, opportunity: opportunity)
                     } label: {
                         OpportunityRow(opportunity: opportunity)
-                    }.listRowBackground(UfuqTheme.surface)
+                    }.listRowBackground(Color.clear.ufuqGlass(radius: UfuqTheme.controlRadius))
                 }
             }
         }
@@ -70,7 +71,8 @@ struct LiveApplicationForm: View {
     @State private var submitting = false
     @State private var sharingConsent = false
     @State private var submissionSucceeded = false
-    @State private var showingApplications = false
+    @Environment(\.showSuccess) private var showSuccess
+    @Environment(\.showApplicationSubmitted) private var showApplicationSubmitted
     @State private var message: String?
     @State private var initialized = false
     @State private var showingCVPicker = false
@@ -82,12 +84,13 @@ struct LiveApplicationForm: View {
         return store.profile?.cv?.fileName
     }
     private var wordCount: Int { motivation.split(whereSeparator: { $0.isWhitespace }).count }
-    private var canReview: Bool {
-        store.pendingCV == nil && store.profile != nil &&
-        ApplicationSubmissionValidation.message(
-            motivation: motivation, experience: experience, consent: true,
+    private var validationMessage: String? {
+        if store.pendingCV != nil { return "Save your CV before continuing." }
+        if store.profile == nil { return "Complete your student profile before applying." }
+        return ApplicationSubmissionValidation.message(
+            motivation: motivation, experience: experience, consent: !reviewing || sharingConsent,
             eligibility: eligibilityConfirmed, hasCV: cvFileName != nil,
-            status: opportunity.status, deadline: opportunity.applicationDeadline) == nil
+            status: opportunity.status, deadline: opportunity.applicationDeadline)
     }
 
     var body: some View {
@@ -127,13 +130,14 @@ struct LiveApplicationForm: View {
             motivation = original?.motivation ?? ""
             experience = original?.relevantExperience ?? ""
         }
-        .navigationDestination(isPresented: $showingApplications) {
-            MyApplicationsView(store: store)
-        }
-        .alert(submissionSucceeded ? "Application submitted" : "Application", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+        .safeAreaInset(edge: .bottom) {
             if submissionSucceeded {
-                Button("View applications") { showingApplications = true }
+                NavigationLink("View applications") { MyApplicationsView(store: store) }
+                    .buttonStyle(DirectoryGlassButtonStyle())
+                    .padding(.horizontal, UfuqTheme.spacing)
             }
+        }
+        .alert("Application", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) { }
         } message: { Text(message ?? "") }
     }
@@ -168,6 +172,12 @@ struct LiveApplicationForm: View {
                             eligibilityConfirmation
                         }
                     }
+                    if let validationMessage {
+                        Label(validationMessage, systemImage: "info.circle")
+                            .font(.subheadline)
+                            .foregroundStyle(UfuqTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(UfuqTheme.spacing)
                 .padding(.bottom, 24)
@@ -176,10 +186,24 @@ struct LiveApplicationForm: View {
             }
             .background { WorkspaceBackground() }
             .foregroundStyle(UfuqTheme.ink)
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(reviewing ? "Review application" : "Apply")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                actions
+                Group {
+                    if let field = focusedApplicationField {
+                        HStack {
+                            if field == "motivation" {
+                                Button("Next") { focusedApplicationField = "experience" }
+                            }
+                            Spacer()
+                            Button("Done") { focusedApplicationField = nil }
+                        }
+                        .frame(minHeight: 44)
+                    } else {
+                        actions
+                    }
+                }
                     .padding(.horizontal, UfuqTheme.spacing)
                     .padding(.vertical, UfuqTheme.contentSpacing)
                     .background(UfuqTheme.background)
@@ -205,10 +229,10 @@ struct LiveApplicationForm: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(opportunity.title).font(.title2.bold())
             Text("\(opportunity.arrangement.rawValue.capitalized) · \(opportunity.location)")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             if let deadline = opportunity.applicationDeadline {
                 Label("Apply by \(deadline.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
             HStack(spacing: 4) {
                 Capsule().fill(UfuqTheme.action).frame(height: 4)
@@ -233,7 +257,7 @@ struct LiveApplicationForm: View {
                 } else {
                     Label("Upload your CV to continue",
                           systemImage: "doc.text")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 if !reviewing {
                     Button {
@@ -247,13 +271,13 @@ struct LiveApplicationForm: View {
                     }
                     .buttonStyle(.plain)
                     Text("PDF · Up to 10 MiB · Updates your profile CV")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     if let cvError {
                         Label(cvError, systemImage: "exclamationmark.circle")
                             .font(.footnote)
                         if let pending = store.pendingCV {
                             Text("Pending upload · \(pending.fileName)")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                             Button("Retry saving CV") {
                                 Task { await retryCVSave() }
                             }.frame(minHeight: 44)
@@ -263,7 +287,7 @@ struct LiveApplicationForm: View {
             } else {
                 Text(store.account.displayName).font(.subheadline)
                 Text("Complete your student profile before applying.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -297,7 +321,7 @@ struct LiveApplicationForm: View {
             .focused($focusedApplicationField, equals: focus)
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
-            .background(UfuqTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+            .ufuqGlass(radius: 12)
             .overlay {
                 RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(focusedApplicationField == focus ? UfuqTheme.action : UfuqTheme.border,
@@ -316,7 +340,7 @@ struct LiveApplicationForm: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                     Text("I meet the eligibility requirements").font(.subheadline.weight(.semibold))
-                    Text("I can commit to the placement dates.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("I can commit to the placement dates.").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -338,7 +362,7 @@ struct LiveApplicationForm: View {
                 Text(experience)
             }
             Label("Eligibility confirmed", systemImage: "checkmark.circle")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 
@@ -350,7 +374,7 @@ struct LiveApplicationForm: View {
                     submitApplication()
                 }
                     .buttonStyle(WorkspaceActionStyle(primary: true))
-                    .disabled(!canReview || !sharingConsent)
+                    .disabled(validationMessage != nil)
                 Button(saving ? "Saving…" : "Save draft") {
                     focusedApplicationField = nil
                     saveDraft()
@@ -363,7 +387,7 @@ struct LiveApplicationForm: View {
                     focusedApplicationField = nil
                     reviewing = true
                 }
-                    .buttonStyle(WorkspaceActionStyle(primary: true)).disabled(!canReview)
+                    .buttonStyle(WorkspaceActionStyle(primary: true)).disabled(validationMessage != nil)
                 Button(saving ? "Saving…" : "Save draft") {
                     focusedApplicationField = nil
                     saveDraft()
@@ -408,7 +432,7 @@ struct LiveApplicationForm: View {
                     motivation: motivation, experience: experience,
                     eligibility: eligibilityConfirmed, consent: sharingConsent)
                 submissionSucceeded = true
-                message = "Your application has been sent to \(opportunity.organizationName). Track it in Active."
+                showApplicationSubmitted()
             } catch {
                 submissionSucceeded = false
                 message = error.localizedDescription
@@ -424,7 +448,7 @@ struct LiveApplicationForm: View {
             do {
                 original = try await store.saveDraft(opportunity: opportunity, original: original,
                     motivation: motivation, experience: experience)
-                message = "Draft saved. You can resume it from My applications."
+                showSuccess("Draft saved in My applications")
             } catch { message = error.localizedDescription }
         }
     }

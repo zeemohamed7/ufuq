@@ -146,6 +146,28 @@ struct NotificationPreferenceFilter: Equatable, Sendable {
     var allowsPartnerRegistrations: Bool {
         partnerRegistrations
     }
+
+    var localPlannerPreferences: LocalNotificationPreferences {
+        LocalNotificationPreferences(
+            clpDeadlines: clpDeadlines,
+            meetings: meetings,
+            partnerRegistrations: partnerRegistrations
+        )
+    }
+
+    static func current(from defaults: UserDefaults = .standard) -> Self {
+        func boolValue(_ key: String) -> Bool {
+            defaults.object(forKey: key) as? Bool ?? true
+        }
+        return NotificationPreferenceFilter(
+            clpDeadlines: boolValue(NotificationPreferenceCategory.clpDeadlines.storageKey),
+            supervisorFeedback: boolValue(NotificationPreferenceCategory.supervisorFeedback.storageKey),
+            applications: boolValue(NotificationPreferenceCategory.applications.storageKey),
+            recommendations: boolValue(NotificationPreferenceCategory.recommendations.storageKey),
+            partnerRegistrations: boolValue(NotificationPreferenceCategory.partnerRegistrations.storageKey),
+            meetings: boolValue(NotificationPreferenceCategory.meetings.storageKey)
+        )
+    }
 }
 
 enum PartnerRegistrationAlertState {

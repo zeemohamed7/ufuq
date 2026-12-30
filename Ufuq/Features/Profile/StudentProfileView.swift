@@ -7,10 +7,6 @@ struct StudentProfileView: View {
     @State private var viewModel: ProfileViewModel
     @AppStorage(AppearancePreference.storageKey)
     private var appearanceRawValue = AppearancePreference.defaultValue.rawValue
-    @State private var editingName = false
-    @State private var proposedName = ""
-    @State private var savingName = false
-    @State private var nameError: String?
     @State private var showingEditProfile = false
     @State private var showingAppearance = false
 
@@ -32,27 +28,6 @@ struct StudentProfileView: View {
             if let error = authentication.errorMessage { errorCard(error) }
         }
         .task { await viewModel.load() }
-        .alert("Edit name", isPresented: $editingName) {
-            TextField("Display name", text: $proposedName).textContentType(.name)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") {
-                savingName = true
-                Task {
-                    defer { savingName = false }
-                    do {
-                        try await authentication.updateStudentName(proposedName)
-                        if let account = authentication.account, account.id == viewModel.account.id {
-                            viewModel.refreshName(account.displayName)
-                        }
-                    } catch { nameError = error.localizedDescription }
-                }
-            }
-        } message: {
-            Text("Your coordinator and assigned supervisors will see this name.")
-        }
-        .alert("Couldn’t save name", isPresented: Binding(
-            get: { nameError != nil }, set: { if !$0 { nameError = nil } }
-        )) { Button("OK") {} } message: { Text(nameError ?? "") }
         .navigationDestination(isPresented: $showingEditProfile) {
             EditProfileView(viewModel: viewModel)
         }
@@ -64,12 +39,7 @@ struct StudentProfileView: View {
             ProfileIdentityHeader(
                 account: authentication.account ?? viewModel.account,
                 details: [viewModel.profile?.programme ?? ""],
-                onEditProfile: { showingEditProfile = true },
-                onEditName: {
-                    guard !savingName else { return }
-                    proposedName = viewModel.account.displayName
-                    editingName = true
-                }
+                onEditProfile: { showingEditProfile = true }
             )
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
@@ -142,12 +112,12 @@ struct StudentProfileView: View {
     private var statusCard: some View {
         switch viewModel.state {
         case .loading:
-            UfuqLoadingView("Loading profile…").frame(maxWidth: .infinity)
+            UfuqPageLoadingView("Loading profile…").frame(maxWidth: .infinity)
         case .failed(let message):
             UfuqCard {
                 Label("Unable to load your profile", systemImage: "exclamationmark.triangle")
                     .font(.headline)
-                Text(message).font(.subheadline).foregroundStyle(.secondary)
+                Text(message).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 Button("Retry") { Task { await viewModel.load() } }
                     .buttonStyle(WorkspaceActionStyle())
             }
@@ -157,7 +127,7 @@ struct StudentProfileView: View {
                     Label("Profile not set up yet", systemImage: "person.crop.circle.badge.questionmark")
                         .font(.headline)
                     Text("Your student profile has not been created yet.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
         }
@@ -173,8 +143,8 @@ struct StudentProfileView: View {
                 LaunchChecklistView(viewModel: viewModel)
             }
             Divider()
-            menuRow("Skills", symbol: "sparkles") {
-                SkillsView(viewModel: viewModel)
+            menuRow("Horizon", symbol: "sparkles") {
+                AchievementsView()
             }
         }
     }
@@ -217,10 +187,10 @@ struct StudentProfileView: View {
                     Text("Appearance")
                         .font(.subheadline.weight(.medium))
                     Spacer(minLength: UfuqTheme.compactSpacing)
-                    Text(appearance.title).font(.footnote).foregroundStyle(.secondary)
+                    Text(appearance.title).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                         .accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -250,7 +220,7 @@ struct StudentProfileView: View {
                 Spacer(minLength: UfuqTheme.compactSpacing)
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
                     .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -305,9 +275,9 @@ struct StudentProfileView: View {
         UfuqCard {
             Label("Unable to complete the account action", systemImage: "exclamationmark.triangle")
                 .font(.headline)
-            Text(error).font(.subheadline).foregroundStyle(.secondary)
+            Text(error).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             Text("Try the action again. Contact your coordinator if the problem continues.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 

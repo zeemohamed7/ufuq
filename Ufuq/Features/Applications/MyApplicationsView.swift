@@ -5,7 +5,7 @@ struct MyApplicationsView: View {
     @Bindable var store: LiveApplications
     @State private var selectedApplicationID: String?
     @State private var section: ApplicationSection = .active
-    @State private var showingWithdrawalSuccess = false
+    @Environment(\.showSuccess) private var showSuccess
 
     @State private var search = ""
     @State private var visibleCount = 10
@@ -21,31 +21,32 @@ struct MyApplicationsView: View {
         }
         let records = matches.filter { $0.status.section == section }.sorted { $0.updatedAt > $1.updatedAt }
         WorkspacePage(title: "My applications") {
-            UfuqSearchField(title: "Search title or organisation", text: $search)
-            UfuqFilterBar(
-                label: "Application section", selection: $section, options: ApplicationSection.allCases,
-                title: { section in
-                    guard !store.busy, store.error == nil else { return section.title }
-                    let count = matches.filter { $0.status.section == section }.count
-                    return "\(section.title) \(count)"
-                }, symbol: { section in
-                    switch section {
-                    case .active: "paperplane"
-                    case .drafts: "square.and.pencil"
-                    case .history: "clock"
+            UfuqSearchFilters {
+                UfuqSearchField(title: "Search title or organisation", text: $search)
+                UfuqFilterBar(
+                    label: "Application section", selection: $section, options: ApplicationSection.allCases,
+                    title: { section in
+                        guard !store.busy, store.error == nil else { return section.title }
+                        let count = matches.filter { $0.status.section == section }.count
+                        return "\(section.title) \(count)"
+                    }, symbol: { section in
+                        switch section {
+                        case .active: "paperplane"
+                        case .drafts: "square.and.pencil"
+                        case .history: "clock"
+                        }
                     }
-                }
-            )
-
+                )
+            }
             if store.busy {
-                UfuqLoadingView("Loading applications…")
+                ListingSkeleton(message: "Loading applications…")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, UfuqTheme.spacing)
             }
             if let error = store.error {
                 UfuqGlassCard {
                     Label("Unable to Load Applications", systemImage: "exclamationmark.triangle").font(.headline)
-                    Text(error).font(.subheadline).foregroundStyle(.secondary)
+                    Text(error).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     Button("Retry") { Task { await store.load() } }
                         .buttonStyle(DirectoryGlassButtonStyle())
                 }
@@ -76,11 +77,6 @@ struct MyApplicationsView: View {
             ApplicationStatusView(store: store, applicationID: id)
         }
         .refreshable { await store.load() }
-        .alert("Application withdrawn", isPresented: $showingWithdrawalSuccess) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text("You can find this application in History.")
-        }
     }
 
     private func applicationCard(_ application: Application, opportunity: Opportunity?) -> some View {
@@ -91,16 +87,17 @@ struct MyApplicationsView: View {
             } label: {
                 VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                     OpportunitySummaryRow(opportunity: opportunity)
-                    ApplicationStatusLine(status: application.status, title: application.status.applicationTitle) {
-                        ApplicationDates(application: application, compact: true)
-                    }
-                    if application.status == .offered, let offer = application.offer {
-                        TimelineView(.periodic(from: .now, by: 60)) { context in
-                            let open = offer.responseDeadline > context.date
-                            Label(open ? "Respond by \(offer.responseDeadline.formatted(date: .abbreviated, time: .shortened))"
-                                       : "Response deadline passed", systemImage: "clock")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(open ? UfuqTheme.action : UfuqTheme.destructive)
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        let outcome = PlacementOfferOutcome.resolve(application, at: context.date)
+                        ApplicationStatusLine(status: application.status,
+                                              title: outcome?.title ?? application.status.applicationTitle,
+                                              tint: outcome?.studentTint) {
+                            ApplicationDates(application: application, compact: true)
+                        }
+                        if outcome == .awaitingResponse, let offer = application.offer {
+                            Label("Respond by \(offer.responseDeadline.formatted(date: .abbreviated, time: .shortened))",
+                                  systemImage: "clock")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(UfuqTheme.action)
                         }
                     }
                 }
@@ -112,7 +109,7 @@ struct MyApplicationsView: View {
 
             if draft {
                 if let reason = store.placementRestriction {
-                    Label(reason, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary)
+                    Label(reason, systemImage: "info.circle").font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 } else if let opportunity, opportunity.status == .published {
                     NavigationLink {
                         LiveApplicationForm(store: store, opportunity: opportunity)
@@ -122,13 +119,13 @@ struct MyApplicationsView: View {
                     .buttonStyle(DirectoryGlassButtonStyle())
                 } else {
                     Label("This opportunity is no longer accepting applications.", systemImage: "clock.badge.xmark")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 }
             }
             if application.status.canWithdraw {
                 Divider()
                 WithdrawApplicationButton(store: store, application: application, compact: true) {
-                    showingWithdrawalSuccess = true
+                    showSuccess("Application withdrawn and moved to History")
                 }
             }
         }
@@ -164,7 +161,7 @@ struct ApplicationStatusView: View {
     let applicationID: String
     var showsOffer = true
     @State private var cvPreview: CVPreviewSource?
-    @State private var showingWithdrawalSuccess = false
+    @Environment(\.showSuccess) private var showSuccess
 
     private var application: Application? { store.applications.first { $0.id == applicationID } }
     private var presentsOffer: Bool {
@@ -182,7 +179,7 @@ struct ApplicationStatusView: View {
                         Label("Offer unavailable", systemImage: "doc.text")
                             .font(.headline)
                         Text("The offer terms aren’t available. Refresh to try again.")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                         Button("Retry") { Task { await store.load() } }
                             .buttonStyle(DirectoryGlassButtonStyle())
                     }
@@ -190,7 +187,8 @@ struct ApplicationStatusView: View {
             } else if let application {
                 let opportunity = store.opportunities.first { $0.id == application.opportunityID }
                 UfuqGlassCard {
-                    SupervisionStatusBadge(text: application.status.applicationTitle, color: application.status.indicatorColor)
+                    SupervisionStatusBadge(text: application.status.applicationTitle,
+                                           color: application.status == .rejected ? UfuqTheme.secondaryText : application.status.indicatorColor)
                     Text(opportunity?.title ?? "Opportunity unavailable")
                         .font(.title2.bold())
                         .fixedSize(horizontal: false, vertical: true)
@@ -204,17 +202,21 @@ struct ApplicationStatusView: View {
                                 .filter { !$0.isEmpty }.joined(separator: " · "), systemImage: "location")
                         }
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(UfuqTheme.secondaryText)
                     } else {
                         Text("This listing may have closed or is no longer available.")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
-                    if application.status != .accepted {
+                    if application.status != .accepted && application.status != .rejected {
                         Text(application.status.studentGuidance)
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     Divider()
                     ApplicationDates(application: application, compact: false)
+                }
+
+                if application.status == .rejected {
+                    StudentOfferOutcomeNotice(outcome: .notSelected, canExplore: store.placementRestriction == nil)
                 }
 
                 if let cv = application.snapshot?.cv {
@@ -235,7 +237,7 @@ struct ApplicationStatusView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Programme")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(UfuqTheme.secondaryText)
                             Text(snapshot.programme).font(.subheadline)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -244,7 +246,7 @@ struct ApplicationStatusView: View {
 
                 if application.status.canWithdraw {
                     WithdrawApplicationButton(store: store, application: application) {
-                        showingWithdrawalSuccess = true
+                        showSuccess("Application withdrawn and moved to History")
                     }
                 }
             } else {
@@ -254,11 +256,6 @@ struct ApplicationStatusView: View {
         }
         .sheet(item: $cvPreview) { source in
             CVPreviewSheet(source: source, uid: store.account.id)
-        }
-        .alert("Application withdrawn", isPresented: $showingWithdrawalSuccess) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text("You can find this application in History.")
         }
     }
 
@@ -290,7 +287,7 @@ private struct ApplicationDates: View {
                     Text("Updated \(application.updatedAt.formatted(date: .abbreviated, time: .omitted))")
                 }
             }
-        }.font(.caption).foregroundStyle(.secondary)
+        }.font(.caption).foregroundStyle(UfuqTheme.secondaryText)
     }
 }
 
@@ -379,7 +376,7 @@ struct StudentApplicationStatusDestination: View {
                     Button("Retry") { Task { await load() } }
                 }
             } else {
-                UfuqLoadingView("Loading application…")
+                UfuqPageLoadingView("Loading application…")
             }
         }
         .task { await load() }

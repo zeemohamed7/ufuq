@@ -14,6 +14,8 @@ final class NotificationsViewModel {
     private(set) var canLoadMore = false
     private(set) var errorMessage: String?
     private var cursor: DocumentSnapshot?
+    private(set) var failedReads: Set<String> = []
+    private(set) var retryingReads = false
     private var markingRead: Set<String> = []
 
     init(account: UserAccount, role: UserRole = .student) {
@@ -44,6 +46,9 @@ final class NotificationsViewModel {
                 }
                 return item
             }
+            for record in records where record.readAt != nil {
+                failedReads.remove(record.id)
+            }
             if reset {
                 items = records
             } else {
@@ -73,18 +78,33 @@ final class NotificationsViewModel {
     }
 
     func markRead(_ item: AppNotification) async {
-        guard item.readAt == nil, !markingRead.contains(item.id) else { return }
-        markingRead.insert(item.id)
-        defer { markingRead.remove(item.id) }
+        guard item.readAt == nil, item.recipientID == account.id else { return }
+        await markRead(id: item.id)
+    }
+
+    func retryFailedReads() async {
+        guard !retryingReads else { return }
+        retryingReads = true
+        defer { retryingReads = false }
+        for id in Array(failedReads) where failedReads.contains(id) {
+            await markRead(id: id)
+        }
+    }
+
+    private func markRead(id: String) async {
+        guard !markingRead.contains(id) else { return }
+        markingRead.insert(id)
+        defer { markingRead.remove(id) }
         do {
             try await Firestore.firestore().collection("users").document(account.id)
-                .collection("notifications").document(item.id)
+                .collection("notifications").document(id)
                 .updateData(["readAt": FieldValue.serverTimestamp()])
-            if let index = items.firstIndex(where: { $0.id == item.id }) {
+            failedReads.remove(id)
+            if let index = items.firstIndex(where: { $0.id == id }) {
                 items[index].readAt = Date()
             }
         } catch {
-            errorMessage = "The notification opened, but marking it as read failed. \(error.localizedDescription)"
+            failedReads.insert(id)
         }
     }
 }

@@ -69,8 +69,8 @@ test('students create their own profile once without staff profile provisioning'
  for(const uid of ['t','blocked','missing']) await no(create(uid,profile(uid)));
  await no(setDoc(doc(db('s'),'studentProfiles/other'),profile('other')));
  await no(setDoc(doc(env.unauthenticatedContext().firestore(),'studentProfiles/other'),profile('other')));
- await ok(edit('other','studentProfiles/other',{contactEmail:'new@example.test',introduction:'Updated',interests:[],skills:['communication'],developmentGoal:'technology',recommendationConsent:true,updatedAt:serverTimestamp()}));
- for(const field of ['id','studentNumber','programme','programmeID','cohortID']){
+ await ok(edit('other','studentProfiles/other',{introduction:'Updated',interests:[],skills:['communication'],developmentGoal:'technology',recommendationConsent:true,updatedAt:serverTimestamp()}));
+ for(const field of ['id','studentNumber','programme','programmeID','cohortID','contactEmail']){
   await no(edit('other','studentProfiles/other',{[field]:'changed',updatedAt:serverTimestamp()}));
  }
  await no(create('other',{...profile('other'),studentNumber:'new'}));
@@ -448,6 +448,8 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
  await seed({
   'projects/launch-project':{studentIDs:['s','other'],supervisorIDs:['t'],industryPartnerIDs:['ip'],cohortID:'cohort1',status:'active'},
   'milestones/launch-test':{projectID:'launch-project',studentID:'s',stage:'launch',status:'inProgress',reviewerID:''},
+  'milestones/other-orbit':{projectID:'launch-project',studentID:'other',stage:'orbit',status:'approved'},
+  'milestones/different-project':{projectID:'different',studentID:'s',stage:'orbit',status:'approved'},
   'milestones/other-launch':{projectID:'launch-project',studentID:'other',stage:'launch',status:'approved',reviewerID:''},
   ...Object.fromEntries(['orbit','firstContact','checkpoint','alignment','finalOrbit','landing'].map(stage=>['milestones/'+stage,
    {projectID:'launch-project',studentID:'s',stage,status:'upcoming',reviewerID:''}]))
@@ -463,11 +465,11 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
   if(includePDF) batch.set(doc(client,'launchProposalPDFs/'+id),{encryptedURL:"https://res.cloudinary.com/test/raw/upload/v123/launch-proposals/"+id+".json",key:Bytes.fromUint8Array(new Uint8Array(32)),...assetPatch});
   return batch.commit();
  };
- const reflect=(stage,id,launchID='launch-test',evidence=false)=>{
+ const reflect=(stage,id,prior={firstContact:'orbit',checkpoint:'firstContact',alignment:'checkpoint'}[stage],evidence=false)=>{
   const client=db('s'), batch=writeBatch(client);
   batch.update(doc(client,'milestones/'+stage),{status:'pendingReview',currentSubmissionID:id,currentVersion:1});
   batch.set(doc(client,'progressSubmissions/'+id),{id,projectID:'launch-project',milestoneID:stage,
-   studentID:'s',version:1,launchMilestoneID:launchID,
+   studentID:'s',version:1,...(prior?{prerequisiteMilestoneID:prior}:{}),
    completedWork:'Built the first screen.',nextAction:'Test the screen.',individualContribution:'Designed the UI.',
    images:[],createdAt:serverTimestamp(),submittedAt:serverTimestamp(),
    evidence:evidence?[{id,storagePath:'launchProposalPDFs/'+id,fileName:'Evidence.pdf',contentType:'application/pdf',
@@ -489,55 +491,63 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
    key:Bytes.fromUint8Array(new Uint8Array(32))});
   return batch.commit();
  };
- const decide=(uid,id,decision,feedback='',target=milestone)=>{
+ const decide=(uid,id,decision,feedback='',target=milestone,verifiedSkills=[])=>{
   const client=db(uid), batch=writeBatch(client);
   batch.update(doc(client,target),{status:decision,...(decision==='approved'?{approvedAt:serverTimestamp()}: {})});
-  batch.set(doc(client,'submissionReviews/'+id),{id,submissionID:id,reviewerID:uid,decision,feedback,requestedChanges:[],verifiedSkills:[],createdAt:serverTimestamp()});
+  batch.set(doc(client,'submissionReviews/'+id),{id,submissionID:id,reviewerID:uid,decision,feedback,requestedChanges:[],verifiedSkills,createdAt:serverTimestamp()});
   return batch.commit();
  };
  await no(submit('other','launch-r1',1));
  await no(submit('s','launch-r1',1,null,false));
  await no(submit('s','launch-r1',1,null,true,{encryptedURL:'https://example.test/proposal.pdf'}));
  await no(submit('s','launch-r1',1,null,true,{key:Bytes.fromUint8Array(new Uint8Array(16))}));
- await ok(submit('s','launch-r1',1));
- await no(submit('s','launch-r2',2,'launch-r1'));
- await no(reflect('orbit','reflection-r1'));
  await no(reflect('orbit','reflection-r1','other-launch'));
+ await no(reflect('firstContact','reflection-r2','orbit',true));
+ await no(reflect('firstContact','reflection-r2','other-orbit',true));
+ await no(reflect('firstContact','reflection-r2','different-project',true));
+ await no(reflect('checkpoint','reflection-r3','firstContact',true));
+ await ok(reflect('orbit','reflection-r1'));
+ await no(read('ip','progressSubmissions/reflection-r1'));
+ await no(decide('ip','reflection-r1','approved','','milestones/orbit'));
+ await no(reflect('firstContact','reflection-r2'));
+ await ok(reflect('firstContact','reflection-r2','orbit',true));
+ await ok(decide('t','reflection-r1','approved','','milestones/orbit'));
+ await ok(submit('s','launch-r1',1));
+ await no(submit('s','launch-r2',2,null));
  await ok(read('s','launchProposalPDFs/launch-r1'));
  await ok(read('t','launchProposalPDFs/launch-r1'));
  await no(read('other','launchProposalPDFs/launch-r1'));
- await no(read('ip','launchProposalPDFs/launch-r1'));
+ await ok(read('ip','launchProposalPDFs/launch-r1'));
  await no(decide('s','launch-r1','approved'));
  await no(decide('ip','launch-r1','approved'));
  await no(decide('t','launch-r1','changesRequested'));
  await ok(decide('t','launch-r1','changesRequested','Clarify the project scope.'));
- await ok(reflect('orbit','reflection-r1'));
- await no(read('ip','progressSubmissions/reflection-r1'));
- await no(decide('ip','reflection-r1','approved','','milestones/orbit'));
- await ok(decide('t','reflection-r1','approved','','milestones/orbit'));
- await no(reflect('firstContact','reflection-r2'));
- await ok(reflect('firstContact','reflection-r2','launch-test',true));
  await no(submit('s','launch-r2',3,'launch-r1'));
  await ok(submit('s','launch-r2',2,'launch-r1'));
  await no(reflect('checkpoint','reflection-r3'));
- await ok(reflect('checkpoint','reflection-r3','launch-test',true));
- await ok(reflect('alignment','reflection-r4'));
+ await ok(reflect('checkpoint','reflection-r3','firstContact',true));
  await no(deliver('finalOrbit','thesis-r1','alignment'));
+ await ok(reflect('alignment','reflection-r4'));
  await no(deliver('finalOrbit','thesis-r1','orbit'));
  await no(deliver('landing','demo-r1','finalOrbit'));
- await ok(decide('t','reflection-r4','approved','','milestones/alignment'));
  await no(deliver('finalOrbit','thesis-r1','alignment',false));
  await ok(deliver('finalOrbit','thesis-r1','alignment'));
+ await ok(decide('t','reflection-r4','approved','','milestones/alignment'));
  await no(decide('s','thesis-r1','approved','','milestones/finalOrbit'));
- await no(deliver('landing','demo-r1','finalOrbit'));
- await ok(decide('t','thesis-r1','changesRequested','Add a conclusion.','milestones/finalOrbit'));
  await ok(deliver('landing','demo-r1','finalOrbit'));
+ await ok(decide('t','thesis-r1','changesRequested','Add a conclusion.','milestones/finalOrbit'));
  await ok(read('t','launchProposalPDFs/demo-r1'));
- await no(read('ip','launchProposalPDFs/demo-r1'));
+ await ok(read('ip','launchProposalPDFs/demo-r1'));
+ await no(read('ip','launchProposalPDFs/thesis-r1'));
  await ok(decide('t','demo-r1','approved','','milestones/landing'));
 
  await no(decide('t','launch-r1','approved'));
- await ok(decide('t','launch-r2','approved'));
+ await no(decide('t','launch-r2','approved','',milestone,['unknown']));
+ await no(decide('t','launch-r2','approved','',milestone,['teamwork','teamwork']));
+ await no(decide('t','launch-r2','changesRequested','Add evidence',milestone,['technology']));
+ const selectedSkills = ['teamwork','technology'];
+ await ok(decide('t','launch-r2','approved','',milestone,selectedSkills));
+ assert.deepEqual((await ok(read('s','submissionReviews/launch-r2'))).data().verifiedSkills,selectedSkills);
  assert.equal((await ok(read('s',milestone))).data().status,'approved');
  await no(submit('s','launch-r3',3,'launch-r2'));
 });
@@ -884,4 +894,45 @@ test('academic chat works before placement and separates assignment histories', 
   await seed({[path]:assignment,'supervisorParticipations/t_pre':{...member,status:'revoked'}});
   await no(read('s',msg));
   await no(send('t','revoked'));
+});
+
+test('attendance is per confirmed student and only participating supervisors verify skills', async()=>{
+ const root='projects/attendance';
+ const group={organizerID:'s',participantIDs:['s','other','t','ip'],responses:{other:'declined',t:'accepted',ip:'accepted'},startsAt:stamp,cancelled:false};
+ const single={studentID:'s',supervisorID:'t',status:'accepted',startsAt:stamp};
+ await seed({
+  [root]:{status:'active',cohortID:'cohort1',studentIDs:['s','other'],supervisorIDs:['t'],industryPartnerIDs:['ip']},
+  [root+'/meetingRequests/one']:single,
+  [root+'/meetingRequests/pending']:{...single,status:'pending'},
+  [root+'/teamMeetings/group']:group,
+  [root+'/teamMeetings/future']:{...group,startsAt:Timestamp.fromMillis(Date.now()+3600000)},
+  [root+'/teamMeetings/cancelled']:{...group,cancelled:true},
+  [root+'/teamMeetings/partner']:{...group,participantIDs:['ip','s'],responses:{ip:'accepted'}},
+  [root+'/teamMeetings/coord']:{organizerID:'c',coordinatorOrganized:true,participantIDs:['s','c'],responses:{s:'accepted'},startsAt:stamp,cancelled:false},
+  'coordinatorAccess/c':{cohortIDs:['cohort1']}
+ });
+ const path=(meeting,student='s')=>root+'/'+meeting+'/attendance/'+student;
+ const save=(uid,meeting,verifiedSkills=[],status='attended',student='s')=>setDoc(doc(db(uid),path(meeting,student)),
+  {recordedBy:uid,recordedAt:serverTimestamp(),status,verifiedSkills});
+ for(const meeting of ['meetingRequests/pending','teamMeetings/future','teamMeetings/cancelled','teamMeetings/partner'])
+  await no(save('t',meeting));
+ const g='teamMeetings/group';
+ await no(save('s',g,['communication']));
+ await no(save('t',g,[],'attended','other'));
+ await no(save('t',g,['teamwork'],'absent'));
+ await no(save('t',g,['invented']));
+ await no(save('t',g,['technology','technology']));
+ await ok(save('t',g,['communication','technology']));
+ await ok(read('s',path(g)));
+ await no(read('other',path(g)));
+ await no(read('ip',path(g)));
+ await ok(save('t','meetingRequests/one',[],'absent'));
+ await ok(save('t','meetingRequests/one',['learning']));
+ await no(save('ip','teamMeetings/partner',['technology']));
+ await ok(save('ip','teamMeetings/partner'));
+ await no(save('c','teamMeetings/coord',['technology']));
+ await ok(save('c','teamMeetings/coord'));
+ await seed({[root]:{status:'active',cohortID:'cohort1',studentIDs:['s'],supervisorIDs:[],industryPartnerIDs:[]}});
+ await no(read('t',path(g)));
+ await no(save('t',g,['communication']));
 });

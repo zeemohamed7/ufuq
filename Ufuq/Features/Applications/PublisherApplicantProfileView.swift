@@ -10,9 +10,9 @@ struct PublisherApplicantProfileView: View {
 
     var body: some View {
         WorkspacePage(title: "Applicant Profile") {
-            if profileStore.loading { UfuqLoadingView("Loading profile…") }
+            if profileStore.loading { UfuqPageLoadingView("Loading profile…") }
             if let profile = profileStore.profile, let student = profileStore.student {
-                DirectoryPersonSummary(name: student.displayName, avatarURL: student.avatar?.secureURL) {
+                DirectoryPersonSummary(userID: student.id, name: student.displayName, avatarURL: student.avatar?.secureURL) {
                     if let application = store.applications.first(where: { $0.id == applicationID }) {
                         SupervisionStatusBadge(text: application.status.publisherTitle, color: application.status.indicatorColor)
                     }
@@ -32,7 +32,7 @@ struct PublisherApplicantProfileView: View {
                             } else {
                                 DirectoryDetailRow("CV", cv.fileName, symbol: "doc.text")
                                 Text("This older private CV is not available for partner preview.")
-                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                             }
                         } else {
                             DirectoryDetailRow("CV", "Not added", symbol: "doc.text")

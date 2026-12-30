@@ -5,6 +5,8 @@ import UfuqModels
 struct SkillConstellationEmblem: View {
     let skill: SkillCluster
     var size: CGFloat = 46
+    /// Twenty discrete reveal steps; existing uses remain fully drawn.
+    var revealStep = 20
     @Environment(\.colorScheme) private var colorScheme
 
     private var solidFill: Color {
@@ -70,7 +72,7 @@ struct SkillConstellationEmblem: View {
             (212, 0.35, true, true),
             (242, 0.39, true, false)
         ]
-        for ray in rays {
+        for ray in rays.prefix(revealStep) {
             let end = point(center: center, angleDegrees: ray.angle, radius: s * ray.length)
             var path = Path()
             path.move(to: center)
@@ -100,7 +102,7 @@ struct SkillConstellationEmblem: View {
 
     private func drawTeamwork(in context: inout GraphicsContext, center: CGPoint, size s: CGFloat) {
         let outerR = s * 0.41
-        let nodes = (0..<8).map { index in
+        let nodes = (0..<min(8, revealStep)).map { index in
             point(center: center, angleDegrees: Double(index) * 45 - 90, radius: outerR)
         }
         for i in nodes.indices {
@@ -127,7 +129,7 @@ struct SkillConstellationEmblem: View {
     private func drawProblemSolving(in context: inout GraphicsContext, center: CGPoint, size s: CGFloat) {
         let ringRadii: [CGFloat] = [0.22, 0.27, 0.32, 0.37, 0.42]
         let gapAngles: [Double] = [30, 145, 260, 85, 210]
-        for (idx, fraction) in ringRadii.enumerated() {
+        for (idx, fraction) in ringRadii.prefix(revealStep).enumerated() {
             let r = s * fraction
             let gap = gapAngles[idx % gapAngles.count]
             var arc1 = Path()
@@ -167,6 +169,7 @@ struct SkillConstellationEmblem: View {
         for col in 0..<columns {
             let x = startX + CGFloat(col) * colSpacing
             for row in 0..<rows {
+                guard col * rows + row < revealStep else { continue }
                 let y = rowCenters[row]
                 let r = rowRadii[row]
                 let circle = Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
@@ -182,7 +185,7 @@ struct SkillConstellationEmblem: View {
 
     private func drawLearning(in context: inout GraphicsContext, center: CGPoint, size s: CGFloat) {
         let spokeCount = 8
-        for i in 0..<spokeCount {
+        for i in 0..<min(spokeCount, revealStep) {
             let angle = Double(i) * (360.0 / Double(spokeCount)) - 90
             let innerCenter = point(center: center, angleDegrees: angle, radius: s * 0.23)
             let outerCenter = point(center: center, angleDegrees: angle, radius: s * 0.39)
@@ -216,7 +219,7 @@ struct SkillConstellationEmblem: View {
             (0.21, 0.08, 0.15, 290, 145, 0.05),
             (-0.02, 0.20, 0.12, 160, 30, 0.045)
         ]
-        for arc in arcs {
+        for arc in arcs.prefix(revealStep) {
             let c = CGPoint(x: center.x + s * arc.dx, y: center.y + s * arc.dy)
             var path = Path()
             path.addArc(center: c, radius: s * arc.r, startAngle: .degrees(arc.start), endAngle: .degrees(arc.end), clockwise: false)
@@ -227,14 +230,16 @@ struct SkillConstellationEmblem: View {
             (0.04, -0.05, 0.062),
             (0.22, -0.15, 0.048)
         ]
-        for (dx, dy, r) in solidNodes {
+        for (dx, dy, r) in solidNodes.prefix(max(0, revealStep - arcs.count)) {
             let pt = CGPoint(x: center.x + s * dx, y: center.y + s * dy)
             let radius = s * r
             context.fill(Path(ellipseIn: CGRect(x: pt.x - radius, y: pt.y - radius, width: radius * 2, height: radius * 2)), with: .color(solidFill))
         }
         let ringPt = CGPoint(x: center.x + s * 0.19, y: center.y + s * 0.12)
         let ringR = s * 0.045
-        context.stroke(Path(ellipseIn: CGRect(x: ringPt.x - ringR, y: ringPt.y - ringR, width: ringR * 2, height: ringR * 2)), with: .color(nodeStrokeColor), lineWidth: max(1.0, s * 0.025))
+        if revealStep >= 8 {
+            context.stroke(Path(ellipseIn: CGRect(x: ringPt.x - ringR, y: ringPt.y - ringR, width: ringR * 2, height: ringR * 2)), with: .color(nodeStrokeColor), lineWidth: max(1.0, s * 0.025))
+        }
     }
 
     private func drawSelfManagement(in context: inout GraphicsContext, center: CGPoint, size s: CGFloat) {
@@ -243,7 +248,7 @@ struct SkillConstellationEmblem: View {
         context.fill(Path(ellipseIn: outerRect), with: .color(UfuqTheme.surface))
 
         let filledQuadrants: [(Double, Double)] = [(180, 270), (0, 90)]
-        for (start, end) in filledQuadrants {
+        for (start, end) in filledQuadrants.prefix(revealStep) {
             var wedge = Path()
             wedge.move(to: center)
             wedge.addArc(center: center, radius: r, startAngle: .degrees(start), endAngle: .degrees(end), clockwise: false)
@@ -260,7 +265,7 @@ struct SkillConstellationEmblem: View {
             (315, false),
             (135, false)
         ]
-        for dot in dots {
+        for dot in dots.prefix(max(0, revealStep - filledQuadrants.count)) {
             let p = point(center: center, angleDegrees: dot.angle, radius: dotOffset)
             let rect = CGRect(x: p.x - dotR, y: p.y - dotR, width: dotR * 2, height: dotR * 2)
             context.fill(Path(ellipseIn: rect), with: .color(dot.isLight ? UfuqTheme.surface : solidFill))
@@ -274,7 +279,7 @@ struct SkillConstellationEmblem: View {
             (0.08, -0.24, 0.34, false),
             (0.26, -0.32, 0.18, true)
         ]
-        for track in tracks {
+        for track in tracks.prefix(revealStep) {
             let x = center.x + s * track.x
             let top = CGPoint(x: x, y: center.y + s * track.topY)
             let bottom = CGPoint(x: x, y: center.y + s * track.bottomY)
@@ -302,6 +307,8 @@ struct SkillConstellationEmblem: View {
         var bridge = Path()
         bridge.move(to: CGPoint(x: center.x - s * 0.28, y: center.y + s * 0.04))
         bridge.addLine(to: CGPoint(x: center.x + s * 0.08, y: center.y + s * 0.04))
-        context.stroke(bridge, with: .color(lineColor), lineWidth: max(1.0, s * 0.022))
+        if revealStep >= tracks.count {
+            context.stroke(bridge, with: .color(lineColor), lineWidth: max(1.0, s * 0.022))
+        }
     }
 }

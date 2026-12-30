@@ -46,7 +46,8 @@ struct StructureView: View {
 
     @State private var editingStagePayload: StructureStageEditorPayload?
     @State private var isShowingPublishReview = false
-    @State private var showingPublishedOverlay = false
+    @Environment(\.showSuccess) private var showSuccess
+    @State private var failedNotifications = 0
     @State private var customTitle = ""
     @State private var customInstructions = ""
     @State private var customRequirementTitle = ""
@@ -148,7 +149,8 @@ struct StructureView: View {
                             } label: {
                                 Label(lastSavedAt != nil || hasLocalEdits ? "Continue draft" : "New draft", systemImage: "square.and.pencil")
                             }
-                            .buttonStyle(CoordinatorStructureSecondaryButtonStyle())
+                            .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
+                            .padding(.vertical, UfuqTheme.compactSpacing)
                         }
 
                         if !snapshot.warnings.isEmpty {
@@ -186,9 +188,13 @@ struct StructureView: View {
                 draftStages: draftStages,
                 semesterStartDate: semesterStartDate,
                 diff: diff,
-                onPublished: { _ in
+                onPublished: { _, failures in
+                    failedNotifications = failures
                     hasLocalEdits = false
-                    showingPublishedOverlay = true
+                    if failures == 0 {
+                        selectedTab = .published
+                        showSuccess("CLP structure published")
+                    }
                     Task { await load(resetLocalEdits: true) }
                 }
             )
@@ -232,9 +238,9 @@ struct StructureView: View {
             Text("Remove \(stage.structureTitle) from this draft?")
         }
         .overlay {
-            if showingPublishedOverlay {
-                StructurePublishedConfirmationOverlay {
-                    showingPublishedOverlay = false
+            if failedNotifications > 0 {
+                StructurePublishedConfirmationOverlay(failedNotifications: failedNotifications) {
+                    failedNotifications = 0
                     selectedTab = .published
                 }
             }
@@ -289,7 +295,7 @@ struct StructureView: View {
             Text(title)
                 .font(.subheadline.weight(isSelected ? .bold : .semibold))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(isSelected ? Color.black : UfuqTheme.ink.opacity(0.82))
+                .foregroundStyle(isSelected ? UfuqTheme.onAction : UfuqTheme.ink.opacity(0.82))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -327,7 +333,7 @@ struct StructureView: View {
                     .font(.headline)
                 Text("Start with the draft for this cohort.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
             .padding(.top, UfuqTheme.contentSpacing)
             .fixedSize(horizontal: false, vertical: true)
@@ -373,7 +379,7 @@ struct StructureView: View {
 
                 Text(saveStatusMessage)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
         }
 
@@ -382,9 +388,9 @@ struct StructureView: View {
                 saveStatusMessage = nil
                 isShowingPublishReview = true
             } label: {
-                Text("Review & publish version \(draftVersion)")
+                Label("Review & publish", systemImage: "doc.text.magnifyingglass")
             }
-            .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+            .buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
             .disabled(draftStages.isEmpty || isSavingDraft || (!diff.hasChanges && semesterStartDate == publishedTemplate?.semesterStartDate))
 
             Button {
@@ -396,12 +402,13 @@ struct StructureView: View {
                         Text("Saving draft…")
                     }
                 } else {
-                    Text("Save draft")
+                    Label("Save draft", systemImage: "square.and.arrow.down")
                 }
             }
-            .buttonStyle(CoordinatorStructureSecondaryButtonStyle())
-            .disabled(draftStages.isEmpty || isSavingDraft)
+            .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
+            .disabled(draftStages.isEmpty || isSavingDraft || (lastSavedAt != nil && !hasLocalEdits))
         }
+        .padding(.vertical, UfuqTheme.contentSpacing)
 
     }
 
@@ -410,11 +417,11 @@ struct StructureView: View {
         if hasLocalEdits {
             Text("Unsaved changes")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
         } else if let lastSavedAt {
             Text("Saved \(lastSavedAt.formatted(date: .abbreviated, time: .shortened))")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
         }
     }
 
@@ -469,7 +476,7 @@ struct StructureView: View {
                                     Text("\(scope.programmeName) · \(scope.cohortName)")
                                     Text(scope.academicYear.isEmpty ? (scope.isActive ? "Active" : "Inactive") : "\(scope.academicYear) · \(scope.isActive ? "Active" : "Inactive")")
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(UfuqTheme.secondaryText)
                                 }
                                 Spacer()
                                 if scope.cohortID == snapshot?.primaryCohortID { Image(systemName: "checkmark") }
@@ -521,7 +528,7 @@ struct StructureView: View {
     private func structureStat(_ value: String, _ label: String, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value).font(.title3.bold()).foregroundStyle(colorScheme == .dark ? tint : UfuqTheme.ink)
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
@@ -549,24 +556,12 @@ struct StructureView: View {
 
             Text(diff.draftChangesCardSummary)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(UfuqTheme.spacing)
-        .background {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(UfuqTheme.surface)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 20)
-                        .fill(UfuqTheme.accent.opacity(colorScheme == .dark ? 0.14 : 0.18))
-                }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(UfuqTheme.accent.opacity(colorScheme == .dark ? 0.28 : 0.34), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .ufuqGlass(radius: 20, tint: UfuqTheme.accent.opacity(0.12))
     }
 
     private var publicationReviewCard: some View {
@@ -577,24 +572,12 @@ struct StructureView: View {
 
             Text(diff.publicationReviewCardSummary)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(UfuqTheme.spacing)
-        .background {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(UfuqTheme.surface)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 20)
-                        .fill(UfuqTheme.gold.opacity(colorScheme == .dark ? 0.13 : 0.18))
-                }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(UfuqTheme.gold.opacity(colorScheme == .dark ? 0.30 : 0.42), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .ufuqGlass(radius: 20, tint: UfuqTheme.gold.opacity(0.1))
     }
 
     private var lastSavedStatusLine: String {
@@ -687,7 +670,7 @@ struct StructureView: View {
                             .foregroundStyle(stageColor(number: index + 1))
                         Text(stageSubtitle(for: stageDef))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(UfuqTheme.secondaryText)
                             .multilineTextAlignment(.leading)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -871,7 +854,7 @@ struct StructureView: View {
 
             Text(message)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(UfuqTheme.secondaryText)
 
             Button("Try again") {
                 Task { await load(resetLocalEdits: false) }
@@ -902,7 +885,7 @@ struct StructureView: View {
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(UfuqTheme.secondaryText)
             }
         }
     }
@@ -972,7 +955,7 @@ struct StructureView: View {
             savedStart = semesterStartDate
             savedStages = draftStages
             lastSavedAt = savedDate
-            // Save status stays beside the draft heading.
+            showSuccess("CLP draft saved")
         } catch {
             saveStatusMessage = error.localizedDescription
         }
@@ -1065,7 +1048,7 @@ private struct StructureStageSwipeRow<Content: View>: View {
                     Label("Delete", systemImage: "trash")
                         .labelStyle(.iconOnly)
                         .font(.title3)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(UfuqTheme.onAction)
                         .frame(width: 72)
                         .frame(height: 56)
                         .background(UfuqTheme.destructive, in: RoundedRectangle(cornerRadius: UfuqTheme.controlRadius))

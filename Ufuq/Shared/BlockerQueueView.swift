@@ -12,9 +12,17 @@ struct BlockerQueueItem: Identifiable {
 struct BlockerActionRow: View {
     let item: BlockerQueueItem
     let presentation: Presentation
-    enum Presentation { case dashboard, reported, escalated, student }
+    enum Presentation { case dashboard, supervisorDashboard, reported, escalated, student }
     let open: () -> Void
     @Environment(\.colorScheme) private var scheme
+
+    @Environment(AuthenticatedSession.self) private var session
+
+    private var resolutionLabel: String {
+        guard let uid = item.report.resolvedBy else { return "Resolved" }
+        if uid == session.account?.id { return "Resolved by you" }
+        return item.project.supervisorIDs.contains(uid) ? "Resolved by supervisor" : "Resolved by coordinator"
+    }
 
     private var actionTitle: String {
         resolved || presentation == .student ? "View report" : "Review blocker"
@@ -23,12 +31,34 @@ struct BlockerActionRow: View {
     private var tint: Color {
         resolved ? SupervisionToneStyle.color(for: .approved, colorScheme: scheme) : UfuqTheme.destructive
     }
+    private var statusTitle: String {
+        if resolved { return presentation == .reported ? resolutionLabel : "Resolved" }
+        switch presentation {
+        case .dashboard: return "Escalated blocker"
+        case .supervisorDashboard: return item.report.isEscalated ? "Escalated blocker" : "Reported blocker"
+        case .reported: return item.report.isEscalated ? "Escalated" : "Open"
+        default: return "Open"
+        }
+    }
+
     private var metadata: String {
         [item.report.urgency.map { "\($0.title) urgency" }, item.report.category?.title]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
     var body: some View {
+        if presentation == .dashboard || presentation == .supervisorDashboard {
+            Button(action: open) {
+                UfuqActionQueueCard(symbol: "flag", tint: tint, status: statusTitle,
+                                    title: item.studentName, subtitle: item.project.title, urgent: !resolved)
+            }
+            .buttonStyle(.plain)
+        } else {
+            reportRow
+        }
+    }
+
+    private var reportRow: some View {
         HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
             Image(systemName: resolved ? "checkmark.circle" : "flag")
                 .font(.subheadline.weight(.semibold))
@@ -37,28 +67,38 @@ struct BlockerActionRow: View {
                 .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                Text(resolved ? "Resolved" : presentation == .dashboard ? "Escalated blocker" : "Open")
+                Text(statusTitle)
                     .font(.subheadline.weight(.semibold)).foregroundStyle(tint)
                 Text(item.project.title).font(.headline)
                 if presentation != .student {
-                    Text(item.studentName).font(.subheadline).foregroundStyle(.secondary)
+                    Text(item.studentName).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
-                if presentation == .student, item.report.isEscalated {
+                if presentation == .reported, item.report.isSupervisorInitiated {
+                    Label("Escalated by supervisor", systemImage: "person.badge.shield.checkmark")
+                        .font(.caption).foregroundStyle(UfuqTheme.action)
+                } else if presentation == .student, item.report.isEscalated {
                     Label("Escalated to coordinator", systemImage: "arrow.up.circle")
                         .font(.footnote.weight(.medium)).foregroundStyle(UfuqTheme.destructive)
                 } else if presentation != .reported, let escalator = item.report.escalatedBy, escalator != item.report.studentID {
                     Text("Escalated by \(item.escalatorName ?? "name unavailable")")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 }
                 let date = presentation == .reported || presentation == .student
                     ? item.report.createdAt : item.report.escalatedAt ?? item.report.createdAt
                 Text(date.formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption).foregroundStyle(.secondary)
-                if presentation != .dashboard {
-                    if !metadata.isEmpty {
-                        Text(metadata).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                if !metadata.isEmpty {
+                    Text(metadata).font(.caption.weight(.medium)).foregroundStyle(UfuqTheme.secondaryText)
+                }
+                Text(item.report.text).font(.subheadline).lineLimit(2)
+                if presentation == .reported, resolved {
+                    if let date = item.report.resolvedAt {
+                        Text("Resolved \(date.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
                     }
-                    Text(item.report.text).font(.subheadline).lineLimit(2)
+                    if let note = item.report.resolutionNote, !note.isEmpty {
+                        Text(note).font(.caption).foregroundStyle(UfuqTheme.secondaryText).lineLimit(2)
+                    }
                 }
                 Button(actionTitle, action: open)
                     .buttonStyle(UfuqPrimaryButtonStyle())
@@ -92,7 +132,7 @@ struct BlockerQueueView: View {
                 if session.account == nil || session.role != requiredRole {
                     ContentUnavailableView("Sign in to view blockers", systemImage: "person.crop.circle.badge.exclamationmark")
                 } else if loading || (!hasLoaded && error == nil) {
-                    UfuqLoadingView("Loading blockers…").frame(maxWidth: .infinity)
+                    UfuqPageLoadingView("Loading blockers…").frame(maxWidth: .infinity)
                 } else if let error {
                     ContentUnavailableView("Couldn’t load \(title.lowercased())",
                         systemImage: "exclamationmark.triangle",
@@ -106,7 +146,7 @@ struct BlockerQueueView: View {
                 } else {
                     if namesUnavailable {
                         Label("Some student names are unavailable.", systemImage: "exclamationmark.triangle")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                     }
                     BlockerQueueList(presentation: kind == .reported ? .reported : .escalated, items: items) { selected = $0 }
                 }
@@ -130,13 +170,14 @@ struct BlockerQueueList: View {
     let items: [BlockerQueueItem]
     let open: (BlockerQueueItem) -> Void
     @State private var visibleCount = 10
-    private enum Filter: CaseIterable { case all, open, resolved }
+    private enum Filter: CaseIterable { case all, open, escalated, resolved }
     @State private var filter: Filter = .all
 
     private var reports: [BlockerQueueItem] {
         switch filter {
         case .all: items
         case .open: items.filter { $0.report.status == .open }
+        case .escalated: items.filter { $0.report.isEscalated }
         case .resolved: items.filter { $0.report.status != .open }
         }
     }
@@ -146,17 +187,19 @@ struct BlockerQueueList: View {
             let filtered = reports
             let openCount = items.filter { $0.report.status == .open }.count
             UfuqFilterBar(
-                label: "Blocker status", selection: $filter, options: Filter.allCases,
+                label: "Blocker status", selection: $filter, options: presentation == .reported ? Filter.allCases : [.all, .open, .resolved],
                 title: { option in
                     switch option {
                     case .all: "All \(items.count)"
                     case .open: "Open \(openCount)"
+                    case .escalated: "Escalated \(items.filter { $0.report.isEscalated }.count)"
                     case .resolved: "Resolved \(items.count - openCount)"
                     }
                 }, symbol: { option in
                     switch option {
                     case .all: "tray"
                     case .open: "flag"
+                    case .escalated: "arrow.up.circle"
                     case .resolved: "checkmark.circle"
                     }
                 }

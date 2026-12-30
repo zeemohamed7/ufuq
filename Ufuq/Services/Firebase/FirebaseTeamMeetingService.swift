@@ -74,6 +74,7 @@ struct FirebaseTeamMeetingService {
                                      projectID: meeting.projectID, meetingID: meeting.id, kind: "team",
                                      recipients: [meeting.organizerID])
         try await batch.commit()
+        SystemNotificationService.shared.scheduleReminderRefresh()
     }
 
     func cancel(_ meeting: ProjectMeeting, uid: String) async throws {
@@ -89,6 +90,7 @@ struct FirebaseTeamMeetingService {
                                      projectID: meeting.projectID, meetingID: meeting.id, kind: "team",
                                      recipients: Set(meeting.participantIDs).subtracting([uid]))
         try await batch.commit()
+        SystemNotificationService.shared.scheduleReminderRefresh()
     }
 
     func addLink(_ meeting: ProjectMeeting, uid: String, link: String) async throws {
