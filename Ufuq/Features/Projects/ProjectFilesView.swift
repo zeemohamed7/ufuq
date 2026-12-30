@@ -21,6 +21,10 @@ struct ProjectFilesView: View {
     @State private var operation: String?
     @State private var failure: String?
     @State private var loadID = UUID()
+    @State private var fileLimit = 10
+    @State private var filesListener: ListenerRegistration?
+    @State private var listenerID = UUID()
+    @State private var visible = false
 
     private var service: FirebaseProjectFileService { FirebaseProjectFileService(projectID: projectID) }
     private var key: String { "\(projectID)/\(session.account?.id ?? "")/\(session.role?.rawValue ?? "")" }
@@ -53,12 +57,21 @@ struct ProjectFilesView: View {
             }
         }
         .task(id: key) {
+            visible = true
+            fileLimit = 10
+            files = []
             project = nil
             preview = nil
             removing = nil
             failure = nil
             await load()
         }
+        .onDisappear {
+            visible = false
+            loadID = UUID()
+            stopListening()
+        }
+        .scrollBounceBehavior(.always, axes: .vertical)
         .refreshable { await load() }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.pdf]) { result in
             switch result {
@@ -187,7 +200,9 @@ struct ProjectFilesView: View {
     }
 
     private func load() async {
+        stopListening()
         let token = UUID()
+        let requestedKey = key
         loadID = token
         loadingMore = false
         pageFailed = false
@@ -196,14 +211,15 @@ struct ProjectFilesView: View {
         defer { if token == loadID { loading = false } }
         do {
             let current = try await FirebaseProjectMessagingService().project(id: projectID)
-            let records = try? await service.list()
-            guard token == loadID, !Task.isCancelled else { return }
+            let records = try? await service.list(limit: fileLimit)
+            guard token == loadID, requestedKey == key, visible, !Task.isCancelled else { return }
             project = current
             files = records?.files ?? []
             cursor = records?.next
             loadFailed = records == nil
+            if records != nil { startListening() }
         } catch {
-            guard token == loadID else { return }
+            guard token == loadID, requestedKey == key, visible, !Task.isCancelled else { return }
             project = nil
             files = []
         }
@@ -212,18 +228,48 @@ struct ProjectFilesView: View {
     private func loadMore(after cursor: DocumentSnapshot) async {
         guard !loading, !loadingMore, operation == nil, self.cursor === cursor else { return }
         let token = loadID
+        let requestedKey = key
+        let nextLimit = fileLimit + 10
         loadingMore = true
         pageFailed = false
         defer { if token == loadID { loadingMore = false } }
         do {
-            let page = try await service.list(after: cursor)
-            guard token == loadID, !Task.isCancelled else { return }
-            let existing = Set(files.map(\.id))
-            files.append(contentsOf: page.files.filter { !existing.contains($0.id) })
+            let page = try await service.list(limit: nextLimit)
+            guard token == loadID, requestedKey == key, visible, !Task.isCancelled else { return }
+            fileLimit = nextLimit
+            files = page.files
             self.cursor = page.next
+            startListening()
         } catch {
-            guard token == loadID else { return }
+            guard token == loadID, requestedKey == key, visible, !Task.isCancelled else { return }
             pageFailed = true
+        }
+    }
+
+    private func stopListening() {
+        filesListener?.remove()
+        filesListener = nil
+        listenerID = UUID()
+    }
+
+    private func startListening() {
+        stopListening()
+        guard visible, project != nil, session.account != nil else { return }
+        let token = listenerID
+        let generation = loadID
+        let requestedKey = key
+        filesListener = service.listen(limit: fileLimit) { result in
+            Task { @MainActor in
+                guard visible, token == listenerID, generation == loadID, requestedKey == key else { return }
+                switch result {
+                case .success(let page):
+                    files = page.files
+                    cursor = page.next
+                    loadFailed = false
+                case .failure:
+                    loadFailed = true
+                }
+            }
         }
     }
 
