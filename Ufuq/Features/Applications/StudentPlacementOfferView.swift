@@ -386,6 +386,11 @@ private struct OfferAcceptanceCelebration: View {
                         .scaleEffect(stamped ? 1 : 1.65)
                         .opacity(stamped ? 1 : 0)
                     if !reduceMotion {
+                        Image("LaunchReadyRocket").resizable().scaledToFit()
+                            .frame(width: 30, height: 50)
+                            .offset(x: 97, y: burst ? -72 : 54)
+                            .opacity(burst ? 0 : 1)
+                            .animation(.easeIn(duration: 0.85), value: burst)
                         ForEach(0..<10) { index in
                             let angle = Double(index) * .pi / 5
                             Image(systemName: index.isMultiple(of: 2) ? "sparkle" : "star.fill")

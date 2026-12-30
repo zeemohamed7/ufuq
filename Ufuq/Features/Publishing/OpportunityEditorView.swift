@@ -33,6 +33,24 @@ struct OpportunityEditorView: View {
     }
     private var muted: Color { scheme == .dark ? Color(red: 0.72, green: 0.74, blue: 0.83) : Color(red: 0.30, green: 0.33, blue: 0.41) }
     private var completion: [Bool] { editor.draft.sectionCompletion() }
+    private var publishIssue: String? {
+        let draft = editor.draft
+        if let message = draft.validationMessage { return message }
+        let required = [("title", draft.title), ("organization name", draft.organizationName),
+                        ("summary", draft.description), ("location", draft.location),
+                        ("eligibility requirements", draft.eligibility)]
+        if let missing = required.first(where: { $0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            return "Add the \(missing.0) before publishing."
+        }
+        if draft.startDate == nil { return "Choose a start date." }
+        if draft.endDate == nil { return "Choose an end date." }
+        if let issue = draft.endDateError ?? draft.deadlineError { return issue }
+        guard let deadline = draft.applicationDeadline, deadline > .now else {
+            return "Choose a future application deadline."
+        }
+        return completion.allSatisfy { $0 } ? nil : "Set at least one available place."
+    }
+
     private var places: Binding<Int> {
         Binding(get: { max(1, Int(editor.draft.capacityText) ?? 1) }, set: { editor.draft.capacityText = String(max(1, $0)) })
     }
@@ -107,7 +125,16 @@ struct OpportunityEditorView: View {
         .scrollDismissesKeyboard(.interactively)
         .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink).tint(UfuqTheme.action)
-        .safeAreaInset(edge: .bottom, spacing: 0) { if editable { footer } }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if editable, focused != nil {
+                Button("Done") { focused = nil }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
+                    .padding(.horizontal, UfuqTheme.spacing)
+                    .background(UfuqTheme.background)
+            } else if editable {
+                footer
+            }
+        }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.visible, for: .tabBar)
@@ -297,10 +324,10 @@ struct OpportunityEditorView: View {
             OpportunityDetailPage(title: "Preview", draft: editor.draft) {
                     if let error = editor.error { validation(error) }
                     if editable {
-                        if !completion.allSatisfy({ $0 }) { validation("Complete the required fields and correct any date errors before publishing.") }
+                        if let publishIssue { validation(publishIssue) }
                         Button(publishing ? "Publishing…" : "Publish opportunity") { Task { await publish() } }
                             .buttonStyle(UfuqPrimaryButtonStyle())
-                            .disabled(publishing || editor.saving || !authorized || !completion.allSatisfy { $0 })
+                            .disabled(publishing || editor.saving || !authorized || publishIssue != nil)
                     }
             }
             .toolbar { Button("Done") { preview = false }.disabled(publishing) }

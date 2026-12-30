@@ -389,7 +389,7 @@ struct ProjectDiscussionView: View {
         let own = message.senderID == authentication.account?.id
         let supervisor = viewModel.project?.supervisorIDs.contains(message.senderID) == true
         let partner = viewModel.project?.industryPartnerIDs.contains(message.senderID) == true
-        let role = message.senderID == room?.coordinatorID ? "Coordinator" : supervisor ? "Supervisor" : viewModel.project?.studentIDs.contains(message.senderID) == true ? "Student" : partner ? "Industry partner" : "Former member"
+        let role = message.senderID == (viewModel.liveRoom ?? room)?.coordinatorID ? "Coordinator" : supervisor ? "Supervisor" : viewModel.project?.studentIDs.contains(message.senderID) == true ? "Student" : partner ? "Industry partner" : "Former member"
         let name = viewModel.members.first(where: { $0.id == message.senderID })?.name ?? (supervisor ? viewModel.project?.supervisorDisplayName(for: message.senderID) : viewModel.studentNames[message.senderID])
         let showsAvatar = !own && room?.isDirect != true
         let avatarName = name ?? role
@@ -466,12 +466,13 @@ struct ProjectDiscussionView: View {
     }
 
     private func membershipActivityTitle(_ event: ProjectMessage.MembershipEvent) -> String {
+        let currentRoom = viewModel.liveRoom ?? room
         let name = event.subjectID == authentication.account?.id ? "You"
             : viewModel.members.first(where: { $0.id == event.subjectID })?.name
                 ?? viewModel.membershipNames[event.subjectID]
                 ?? viewModel.studentNames[event.subjectID]
                 ?? viewModel.project?.supervisorDisplayName(for: event.subjectID)
-                ?? (event.subjectID == room?.coordinatorID ? room?.coordinatorName : nil)
+                ?? (event.subjectID == currentRoom?.coordinatorID ? currentRoom?.coordinatorName : nil)
                 ?? "A member"
         let verb = event.subjectID == authentication.account?.id ? "were" : "was"
         return event.kind == .added ? "\(name) \(verb) added to the group" : "\(name) \(verb) removed from the group"

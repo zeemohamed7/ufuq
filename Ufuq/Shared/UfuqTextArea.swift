@@ -13,6 +13,12 @@ struct UfuqTextArea: View {
             HStack(spacing: 5) {
                 Text(label).font(.subheadline.bold())
                 if optional { Text("Optional").font(.caption).foregroundStyle(UfuqTheme.secondaryText) }
+                Spacer()
+                Button("Done") { focus.wrappedValue = false }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .opacity(focus.wrappedValue ? 1 : 0)
+                    .disabled(!focus.wrappedValue)
+                    .accessibilityHidden(!focus.wrappedValue)
             }
             TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(UfuqTheme.secondaryText), axis: .vertical)
                 .textFieldStyle(.plain)

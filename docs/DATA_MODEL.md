@@ -39,7 +39,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | projects/{projectID}/blockers/{blockerID}/conversations/{coordinatorID} | Blocker conversation | Private conversation between the report's student and one coordinator |
 | projects/{projectID}/blockers/{blockerID}/conversations/{coordinatorID}/messages | ProjectMessage | Immutable private messages with an atomic recipient notification |
 | projects/{projectID}/messages | ProjectMessage | Shared project discussion for assigned students, supervisors and industry partners |
-| projects/{projectID}/rooms/{roomID} | ProjectRoom | Project-scoped direct or named group chat |
+| projects/{projectID}/rooms/{roomID} | ProjectRoom | Project-scoped direct or named group chat. When a student admin invites the project coordinator to an existing group, the same transaction sets `coordinatorID` and `coordinatorName`, appends the member, increments `membershipRevision` and writes the activity message. |
 | users/{uid}/chatPreferences/{key} | Inbox preference | Owner-only archive state and optional room deletion cutoff |
 | projects/{projectID}/rooms/{roomID}/messages | ProjectMessage | Visible only to room members who retain project access; optional `membershipEvent: {kind: added/removed, subjectID}` is an immutable system entry bound atomically to the room's incrementing `membershipRevision` and ID `membership_{revision}` |
 | offerSeatCounts | — | Occupied seats per opportunity, including open reservations and accepted offers |

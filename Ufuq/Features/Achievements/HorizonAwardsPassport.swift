@@ -3,6 +3,7 @@ import UfuqModels
 
 /// A collection of earned stamps, grouped by the real project that issued each award.
 struct HorizonAwardsPassport: View {
+    let uid: String
     let awards: [HorizonAward]
     let projectTitles: [String: String]
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -113,6 +114,7 @@ struct HorizonAwardsPassport: View {
     private func stampEntry(_ award: HorizonAward) -> some View {
         HStack(alignment: .center, spacing: 10) {
             HorizonPassportStamp(kind: award.kind, width: 58)
+                .revealReward("award.\(uid).\(award.id)", haptic: true)
                 .padding(.vertical, 6)
             VStack(alignment: .leading, spacing: 8) {
                 Text(award.kind.title).font(.caption.weight(.semibold))

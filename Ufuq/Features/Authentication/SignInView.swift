@@ -95,6 +95,7 @@ struct SignInView: View {
                                         .strokeBorder(fieldBorder(for: .email), lineWidth: 1)
                                 }
                                 .tint(UfuqTheme.action)
+                                .validationShake(authentication.errorMessage)
                             }
 
                             VStack(alignment: .leading, spacing: 8) {
@@ -139,6 +140,7 @@ struct SignInView: View {
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                                         .strokeBorder(fieldBorder(for: .password), lineWidth: 1)
                                 }
+                                .validationShake(authentication.errorMessage)
                                 .tint(UfuqTheme.action)
 
                                 HStack {
@@ -166,6 +168,8 @@ struct SignInView: View {
                                                     .controlSize(.mini)
                                             }
                                         }
+                                        .frame(minHeight: 44)
+                                        .contentShape(Rectangle())
                                     }
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(UfuqTheme.action)

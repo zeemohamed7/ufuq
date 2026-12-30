@@ -169,6 +169,7 @@ struct ProfileFormField: View {
                 .padding(14)
                 .frame(minHeight: 48, alignment: .topLeading)
                 .ufuqGlass(radius: 12, interactive: true)
+                .validationShake(error)
                 .accessibilityLabel(title)
             if let error {
                 Text(error).font(.footnote).foregroundStyle(UfuqTheme.destructive)

@@ -203,24 +203,25 @@ struct ProjectRoom: Identifiable, Hashable, Sendable {
     }
 
     enum Edit {
-        case rename(String), add(String), remove(String), transfer(String)
+        case rename(String), add(String), addCoordinator(String), remove(String), transfer(String)
     }
 
     func update(projectID: String, edit: Edit) async throws {
         guard !isDirect, let adminID, Auth.auth().currentUser?.uid == adminID else {
             throw FirebaseProjectMessagingService.ServiceError.accessUnavailable
         }
-        let fields: [String: Any]
+        let ref = Self.collection(projectID).document(id)
         switch edit {
-        case .rename(let title): fields = ["title": title.trimmingCharacters(in: .whitespacesAndNewlines)]
-        case .add(let uid): fields = ["memberIDs": FieldValue.arrayUnion([uid])]
-        case .remove(let uid): fields = ["memberIDs": FieldValue.arrayRemove([uid])]
-        case .transfer(let uid): fields = ["adminID": uid]
-        }
-        switch edit {
-        case .add(let uid): try await changeMembership(projectID: projectID, subjectID: uid, adding: true)
-        case .remove(let uid): try await changeMembership(projectID: projectID, subjectID: uid, adding: false)
-        default: try await Self.collection(projectID).document(id).updateData(fields)
+        case .rename(let title):
+            try await ref.updateData(["title": title.trimmingCharacters(in: .whitespacesAndNewlines)])
+        case .transfer(let uid):
+            try await ref.updateData(["adminID": uid])
+        case .add(let uid):
+            try await changeMembership(projectID: projectID, subjectID: uid, adding: true)
+        case .addCoordinator(let uid):
+            try await changeMembership(projectID: projectID, subjectID: uid, adding: true, coordinator: true)
+        case .remove(let uid):
+            try await changeMembership(projectID: projectID, subjectID: uid, adding: false)
         }
     }
 
@@ -231,7 +232,7 @@ struct ProjectRoom: Identifiable, Hashable, Sendable {
         try await changeMembership(projectID: projectID, subjectID: uid, adding: false)
     }
 
-    private func changeMembership(projectID: String, subjectID: String, adding: Bool) async throws {
+    private func changeMembership(projectID: String, subjectID: String, adding: Bool, coordinator: Bool = false) async throws {
         guard let actor = Auth.auth().currentUser?.uid, !isDirect else {
             throw FirebaseProjectMessagingService.ServiceError.accessUnavailable
         }
@@ -246,7 +247,12 @@ struct ProjectRoom: Identifiable, Hashable, Sendable {
                 let revision = (before.get("membershipRevision") as? Int ?? 0) + 1
                 let eventID = "membership_\(revision)"
                 let after = adding ? members + [subjectID] : members.filter { $0 != subjectID }
-                transaction.updateData(["memberIDs": after, "membershipRevision": revision], forDocument: ref)
+                var fields: [String: Any] = ["memberIDs": after, "membershipRevision": revision]
+                if coordinator {
+                    fields["coordinatorID"] = subjectID
+                    fields["coordinatorName"] = DiscussionMember.coordinatorLabel
+                }
+                transaction.updateData(fields, forDocument: ref)
                 transaction.setData([
                     "id": eventID, "senderID": actor,
                     "text": adding ? "Member added" : "Member removed",
@@ -272,7 +278,7 @@ struct ProjectRoom: Identifiable, Hashable, Sendable {
         let ref = collection(project).document(key)
         let name = direct ? "" : title.trimmingCharacters(in: .whitespacesAndNewlines)
         let room = Self(id: key, memberIDs: ids, title: name, coordinatorID: coordinator?.id ?? invitedCoordinator,
-                        coordinatorName: coordinator?.displayName ?? invitedCoordinator.map { _ in "Cohort coordinator" }, adminID: direct ? nil : creator)
+                        coordinatorName: coordinator?.displayName ?? invitedCoordinator.map { _ in DiscussionMember.coordinatorLabel }, adminID: direct ? nil : creator)
         var fields: [String: Any] = ["memberIDs": ids, "title": name, "createdAt": FieldValue.serverTimestamp()]
         if !direct { fields["adminID"] = creator }
         if let id = room.coordinatorID, let label = room.coordinatorName {
@@ -294,6 +300,19 @@ struct DiscussionMember: Identifiable {
     let id: String
     let name: String
     let role: String
+
+    static let coordinatorLabel = "Cohort coordinator"
+
+    @MainActor static func coordinatorCandidate(for project: Project) async throws -> Self? {
+        let id: String?
+        if let assigned = project.coordinatorIDs.first {
+            id = assigned
+        } else {
+            id = try await AcademicChat.coordinator(for: project.cohortID)
+        }
+        guard let id, !id.isEmpty else { return nil }
+        return Self(id: id, name: coordinatorLabel, role: "Coordinator")
+    }
 
     @MainActor static func roster(_ project: Project, ids: [String]? = nil) async -> [Self] {
         let service = FirebaseProjectMessagingService()

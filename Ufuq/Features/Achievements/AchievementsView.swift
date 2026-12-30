@@ -182,6 +182,8 @@ private struct HorizonView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top) {
                     SkillConstellationEmblem(skill: summary.skill, size: 46)
+                        .saturation(summary.verifiedCount > 0 ? 1 : 0.35)
+                        .revealReward(summary.verifiedCount > 0 ? "skill.\(uid).\(summary.skill.rawValue)" : nil)
                     Spacer(minLength: 4)
                     if summary.verifiedCount > 0 {
                         Image(systemName: "checkmark.seal.fill")
@@ -234,7 +236,7 @@ private struct HorizonView: View {
                 description: Text("Earn awards through approved milestones and completed projects."))
         } else {
             VStack(spacing: UfuqTheme.contentSpacing) {
-                HorizonAwardsPassport(awards: Array(awards.prefix(visibleCount)),
+                HorizonAwardsPassport(uid: uid, awards: Array(awards.prefix(visibleCount)),
                     projectTitles: Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.project.title) }))
                 pagination(awards.count)
             }
