@@ -69,7 +69,7 @@ service cloud.firestore {
     function E(name) { return J() && name in H(C()).roles; }
     function I(uid) { return J() && C() == uid; }
     function F(id) {
-      return E('coordinator') && id in ac(C()).cohortIDs;
+      return E('coordinator') && cd(C(), id);
     }
     function M(id) {
       let enrollment = Z(C() + '_' + id);
@@ -210,8 +210,16 @@ service cloud.firestore {
         status == 'reviewing' ? 'Your application for ' + title + ' is under review.' :
         (status == 'offered' ? title + ': you have received an offer.' : title + ': your application was not selected.');
     }
+    function coordinatorProgramme(access) {
+      return access.get('programmeID', null) != null ? access.programmeID :
+        (access.get('programmeIDs', []).size() > 0 ? access.programmeIDs[0] :
+         (access.cohortIDs.size() > 0 ? U(access.cohortIDs[0]).programmeID : ''));
+    }
     function cd(coordinatorID, cohortID) {
-      return cohortID in ac(coordinatorID).cohortIDs;
+      let access = ac(coordinatorID);
+      return cohortID in access.cohortIDs &&
+        ((access.get('programmeID', null) == null && access.get('programmeIDs', []).size() == 0 &&
+          access.cohortIDs.size() == 1) || U(cohortID).programmeID == coordinatorProgramme(access));
     }
     function ce(cohortID) {
       let cohortRecord = U(cohortID);
@@ -352,7 +360,7 @@ service cloud.firestore {
         d.normalizedEmail is string && d.normalizedEmail.size() <= 254 &&
         d.role in ['student','supervisor'] && d.createdAt == request.time &&
         E('coordinator') && C() == d.coordinatorID &&
-        d.cohortID in access.cohortIDs && cohortRecord.id == d.cohortID &&
+        cd(C(), d.cohortID) && cohortRecord.id == d.cohortID &&
         cohortRecord.isActive == true && cohortRecord.programmeID == d.programmeID &&
         programme.id == d.programmeID && programme.isActive == true &&
         cg(d.normalizedEmail, registry) &&
@@ -503,11 +511,7 @@ service cloud.firestore {
         after.updatedAt == request.time;
     }
     function d4(programmeID, scopeCohortID) {
-      let access = ac(C());
-      return E('coordinator') &&
-        ((access.get('programmeIDs', []) is list && programmeID in access.get('programmeIDs', [])) ||
-         (scopeCohortID is string && scopeCohortID in access.cohortIDs &&
-          U(scopeCohortID).programmeID == programmeID));
+      return E('coordinator') && programmeID == coordinatorProgramme(ac(C()));
     }
     function d5(programmeID, academicYear, name) {
       return programmeID + '|' + academicYear.trim() + '|' + name.trim().lower();
@@ -576,7 +580,7 @@ service cloud.firestore {
       return I(uid) && E('coordinator') &&
         L().hasOnly(['cohortIDs','updatedAt']) &&
         before is list && after is list && after.size() == before.size() + 1 &&
-        after.hasAll(before) && after.toSet().size() == after.size() &&
+        after == before.concat([addedID]) && after.toSet().size() == after.size() &&
         addedID is string && !(addedID in before) &&
         B().updatedAt == request.time &&
         creation.actorID == uid && creation.cohortID == addedID &&
@@ -2363,7 +2367,7 @@ service cloud.firestore {
             let account = H(coordinatorID);
             let access = ac(coordinatorID);
             return account.status == 'active' && 'coordinator' in account.roles &&
-              p.cohortID in access.cohortIDs;
+              cd(coordinatorID, p.cohortID);
           }
           function gm(p, r) {
             let account = H(r.studentID);
@@ -2551,7 +2555,7 @@ service cloud.firestore {
             (uid in p.supervisorIDs && 'supervisor' in user.roles && dv(uid, p.cohortID)) ||
             (uid in p.get('industryPartnerIDs', []) && 'industryPartner' in user.roles) ||
             (uid == D().get('coordinatorID', '') && 'coordinator' in user.roles &&
-              p.cohortID in ac(uid).cohortIDs));
+              cd(uid, p.cohortID)));
         }
         function h5(before, after, p) {
           // arrayUnion appends one new ID. No swaps, duplicate members or self-removal.
@@ -2603,9 +2607,9 @@ service cloud.firestore {
         }
         function h7() {
           let before = D();
-          return L().hasOnly(['memberIDs','membershipRevision']) && ib(before, B()) &&
+          return L().hasOnly(['memberIDs','membershipRevision']) &&
             (before.get('adminID', '') != C() || before.memberIDs.size() == 1 || P().status != 'active') &&
-            B().memberIDs == before.memberIDs.removeAll([C()]);
+            B().memberIDs == before.memberIDs.removeAll([C()]) && ib(before, B());
         }
         allow update: if roomID.matches('group_.*') && gy() &&
           C() in D().memberIDs &&

@@ -453,7 +453,7 @@ struct AcademicFilterRow: View {
 
     var body: some View {
         UfuqFilterRow {
-            if !programmes.isEmpty {
+            if programmes.count > 1 {
                 UfuqFilterMenu(label: "Programme", value: programmes.first { $0.id == programmeID }?.name, fallback: "All programmes") {
                     Picker("Programme", selection: $programmeID) {
                         Text("All programmes").tag(String?.none)

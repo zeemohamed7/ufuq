@@ -21,6 +21,8 @@ struct CoordinatorAssignSupervisorView: View {
     private let focusStudent: CoordinatorStudentInfo?
     @Environment(\.showSuccess) private var showSuccess
     @State private var studentLabels: [String]
+    @State private var students: [CoordinatorStudentInfo]
+    @State private var loadingStudents = false
     @State private var supervisorNames: [String: String] = [:]
     @State private var removalID: String?
 
@@ -39,6 +41,7 @@ struct CoordinatorAssignSupervisorView: View {
             students.append(focusStudent)
         }
         _studentLabels = State(initialValue: students.map(\.label))
+        _students = State(initialValue: students)
     }
 
     init(project: Project, cohort: Cohort, projects: [Project]) {
@@ -53,8 +56,9 @@ struct CoordinatorAssignSupervisorView: View {
             for id in active.supervisorIDs { counts[id, default: 0] += 1 }
         }
         _cohortName = State(initialValue: cohort.name)
-        let count = project.studentIDs.count
-        _studentLabels = State(initialValue: count == 0 ? [] : [count == 1 ? "1 student" : "\(count) students"])
+        _studentLabels = State(initialValue: [])
+        _students = State(initialValue: [])
+        _loadingStudents = State(initialValue: !project.studentIDs.isEmpty)
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -151,11 +155,12 @@ struct CoordinatorAssignSupervisorView: View {
     }
 
     private func assignedSupervisors(_ project: Project) -> some View {
-        UfuqManagementList(title: "ASSIGNED") {
+        UfuqManagementList(title: "ASSIGNED · \(project.supervisorIDs.count)") {
             ForEach(project.supervisorIDs, id: \.self) { id in
                 if id != project.supervisorIDs.first { Divider() }
                 let name = project.supervisorDisplayName(for: id) ?? supervisorNames[id] ?? "Existing supervisor"
                 HStack {
+                    UserAvatar(userID: id, name: name, size: 32)
                     Text(name).font(.subheadline.weight(.semibold))
                     Spacer()
                     Button("Remove", role: .destructive) { removalID = id }
@@ -185,15 +190,32 @@ struct CoordinatorAssignSupervisorView: View {
     }
 
     private var projectSummary: some View {
-        let studentNames = studentLabels.isEmpty ? "No students recorded" : studentLabels.joined(separator: ", ")
-        return VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
             Text(projectTitle).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: studentLabels.count == 1 ? "person" : "person.2")
-                    .accessibilityHidden(true)
-                Text("\(studentNames) · \(cohortName ?? (cohortNameUnavailable ? "Cohort name unavailable" : "Loading cohort…"))")
+            Text(cohortName ?? (cohortNameUnavailable ? "Cohort name unavailable" : "Loading cohort…"))
+                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+            if loadingStudents {
+                UfuqLoadingView("Loading students…")
+            } else if !students.isEmpty {
+                UfuqManagementList(title: "STUDENTS") {
+                    ForEach(students) { student in
+                        if student.id != students.first?.id { Divider() }
+                        HStack(spacing: UfuqTheme.contentSpacing) {
+                            UserAvatar(userID: student.id, name: student.label, size: 32)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(student.label).font(.subheadline.weight(.semibold))
+                                if let number = student.studentNumber, !number.isEmpty {
+                                    Text(number).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(minHeight: 44)
+                    }
+                }
+            } else if studentIDs.isEmpty {
+                Text("No students recorded").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
-            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             if studentNamesUnavailable || cohortNameUnavailable {
                 UfuqFeedback(kind: .warning, message: studentNamesUnavailable
                     ? "Some student names are unavailable." : "Couldn’t load the cohort name.") {
@@ -206,7 +228,7 @@ struct CoordinatorAssignSupervisorView: View {
     private var supervisorSelection: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
             HStack {
-                Text("Supervisors").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("Available to add").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if !loadingSupervisors && supervisorLoadError == nil {
                     Text("\(eligible.count)").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
@@ -218,7 +240,9 @@ struct CoordinatorAssignSupervisorView: View {
             } else if let supervisorLoadError {
                 UfuqFeedback(kind: .error, message: supervisorLoadError) { Task { await loadSupervisors() } }
             } else if eligible.isEmpty {
-                Text("No other assigned supervisors are available. Check Student Details for pending assignments.")
+                Text(project?.supervisorIDs.isEmpty == false
+                     ? "No additional supervisors are available to add."
+                     : "No eligible supervisors available. Check Student Details for pending assignments.")
                     .font(.subheadline)
                     .foregroundStyle(UfuqTheme.secondaryText)
             } else {
@@ -269,11 +293,21 @@ struct CoordinatorAssignSupervisorView: View {
     private func loadSummary() async {
         if let project {
             guard !project.studentIDs.isEmpty else { return }
-            let entries = try? await FirebaseAcademicAccessService().academicDirectory(cohortID: cohortID, role: .student)
-            guard !Task.isCancelled else { return }
-            let names = (entries ?? []).filter { project.studentIDs.contains($0.id) }.map(\.displayName)
-            studentNamesUnavailable = names.count != project.studentIDs.count
-            if !studentNamesUnavailable { studentLabels = names }
+            loadingStudents = true
+            defer { loadingStudents = false }
+            do {
+                let entries = try await FirebaseAcademicAccessService().academicDirectory(cohortID: cohortID, role: .student)
+                guard !Task.isCancelled else { return }
+                students = entries.filter { project.studentIDs.contains($0.id) }.map {
+                    CoordinatorStudentInfo(id: $0.id, label: $0.displayName, studentNumber: $0.studentNumber,
+                                           programme: nil, cohortID: cohortID, contactEmail: $0.email)
+                }
+                studentLabels = students.map(\.label)
+                studentNamesUnavailable = students.count != project.studentIDs.count
+            } catch {
+                guard !Task.isCancelled else { return }
+                studentNamesUnavailable = true
+            }
             return
         }
         cohortName = nil

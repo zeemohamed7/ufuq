@@ -66,36 +66,42 @@ final class FirebaseAcademicAccessService {
               let cohortIDs = accessData["cohortIDs"] as? [String] else {
             throw FirebaseAccountService.ServiceError.accessNotProvisioned
         }
-        let programmeIDs: [String]?
-        if accessData["programmeIDs"] == nil {
-            programmeIDs = nil
-        } else if let ids = accessData["programmeIDs"] as? [String] {
-            programmeIDs = ids
-        } else {
-            throw ServiceError.invalidResponse
+        let access = try accessSnapshot.data(as: CoordinatorAccess.self)
+        var assignedProgrammeID = access.assignedProgrammeID
+        if assignedProgrammeID == nil, let firstCohortID = cohortIDs.first {
+            let first = try await db.collection("cohorts").document(firstCohortID).getDocument(source: .server)
+            assignedProgrammeID = first.data()?["programmeID"] as? String
         }
-        let access = CoordinatorAccess(id: uid, cohortIDs: cohortIDs, programmeIDs: programmeIDs)
+        guard let programmeID = assignedProgrammeID, validDocumentID(programmeID) else {
+            throw FirebaseAccountService.ServiceError.accessNotProvisioned
+        }
 
         var cohorts = [Cohort]()
-        for cohortID in Set(access.cohortIDs).sorted() {
-            let snapshot = try await db.collection("cohorts").document(cohortID)
-                .getDocument(source: .server)
+        for cohortID in Set(cohortIDs).sorted() {
+            let snapshot: DocumentSnapshot
+            do {
+                snapshot = try await db.collection("cohorts").document(cohortID).getDocument(source: .server)
+            } catch {
+                // Old grants can contain cohorts from another programme; rules reject them.
+                let failure = error as NSError
+                if failure.domain == FirestoreErrorDomain && failure.code == FirestoreErrorCode.permissionDenied.rawValue {
+                    continue
+                }
+                throw error
+            }
             guard snapshot.exists else { throw ServiceError.invalidResponse }
             let cohort = try snapshot.data(as: Cohort.self)
             guard cohort.id == cohortID else { throw ServiceError.invalidResponse }
-            if includeInactiveCohorts || cohort.isActive { cohorts.append(cohort) }
+            if cohort.programmeID == programmeID && (includeInactiveCohorts || cohort.isActive) {
+                cohorts.append(cohort)
+            }
         }
 
-        let requestedProgrammeIDs = Set((access.programmeIDs ?? []) + cohorts.map(\.programmeID)).sorted()
-        var programmes = [Programme]()
-        for programmeID in requestedProgrammeIDs {
-            let snapshot = try await db.collection("programmes").document(programmeID)
-                .getDocument(source: .server)
-            guard snapshot.exists else { throw ServiceError.invalidResponse }
-            let programme = try snapshot.data(as: Programme.self)
-            guard programme.id == programmeID else { throw ServiceError.invalidResponse }
-            if includeInactiveCohorts || programme.isActive { programmes.append(programme) }
-        }
+        let programmeSnapshot = try await db.collection("programmes").document(programmeID).getDocument(source: .server)
+        guard programmeSnapshot.exists else { throw ServiceError.invalidResponse }
+        let programme = try programmeSnapshot.data(as: Programme.self)
+        guard programme.id == programmeID else { throw ServiceError.invalidResponse }
+        let programmes = includeInactiveCohorts || programme.isActive ? [programme] : []
 
         if !includeInactiveCohorts {
             let activeProgrammeIDs = Set(programmes.map(\.id))
@@ -237,19 +243,15 @@ final class FirebaseAcademicAccessService {
               let cohortIDs = accessData["cohortIDs"] as? [String] else {
             throw FirebaseAccountService.ServiceError.accessNotProvisioned
         }
-        let programmeIDs = accessData["programmeIDs"] as? [String] ?? []
+        let grant = try accessSnapshot.data(as: CoordinatorAccess.self)
+        var assignedProgrammeID = grant.assignedProgrammeID
         var scopeCohortID: String?
-        if !programmeIDs.contains(programmeID) {
-            for cohortID in cohortIDs {
-                let snapshot = try await db.collection("cohorts").document(cohortID)
-                    .getDocument(source: .server)
-                if snapshot.data()?["programmeID"] as? String == programmeID {
-                    scopeCohortID = cohortID
-                    break
-                }
-            }
-            guard scopeCohortID != nil else { throw ServiceError.notAuthorized }
+        if assignedProgrammeID == nil, let firstID = cohortIDs.first {
+            let first = try await db.collection("cohorts").document(firstID).getDocument(source: .server)
+            assignedProgrammeID = first.data()?["programmeID"] as? String
+            scopeCohortID = firstID
         }
+        guard assignedProgrammeID == programmeID else { throw ServiceError.notAuthorized }
 
         let cohortID = "cohort_" + digest("\(uid):\(requestID)")
         let cohortRef = db.collection("cohorts").document(cohortID)
@@ -289,9 +291,12 @@ final class FirebaseAcademicAccessService {
                       programme["isActive"] as? Bool == true else {
                     throw Self.failure(.notAuthorized)
                 }
-                if !((access["programmeIDs"] as? [String] ?? []).contains(programmeID)) {
+                let assignedProgramme = access["programmeID"] as? String ?? (access["programmeIDs"] as? [String])?.first
+                if let assignedProgramme {
+                    guard assignedProgramme == programmeID else { throw Self.failure(.notAuthorized) }
+                } else {
                     guard let authorizedScopeCohortID, let source = sourceSnapshot?.data(),
-                          currentAccessCohorts.contains(authorizedScopeCohortID),
+                          currentAccessCohorts.first == authorizedScopeCohortID,
                           source["id"] as? String == authorizedScopeCohortID,
                           source["programmeID"] as? String == programmeID else {
                         throw Self.failure(.notAuthorized)
