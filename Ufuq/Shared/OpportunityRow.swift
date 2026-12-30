@@ -45,6 +45,7 @@ struct OpportunitySummaryRow: View {
 }
 
 struct OpportunityBookmarkButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     let opportunity: Opportunity
     let savedStore: SavedOpportunitiesStore
 
@@ -54,12 +55,14 @@ struct OpportunityBookmarkButton: View {
             Task { await savedStore.toggle(opportunity.id) }
         } label: {
             Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
+                .symbolEffect(.bounce, value: !reduced && isSaved)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(isSaved ? UfuqTheme.action : .secondary)
                 .frame(width: 44, height: 44)
                 .glassControl(selected: isSaved, radius: 22)
         }
         .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: isSaved)
         .disabled(savedStore.busyIDs.contains(opportunity.id))
         .accessibilityLabel(isSaved ? "Remove from saved" : "Save opportunity")
         .accessibilityValue(opportunity.title)
@@ -122,6 +125,7 @@ struct OpportunityGrid: View {
     var showsBanner = false
     var showRequirements = false
     var showsTotal = true
+    var zoomSpace: Namespace.ID? = nil
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -137,8 +141,10 @@ struct OpportunityGrid: View {
                                        selectedID: $selectedID, showsBanner: showsBanner, showRequirements: showRequirements) {
                     EmptyView()
                 }
+                .matchedBanner(opportunity.id, in: zoomSpace)
             }
         }
+        .animateRows(opportunities.prefix(visibleCount).map(\.id))
         if opportunities.count > 10 {
             UfuqPaginationControl(visibleCount: $visibleCount, total: opportunities.count, pageSize: 10)
         } else if showsTotal {
@@ -275,5 +281,12 @@ private struct OpportunityImageNavigationShape: Shape {
         path.addRect(CGRect(x: rect.minX, y: rect.minY + cornerHeight,
                             width: rect.width, height: rect.height - cornerHeight))
         return path
+    }
+}
+
+private extension View {
+    @ViewBuilder func matchedBanner(_ id: String, in space: Namespace.ID?) -> some View {
+        if let space { matchedTransitionSource(id: id, in: space) }
+        else { self }
     }
 }

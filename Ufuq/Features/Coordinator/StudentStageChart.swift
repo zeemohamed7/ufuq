@@ -2,6 +2,8 @@ import SwiftUI
 import UfuqModels
 
 struct StudentStageChart: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var visible = false
     let stages: [StudentStageBucket]
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var barHeight: CGFloat = 94
@@ -49,6 +51,7 @@ struct StudentStageChart: View {
             }
         }
         .foregroundStyle(UfuqTheme.ink)
+        .onScrollVisibilityChange(threshold: 0.15) { if $0 { visible = true } }
     }
 
     private func stageLabel(_ index: Int) -> String {
@@ -73,6 +76,8 @@ struct StudentStageChart: View {
                         .fill(LinearGradient(colors: [color, color.opacity(0.36)],
                                              startPoint: .top, endPoint: .bottom))
                         .frame(height: barHeight * CGFloat(count) / CGFloat(peak))
+                        .scaleEffect(y: visible || reduced ? 1 : 0, anchor: .bottom)
+                        .animation(reduced ? nil : .easeOut(duration: 0.5).delay(Double(min(index, 8)) * 0.04), value: visible)
                     Text(String(index + 1))
                         .font(.caption)
                         .foregroundStyle(UfuqTheme.secondaryText)

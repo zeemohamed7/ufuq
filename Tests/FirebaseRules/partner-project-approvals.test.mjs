@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {before, beforeEach, after, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeTestEnvironment, assertSucceeds as ok, assertFails as no} from '@firebase/rules-unit-testing';
-import {doc, getDoc, getDocs, collection, setDoc, updateDoc, deleteDoc, Timestamp, serverTimestamp} from 'firebase/firestore';
+import {doc, getDoc, getDocs, collection, setDoc, updateDoc, deleteDoc, Timestamp, serverTimestamp, writeBatch} from 'firebase/firestore';
 let env;
 const db = uid => env.authenticatedContext(uid).firestore();
 const read = (uid, path) => getDoc(doc(db(uid), path));
@@ -134,4 +134,42 @@ test('supervisor can distinguish pending partner approval and loses receipt acce
  await seed({'supervisorParticipations/t_cohort':{supervisorID:'t',cohortID:'cohort',status:'active'},
   'projects/p':{cohortID:'cohort',status:'active',studentIDs:['s'],supervisorIDs:[],industryPartnerIDs:['ip']}});
  await no(read('t','partnerProjectDecisions/launch-sub'));
+});
+
+async function notify(actor, path, data, recipientID, id, title, message, recordID = 'p', update = false) {
+  const client = db(actor);
+  const batch = writeBatch(client);
+  const target = doc(client, path);
+  if (update) batch.update(target, data);
+  else batch.set(target, data);
+  batch.set(doc(client, 'users/' + recipientID + '/notifications/' + id), {
+    id, recipientID, title, message, recordID, createdAt: serverTimestamp(), readAt: null,
+    ...(recordID === 'p' ? {blockerID: 'b', destination: 'blockerMessage'} : {destination: 'submission'})
+  });
+  return batch.commit();
+}
+
+test('partner decisions notify the student or supervisor and exclude teammates', async () => {
+  const approve = recipient => notify('ip', 'partnerProjectDecisions/launch-sub', receipt(),
+    recipient, 'launch-sub_partnerApproved', 'Partner approved proposal',
+    'Partner Reviewer approved your project proposal.', 'launch');
+  await no(approve('peer'));
+  await ok(approve('s'));
+  await ok(notify('ip', 'partnerProjectDecisions/demo-sub', receipt('finalSignOff'),
+    't', 'demo-sub_partnerSignedOff', 'Partner final sign-off',
+    'Partner Reviewer signed off on the final delivery.', 'demo'));
+});
+
+test('blocker alerts follow report, escalation and resolution and exclude teammates', async () => {
+  await seed({'cohorts/cohort': {createdBy: 'c'}});
+  const path = 'projects/p/blockers/b';
+  const report = recipient => notify('s', path,
+    {studentID: 's', id: 'b', text: 'Issue', createdAt: serverTimestamp(), status: 'open'},
+    recipient, 'p_b_reported', 'Blocker reported', 'A student reported a blocker.');
+  await no(report('peer'));
+  await ok(report('t'));
+  await ok(notify('t', path, {escalated: true, escalatedBy: 't', escalatedAt: serverTimestamp()},
+    'c', 'p_b_escalated', 'Blocker escalated', 'A blocker was escalated for review.', 'p', true));
+  await ok(notify('c', path, {status: 'resolved', resolvedBy: 'c', resolvedAt: serverTimestamp()},
+    's', 'p_b_resolved', 'Blocker resolved', 'A reported blocker was marked as resolved.', 'p', true));
 });

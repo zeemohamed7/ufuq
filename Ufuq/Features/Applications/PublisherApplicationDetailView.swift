@@ -6,6 +6,8 @@ struct PublisherApplicationDetailView: View {
     @Environment(AuthenticatedSession.self) private var authentication
     @Bindable var store: PublisherApplicationsViewModel
     let applicationID: String
+    /// Optional: only the applicants list provides ranking. Notification links open this screen without it.
+    var ranking: ApplicantRankingViewModel? = nil
     @State private var composingOffer = false
     @State private var pendingAction: PublisherApplicationAction?
     @State private var feedback: String?
@@ -49,6 +51,11 @@ struct PublisherApplicationDetailView: View {
                         Divider()
                         DirectoryDetailRow("Eligibility", "Confirmed by applicant", symbol: "checkmark.circle")
                     }
+                }
+                if let ranking, authentication.role == .industryPartner, ranking.canAssess(application) {
+                    ApplicantMatchExplanation(
+                        score: ranking.score(for: application, listings: store.listings),
+                        analysing: ranking.isAnalysing)
                 }
                 let canReview = application.studentID != store.account.id && listing != nil && listing?.status != .draft
                 let canViewProfile = [.submitted, .reviewing, .shortlisted, .offered, .accepted, .rejected, .declined]

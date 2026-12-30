@@ -11,6 +11,7 @@ final class SupervisorBlockerStore {
     private(set) var namesUnavailable = false
     private(set) var hasLoaded = false
     private var requestID = UUID()
+    private var ownerID: String?
 
     var openItems: [BlockerQueueItem] {
         items.filter { $0.report.status == .open }
@@ -22,6 +23,7 @@ final class SupervisorBlockerStore {
     }
 
     func clear() {
+        ownerID = nil
         requestID = UUID()
         items = []
         loading = false
@@ -31,13 +33,14 @@ final class SupervisorBlockerStore {
     }
 
     func load(uid: String) async {
+        if ownerID != uid {
+            clear()
+            ownerID = uid
+        }
         let request = UUID()
         requestID = request
-        items = []
-        loading = true
+        loading = !hasLoaded
         error = nil
-        namesUnavailable = false
-        hasLoaded = false
         defer { if requestID == request { loading = false } }
 
         do {
@@ -75,6 +78,9 @@ final class SupervisorBlockerStore {
             hasLoaded = true
         } catch {
             guard !Task.isCancelled, requestID == request else { return }
+            items = []
+            hasLoaded = false
+            namesUnavailable = false
             self.error = "Couldn’t load reported blockers. Check your connection and project access."
         }
     }

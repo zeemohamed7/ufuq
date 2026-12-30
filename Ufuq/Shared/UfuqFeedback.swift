@@ -43,11 +43,20 @@ struct UfuqFeedback: View {
     }
 }
 
+private struct SubmissionSuccessKey: EnvironmentKey {
+    static let defaultValue: @MainActor () -> Void = {}
+}
+
 private struct ShowSuccessKey: EnvironmentKey {
     static let defaultValue: @MainActor (String) -> Void = { _ in }
 }
 
 extension EnvironmentValues {
+    var showApplicationSubmitted: @MainActor () -> Void {
+        get { self[SubmissionSuccessKey.self] }
+        set { self[SubmissionSuccessKey.self] = newValue }
+    }
+
     var showSuccess: @MainActor (String) -> Void {
         get { self[ShowSuccessKey.self] }
         set { self[ShowSuccessKey.self] = newValue }
@@ -64,6 +73,7 @@ struct UfuqSuccessHost: ViewModifier {
         let id = UUID()
         let message: String
         let session: String
+        var isSubmission = false
     }
 
     func body(content: Content) -> some View {
@@ -71,10 +81,19 @@ struct UfuqSuccessHost: ViewModifier {
             .environment(\.showSuccess) { message in
                 toast = Notice(message: message, session: sessionKey)
             }
+            .environment(\.showApplicationSubmitted) {
+                toast = Notice(message: "Application submitted", session: sessionKey, isSubmission: true)
+            }
             .overlay(alignment: .top) {
                 if let toast, toast.session == sessionKey {
-                    Label(toast.message, systemImage: "checkmark.circle.fill")
-                        .labelStyle(SuccessLabelStyle())
+                    HStack(spacing: UfuqTheme.compactSpacing) {
+                        if toast.isSubmission {
+                            SubmittedPlane()
+                        } else {
+                            DrawnCheck()
+                        }
+                        Text(toast.message).foregroundStyle(UfuqTheme.ink)
+                    }
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
@@ -95,12 +114,15 @@ struct UfuqSuccessHost: ViewModifier {
             .onChange(of: sessionKey) { toast = nil }
     }
 
-    private struct SuccessLabelStyle: LabelStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            HStack(spacing: UfuqTheme.compactSpacing) {
-                configuration.icon.foregroundStyle(.green)
-                configuration.title.foregroundStyle(UfuqTheme.ink)
-            }
+    private struct SubmittedPlane: View {
+        @Environment(\.accessibilityReduceMotion) private var reduced
+        @State private var flying = false
+        var body: some View {
+            Image(systemName: "paperplane.fill").foregroundStyle(UfuqTheme.action)
+                .offset(x: flying || reduced ? 0 : -28, y: flying || reduced ? 0 : 24)
+                .onAppear { withAnimation(reduced ? nil : .spring(duration: 0.55)) { flying = true } }
+                .sensoryFeedback(.success, trigger: flying)
+                .accessibilityHidden(true)
         }
     }
 }

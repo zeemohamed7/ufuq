@@ -39,7 +39,7 @@ struct MyApplicationsView: View {
                 )
             }
             if store.busy {
-                UfuqPageLoadingView("Loading applications…")
+                ListingSkeleton(message: "Loading applications…")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, UfuqTheme.spacing)
             }

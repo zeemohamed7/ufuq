@@ -118,7 +118,8 @@ struct GroupRoomInfo: View {
                         }
                         ForEach(matches) { person in
                             Button {
-                                pending = Pending(edit: .add(person.id), action: "Add participant",
+                                let edit: ProjectRoom.Edit = person.role == "Coordinator" ? .addCoordinator(person.id) : .add(person.id)
+                                pending = Pending(edit: edit, action: "Add participant",
                                     explanation: "\(person.name) will be able to read the entire group history.",
                                     destructive: false)
                             } label: {
@@ -131,9 +132,19 @@ struct GroupRoomInfo: View {
                         }
                     } else { UfuqLoadingView("Loading project members…") }
                 }
-                .task(id: project.studentIDs + project.supervisorIDs + project.industryPartnerIDs) {
+                .task(id: project.studentIDs + project.supervisorIDs + project.industryPartnerIDs + project.coordinatorIDs) {
                     candidates = nil
-                    let roster = await DiscussionMember.roster(project)
+                    var roster = await DiscussionMember.roster(project)
+                    if project.studentIDs.contains(uid) {
+                        do {
+                            if let coordinator = try await DiscussionMember.coordinatorCandidate(for: project),
+                               !roster.contains(where: { $0.id == coordinator.id }) {
+                                roster.append(coordinator)
+                            }
+                        } catch {
+                            if !Task.isCancelled { self.error = "Couldn’t load the coordinator. Reopen Add participant to retry." }
+                        }
+                    }
                     if !Task.isCancelled { candidates = roster }
                 }
             }
@@ -169,7 +180,7 @@ struct GroupRoomInfo: View {
                 adding = false
                 let message = switch edit {
                 case .rename: "Group renamed"
-                case .add: "Participant added"
+                case .add, .addCoordinator: "Participant added"
                 case .remove: "Participant removed"
                 case .transfer: "Admin transferred"
                 }

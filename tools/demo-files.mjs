@@ -1,9 +1,11 @@
-// Synthetic, in-memory documents for the loopback-only demo. No Cloudinary writes.
+// Synthetic, in-memory documents for the local server and hosted uploader.
 import {createServer} from 'node:http';
 import {randomBytes, createCipheriv, createDecipheriv} from 'node:crypto';
 import assert from 'node:assert/strict';
 
 const files = new Map();
+const port = process.argv[2]==='--check' ? 19376 : 9376;
+export function demoFiles() { return files.entries(); }
 const prefix = '/hkzrvbvf/raw/upload/v000000/';
 function register(path, bytes) {
   assert(!files.has(prefix + path));
@@ -33,8 +35,8 @@ export function pdf(title, lines) {
   return Buffer.from(body);
 }
 
-export function cvFor(uid, name, lines, uploadedAt) {
-  const id = 'demo-'+uid;
+export function cvFor(uid, name, lines, uploadedAt, suffix = '') {
+  const id = 'demo-'+uid+suffix;
   const storagePath = 'cvs/'+uid+'/'+id;
   const bytes = pdf(name+' - Curriculum Vitae', [uid+'@ufuq.test', ...lines]);
   return {id,storagePath,uploadedBy:uid,uploadedAt,contentType:'application/pdf',
@@ -58,12 +60,12 @@ export async function serveFiles() {
       'Cache-Control':'no-store','Content-Length':data.length});
     res.end(data);
   });
-  await new Promise((resolve,reject)=>server.once('error',reject).listen(9376,'127.0.0.1',resolve));
+  await new Promise((resolve,reject)=>server.once('error',reject).listen(port,'127.0.0.1',resolve));
   return server;
 }
 
 export async function verifyFile(url,byteCount,key) {
-  const response = await fetch('http://127.0.0.1:9376'+new URL(url).pathname,{redirect:'error'});
+  const response = await fetch('http://127.0.0.1:'+port+new URL(url).pathname,{redirect:'error'});
   assert.equal(response.status,200);
   let data = Buffer.from(await response.arrayBuffer());
   if (key) {

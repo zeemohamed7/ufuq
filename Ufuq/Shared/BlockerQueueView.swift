@@ -50,7 +50,7 @@ struct BlockerActionRow: View {
         if presentation == .dashboard || presentation == .supervisorDashboard {
             Button(action: open) {
                 UfuqActionQueueCard(symbol: "flag", tint: tint, status: statusTitle,
-                                    title: item.studentName, subtitle: item.project.title)
+                                    title: item.studentName, subtitle: item.project.title, urgent: !resolved)
             }
             .buttonStyle(.plain)
         } else {

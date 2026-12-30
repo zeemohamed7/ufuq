@@ -32,6 +32,7 @@ struct CoordinatorView: View {
     @State private var projectCount: Int?
     @State private var supervisorCount: Int?
     @State private var partnerCount: Int?
+    @State private var overviewRequestID = UUID()
     @State private var isLoading = true
     @State private var isLoadingCounts = true
     @State private var errorMessage: String?
@@ -385,7 +386,8 @@ struct CoordinatorView: View {
                     title: selectedFilter == .all ? emptyQueueTitle : "Nothing in this category",
                     message: selectedFilter == .all
                         ? "No assignments or escalated blockers need your attention."
-                        : "There are no items in this category."
+                        : "There are no items in this category.",
+                    crew: selectedFilter == .all ? .control : nil
                 )
             }
         }
@@ -552,9 +554,11 @@ struct CoordinatorView: View {
             return
         }
 
+        let request = UUID()
+        overviewRequestID = request
         errorMessage = nil
         isLoading = true
-        defer { isLoading = false }
+        defer { if overviewRequestID == request { isLoading = false } }
 
         guard let account = authentication.account,
               authentication.role == .coordinator else {
@@ -564,17 +568,15 @@ struct CoordinatorView: View {
         }
 
         do {
-            let finalSnapshot = try await CoordinatorDashboardService().fetchSnapshot(uid: account.id) { partial in
-                guard authentication.account?.id == account.id,
-                      authentication.role == .coordinator else { return }
-                snapshot = partial
-            }
-            guard authentication.account?.id == account.id,
+            let finalSnapshot = try await CoordinatorDashboardService().fetchSnapshot(uid: account.id)
+            guard !Task.isCancelled, overviewRequestID == request,
+                  authentication.account?.id == account.id,
                   authentication.role == .coordinator else { return }
             snapshot = finalSnapshot
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled, overviewRequestID == request else { return }
             snapshot = nil
             errorMessage = error.localizedDescription
         }
@@ -771,8 +773,6 @@ private struct CoordinatorManagementSection: View {
     private func loadPendingCounts() async {
         let currentRequest = UUID()
         requestID = currentRequest
-        registrationCount = nil
-        pendingMeetingCount = nil
         countsUnavailable = false
         guard !isPreview, let uid = session.account?.id, session.role == .coordinator else { return }
 
@@ -787,6 +787,7 @@ private struct CoordinatorManagementSection: View {
             registrationCount = requests.count
         } catch {
             guard isCurrent() else { return }
+            registrationCount = nil
             countsUnavailable = true
         }
 
@@ -801,6 +802,7 @@ private struct CoordinatorManagementSection: View {
             }).awaitingResponse
         } catch {
             guard isCurrent() else { return }
+            pendingMeetingCount = nil
             countsUnavailable = true
         }
     }

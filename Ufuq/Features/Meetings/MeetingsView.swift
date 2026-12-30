@@ -553,6 +553,13 @@ struct TeamMeetingComposer: View {
                             UfuqTextArea(label: "Agenda", prompt: "What would you like to discuss?",
                                          text: $agenda, focus: $typing)
                             MeetingCounter(text: agenda)
+                            if invitees.isEmpty || MeetingRequest.validated(agenda) == nil {
+                                Text(invitees.isEmpty ? "Select at least one participant." :
+                                     agenda.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                     ? "Enter a meeting agenda." : "Shorten the agenda to \(MeetingRequest.limit) characters.")
+                                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
                         if let error {
                             Text(error)

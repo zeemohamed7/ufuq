@@ -546,6 +546,8 @@ struct SupervisorReviewDecisionCard: View {
     @State private var feedbackText: String
     @State private var requestedChanges: [String]
     @State private var pendingChangeText = ""
+    private enum FeedbackField { case feedback, change }
+    @FocusState private var editingFeedback: FeedbackField?
     @State private var selectedSkills: Set<SkillCluster>?
     @State private var validationError: SupervisorReviewValidationError?
     @State private var isSubmitting = false
@@ -775,6 +777,13 @@ struct SupervisorReviewDecisionCard: View {
                     .allowsHitTesting(false)
             }
             .accessibilityLabel("Supervisor feedback")
+            .focused($editingFeedback, equals: .feedback)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { editingFeedback = nil }
+                }
+            }
             .onChange(of: feedbackText) { _, _ in
                 validationError = nil
                 showingBackendUnavailable = false
@@ -816,6 +825,7 @@ struct SupervisorReviewDecisionCard: View {
 
             HStack(spacing: UfuqTheme.compactSpacing) {
                 TextField("Add a required change", text: $pendingChangeText)
+                    .focused($editingFeedback, equals: .change)
                     .font(.subheadline)
                     .submitLabel(.done)
                     .onSubmit {
@@ -873,7 +883,7 @@ struct SupervisorReviewDecisionCard: View {
 
     private var verifiedSkillsSection: some View {
         SupervisorSkillSelection(selection: $selectedSkills,
-            guidance: "Select the skills to verify in Horizon when you approve this submission.")
+            guidance: "Choose skills to verify on approval.")
     }
 
     // MARK: - Validation & Submission
