@@ -43,8 +43,8 @@ All logins below use `@ufuq.test` and the local password `123456`. For example, 
 
 ### Shahad · Dark
 
-- [ ] **[03 Posting](SEEDING.md#f03)** — Preview Hamed's draft. Verify an invalid capacity or deadline cannot publish. Publish and edit with valid data, confirm Explore updates, then close. Check a supervisor cannot publish. To check closure alerts use Data visualisation internship and Ali on a fresh seed.
-- [ ] **[07 Supervision](SEEDING.md#f07)** — Check overdue and revision states. Attempt a revision without feedback, add feedback and send. Confirm Sarah can see it and resubmit. Test Dana's blocker escalation. Confirm an unrelated supervisor cannot open the case.
+- [x] **[03 Posting](SEEDING.md#f03)** — Preview Hamed's draft. Verify an invalid capacity or deadline cannot publish. Publish and edit with valid data, confirm Explore updates, then close. Check a supervisor cannot publish. To check closure alerts use Data visualisation internship and Ali on a fresh seed.
+- [x] **[07 Supervision](SEEDING.md#f07)** — Check overdue and revision states. Attempt a revision without feedback, add feedback and send. Confirm Sarah can see it and resubmit. Test Dana's blocker escalation. Confirm an unrelated supervisor cannot open the case.
 - [ ] **Keyboard** — Edit long posting requirements and revision feedback on the smallest available simulator. Keep the keyboard open while scrolling to the last line and switching fields. Check submit, cancel and back remain reachable.
 
 ### Widad · Dark
