@@ -558,3 +558,14 @@ test('a delegated contact can offer on a selected posting with their own audit i
  const event=await ok(read('student','applicationEvents/backup_offered'));
  assert.equal(event.get('actorID'),'otherPublisher');
 });
+
+test('new projects inherit exactly the organisation contacts on the accepted posting',async()=>{
+ const opportunityID='team',id='student_team';
+ await seed({'opportunities/team':{id:opportunityID,publisherID:'publisher',contactIDs:['otherPublisher'],title,status:'published',capacity:1}});
+ await application(id,'submitted',{opportunityID});
+ await ok(decide(id,'offered',{opportunityID}));
+ await no(respond(id,'accepted',{opportunityID}));
+ await no(respond(id,'accepted',{opportunityID,projectPatch:{industryPartnerIDs:['publisher','otherPublisher','outsider']}}));
+ await ok(respond(id,'accepted',{opportunityID,projectPatch:{industryPartnerIDs:['publisher','otherPublisher']}}));
+ await ok(read('otherPublisher','projects/opportunity_team'));
+});

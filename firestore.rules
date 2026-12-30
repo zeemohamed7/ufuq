@@ -104,14 +104,22 @@ service cloud.firestore {
       return (E('student') && C() == d.studentID &&
         bu(K(d.projectID))) || bv(d.projectID);
     }
-    match /partnerContactRequests/{id} {
+    match /partnerOrganisationRequests/{id} {
       allow create: if E('coordinator') && id.matches('[A-Za-z0-9_-]{1,128}') &&
-        B().keys().hasOnly(['actorID','sourceID','targetID','action','postingIDs','projectIDs','status','createdAt']) &&
+        B().keys().hasOnly(['actorID','sourceID','targetID','action','status','createdAt']) &&
         B().actorID == C() && B().status == 'pending' && B().createdAt == request.time &&
         B().action in ['inventory','add','remove','transfer'] &&
-        B().sourceID is string && B().targetID is string &&
-        B().postingIDs is list && B().projectIDs is list;
+        B().sourceID is string && B().targetID is string;
       allow get: if E('coordinator') && D().actorID == C();
+    }
+    match /partnerMemberships/{uid} {
+      allow get: if E('industryPartner') && C() == uid;
+    }
+    function postingTeam(d) {
+      let path = /databases/$(database)/documents/partnerMemberships/$(request.auth.uid);
+      return exists(path)
+        ? d.publisherID == get(path).data.ownerID && d.contactIDs == get(path).data.contactIDs
+        : d.publisherID == C() && d.get('contactIDs', []) == [];
     }
     function managesPosting(l) {
       return l.publisherID == C() || C() in l.get('contactIDs', []);
@@ -1649,9 +1657,9 @@ service cloud.firestore {
       allow get: if D().status == 'closed' && E('student') && zg();
       // Spark-compatible lifecycle: the rules validate every status write.
       allow create: if E('industryPartner') && B().id == id &&
-        B().publisherID == C() && B().status == 'draft' && c7(B()) &&
+        postingTeam(B()) && B().status == 'draft' && c7(B()) &&
         B().createdAt == request.time && B().updatedAt == request.time &&
-        B().keys().hasOnly(['id','publisherID','title','organizationName','description','objectives','deliverables','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','supervisorID','skillClusters','coverImage','status','createdAt','updatedAt']) &&
+        B().keys().hasOnly(['id','publisherID','contactIDs','title','organizationName','description','objectives','deliverables','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','supervisorID','skillClusters','coverImage','status','createdAt','updatedAt']) &&
         B().get('supervisorID', null) == null;
       allow update: if bx(id) && D().status == 'draft' && c7(B()) &&
         L().hasOnly(['title','organizationName','description','objectives','deliverables','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','skillClusters','coverImage','updatedAt']) && B().updatedAt == request.time;
@@ -1971,7 +1979,7 @@ service cloud.firestore {
         p.keys().hasOnly(['id','opportunityID','title','studentIDs','supervisorIDs','industryPartnerIDs',
           'coordinatorIDs','cohortID','journeyTemplateID','status','createdAt']) &&
         p.id == id && p.opportunityID == b.opportunityID && p.title == l.title &&
-        p.studentIDs == [u] && p.industryPartnerIDs == [l.publisherID] &&
+        p.studentIDs == [u] && p.industryPartnerIDs == [l.publisherID].concat(l.get('contactIDs', [])) &&
         p.supervisorIDs == [] && p.coordinatorIDs == [] && p.status == 'active' &&
         p.createdAt == request.time && M(p.cohortID) &&
         al(u).cohortID == p.cohortID &&

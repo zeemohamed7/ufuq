@@ -119,7 +119,7 @@ These pairings cover integration. They do not change the feature-list assignment
 Run after the regular partner tests. A transfer changes the seeded owner.
 
 1. As `coordinator`, open Home → Industry partners → Eng. Fatima → Manage contacts. Confirm Maha Hassan is available and Hamed from Pearl Systems is excluded.
-2. Add Maha to the iOS development internship posting only. Sign in as `palm-contact` and verify Ali's application is available and Accessibility audit is absent from Project workspaces.
-3. Remove that access and add only the Accessibility audit project. Reopen the account and check the workspace is available and Ali's application is hidden.
-4. Deactivate Maha through Partner Details. Check access is blocked, then restore and verify the project assignment remains.
-5. Transfer Eng. Fatima’s ownership to Maha. Verify the previous account is suspended, the replacement sees existing offers and projects, and earlier partner approvals retain their original author.
+2. Add Maha as a contact. Sign in as `palm-contact` and verify access to Palm postings, Ali’s iOS internship application and the Accessibility audit workspace. Pearl Systems’ applicants and projects should remain unavailable.
+3. Create a draft as Maha and verify Eng. Fatima sees it. Check that new placements include both accounts. Private reviewer notes remain separate.
+4. Deactivate Maha. Verify the account is blocked. Restore access and confirm the shared work returns. Remove Maha from Eng. Fatima’s team and verify she loses access while the primary account retains the work.
+5. Add Maha again and transfer ownership to her. Verify the old account is suspended and existing offers, projects and approval authors are preserved.

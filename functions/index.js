@@ -10,5 +10,5 @@ import {onDocumentCreated} from 'firebase-functions/v2/firestore';
 import {processPartnerRequest} from './partner-contacts.js';
 
 export const managePartnerContacts = onDocumentCreated({
-  document: 'partnerContactRequests/{id}', region: 'us-central1', retry: true
+  document: 'partnerOrganisationRequests/{id}', region: 'us-central1', retry: true
 }, event => processPartnerRequest(getFirestore(), event.data.ref, () => FieldValue.serverTimestamp()));

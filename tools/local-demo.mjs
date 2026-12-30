@@ -170,7 +170,7 @@ try {
   console.log('Local demo ready:',people.length,'accounts,',records.size,'documents. See docs/SEEDING.md for logins and test flows.');
   if (process.argv[2]==='--serve') {
     console.log('Keep this terminal open. Ctrl+C stops the session. Restart npm run demo to reset.');
-    const stopContacts = db.collection('partnerContactRequests').where('status','==','pending').onSnapshot(snapshot => {
+    const stopContacts = db.collection('partnerOrganisationRequests').where('status','==','pending').onSnapshot(snapshot => {
       for (const change of snapshot.docChanges()) if (change.type !== 'removed') {
         processPartnerRequest(db,change.doc.ref,()=>FieldValue.serverTimestamp()).catch(error=>console.error('Partner request failed',error));
       }

@@ -5,14 +5,10 @@ import UfuqModels
 private struct PartnerInventory: Decodable {
     struct Contact: Identifiable, Decodable {
         let id, name, email: String
-    }
-    struct Assignment: Identifiable, Decodable {
-        let id, title: String
-        let contacts: [String]
+        let member, active: Bool
     }
     let organization: String
     let contacts: [Contact]
-    let postings, projects: [Assignment]
 }
 
 struct PartnerContactsView: View {
@@ -22,8 +18,6 @@ struct PartnerContactsView: View {
     @Environment(\.showSuccess) private var showSuccess
     @State private var inventory: PartnerInventory?
     @State private var targetID = ""
-    @State private var postingIDs: Set<String> = []
-    @State private var projectIDs: Set<String> = []
     @State private var action = Action.add
     @State private var confirming = false
     @State private var busy = false
@@ -40,8 +34,18 @@ struct PartnerContactsView: View {
         }
     }
 
+    private var choices: [PartnerInventory.Contact] {
+        (inventory?.contacts ?? []).filter { person in
+            switch action {
+            case .add: person.active && !person.member
+            case .remove: person.member
+            case .transfer: person.active
+            }
+        }
+    }
+
     private var target: PartnerInventory.Contact? {
-        inventory?.contacts.first { $0.id == targetID }
+        choices.first { $0.id == targetID }
     }
 
     var body: some View {
@@ -81,8 +85,11 @@ struct PartnerContactsView: View {
         if action == .transfer {
             return "Move all of \(account.displayName)’s postings, applicants, offers and project access to \(recipient) and deactivate the previous account. Past decisions keep their original names."
         }
-        let verb = action == .add ? "Grant access to" : "Remove access for"
-        return "\(verb) \(recipient) across \(postingIDs.count) postings and \(projectIDs.count) projects?"
+        let name = inventory?.organization ?? "this organisation"
+        if action == .remove {
+            return "Remove \(recipient) from \(name)? The organisation keeps its postings and projects."
+        }
+        return "Give \(recipient) access to all current and future work at \(name)? Their existing postings and projects will also join the organisation."
     }
 
     @ViewBuilder private func controls(_ data: PartnerInventory) -> some View {
@@ -105,56 +112,37 @@ struct PartnerContactsView: View {
                 .accessibilityAddTraits(action == option ? .isSelected : [])
             }
             Divider()
-            Picker("Contact", selection: $targetID) {
-                Text("Choose a contact").tag("")
-                ForEach(data.contacts) { person in
-                    Text("\(person.name) · \(person.email)").tag(person.id)
-                }
-            }.pickerStyle(.menu)
+            if choices.isEmpty {
+                Text(action == .remove ? "No additional contacts." : "No eligible contacts.")
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+            } else {
+                Picker("Contact", selection: $targetID) {
+                    Text("Choose a contact").tag("")
+                    ForEach(choices) { person in
+                        Text("\(person.name) · \(person.email)").tag(person.id)
+                    }
+                }.pickerStyle(.menu)
+            }
             if let target {
                 Text(target.email).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
         }
-        .onChange(of: action) { clearSelection() }
-        .onChange(of: targetID) { clearSelection() }
+        .onChange(of: action) { targetID = "" }
         if target != nil {
-            if action == .transfer {
-                Text("All work transfers to the selected contact. The previous account will be deactivated.")
-                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
-            } else {
-                assignments("Postings", note: "Includes applicants, CVs and offers.", data.postings, $postingIDs)
-                assignments("Projects", note: "Includes files, team discussions and approvals.", data.projects, $projectIDs)
+            Group {
+                switch action {
+                case .add:
+                    Text("Includes all current and future postings, applicants, offers, projects and approvals.")
+                case .remove:
+                    Text("Removes access across the organisation. The account stays registered.")
+                case .transfer:
+                    Text("The selected contact becomes the owner. The previous account will be deactivated.")
+                }
             }
+            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             Button(action.title) { confirming = true }
                 .buttonStyle(DirectoryGlassButtonStyle())
-                .disabled(action != .transfer && postingIDs.isEmpty && projectIDs.isEmpty)
         }
-    }
-
-    private func assignments(_ title: String, note: String, _ rows: [PartnerInventory.Assignment],
-                             _ selected: Binding<Set<String>>) -> some View {
-        let choices = rows.filter { $0.contacts.contains(targetID) == (action == .remove) }
-        return UfuqGlassCard {
-            Text(title).font(.headline)
-            Text(note).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
-            if choices.isEmpty {
-                Text("No matching \(title.lowercased())").font(.subheadline)
-            }
-            ForEach(choices) { row in
-                Toggle(row.title.isEmpty ? "Untitled draft" : row.title, isOn: Binding(
-                    get: { selected.wrappedValue.contains(row.id) },
-                    set: { enabled in
-                        if enabled { selected.wrappedValue.insert(row.id) }
-                        else { selected.wrappedValue.remove(row.id) }
-                    }
-                )).tint(UfuqTheme.action).frame(minHeight: 44)
-            }
-        }
-    }
-
-    private func clearSelection() {
-        postingIDs.removeAll()
-        projectIDs.removeAll()
     }
 
     @MainActor private func request(_ change: Action?) async {
@@ -162,13 +150,12 @@ struct PartnerContactsView: View {
         busy = true
         error = nil
         defer { busy = false }
-        if change == nil { inventory = nil; targetID = ""; clearSelection() }
-        let ref = Firestore.firestore().collection("partnerContactRequests").document()
+        if change == nil { inventory = nil; targetID = "" }
+        let ref = Firestore.firestore().collection("partnerOrganisationRequests").document()
         do {
             try await ref.setData([
                 "actorID": actor.id, "sourceID": account.id, "targetID": targetID,
                 "action": change?.rawValue ?? "inventory", "status": "pending",
-                "postingIDs": Array(postingIDs), "projectIDs": Array(projectIDs),
                 "createdAt": FieldValue.serverTimestamp()
             ])
             for delay in [250, 500, 750, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 11000] {

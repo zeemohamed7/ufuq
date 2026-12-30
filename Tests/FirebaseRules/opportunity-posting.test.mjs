@@ -174,8 +174,8 @@ test('only a coordinator can request contact changes and a contact cannot extend
   await setDoc(doc(admin,'opportunities/delegated'),{...draft('delegated','ip'),contactIDs:['other']});
   await setDoc(doc(admin,'applications/delegated'),{opportunityID:'delegated',studentID:'s',status:'submitted'});
  });
- const path='partnerContactRequests/request';
- const request={actorID:'c',sourceID:'ip',targetID:'other',action:'add',postingIDs:['delegated'],projectIDs:[],status:'pending',createdAt:serverTimestamp()};
+ const path='partnerOrganisationRequests/request';
+ const request={actorID:'c',sourceID:'ip',targetID:'other',action:'add',status:'pending',createdAt:serverTimestamp()};
  await no(setDoc(doc(db('ip'),path),request));
  await ok(setDoc(doc(db('c'),path),request));
  await no(updateDoc(doc(db('c'),path),{status:'done'}));
@@ -190,4 +190,21 @@ test('only a coordinator can request contact changes and a contact cannot extend
  await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'opportunities/delegated'),{contactIDs:[]}));
  await no(getDoc(doc(contact,'applications/delegated')));
  await no(getDoc(posting));
+});
+
+test('new postings must use the trusted organisation membership for every creator',async()=>{
+ const team={ownerID:'ip',contactIDs:['other']};
+ await env.withSecurityRulesDisabled(async ctx=>{
+  for(const id of ['ip','other']) await setDoc(doc(ctx.firestore(),'partnerMemberships',id),team);
+ });
+ for(const uid of ['ip','other']) {
+  const client=db(uid), id='shared-'+uid;
+  const membership=doc(client,'partnerMemberships',uid), posting=doc(client,'opportunities',id);
+  await ok(getDoc(membership));
+  await no(setDoc(membership,{ownerID:uid,contactIDs:[]}));
+  await no(setDoc(posting,draft(id,uid)));
+  await no(setDoc(posting,{...draft(id,'ip'),contactIDs:['other','outsider']}));
+  await ok(setDoc(posting,{...draft(id,'ip'),contactIDs:['other']}));
+  await ok(getDoc(doc(db(uid==='ip'?'other':'ip'),'opportunities',id)));
+ }
 });

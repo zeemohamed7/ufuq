@@ -100,7 +100,19 @@ final class OpportunityPostingService {
             // A stable editor ID prevents duplicate drafts after an uncertain network response.
             var created = fields
             created["id"] = newID
-            created["publisherID"] = uid
+            let membership = try await Firestore.firestore().collection("partnerMemberships")
+                .document(uid).getDocument(source: .server)
+            if membership.exists {
+                guard let owner = membership.get("ownerID") as? String,
+                      let contacts = membership.get("contactIDs") as? [String],
+                      owner == uid || contacts.contains(uid) else {
+                    throw failure("Organisation access changed. Refresh and try again.")
+                }
+                created["publisherID"] = owner
+                created["contactIDs"] = contacts
+            } else {
+                created["publisherID"] = uid
+            }
             created["status"] = OpportunityStatus.draft.rawValue
             created["createdAt"] = FieldValue.serverTimestamp()
             try await ref.setData(created)
