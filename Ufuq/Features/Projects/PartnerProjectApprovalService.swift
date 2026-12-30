@@ -140,13 +140,42 @@ enum PartnerProjectApprovalService {
                         throw LaunchProposalService.Failure("Final sign-off needs proposal approval and academic approval of Demo & viva voce.")
                     }
                 }
+                let timestamp = FieldValue.serverTimestamp()
+                let partnerName = signer.get("displayName") as? String ?? ""
+                let projectTitle = team.get("title") as? String ?? ""
+                let supervisorIDs = team.get("supervisorIDs") as? [String] ?? []
                 transaction.setData([
                     "id": submission.id, "submissionID": submission.id, "milestoneID": item.id,
                     "projectID": item.milestone.projectID, "studentID": item.milestone.studentID,
-                    "partnerID": uid, "partnerName": signer.get("displayName") as? String ?? "",
+                    "partnerID": uid, "partnerName": partnerName,
                     "kind": item.kind.rawValue, "feedback": note,
-                    "proposalMilestoneID": item.proposalMilestoneID, "createdAt": FieldValue.serverTimestamp()
+                    "proposalMilestoneID": item.proposalMilestoneID, "createdAt": timestamp
                 ], forDocument: receipt)
+                let recipients = PartnerDecisionNotificationContent.recipientIDs(
+                    studentID: item.milestone.studentID, supervisorIDs: supervisorIDs, partnerID: uid
+                )
+                let notificationID = PartnerDecisionNotificationContent.notificationID(
+                    submissionID: submission.id, kind: item.kind
+                )
+                let title = PartnerDecisionNotificationContent.title(for: item.kind)
+                for recipientID in recipients {
+                    let message = PartnerDecisionNotificationContent.message(
+                        for: item.kind, partnerName: partnerName, projectTitle: projectTitle,
+                        recipientIsStudent: recipientID == item.milestone.studentID
+                    )
+                    let notificationRef = db.collection("users").document(recipientID)
+                        .collection("notifications").document(notificationID)
+                    transaction.setData([
+                        "id": notificationID,
+                        "recipientID": recipientID,
+                        "title": title,
+                        "message": message,
+                        "destination": NotificationDestination.submission.rawValue,
+                        "recordID": item.id,
+                        "createdAt": timestamp,
+                        "readAt": NSNull()
+                    ], forDocument: notificationRef)
+                }
             } catch let failure { error?.pointee = failure as NSError }
             return nil
         }
