@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import {initializeApp, deleteApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
-import {getFirestore} from 'firebase-admin/firestore';
+import {processPartnerRequest} from '../functions/partner-contacts.js';
+import {FieldValue,getFirestore} from 'firebase-admin/firestore';
 
 import {areas,people,listings,journeys,stageInfo} from './demo-catalogue.mjs';
 import {serveFiles,verifyFile} from './demo-files.mjs';
@@ -169,9 +170,15 @@ try {
   console.log('Local demo ready:',people.length,'accounts,',records.size,'documents. See docs/SEEDING.md for logins and test flows.');
   if (process.argv[2]==='--serve') {
     console.log('Keep this terminal open. Ctrl+C stops the session. Restart npm run demo to reset.');
+    const stopContacts = db.collection('partnerContactRequests').where('status','==','pending').onSnapshot(snapshot => {
+      for (const change of snapshot.docChanges()) if (change.type !== 'removed') {
+        processPartnerRequest(db,change.doc.ref,()=>FieldValue.serverTimestamp()).catch(error=>console.error('Partner request failed',error));
+      }
+    });
     await new Promise(resolve => {
       const timer = setInterval(() => {}, 60000);
       function stop() {
+        stopContacts();
         clearInterval(timer);
         resolve();
       }

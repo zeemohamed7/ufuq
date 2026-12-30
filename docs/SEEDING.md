@@ -2,7 +2,7 @@
 
 Section 05 · Group 01 · Based on the **final feature list**, 26 December 2026
 
-**Local password for all 26 accounts — `123456`.** In the walkthroughs, `leena` means `leena@ufuq.test`. Use the [full account directory](#account-directory) to jump straight to any stage. Dates move with the seed, so find records by title or name.
+**Local password for all 27 accounts — `123456`.** In the walkthroughs, `leena` means `leena@ufuq.test`. Use the [full account directory](#account-directory) to jump straight to any stage. Dates move with the seed, so find records by title or name.
 
 Use the [team testing plan](TESTING.md) for individual assignments, negative cases and keyboard checks.
 
@@ -215,6 +215,7 @@ For a disposable rehearsal run `npm run seed:check` after installing both sets o
 | Dr. Leena Abbas · supervisor | leena@ufuq.test | Review Dana and Sarah, respond to Dana’s meeting request, record Sarah’s attendance and review Fatima’s overdue checkpoint. Check Ahmed’s Bus journey planner workspace, the open campus blocker and edit About me. |
 | Noora Qassim · supervisor | noora@ufuq.test | Check Profile → About me for her mobile and game development and tutoring bio. Students → Ali → Message before placement. Respond to Jude’s proposed time, record attendance for the past group meeting and compare Zainab’s and Jude’s progress in one workspace. |
 | Dr. Sami Khalid · supervisor | sami@ufuq.test | Check Reema in Students and the empty project list. Ahmed’s project should only appear for Leena among supervisors. |
+| Maha Hassan · Palm Digital Studio | palm-contact@ufuq.test | Approved second contact with no initial assignments. Use for optional access and handover tests. |
 | Eng. Fatima · Palm Digital Studio | eng-fatima@ufuq.test | Applicants → Ali for a shortlisted applicant and private note, Mariam for a new applicant, Noor for an outstanding offer. Test applicant CVs, the last vacancy, posting filters, organisation edits and shared files. |
 | Hamed Sayed · Pearl Systems | hamed@ufuq.test | Edit the Traffic analysis toolkit draft. Review Ali’s Data visualisation application. Open the Network monitoring dashboard workspace, shared brief, direct chat with Zainab and confirmed handover meeting. |
 
@@ -275,4 +276,4 @@ These have local Auth credentials but do not all start with workspace access. Te
 - **Old data** — Sign out, stop the app and relaunch from Xcode after reset. Reinstall only on a dedicated test simulator if needed.
 - **Missing PDF** — Keep the terminal open, use the updated app and check port 9376. The synthetic files disappear when the demo stops.
 
-The [seed script](../tools/local-demo.mjs) checks the local emulator addresses, rejects populated Auth or Firestore instances and uses create-only writes. Startup verifies the 26 Auth sign-ins, expected allowed and denied reads, stage links, document downloads and filter coverage. These checks do not exercise every screen or button.
+The [seed script](../tools/local-demo.mjs) checks the local emulator addresses, rejects populated Auth or Firestore instances and uses create-only writes. Startup verifies the 27 Auth sign-ins, expected allowed and denied reads, stage links, document downloads and filter coverage. These checks do not exercise every screen or button.

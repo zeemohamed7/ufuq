@@ -130,7 +130,7 @@ struct PublishingView: View {
                 }
                 .toolbar(.visible, for: .navigationBar)
                 .toolbar {
-                    if authorized, previewing.publisherID == authentication.account?.id,
+                    if authorized, previewing.canManagePosting(authentication.account?.id),
                        previewing.status == .draft {
                         ToolbarItem(placement: .topBarTrailing) {
                             NavigationLink {

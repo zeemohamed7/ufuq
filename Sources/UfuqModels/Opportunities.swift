@@ -9,6 +9,13 @@ public enum ApplicationStatus: String, Codable, Sendable {
 public struct Opportunity: Codable, Identifiable, Sendable {
     public var id: String
     public var publisherID: String
+    public var contactIDs: [String]?
+
+    public func canManagePosting(_ uid: String?) -> Bool {
+        guard let uid, !uid.isEmpty else { return false }
+        return publisherID == uid || contactIDs?.contains(uid) == true
+    }
+
     public var title: String
     public var organizationName: String
     public var description: String

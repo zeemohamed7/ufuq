@@ -104,9 +104,21 @@ service cloud.firestore {
       return (E('student') && C() == d.studentID &&
         bu(K(d.projectID))) || bv(d.projectID);
     }
+    match /partnerContactRequests/{id} {
+      allow create: if E('coordinator') && id.matches('[A-Za-z0-9_-]{1,128}') &&
+        B().keys().hasOnly(['actorID','sourceID','targetID','action','postingIDs','projectIDs','status','createdAt']) &&
+        B().actorID == C() && B().status == 'pending' && B().createdAt == request.time &&
+        B().action in ['inventory','add','remove','transfer'] &&
+        B().sourceID is string && B().targetID is string &&
+        B().postingIDs is list && B().projectIDs is list;
+      allow get: if E('coordinator') && D().actorID == C();
+    }
+    function managesPosting(l) {
+      return l.publisherID == C() || C() in l.get('contactIDs', []);
+    }
     function bx(id) {
       return E('industryPartner') &&
-        T(id).publisherID == C();
+        managesPosting(T(id));
     }
     function bz(a) {
       return I(a.studentID) || (a.status != 'draft' && bx(a.opportunityID));
@@ -118,7 +130,7 @@ service cloud.firestore {
       return E('industryPartner') && C() == p && s != p &&
         l.id == a && l.studentID == s &&
         l.status in ['submitted','reviewing','shortlisted','offered','accepted','rejected','declined'] &&
-        l.consentedAt is timestamp && i.publisherID == p &&
+        l.consentedAt is timestamp && managesPosting(i) &&
         i.status in ['published','closed'];
     }
     function c1(s) {
@@ -668,7 +680,7 @@ service cloud.firestore {
     function dm(b, a) {
       let l = T(b.opportunityID);
       return dl(b, a) &&
-        b.studentID != C() && l.publisherID == C() &&
+        b.studentID != C() && managesPosting(l) &&
         E('industryPartner') && l.status in ['published','closed'] &&
         (a.status == 'offered'
           ? (a.diff(b).affectedKeys().hasOnly(['status','updatedAt','offer','offerSeatReserved']) &&
@@ -728,7 +740,7 @@ service cloud.firestore {
         n.recipientID == r && p.id == a &&
         p.studentID == r &&
         p.status in ['submitted','reviewing','shortlisted','offered'] &&
-        b.id == o && b.publisherID == C() &&
+        b.id == o && managesPosting(b) &&
         b.status == 'published' &&
         f.status == 'closed' && f.updatedAt == request.time &&
         n.createdAt == request.time && n.readAt == null &&
@@ -1627,7 +1639,7 @@ service cloud.firestore {
     }
     match /opportunities/{id} {
       allow read: if J() && (D().status == 'published' ||
-        (E('industryPartner') && D().publisherID == C()));
+        (E('industryPartner') && (D().publisherID == C() || C() in D().contactIDs)));
       // Offer holders need the original listing to verify placement details, even after it closes.
       function zg() {
         let a = O(C() + '_' + id);
@@ -1861,7 +1873,7 @@ service cloud.firestore {
         let l = T(a.opportunityID);
         return E('industryPartner') && d.reviewerID == C() &&
           a.studentID != C() && a.status != 'draft' &&
-          l.publisherID == C() && l.status in ['published','closed'];
+          managesPosting(l) && l.status in ['published','closed'];
       }
       function f9(d) {
         return d.keys().hasOnly(['id','applicationID','reviewerID','internalNote','createdAt','updatedAt']) &&

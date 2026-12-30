@@ -166,3 +166,28 @@ test('brief fields are optional bounded text on partner drafts', async () => {
  await no(updateDoc(ref,{deliverables:'x'.repeat(5001),updatedAt:serverTimestamp()}));
  await ok(updateDoc(ref,{deliverables:'Final report',updatedAt:serverTimestamp()}));
 });
+
+test('only a coordinator can request contact changes and a contact cannot extend access', async()=>{
+ await env.withSecurityRulesDisabled(async ctx=>{
+  const admin=ctx.firestore();
+  await setDoc(doc(admin,'users/c'),{roles:['coordinator'],status:'active'});
+  await setDoc(doc(admin,'opportunities/delegated'),{...draft('delegated','ip'),contactIDs:['other']});
+  await setDoc(doc(admin,'applications/delegated'),{opportunityID:'delegated',studentID:'s',status:'submitted'});
+ });
+ const path='partnerContactRequests/request';
+ const request={actorID:'c',sourceID:'ip',targetID:'other',action:'add',postingIDs:['delegated'],projectIDs:[],status:'pending',createdAt:serverTimestamp()};
+ await no(setDoc(doc(db('ip'),path),request));
+ await ok(setDoc(doc(db('c'),path),request));
+ await no(updateDoc(doc(db('c'),path),{status:'done'}));
+ await no(getDoc(doc(db('other'),path)));
+ const contact=db('other');
+ const posting=doc(contact,'opportunities/delegated');
+ await ok(getDocs(query(collection(contact,'opportunities'),where('contactIDs','array-contains','other'))));
+ await ok(getDoc(doc(contact,'applications/delegated')));
+ await ok(updateDoc(posting,{title:'Updated',updatedAt:serverTimestamp()}));
+ await no(updateDoc(posting,{contactIDs:['s'],updatedAt:serverTimestamp()}));
+ await no(updateDoc(posting,{publisherID:'other',updatedAt:serverTimestamp()}));
+ await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'opportunities/delegated'),{contactIDs:[]}));
+ await no(getDoc(doc(contact,'applications/delegated')));
+ await no(getDoc(posting));
+});

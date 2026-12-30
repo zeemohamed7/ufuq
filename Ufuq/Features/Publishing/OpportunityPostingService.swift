@@ -42,11 +42,14 @@ final class OpportunityPostingService {
 
     func listings(uid: String) async throws -> [Opportunity] {
         try authorize(uid)
-        let result = try await Firestore.firestore().collection("opportunities")
-            .whereField("publisherID", isEqualTo: uid).getDocuments(source: .server)
-        return try result.documents.map { document in
+        let collection = Firestore.firestore().collection("opportunities")
+        let owned = try await collection.whereField("publisherID", isEqualTo: uid).getDocuments(source: .server)
+        let shared = try await collection.whereField("contactIDs", arrayContains: uid).getDocuments(source: .server)
+        let documents = Dictionary((owned.documents + shared.documents).map { ($0.documentID, $0) },
+                                   uniquingKeysWith: { _, newest in newest })
+        return try documents.values.map { document in
             let listing = try document.data(as: Opportunity.self)
-            guard listing.id == document.documentID, listing.publisherID == uid else {
+            guard listing.id == document.documentID, listing.canManagePosting(uid) else {
                 throw failure("An opportunity record is invalid. Contact your coordinator.")
             }
             return listing
@@ -84,7 +87,7 @@ final class OpportunityPostingService {
                 do {
                     let snapshot = try transaction.getDocument(ref)
                     let current = try snapshot.data(as: Opportunity.self)
-                    guard current.publisherID == uid, current.status == .draft,
+                    guard current.canManagePosting(uid), current.status == .draft,
                           abs(current.updatedAt.timeIntervalSince(original.updatedAt)) < 0.001 else {
                         throw NSError(domain: "OpportunityPosting", code: 409,
                             userInfo: [NSLocalizedDescriptionKey: "This draft changed. Return to the list and refresh before editing."])
@@ -126,7 +129,7 @@ final class OpportunityPostingService {
 
     func delete(_ listing: Opportunity, uid: String) async throws {
         try authorize(uid)
-        guard listing.publisherID == uid, listing.status == .draft else { throw failure("Only your own drafts can be deleted.") }
+        guard listing.canManagePosting(uid), listing.status == .draft else { throw failure("You can only delete drafts you manage.") }
         try await Firestore.firestore().collection("opportunities").document(listing.id).delete()
     }
 
@@ -201,9 +204,9 @@ final class OpportunityPostingService {
         _ = try await db.runTransaction { @Sendable transaction, errorPointer in
             do {
                 let current = try transaction.getDocument(ref).data(as: Opportunity.self)
-                guard current.id == listing.id, current.publisherID == uid else {
+                guard current.id == listing.id, current.canManagePosting(uid) else {
                     throw NSError(domain: "OpportunityPosting", code: 403,
-                                  userInfo: [NSLocalizedDescriptionKey: "You can manage only your own listings."])
+                                  userInfo: [NSLocalizedDescriptionKey: "You no longer manage this listing."])
                 }
                 if current.status == target { return nil }
                 guard current.status == source, current.updatedAt == listing.updatedAt else {

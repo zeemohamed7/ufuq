@@ -550,3 +550,11 @@ test('Home reads only the signed-in student’s offered applications', async () 
   await no(getDocs(offers('another-student')));
 
 });
+
+test('a delegated contact can offer on a selected posting with their own audit identity',async()=>{
+ await seed({'opportunities/listing':{id:'listing',publisherID:'publisher',title,status:'published',capacity:100,contactIDs:['otherPublisher']}});
+ await application('backup','shortlisted');
+ await ok(decide('backup','offered',{uid:'otherPublisher'}));
+ const event=await ok(read('student','applicationEvents/backup_offered'));
+ assert.equal(event.get('actorID'),'otherPublisher');
+});

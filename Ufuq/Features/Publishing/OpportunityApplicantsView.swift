@@ -7,14 +7,14 @@ struct OpportunityApplicantsView: View {
     @Environment(AuthenticatedSession.self) private var authentication
 
     var body: some View {
-        if let account = authentication.account, account.id == listing.publisherID,
+        if let account = authentication.account, listing.canManagePosting(account.id),
            authentication.role == .industryPartner {
             PublisherApplicationsView(account: account, listing: listing, initialFilter: initialFilter)
                 .id(account.id + ":" + listing.id)
                 .toolbar(.visible, for: .tabBar)
         } else {
             ContentUnavailableView("Applicants unavailable", systemImage: "lock",
-                description: Text("Only the publisher can review these applications."))
+                description: Text("Only authorised posting contacts can review these applications."))
         }
     }
 }

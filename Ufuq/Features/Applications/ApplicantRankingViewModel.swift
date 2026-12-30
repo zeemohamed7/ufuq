@@ -77,7 +77,7 @@ final class ApplicantRankingViewModel {
         assessments.removeAll()
         failedThisRun.removeAll()
         let listingsByID = Dictionary(listings.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let targets = applications.filter { canAssess($0) && listingsByID[$0.opportunityID]?.publisherID == self.uid }
+        let targets = applications.filter { canAssess($0) && listingsByID[$0.opportunityID]?.canManagePosting(self.uid) == true }
 
         guard SkillExtractor.isAvailable else {
             for application in targets {
