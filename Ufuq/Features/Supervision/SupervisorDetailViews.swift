@@ -131,17 +131,11 @@ struct SupervisorMoodleSubmissionView: View {
                 if let submission = activeSubmission {
                     SupervisorSubmissionEvidenceCard(submission: submission,
                         feedbackState: feedbackState, isDemo: isDemo,
-                        onRetryFeedback: { feedbackReloadToken += 1 })
-                    if !isDemo, item.milestoneID != nil,
-                       submission.evidenceFiles.contains(where: { $0.shortFileTypeLabel == "PDF" }) {
-                        Button {
+                        onRetryFeedback: { feedbackReloadToken += 1 },
+                        onPreviewPDF: !isDemo && item.milestoneID != nil ? {
                             showingPDFSheet = true
                             Task { await loadSubmittedPDF(for: submission) }
-                        } label: {
-                            Label("Preview submitted PDF", systemImage: "doc.richtext")
-                        }
-                        .buttonStyle(WorkspaceActionStyle())
-                    }
+                        } : nil)
                 } else {
                     emptySubmissionCard
                 }
