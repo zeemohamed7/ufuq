@@ -385,23 +385,10 @@ private struct CohortManagementDetailView: View {
         if let structureError {
             sectionError(structureError)
         } else {
-            let stages = structure?.publishedTemplate?.stages ??
-                (structure?.lastSavedAt == nil ? [] : structure?.initialDraftStages ?? [])
             let version = structure?.publishedTemplate.map { "Published · v\($0.version)" } ?? "Not published"
             VStack(alignment: .leading, spacing: 8) {
                 Text(version + (structure?.lastSavedAt == nil ? "" : " · Draft available"))
                     .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
-                if !stages.isEmpty {
-                    DisclosureGroup("\(stages.count) \(stages.count == 1 ? "stage" : "stages")") {
-                        ForEach(Array(stages.enumerated()), id: \.offset) { index, stage in
-                            Text("\(index + 1). \(stage.structureTitle)")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 4)
-                        }
-                    }
-                    .font(.subheadline)
-                    .tint(UfuqTheme.action)
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 32 + UfuqTheme.contentSpacing)
@@ -545,7 +532,7 @@ private struct CohortFormSheet: View {
         self.cohort = cohort
         self.programmes = programmes
         self.onSaved = onSaved
-        _programmeID = State(initialValue: cohort?.programmeID)
+        _programmeID = State(initialValue: cohort?.programmeID ?? (programmes.count == 1 ? programmes.first?.id : nil))
         _name = State(initialValue: cohort?.name ?? "")
         _year = State(initialValue: cohort?.academicYear ?? "")
         _isActive = State(initialValue: cohort?.isActive ?? true)

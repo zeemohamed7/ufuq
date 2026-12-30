@@ -32,15 +32,8 @@ struct CoordinatorEditProfileView: View {
                         .accessibilityHidden(true)
                     Text("About you").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 }
-                Text("Display name").font(.subheadline.weight(.semibold))
-                Text(account.displayName)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .ufuqGlass(radius: 12)
-                Text("Email").font(.subheadline.weight(.semibold))
-                Text(account.email)
-                    .textSelection(.enabled)
-                    .foregroundStyle(UfuqTheme.secondaryText)
+                ProfileReadOnlyField(title: "Display name", value: account.displayName)
+                ProfileReadOnlyField(title: "Email", value: account.email)
             }
             .padding(.top, UfuqTheme.contentSpacing)
 

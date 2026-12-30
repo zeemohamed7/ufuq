@@ -965,22 +965,11 @@ final class CoordinatorStructureService {
     // MARK: - Firestore Queries
 
     private func fetchGrantedCohorts(uid: String) async throws -> [String] {
-        let snapshot = try await Firestore.firestore()
-            .collection("coordinatorAccess")
-            .document(uid)
-            .getDocument(source: .server)
-
-        guard snapshot.exists else { return [] }
-        let record = try snapshot.data(as: StructureCoordinatorAccessRecord.self)
-        var seen: Set<String> = []
-        var ordered: [String] = []
-        for raw in record.cohortIDs {
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty, seen.insert(trimmed).inserted {
-                ordered.append(trimmed)
-            }
-        }
-        return ordered
+        let catalogue = try await FirebaseAcademicAccessService().catalogue(includeInactiveCohorts: true)
+        return catalogue.cohorts.sorted {
+            if $0.isActive != $1.isActive { return $0.isActive }
+            return $0.id < $1.id
+        }.map(\.id)
     }
 
     private func fetchScopes(cohortIDs: [String]) async throws -> [CoordinatorStructureScope] {

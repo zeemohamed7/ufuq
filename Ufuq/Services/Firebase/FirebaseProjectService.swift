@@ -42,19 +42,21 @@ final class FirebaseProjectService {
         case .industryPartner:
             queries = [base.whereField("industryPartnerIDs", arrayContains: uid)]
         case .coordinator:
-            let scope = try await db.collection("coordinatorAccess").document(uid).getDocument(source: .server)
-            queries = (scope.get("cohortIDs") as? [String] ?? []).map { base.whereField("cohortID", isEqualTo: $0) }
+            let scope = try await FirebaseAcademicAccessService().catalogue(includeInactiveCohorts: true)
+            queries = scope.cohorts.map { base.whereField("cohortID", isEqualTo: $0.id) }
         }
         var documents: [QueryDocumentSnapshot] = []
         for query in queries {
             let result = try await query.getDocuments(source: .server)
             documents.append(contentsOf: result.documents)
         }
-        return try documents.map { document in
+        let projects = try documents.map { document in
             let project = try document.data(as: Project.self)
             guard project.id == document.documentID else { throw ReadError.invalidRecord }
             return project
         }.sorted { $0.createdAt > $1.createdAt }
+        if role == .coordinator { return try await resolvingSupervisorNames(projects) }
+        return projects
     }
 
     // Older app builds used JSONEncoder's seconds since 1 January 2001.
@@ -114,13 +116,39 @@ final class FirebaseProjectService {
         let result = try await Firestore.firestore().collection("projects")
             .whereField("cohortID", isEqualTo: cohortID)
             .getDocuments(source: .server)
-        return try result.documents.map { document in
+        let projects = try result.documents.map { document in
             let project = try document.data(as: Project.self)
             guard project.id == document.documentID, project.cohortID == cohortID else {
                 throw ReadError.invalidRecord
             }
             return project
         }.sorted { $0.createdAt > $1.createdAt }
+        return try await resolvingSupervisorNames(projects)
+    }
+
+    /// Fill missing display names once per cohort, without changing project assignments or stored records.
+    private func resolvingSupervisorNames(_ projects: [Project]) async throws -> [Project] {
+        let cohorts = Set(projects.filter { project in
+            project.supervisorIDs.contains { project.supervisorDisplayName(for: $0) == nil }
+        }.map(\.cohortID))
+        guard !cohorts.isEmpty else { return projects }
+        var names: [String: String] = [:]
+        for cohortID in cohorts.sorted() {
+            let entries = try await FirebaseAcademicAccessService().academicDirectory(cohortID: cohortID, role: .supervisor)
+            for entry in entries {
+                let name = entry.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty { names[entry.id] = name }
+            }
+        }
+        return projects.map { original in
+            var project = original
+            var resolved = project.supervisorNames ?? [:]
+            for id in project.supervisorIDs where project.supervisorDisplayName(for: id) == nil {
+                if let name = names[id] { resolved[id] = name }
+            }
+            project.supervisorNames = resolved
+            return project
+        }
     }
 
     func setSupervisor(_ supervisorID: String, assigned: Bool, to projectID: String) async throws {
