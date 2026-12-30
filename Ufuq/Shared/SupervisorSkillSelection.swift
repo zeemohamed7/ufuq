@@ -8,7 +8,7 @@ struct SupervisorSkillSelection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-            Text("Did the student demonstrate any skills?")
+            Text("Verify demonstrated skills?")
                 .font(.headline).accessibilityAddTraits(.isHeader)
             Picker("Skills demonstrated", selection: Binding(
                 get: { selection != nil },
@@ -18,9 +18,17 @@ struct SupervisorSkillSelection: View {
                 Text("Yes").tag(true)
             }
             .pickerStyle(.segmented)
-            if let skills = Binding($selection) {
-                Text(guidance).font(.subheadline).foregroundStyle(.secondary)
-                SupervisorSkillPicker(selectedSkills: skills)
+            if selection != nil {
+                Text(guidance).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+                SupervisorSkillPicker(selectedSkills: Binding(
+                    // SwiftUI may read the departing grid after No clears the optional.
+                    get: { selection ?? [] },
+                    set: { skills in
+                        // An update from a departing grid must not turn No back into Yes.
+                        guard selection != nil else { return }
+                        selection = skills
+                    }
+                ))
             }
         }
     }
@@ -28,23 +36,39 @@ struct SupervisorSkillSelection: View {
 
 private struct SupervisorSkillPicker: View {
     @Binding var selectedSkills: Set<SkillCluster>
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
+              count: typeSize.isAccessibilitySize ? 1 : 2)
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
+        LazyVGrid(columns: columns, spacing: 8) {
             ForEach(SkillCluster.allCases, id: \.self) { skill in
                 let selected = selectedSkills.contains(skill)
                 Button {
                     if selected { selectedSkills.remove(skill) } else { selectedSkills.insert(skill) }
                 } label: {
-                    HStack {
-                        Text(skill.horizonTitle).font(.subheadline.weight(.medium))
-                        Spacer()
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(selected ? UfuqTheme.action : Color.secondary)
+                    HStack(alignment: .center, spacing: 8) {
+                        Image(systemName: selected ? "checkmark.square.fill" : "square")
+                            .font(.subheadline)
+                            .foregroundStyle(selected ? UfuqTheme.action : UfuqTheme.secondaryText)
                             .accessibilityHidden(true)
+                        Text(skill.horizonTitle).font(.caption.weight(.medium))
+                            .foregroundStyle(selected ? UfuqTheme.action : UfuqTheme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity, alignment: .leading)
+                    .background(selected ? UfuqTheme.action.opacity(0.12) : UfuqTheme.ink.opacity(0.025),
+                                in: RoundedRectangle(cornerRadius: 12))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(selected ? UfuqTheme.action.opacity(0.6) : UfuqTheme.border)
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 12))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
