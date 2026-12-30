@@ -55,6 +55,67 @@ const validMessage = (id, senderID, patch = {}) => ({
   createdAt: serverTimestamp(),
   ...patch
 });
+function membershipActivityBatch(client, roomID, members, revision, kind, subjectID, senderID) {
+  const room = doc(client, 'projects', ids.project, 'rooms', roomID);
+  const batch = writeBatch(client);
+  const id = 'membership_' + revision;
+  batch.update(room, {memberIDs: members, membershipRevision: revision});
+  batch.set(doc(room, 'messages', id), {id, senderID, text: kind === 'added' ? 'Member added' : 'Member removed',
+    createdAt: serverTimestamp(), membershipEvent: {kind, subjectID}});
+  return batch;
+}
+
+test('membership activity is atomic, readable by members and immutable', async () => {
+  const roomID = 'group_activity';
+  const members = [ids.student, ids.peer, ids.supervisor];
+  const client = db(ids.student);
+  const room = doc(client, 'projects', ids.project, 'rooms', roomID);
+  await assertSucceeds(setDoc(room, {memberIDs: members, adminID: ids.student, title: 'Activity', createdAt: serverTimestamp()}));
+  await assertFails(updateDoc(room, {memberIDs: [...members, ids.partner], membershipRevision: 1}));
+  await assertSucceeds(membershipActivityBatch(client, roomID, [...members, ids.partner], 1, 'added', ids.partner, ids.student).commit());
+  const event = doc(room, 'messages', 'membership_1');
+  await assertSucceeds(getDoc(doc(db(ids.partner), event.path)));
+  await assertFails(updateDoc(event, {text: 'Rewritten', editedAt: serverTimestamp()}));
+  await assertFails(deleteDoc(event));
+  // Once a room has an activity revision, membership-only writes cannot bypass its log.
+  await assertFails(updateDoc(room, {memberIDs: members}));
+  await assertSucceeds(membershipActivityBatch(client, roomID, members, 2, 'removed', ids.partner, ids.student).commit());
+  await assertFails(getDoc(doc(db(ids.partner), event.path)));
+  const records = await assertSucceeds(getDocs(query(collection(room, 'messages'), orderBy('createdAt'))));
+  assert.equal(records.size, 2);
+});
+
+test('membership activity cannot be forged, replayed or written by another member', async () => {
+  const roomID = 'group_forged-activity';
+  const members = [ids.student, ids.peer, ids.supervisor];
+  const client = db(ids.student);
+  const room = doc(client, 'projects', ids.project, 'rooms', roomID);
+  await assertSucceeds(setDoc(room, {memberIDs: members, adminID: ids.student, title: 'Activity', createdAt: serverTimestamp()}));
+  const fake = {id:'membership_1', senderID:ids.student, text:'Member added', createdAt:serverTimestamp(),
+    membershipEvent:{kind:'added',subjectID:ids.partner}};
+  await assertFails(setDoc(doc(room,'messages','membership_1'), fake));
+  await assertFails(setDoc(doc(room,'messages','membership_1'), validMessage('membership_1', ids.student)));
+  await assertFails(membershipActivityBatch(db(ids.peer), roomID, [...members,ids.partner], 1, 'added', ids.partner, ids.peer).commit());
+  await assertFails(membershipActivityBatch(client, roomID, [...members,ids.partner], 1, 'added', ids.peer, ids.student).commit());
+  await assertFails(membershipActivityBatch(client, roomID, [...members,ids.partner], 2, 'added', ids.partner, ids.student).commit());
+  await assertFails(membershipActivityBatch(client, roomID, [...members,ids.partner], 1, 'removed', ids.partner, ids.student).commit());
+  await assertSucceeds(membershipActivityBatch(client, roomID, [...members,ids.partner], 1, 'added', ids.partner, ids.student).commit());
+  await assertFails(membershipActivityBatch(client, roomID, [...members,ids.partner], 1, 'added', ids.partner, ids.student).commit());
+});
+
+test('membership activity records voluntary leave without allowing an active admin to abandon members', async () => {
+  const roomID = 'group_leave-activity';
+  const members = [ids.student, ids.peer, ids.supervisor];
+  const client = db(ids.student);
+  const room = doc(client, 'projects', ids.project, 'rooms', roomID);
+  await assertSucceeds(setDoc(room, {memberIDs: members, adminID:ids.student, title:'Activity', createdAt:serverTimestamp()}));
+  await assertFails(membershipActivityBatch(client, roomID, [ids.peer,ids.supervisor], 1, 'removed', ids.student, ids.student).commit());
+  await assertSucceeds(membershipActivityBatch(db(ids.peer), roomID, [ids.student,ids.supervisor], 1, 'removed', ids.peer, ids.peer).commit());
+  const event = doc(room,'messages','membership_1');
+  await assertSucceeds(getDoc(event));
+  await assertFails(getDoc(doc(db(ids.peer), event.path)));
+});
+
 const withTimeout = async (promise, message) => {
   let timeout;
   try {

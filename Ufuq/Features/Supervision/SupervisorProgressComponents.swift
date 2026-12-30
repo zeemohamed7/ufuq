@@ -873,7 +873,7 @@ struct SupervisorReviewDecisionCard: View {
 
     private var verifiedSkillsSection: some View {
         SupervisorSkillSelection(selection: $selectedSkills,
-            guidance: "Select the skills to verify in Horizon when you approve this submission.")
+            guidance: "Choose skills to verify on approval.")
     }
 
     // MARK: - Validation & Submission

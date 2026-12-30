@@ -33,7 +33,6 @@ struct SkillDetailsModalView: View {
 
     @State private var appeared = false
     @State private var expandedEvidenceID: String?
-    @State private var evidenceContentHeight: CGFloat = 44
 
     var body: some View {
         ZStack {
@@ -73,25 +72,29 @@ struct SkillDetailsModalView: View {
 
     private var cardContent: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top, spacing: 12) {
+            let headerLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            headerLayout {
                 SkillConstellationEmblem(skill: competency.skill, size: competency.verifiedCount > 0 ? 64 : 46,
                                          revealStep: revealStep)
-                Spacer(minLength: 0)
-                if competency.verifiedCount > 0 {
-                    Label("Skill earned", systemImage: "checkmark.seal.fill")
-                        .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(UfuqTheme.action.opacity(0.12), in: Capsule())
-                        .opacity(badgeRevealed ? 1 : 0)
-                        .scaleEffect(reduceMotion || badgeRevealed ? 1 : 0.96)
-                }
-                if competency.isGrowthArea {
-                    Text("Growth area")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(UfuqTheme.action)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(UfuqTheme.action.opacity(0.14), in: Capsule())
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 8) {
+                    if competency.verifiedCount > 0 {
+                        Label("Skill earned", systemImage: "checkmark.seal.fill")
+                            .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+                            .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(UfuqTheme.action.opacity(0.12), in: Capsule())
+                            .opacity(badgeRevealed ? 1 : 0)
+                            .scaleEffect(reduceMotion || badgeRevealed ? 1 : 0.96)
+                    }
+                    if competency.isGrowthArea {
+                        Text("Growth area")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(UfuqTheme.secondaryText)
+                            .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
+                    }
                 }
             }
 
@@ -102,10 +105,16 @@ struct SkillDetailsModalView: View {
 
             evidenceSection
 
-            Text("Next goal: \(formattedGoalSentence)")
-                .font(.subheadline)
-                .foregroundStyle(UfuqTheme.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Next goal", systemImage: "scope")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+                Text(competency.nextGoal)
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(UfuqTheme.action.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
 
             Button("Done") { close() }
                 .buttonStyle(WorkspaceActionStyle(primary: true, pill: true))
@@ -150,66 +159,89 @@ struct SkillDetailsModalView: View {
                 .foregroundStyle(UfuqTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
-            let maxListHeight: CGFloat = dynamicTypeSize.isAccessibilitySize ? 280 : 210
-            ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Evidence").font(.headline).foregroundStyle(UfuqTheme.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    Text("\(competency.evidence.count) \(competency.evidence.count == 1 ? "record" : "records")")
+                        .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                }
                 evidenceRows
-                    .onGeometryChange(for: CGFloat.self) { geometry in
-                        geometry.size.height
-                    } action: { height in
-                        evidenceContentHeight = height
-                    }
             }
-            .frame(height: min(evidenceContentHeight, maxListHeight))
-            .scrollBounceBehavior(.basedOnSize)
         }
     }
 
     private var evidenceRows: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(competency.evidence) { item in
                 let isExpanded = expandedEvidenceID == item.id
-                Button {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                        expandedEvidenceID = isExpanded ? nil : item.id
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(item.summaryLine)
-                                .font(.subheadline)
-                                .foregroundStyle(UfuqTheme.secondaryText)
-                                .multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    Button {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                            expandedEvidenceID = isExpanded ? nil : item.id
+                        }
+                    } label: {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: item.status == .verified ? "checkmark.circle.fill" : "clock")
+                                .foregroundStyle(item.status == .verified ? UfuqTheme.success : UfuqTheme.gold)
+                                .font(.subheadline).frame(width: 22, height: 22)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(evidenceTitle(item)).font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(UfuqTheme.ink)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: 8) {
+                                        Text(item.status.label)
+                                        Text(item.recordedAt, format: .dateTime.day().month(.abbreviated).year())
+                                    }
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(item.status.label)
+                                        Text(item.recordedAt, format: .dateTime.day().month(.abbreviated).year())
+                                    }
+                                }
+                                .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                            }
                             Spacer(minLength: 4)
                             Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                .font(.caption2.weight(.semibold))
+                                .font(.caption.weight(.semibold)).padding(.top, 4)
                                 .foregroundStyle(UfuqTheme.secondaryText)
                                 .accessibilityHidden(true)
                         }
-                        if isExpanded {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("\(item.source.label) · \(item.projectTitle) · \(item.recordedAt.formatted(date: .abbreviated, time: .omitted))")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(UfuqTheme.action)
-                                Text(item.detail)
-                                    .font(.caption)
-                                    .foregroundStyle(UfuqTheme.secondaryText)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .padding(.top, 2)
-                        }
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityHint(isExpanded ? "Collapse evidence details" : "Show evidence details")
+                    .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+                    if isExpanded {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(item.source.label).font(.caption.weight(.semibold))
+                                .foregroundStyle(UfuqTheme.action)
+                            Text(item.projectTitle).font(.caption)
+                                .foregroundStyle(UfuqTheme.secondaryText)
+                            if !item.detail.isEmpty {
+                                Text(item.detail).font(.footnote).foregroundStyle(UfuqTheme.ink)
+                                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                            }
+                        }
+                        .padding(.leading, 32).padding(.bottom, 16)
+                    }
+                    if item.id != competency.evidence.last?.id { Divider().padding(.leading, 32) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint(isExpanded ? "Collapse evidence details" : "Show evidence details")
             }
         }
     }
 
-    private var formattedGoalSentence: String {
-        guard let first = competency.nextGoal.first else { return competency.nextGoal }
-        return first.lowercased() + competency.nextGoal.dropFirst()
+    private func evidenceTitle(_ item: SkillEvidenceItem) -> String {
+        if let stage = item.stageLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !stage.isEmpty {
+            return stage
+        }
+        let suffix = " verification"
+        return item.title.hasSuffix(suffix) ? String(item.title.dropLast(suffix.count)) : item.title
     }
 
     private func close() {

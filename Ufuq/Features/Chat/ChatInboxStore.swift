@@ -97,8 +97,7 @@ final class ChatInboxStore {
                 try await preference.setData(["archived": false, "hiddenAt": FieldValue.serverTimestamp()])
             case .leave:
                 guard case .room(let project, let room) = id, !room.isDirect else { return }
-                try await ProjectRoom.collection(project).document(room.id)
-                    .updateData(["memberIDs": FieldValue.arrayRemove([uid])])
+                try await room.leave(projectID: project)
                 guard token == generation else { return }
                 for current in Array(feeds.keys) where current.preferenceKey == key {
                     removeFeed(current)

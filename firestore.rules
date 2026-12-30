@@ -2562,11 +2562,37 @@ service cloud.firestore {
               after.title.size() > 0 && after.title.size() <= 60) ||
             (fields.hasOnly(['adminID']) && after.adminID in before.memberIDs &&
               eligibleGroupTarget(after.adminID, p)) ||
-            (fields.hasOnly(['memberIDs']) && adminMembershipChange(before.memberIDs, after.memberIDs, p)));
+            (fields.hasOnly(['memberIDs','membershipRevision']) &&
+              adminMembershipChange(before.memberIDs, after.memberIDs, p) && membershipActivityWrite(before, after)));
+        }
+        function membershipRecordMatches(d, mid, before, after) {
+          let event = d.membershipEvent;
+          let added = after.memberIDs.size() == before.memberIDs.size() + 1;
+          return after.membershipRevision is int && after.membershipRevision == before.get('membershipRevision', 0) + 1 &&
+            mid == 'membership_' + string(after.membershipRevision) &&
+            d.keys().hasOnly(['id','senderID','text','createdAt','membershipEvent']) &&
+            d.id == mid && d.senderID == actorID() && d.createdAt == request.time &&
+            event.keys().hasOnly(['kind','subjectID']) && event.subjectID is string &&
+            actorID() in before.memberIDs &&
+            ((added && event.kind == 'added' && d.text == 'Member added' &&
+              before.get('adminID', '') == actorID() &&
+              !(event.subjectID in before.memberIDs) && event.subjectID in after.memberIDs) ||
+             (!added && event.kind == 'removed' && d.text == 'Member removed' &&
+              after.memberIDs.size() == before.memberIDs.size() - 1 &&
+              (before.get('adminID', '') == actorID() || event.subjectID == actorID()) &&
+              event.subjectID in before.memberIDs && !(event.subjectID in after.memberIDs)));
+        }
+        function membershipActivityWrite(before, after) {
+          // Preserve untouched legacy rooms; once logging starts, every membership change
+          // must advance the revision and include its immutable event atomically.
+          return (!('membershipRevision' in before) && !('membershipRevision' in after)) ||
+            (changedFields().hasAll(['memberIDs','membershipRevision']) && membershipRecordMatches(
+              getAfter(/databases/$(database)/documents/projects/$(id)/rooms/$(roomID)/messages/$('membership_' + string(after.membershipRevision))).data,
+              'membership_' + string(after.membershipRevision), before, after));
         }
         function validGroupLeave() {
           let before = existing();
-          return changedFields().hasOnly(['memberIDs']) &&
+          return changedFields().hasOnly(['memberIDs','membershipRevision']) && membershipActivityWrite(before, incoming()) &&
             (before.get('adminID', '') != actorID() || before.memberIDs.size() == 1 || chatProject().status != 'active') &&
             incoming().memberIDs == before.memberIDs.removeAll([actorID()]);
         }
@@ -2576,8 +2602,12 @@ service cloud.firestore {
         allow get, list: if eligibleRoomUser() && actorID() in existing().memberIDs;
         match /messages/{messageID} {
           allow read: if roomReader();
-          allow create: if roomReader() && chatCreate(messageID, mentionableMembers());
-          allow update: if roomReader() && chatEdit(mentionableMembers());
+          allow create: if
+            (roomReader() && !messageID.matches('membership_.*') && chatCreate(messageID, mentionableMembers())) ||
+            (roomID.matches('group_.*') && eligibleRoomUser() &&
+             membershipRecordMatches(incoming(), messageID, getProjectsRoomsData(id, roomID),
+               getAfter(/databases/$(database)/documents/projects/$(id)/rooms/$(roomID)).data));
+          allow update: if roomReader() && !('membershipEvent' in existing()) && chatEdit(mentionableMembers());
         }
         match /messageReadStates/{userID} {
           allow get: if roomReader() && userID in mentionableMembers();

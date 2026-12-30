@@ -16,12 +16,27 @@ struct FirebaseProjectFileService {
         let next: DocumentSnapshot?
     }
 
-    func list(after cursor: DocumentSnapshot? = nil) async throws -> Page {
-        let pageSize = 10
-        var query = files.order(by: "uploadedAt", descending: true).limit(to: pageSize + 1)
+    func list(after cursor: DocumentSnapshot? = nil, limit: Int = 10) async throws -> Page {
+        var query = files.order(by: "uploadedAt", descending: true).limit(to: limit + 1)
         if let cursor { query = query.start(afterDocument: cursor) }
         let records = try await query.getDocuments(source: .server).documents
-        let visible = records.prefix(pageSize)
+        return try Self.page(records, limit: limit)
+    }
+
+    /// Observe the loaded window so inserts and deletions cannot leave gaps between pages.
+    func listen(limit: Int, onChange: @escaping (Result<Page, Error>) -> Void) -> ListenerRegistration {
+        files.order(by: "uploadedAt", descending: true).limit(to: limit + 1)
+            .addSnapshotListener(includeMetadataChanges: true) { snapshot, error in
+                if let error { onChange(.failure(error)); return }
+                guard let snapshot, !snapshot.metadata.isFromCache,
+                      !snapshot.metadata.hasPendingWrites else { return }
+                do { onChange(.success(try Self.page(snapshot.documents, limit: limit))) }
+                catch { onChange(.failure(error)) }
+            }
+    }
+
+    private nonisolated static func page(_ records: [QueryDocumentSnapshot], limit: Int) throws -> Page {
+        let visible = records.prefix(limit)
         let items = try visible.map { doc in
             let data = doc.data()
             guard let name = data["fileName"] as? String, ProjectFile.validName(name),
@@ -32,7 +47,7 @@ struct FirebaseProjectFileService {
             return ProjectFile(id: doc.documentID, fileName: name, byteCount: size, uploadedBy: uid,
                                uploaderName: author, uploadedAt: date.dateValue())
         }
-        return Page(files: items, next: records.count > pageSize ? visible.last : nil)
+        return Page(files: items, next: records.count > limit ? visible.last : nil)
     }
 
     func upload(url: URL, account: UserAccount, role: UserRole) async throws {
