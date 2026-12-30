@@ -90,4 +90,4 @@ These pairings cover integration. They do not change the feature-list assignment
 
 | Case | Tester | Commit, device, iOS, mode | Accounts and steps | Expected | Actual | Pass / Fail / Blocked | Screenshot or issue | Retest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| | | | | | | | | |
+|03 Posting|Shahad Mohammed|6894c83, iPhone 17e, iOS 27.0, Dark|`hamed`, `ali`, `leena`: preview draft, past deadline check, draft privacy, publish/close, closure alert, Leena tabs.|Invalid blocked; draft hidden; published in Explore; close alerts Ali & keeps `Submitted`; Leena blocked.|Worked as expected (note: published `Edit` disabled; closed card shows `Opportunity unavailable`).|Pass|UX note (`Opportunity unavailable` / `Edit` disabled)| |
