@@ -466,14 +466,11 @@ private struct NewMessageView: View {
                 for member in await DiscussionMember.roster(project) where seen.insert(member.id).inserted {
                     list.append(Contact(projectID: project.id, projectTitle: project.title, member: member))
                 }
-                if mode == .group && role != .coordinator {
-                    var ids = project.coordinatorIDs
-                    if ids.isEmpty, role != .industryPartner,
-                       let id = try await AcademicChat.coordinator(for: project.cohortID) { ids = [id] }
-                    if let id = ids.first, seen.insert(id).inserted {
-                        let member = DiscussionMember(id: id, name: "Cohort coordinator", role: "Coordinator")
-                        list.append(Contact(projectID: project.id, projectTitle: project.title, member: member, coordinator: true))
-                    }
+                if mode == .group, role != .coordinator,
+                   role != .industryPartner || !project.coordinatorIDs.isEmpty,
+                   let member = try await DiscussionMember.coordinatorCandidate(for: project),
+                   seen.insert(member.id).inserted {
+                    list.append(Contact(projectID: project.id, projectTitle: project.title, member: member, coordinator: true))
                 }
             }
             try Task.checkCancellation()

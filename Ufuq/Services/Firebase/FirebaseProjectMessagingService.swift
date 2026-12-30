@@ -203,7 +203,7 @@ struct ProjectRoom: Identifiable, Hashable, Sendable {
     }
 
     enum Edit {
-        case rename(String), add(String), remove(String), transfer(String)
+        case rename(String), add(String), addCoordinator(String), remove(String), transfer(String)
     }
 
     func update(projectID: String, edit: Edit) async throws {
@@ -214,6 +214,9 @@ struct ProjectRoom: Identifiable, Hashable, Sendable {
         switch edit {
         case .rename(let title): fields = ["title": title.trimmingCharacters(in: .whitespacesAndNewlines)]
         case .add(let uid): fields = ["memberIDs": FieldValue.arrayUnion([uid])]
+        case .addCoordinator(let uid):
+            fields = ["memberIDs": FieldValue.arrayUnion([uid]), "coordinatorID": uid,
+                      "coordinatorName": DiscussionMember.coordinatorLabel]
         case .remove(let uid): fields = ["memberIDs": FieldValue.arrayRemove([uid])]
         case .transfer(let uid): fields = ["adminID": uid]
         }
@@ -231,7 +234,7 @@ struct ProjectRoom: Identifiable, Hashable, Sendable {
         let ref = collection(project).document(key)
         let name = direct ? "" : title.trimmingCharacters(in: .whitespacesAndNewlines)
         let room = Self(id: key, memberIDs: ids, title: name, coordinatorID: coordinator?.id ?? invitedCoordinator,
-                        coordinatorName: coordinator?.displayName ?? invitedCoordinator.map { _ in "Cohort coordinator" }, adminID: direct ? nil : creator)
+                        coordinatorName: coordinator?.displayName ?? invitedCoordinator.map { _ in DiscussionMember.coordinatorLabel }, adminID: direct ? nil : creator)
         var fields: [String: Any] = ["memberIDs": ids, "title": name, "createdAt": FieldValue.serverTimestamp()]
         if !direct { fields["adminID"] = creator }
         if let id = room.coordinatorID, let label = room.coordinatorName {
@@ -253,6 +256,19 @@ struct DiscussionMember: Identifiable {
     let id: String
     let name: String
     let role: String
+
+    static let coordinatorLabel = "Cohort coordinator"
+
+    @MainActor static func coordinatorCandidate(for project: Project) async throws -> Self? {
+        let id: String?
+        if let assigned = project.coordinatorIDs.first {
+            id = assigned
+        } else {
+            id = try await AcademicChat.coordinator(for: project.cohortID)
+        }
+        guard let id, !id.isEmpty else { return nil }
+        return Self(id: id, name: coordinatorLabel, role: "Coordinator")
+    }
 
     @MainActor static func roster(_ project: Project, ids: [String]? = nil) async -> [Self] {
         let service = FirebaseProjectMessagingService()

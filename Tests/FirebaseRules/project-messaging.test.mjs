@@ -1684,7 +1684,50 @@ test('group invitations stay on one project and academic groups require the assi
     coordinatorID:coordinator,coordinatorName:'Cohort coordinator',createdAt:serverTimestamp()};
   const room = id => doc(db(ids.student),'projects',ids.project,'rooms','group_'+id);
   await assertSucceeds(setDoc(room('teamcoord'),projectGroup));
+  await assertSucceeds(getDoc(doc(db(coordinator),'projects',ids.project,'rooms','group_teamcoord')));
+  await assertFails(setDoc(room('nofield'),{...projectGroup,memberIDs:[ids.student,ids.peer,supervisor]}));
+  await assertFails(setDoc(room('fakeName'),{...projectGroup,coordinatorName:'Other'}));
   await assertFails(setDoc(room('outsider'),{...projectGroup,memberIDs:[ids.student,ids.unassignedPartner,coordinator]}));
   await assertFails(setDoc(room('fakecoord'),{...projectGroup,coordinatorID:ids.unassignedCoordinator,
     memberIDs:[ids.student,supervisor,ids.unassignedCoordinator]}));
+});
+
+test('student group admins can invite only their active project coordinator in one update', async () => {
+  const {student,peer,supervisor,coordinator,cohort} = ids;
+  const other = 'other-active-coordinator';
+  const project = 'coord-invite';
+  const path = 'projects/'+project+'/rooms/group_invite';
+  const room = uid => doc(db(uid),path);
+  const invite = uid => ({memberIDs:arrayUnion(uid),coordinatorID:uid,coordinatorName:'Cohort coordinator'});
+  const data = {status:'active',studentIDs:[student,peer],supervisorIDs:[supervisor],
+    industryPartnerIDs:[],coordinatorIDs:[coordinator],cohortID:cohort};
+  await seed({
+    ['projects/'+project]:data,
+    ['users/'+other]:{status:'active',roles:['coordinator']},
+    ['coordinatorAccess/'+other]:{cohortIDs:[cohort]},
+    ['cohorts/'+cohort]:{createdBy:other}
+  });
+  await assertSucceeds(setDoc(room(student),{memberIDs:[student,peer,supervisor],adminID:student,
+    title:'Weekly update',createdAt:serverTimestamp()}));
+  await assertFails(updateDoc(room(peer),invite(coordinator)));
+  await assertFails(updateDoc(room(student),invite(other)));
+  await assertFails(updateDoc(room(student),{...invite(coordinator),memberIDs:arrayUnion(coordinator,other)}));
+  await assertFails(updateDoc(room(student),{...invite(coordinator),title:'Also rename'}));
+  await assertSucceeds(updateDoc(room(student),invite(coordinator)));
+  await assertSucceeds(getDoc(room(coordinator)));
+  await assertFails(getDoc(room(other)));
+  await assertFails(updateDoc(room(student),invite(other)));
+  await assertSucceeds(updateDoc(room(student),{memberIDs:[student,peer,supervisor]}));
+  await assertFails(getDoc(room(coordinator)));
+  await assertSucceeds(updateDoc(room(student),invite(coordinator)));
+  await assertSucceeds(updateDoc(room(student),{memberIDs:[student,peer,supervisor]}));
+  // An explicit project assignment is insufficient without current cohort access.
+  await seed({['projects/'+project]:{...data,coordinatorIDs:[ids.unassignedCoordinator]}});
+  await assertFails(updateDoc(room(student),invite(ids.unassignedCoordinator)));
+  await seed({['projects/'+project]:{...data,coordinatorIDs:[]}});
+  await assertFails(updateDoc(room(student),invite(coordinator)));
+  await seed({['users/'+other]:{status:'suspended',roles:['coordinator']}});
+  await assertFails(updateDoc(room(student),invite(other)));
+  await seed({['users/'+other]:{status:'active',roles:['coordinator']}});
+  await assertSucceeds(updateDoc(room(student),invite(other)));
 });
