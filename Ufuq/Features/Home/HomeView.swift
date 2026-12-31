@@ -153,7 +153,16 @@ private struct StudentDashboard: View {
 
     private func currentProject(_ project: Project, at now: Date) -> some View {
         UfuqGlassCard(surfaceOpacity: 0.7) {
-            if let timeline, let current = timeline.current {
+            if project.status == .completed {
+                Label("Journey complete", systemImage: "checkmark.seal.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.action)
+                Text(project.title).font(.title3.bold())
+                if let completedAt = project.completedAt {
+                    Text("Completed \(completedAt.formatted(date: .abbreviated, time: .omitted))")
+                        .font(.subheadline).foregroundStyle(UfuqTheme.glassCaption)
+                }
+            } else if let timeline, let current = timeline.current {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(timeline.title(for: current.stage) ?? current.stage.workspaceTitle)
                         .font(.title3.bold())
@@ -245,7 +254,7 @@ private struct StudentDashboard: View {
 
     private var opportunities: some View {
         UfuqManagementList(title: "OPPORTUNITIES & DEVELOPMENT") {
-            if project == nil && !projectFailed {
+            if project?.status != .active && !projectFailed {
                 NavigationLink { ApplicationsView() } label: {
                     UfuqManagementRow(title: "My applications", symbol: "doc.text", color: .indigo)
                 }
@@ -307,14 +316,20 @@ private struct StudentDashboard: View {
         async let counts = try? FirebaseMeetingService().dashboardCounts(
             uid: account.id, role: .student, projects: projects ?? [])
         let active = projects?.first { $0.status == .active }
+        let latestCompleted = projects?.filter { $0.status == .completed }.max {
+            let left = $0.completedAt ?? $0.createdAt
+            let right = $1.completedAt ?? $1.createdAt
+            return left == right ? $0.id < $1.id : left < right
+        }
+        let featured = active ?? latestCompleted
         var progress: JourneyTimeline?
-        if let active {
-            progress = try? await service.journey(project: active, uid: account.id, role: .student)
+        if let featured {
+            progress = try? await service.journey(project: featured, uid: account.id, role: .student)
         }
         let (_, totals) = await (catalogueLoad, counts)
         guard !Task.isCancelled, requestID == id else { return }
         projectFailed = projects == nil
-        project = active
+        project = featured
         timeline = progress
         celebrating = false
         newApproval = nil
