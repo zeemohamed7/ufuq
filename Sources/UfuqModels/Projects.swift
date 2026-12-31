@@ -156,6 +156,26 @@ public struct JourneyStageDefinition: Codable, Equatable, Sendable {
     public var dueDate: Date?
     public var reviewerRole: UserRole
 
+    public static func isDueBeforeSemester(_ due: Date?, start: Date?, calendar: Calendar = .current) -> Bool {
+        guard let due, let start else { return false }
+        return calendar.compare(due, to: start, toGranularity: .day) == .orderedAscending
+    }
+
+    /// Undated stages do not break the order of the scheduled deadlines.
+    public static func firstDeadlineConflict(in stages: [Self], calendar: Calendar = .current)
+        -> (earlier: Self, later: Self)? {
+        var previous: Self?
+        for stage in stages {
+            guard let date = stage.dueDate else { continue }
+            if let previous, let prior = previous.dueDate,
+               calendar.compare(date, to: prior, toGranularity: .day) != .orderedDescending {
+                return (previous, stage)
+            }
+            previous = stage
+        }
+        return nil
+    }
+
     public func hasSameSchedule(as other: Self) -> Bool {
         dueDate == other.dueDate && daysAfterStart == other.daysAfterStart
     }
@@ -237,6 +257,7 @@ public struct Milestone: Codable, Identifiable, Sendable {
     public var status: MilestoneStatus
     public var exemptionReason: String?
     public var approvedAt: Date?
+    public var currentSubmissionID: String?
     public var currentVersion: Int?
     public var stageIndex: Int?
     public var feedbackRecorded: Bool?

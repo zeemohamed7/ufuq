@@ -31,6 +31,11 @@ struct StructureView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmingExit = false
+    @State private var confirmingReset = false
+    @State private var confirmingCustomDiscard = false
+    @State private var showingHistory = false
     @State private var selectedTab: VersionTab
     @State private var snapshot: CoordinatorStructureSnapshot?
     @State private var draftStages: [JourneyStageDefinition] = []
@@ -89,6 +94,10 @@ struct StructureView: View {
 
     private var publishedTemplate: JourneyTemplate? {
         snapshot?.publishedTemplate
+    }
+
+    private var scheduleError: CoordinatorStructureError? {
+        CoordinatorStructureService.scheduleError(draftStages, start: semesterStartDate)
     }
 
     private var draftVersion: Int {
@@ -181,6 +190,32 @@ struct StructureView: View {
                 .ignoresSafeArea()
         }
         .workspaceScreenTitle("CLP structure", presentation: presentation)
+        .navigationBarBackButtonHidden(presentation == .pushed && (hasLocalEdits || isSavingDraft))
+        .toolbar {
+            if presentation == .pushed && (hasLocalEdits || isSavingDraft) {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Back", systemImage: "chevron.left") { confirmingExit = true }
+                        .disabled(isSavingDraft)
+                }
+            }
+        }
+        .ufuqConfirmation("Unsaved draft changes", isPresented: $confirmingExit, cancelTitle: "Keep editing") {
+            Button("Save and leave") {
+                Task {
+                    await saveDraft()
+                    if !hasLocalEdits && saveStatusMessage == nil { dismiss() }
+                    else { selectedTab = .draft }
+                }
+            }
+            Button("Discard changes", role: .destructive) { dismiss() }
+        } message: {
+            Text("Save your changes before leaving CLP structure?")
+        }
+        .ufuqConfirmation("Reset draft?", isPresented: $confirmingReset, cancelTitle: "Keep editing") {
+            Button("Reset draft", role: .destructive) { resetDraftToPublishedBaseline() }
+        } message: {
+            Text("This replaces your current edits with the latest published stages and dates.")
+        }
         .navigationDestination(isPresented: $isShowingPublishReview) {
             StructurePublishReviewView(
                 cohortID: snapshot?.primaryCohortID,
@@ -208,6 +243,7 @@ struct StructureView: View {
         .sheet(item: $editingStagePayload) { payload in
             StructureStageEditorSheet(
                 payload: payload,
+                onDelete: { deleteDraftStage(payload.stageDefinition) },
                 onApply: { updated in
                     guard payload.isEditable, draftStages.indices.contains(payload.index) else { return }
                     draftStages[payload.index] = updated
@@ -216,24 +252,26 @@ struct StructureView: View {
                 }
             )
         }
+        .sheet(isPresented: $showingHistory) {
+            if let snapshot {
+                StructureHistory(versions: snapshot.publishedVersions)
+                    .id(snapshot.primaryCohortID)
+            }
+        }
         .sheet(isPresented: $showingAddStageSheet) {
             addStageSheet
         }
         .sheet(isPresented: $showingScopeSheet) {
             scopeSheet
         }
-        .alert("Delete stage?", isPresented: Binding(
+        .ufuqConfirmation("Delete stage?", isPresented: Binding(
             get: { stagePendingDeletion != nil },
             set: { if !$0 { stagePendingDeletion = nil } }
         ), presenting: stagePendingDeletion) { stage in
             Button("Delete stage", role: .destructive) {
-                guard selectedTab == .draft, draftStages.count > 1 else { return }
-                withAnimation { draftStages.removeAll { $0.stage == stage.stage } }
-                recomputeHasLocalEdits()
-                saveStatusMessage = nil
+                deleteDraftStage(stage)
                 stagePendingDeletion = nil
             }
-            Button("Cancel", role: .cancel) { stagePendingDeletion = nil }
         } message: { stage in
             Text("Remove \(stage.structureTitle) from this draft?")
         }
@@ -316,6 +354,12 @@ struct StructureView: View {
     @ViewBuilder
     private var publishedModeContent: some View {
         if let template = publishedTemplate {
+            if snapshot?.publishedVersions.isEmpty == false {
+                Button { showingHistory = true } label: {
+                    Label("Version history", systemImage: "clock.arrow.circlepath")
+                }
+                .buttonStyle(DirectoryGlassButtonStyle())
+            }
             structureSummaryCard(stages: template.stages).padding(.vertical, 8)
             if let date = template.publishedAt {
                 Label("Published \(date.formatted(date: .abbreviated, time: .omitted)) · Read only", systemImage: "checkmark.seal.fill")
@@ -359,6 +403,7 @@ struct StructureView: View {
 
         StructureDateField(title: "Semester start", date: $semesterStartDate)
             .onChange(of: semesterStartDate) { _, _ in
+                saveStatusMessage = nil
                 recomputeHasLocalEdits()
             }
             .font(.subheadline.weight(.semibold))
@@ -367,6 +412,11 @@ struct StructureView: View {
             .padding(.vertical, 4)
             .background(UfuqTheme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
 
+        if let scheduleError {
+            Label(scheduleError.localizedDescription,
+                  systemImage: "exclamationmark.triangle")
+                .font(.subheadline).foregroundStyle(UfuqTheme.destructive)
+        }
         orderedStagesSection(
             stages: draftStages,
             isEditable: true
@@ -374,7 +424,7 @@ struct StructureView: View {
 
         if let saveStatusMessage {
             UfuqCard {
-                Label("Draft storage unavailable", systemImage: "lock.shield")
+                Label("Couldn’t save draft", systemImage: "exclamationmark.triangle")
                     .font(.headline)
 
                 Text(saveStatusMessage)
@@ -391,7 +441,7 @@ struct StructureView: View {
                 Label("Review & publish", systemImage: "doc.text.magnifyingglass")
             }
             .buttonStyle(UfuqActionButtonStyle(emphasis: .primary))
-            .disabled(draftStages.isEmpty || isSavingDraft || (!diff.hasChanges && semesterStartDate == publishedTemplate?.semesterStartDate))
+            .disabled(scheduleError != nil || draftStages.isEmpty || isSavingDraft || (!diff.hasChanges && semesterStartDate == publishedTemplate?.semesterStartDate))
 
             Button {
                 Task { await saveDraft() }
@@ -406,7 +456,7 @@ struct StructureView: View {
                 }
             }
             .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
-            .disabled(draftStages.isEmpty || isSavingDraft || (lastSavedAt != nil && !hasLocalEdits))
+            .disabled(scheduleError != nil || draftStages.isEmpty || isSavingDraft || (lastSavedAt != nil && !hasLocalEdits))
         }
         .padding(.vertical, UfuqTheme.contentSpacing)
 
@@ -485,9 +535,9 @@ struct StructureView: View {
                     }
                 }
             }
-            .confirmationDialog("Save changes before switching cohorts?", isPresented: Binding(
+            .ufuqConfirmation("Save changes before switching cohorts?", isPresented: Binding(
                 get: { pendingScope != nil }, set: { if !$0 { pendingScope = nil } }
-            ), titleVisibility: .visible, presenting: pendingScope) { id in
+            ), presenting: pendingScope) { id in
                 Button("Save draft") {
                     showingScopeSheet = false
                     Task {
@@ -496,7 +546,8 @@ struct StructureView: View {
                     }
                 }
                 Button("Discard", role: .destructive) { switchScope(id) }
-                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Discarding will remove your unsaved changes to this cohort’s draft.")
             }
             .scrollContentBackground(.hidden)
             .background { WorkspaceBackground() }
@@ -547,7 +598,7 @@ struct StructureView: View {
 
                 if hasLocalEdits, publishedTemplate != nil {
                     Button("Reset draft") {
-                        resetDraftToPublishedBaseline()
+                        confirmingReset = true
                     }
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(UfuqTheme.action)
@@ -633,6 +684,14 @@ struct StructureView: View {
         }
     }
 
+    private func deleteDraftStage(_ stage: JourneyStageDefinition) {
+        guard selectedTab == .draft, draftStages.count > 1,
+              let index = draftStages.firstIndex(where: { $0.stage == stage.stage }) else { return }
+        withAnimation { draftStages.remove(at: index) }
+        recomputeHasLocalEdits()
+        saveStatusMessage = nil
+    }
+
     private func moveDraftStages(from source: IndexSet, to destination: Int) {
         draftStages.move(fromOffsets: source, toOffset: destination)
         recomputeHasLocalEdits()
@@ -672,8 +731,14 @@ struct StructureView: View {
                             .font(.caption)
                             .foregroundStyle(UfuqTheme.secondaryText)
                             .multilineTextAlignment(.leading)
+                        if isEditable && dynamicTypeSize.isAccessibilitySize {
+                            editStageLabel
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    if isEditable && !dynamicTypeSize.isAccessibilitySize {
+                        editStageLabel
+                    }
                 }
                 .padding(.vertical, 10)
                 .background {
@@ -698,7 +763,7 @@ struct StructureView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(index + 1). \(stageDef.structureTitle), \(stageSubtitle(for: stageDef))\(isHighlighted ? ", modified in draft" : "")")
-            .accessibilityHint(isEditable ? "Opens stage guidance editor" : "Opens read-only stage details")
+            .accessibilityHint(isEditable ? "Opens the stage editor" : "Opens read-only stage details")
             .contextMenu {
                 if isEditable {
                     Button("Move earlier", systemImage: "arrow.up") {
@@ -728,6 +793,18 @@ struct StructureView: View {
         }
     }
 
+    private var editStageLabel: some View {
+        Label("Edit", systemImage: "pencil")
+            .labelStyle(.titleAndIcon)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(UfuqTheme.action)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(UfuqTheme.action.opacity(0.12), in: Capsule())
+            .fixedSize()
+            .frame(minHeight: 44)
+    }
+
     private func structurePlanetAsset(_ stage: JourneyStage, index: Int) -> String {
         let palette = JourneyStage.defaults
         let planet = palette.contains(stage) ? stage : palette[index % palette.count]
@@ -736,6 +813,10 @@ struct StructureView: View {
 
     private func stageColor(number: Int) -> Color {
         UfuqTheme.action
+    }
+
+    private var hasCustomInput: Bool {
+        !customTitle.isEmpty || !customInstructions.isEmpty || !customRequirementTitle.isEmpty || customSubmissionType != .pdf
     }
 
     private var addStageSheet: some View {
@@ -750,6 +831,8 @@ struct StructureView: View {
                         Text("PDF").tag(StageSubmissionType.pdf)
                     }
                     .pickerStyle(.segmented)
+                }
+                Section {
                     Button {
                         let requirement = StageSubmissionRequirement(
                             title: customRequirementTitle.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -763,8 +846,13 @@ struct StructureView: View {
                         recomputeHasLocalEdits()
                         showingAddStageSheet = false
                     } label: {
-                        Label("Add custom stage", systemImage: "plus.circle.fill")
+                        Label("Add custom stage", systemImage: "plus")
+                            .labelStyle(.titleAndIcon)
                     }
+                    .buttonStyle(UfuqPrimaryButtonStyle())
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                     .disabled(customTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                               customInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                               customRequirementTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -796,11 +884,20 @@ struct StructureView: View {
             .navigationTitle("Add stage")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { showingAddStageSheet = false }
+                    Button("Cancel") {
+                        if hasCustomInput { confirmingCustomDiscard = true }
+                        else { showingAddStageSheet = false }
+                    }
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(hasCustomInput)
+        .ufuqConfirmation("Discard new stage?", isPresented: $confirmingCustomDiscard, cancelTitle: "Keep editing") {
+            Button("Discard stage", role: .destructive) { showingAddStageSheet = false }
+        } message: {
+            Text("This stage hasn’t been added to your draft yet.")
+        }
     }
 
     private func stageSubtitle(for stageDef: JourneyStageDefinition) -> String {
@@ -905,7 +1002,10 @@ struct StructureView: View {
             stageDefinition: stageDef,
             publishedBaseline: publishedBaselineByStage[stageDef.stage],
             dueAt: snapshot?.stageDueDates[stageDef.stage],
-            isEditable: isEditable
+            isEditable: isEditable,
+            semesterStartDate: semesterStartDate,
+            previousDue: draftStages.prefix(index).reversed().compactMap(\.dueDate).first,
+            nextDue: draftStages.dropFirst(index + 1).compactMap(\.dueDate).first
         )
     }
 
@@ -1134,3 +1234,122 @@ private struct StructureStageSwipeRow<Content: View>: View {
     .preferredColorScheme(.dark)
 }
 #endif
+
+private struct StructureHistory: View {
+    let versions: [JourneyTemplate]
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedID: String?
+    @State private var comparisonID: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let current = versions.first(where: { $0.id == selectedID }) ?? versions.first {
+                    let earlier = versions.filter { $0.version < current.version }
+                    let previous = earlier.first { $0.id == comparisonID }
+                    LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+                        UfuqGlassCard {
+                            Picker("Published version", selection: Binding(
+                                get: { current.id },
+                                set: { selectedID = $0; comparisonID = nil }
+                            )) {
+                                ForEach(versions) { version in
+                                    Text("Version \(version.version)").tag(version.id)
+                                }
+                            }.pickerStyle(.menu).labelsHidden().font(.title2.bold())
+                            if let date = current.publishedAt {
+                                Label("Published \(date.formatted(date: .abbreviated, time: .omitted)) · Read only",
+                                      systemImage: "lock").font(.subheadline)
+                            }
+                            if let summary = current.changeSummary, !summary.isEmpty {
+                                Text(summary).font(.subheadline)
+                            }
+                            if !earlier.isEmpty {
+                                Divider()
+                                HStack {
+                                    Text("Compare with")
+                                    Spacer()
+                                    Picker("Compare with", selection: $comparisonID) {
+                                        Text("None").tag(nil as String?)
+                                        ForEach(earlier) { version in
+                                            Text("Version \(version.version)").tag(Optional(version.id))
+                                        }
+                                    }.labelsHidden()
+                                }
+                            }
+                            if let previous { startDate(previous) }
+                            startDate(current)
+                        }
+                        ForEach(Array(current.stages.enumerated()), id: \.offset) { index, stage in
+                            let oldIndex = previous?.stages.firstIndex { $0.stage == stage.stage }
+                            UfuqGlassCard {
+                                if let previous {
+                                    if let oldIndex {
+                                        let old = previous.stages[oldIndex]
+                                        if old != stage || oldIndex != index {
+                                            badge("Changed")
+                                            details(old, index: oldIndex, version: previous.version)
+                                            Divider()
+                                        } else {
+                                            badge("Unchanged")
+                                        }
+                                    } else {
+                                        badge("Added")
+                                    }
+                                }
+                                details(stage, index: index, version: current.version)
+                            }
+                        }
+                        if let previous {
+                            ForEach(Array(previous.stages.enumerated()), id: \.offset) { index, stage in
+                                if !current.stages.contains(where: { $0.stage == stage.stage }) {
+                                    UfuqGlassCard {
+                                        badge("Removed")
+                                        details(stage, index: index, version: previous.version)
+                                    }
+                                }
+                            }
+                        }
+                    }.padding(UfuqTheme.spacing)
+                }
+            }
+            .background { WorkspaceBackground() }
+            .navigationTitle("Version history")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }.tint(UfuqTheme.action)
+    }
+
+    private func badge(_ title: String) -> some View {
+        Text(title).font(.caption.bold()).foregroundStyle(UfuqTheme.action)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(UfuqTheme.action.opacity(0.1), in: Capsule())
+    }
+
+    @ViewBuilder private func startDate(_ version: JourneyTemplate) -> some View {
+        if let date = version.semesterStartDate {
+            Text("v\(version.version) · Semester starts \(date.formatted(date: .abbreviated, time: .omitted))")
+                .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+        }
+    }
+
+    @ViewBuilder private func details(_ stage: JourneyStageDefinition, index: Int, version: Int) -> some View {
+        Text("v\(version) · Stage \(index + 1)").font(.caption.bold()).foregroundStyle(UfuqTheme.action)
+        Text(stage.structureTitle).font(.headline)
+        Text(stage.instructions).font(.subheadline)
+        Text("Required evidence").font(.subheadline.bold())
+        if let fields = stage.submissionRequirements {
+            ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
+                Text("• \(field.title) · \(field.type == .pdf ? "PDF" : "Text")\(field.optional ? " · Optional" : "")")
+                    .font(.subheadline)
+            }
+        } else {
+            ForEach(Array(stage.requiredEvidence.enumerated()), id: \.offset) { _, item in
+                Text("• \(item)").font(.subheadline)
+            }
+        }
+        let due = stage.dueDate?.formatted(date: .abbreviated, time: .omitted) ?? "\(stage.daysAfterStart) days after start"
+        Text("Due \(due) · Reviewed by \(stage.reviewerRole.rawValue)")
+            .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+    }
+}

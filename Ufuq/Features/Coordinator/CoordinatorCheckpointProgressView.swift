@@ -6,6 +6,10 @@ struct CoordinatorCheckpointProgressView: View {
     let item: CoordinatorOverdueCheckpointItem
     let isDemo: Bool
     @Environment(AuthenticatedSession.self) private var authentication
+    @Environment(ChatInboxStore.self) private var inbox: ChatInboxStore?
+    @State private var room: ProjectRoom?
+    @State private var openingChat = false
+    @State private var chatFailed = false
     @State private var project: Project?
     @State private var submissions: [ProgressSubmission] = []
     @State private var reviews: [SubmissionReview] = []
@@ -36,6 +40,21 @@ struct CoordinatorCheckpointProgressView: View {
     var body: some View {
         WorkspacePage(title: "Checkpoint progress") {
             identity
+            if !isDemo, authentication.role == .coordinator, let project,
+               project.status == .active, project.studentIDs.contains(item.student.id) {
+                Button {
+                    Task { await messageStudent() }
+                } label: {
+                    Label(openingChat ? "Opening chat…" : "Message student", systemImage: "message")
+                }
+                .buttonStyle(DirectoryGlassButtonStyle())
+                .disabled(openingChat)
+                .accessibilityHint("Opens a private chat with \(item.student.label)")
+                if chatFailed {
+                    Text("Couldn’t open the chat. Check your connection and try again.")
+                        .font(.subheadline).foregroundStyle(UfuqTheme.destructive)
+                }
+            }
             VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                 HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
                     Image(systemName: "doc.text")
@@ -139,8 +158,30 @@ struct CoordinatorCheckpointProgressView: View {
                     .ufuqGlass().redacted(reason: .placeholder).accessibilityHidden(true)
             }
         }
+        .navigationDestination(item: $room) { conversation in
+            ProjectDiscussionView(projectID: item.projectID, room: conversation)
+        }
         .task(id: item.id) { await load() }
         .sheet(item: $preview) { submission in ProposalPDFPreview(submission: submission) }
+    }
+
+    @MainActor private func messageStudent() async {
+        guard !openingChat, let account = authentication.account,
+              authentication.role == .coordinator, account.id != item.student.id else { return }
+        openingChat = true
+        chatFailed = false
+        defer { openingChat = false }
+        do {
+            let conversation = try await ProjectRoom.open(
+                project: item.projectID, members: [account.id, item.student.id],
+                title: "", coordinator: account
+            )
+            guard authentication.account?.id == account.id, authentication.role == .coordinator else { return }
+            room = conversation
+            await inbox?.refresh()
+        } catch {
+            chatFailed = true
+        }
     }
 
     private var identity: some View {
