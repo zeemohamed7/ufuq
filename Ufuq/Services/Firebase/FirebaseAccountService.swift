@@ -91,6 +91,12 @@ final class FirebaseAccountService {
             if registration.exists {
                 let request = try registration.data(as: IndustryPartnerRegistration.self)
                 guard request.id == uid else { throw ServiceError.accessNotProvisioned }
+                if request.status == .pending, request.emailVerifiedAt == nil,
+                   let user = Auth.auth().currentUser, user.uid == uid, user.isEmailVerified {
+                    let partners = FirebasePartnerRegistrationService()
+                    try await partners.refreshIdentity()
+                    return .partner(try await partners.getRegistration(id: uid))
+                }
                 return .partner(request)
             }
             return .partner(nil)

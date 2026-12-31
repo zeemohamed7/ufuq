@@ -71,7 +71,7 @@ struct PartnerRegistrationReviewView: View {
                 if request.status == .pending {
                     Label(
                         request.emailVerifiedAt == nil
-                            ? "Verify this email before approving the registration."
+                            ? "Ask the applicant to verify their email and tap Check registration status. Then refresh this page."
                             : "Approval activates access to the industry partner workspace.",
                         systemImage: "info.circle"
                     )
@@ -115,17 +115,19 @@ struct PartnerRegistrationReviewView: View {
         }
         .task { await refresh() }
         .refreshable { await refresh() }
-        .alert(decision == true ? "Approve partner?" : "Reject registration?", isPresented: Binding(
+        .ufuqConfirmation(decision == true ? "Approve partner?" : "Reject registration?", isPresented: Binding(
             get: { decision != nil }, set: { if !$0 { decision = nil } }
         )) {
             if let approved = decision {
-                if !approved { TextField("Reason for rejection", text: $reason) }
+                if !approved {
+                    TextField("Reason for rejection", text: $reason, axis: .vertical)
+                        .lineLimit(2...5).textFieldStyle(.roundedBorder)
+                }
                 Button(approved ? "Approve" : "Reject", role: approved ? nil : .destructive) {
                     let reviewReason = reason
                     Task { await review(approve: approved, reason: reviewReason) }
                 }.disabled(!approved && reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            Button("Cancel", role: .cancel) { }
         } message: {
             Text(decision == true ? "Activate this industry partner account?" : "The applicant will see your reason.")
         }
@@ -186,7 +188,7 @@ struct PartnerRegistrationReviewView: View {
                 .frame(maxWidth: .infinity, minHeight: 50)
             }
             .buttonStyle(ApprovalActionButtonStyle())
-            .disabled(saving || refreshing || request.emailVerifiedAt == nil)
+            .disabled(saving || refreshing || !request.isReadyForReview)
 
             Button {
                 reason = ""

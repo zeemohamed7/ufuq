@@ -2,11 +2,12 @@ import FirebaseFirestore
 import SwiftUI
 import UfuqModels
 
-private struct PartnerInventory: Decodable {
-    struct Contact: Identifiable, Decodable {
+private struct PartnerInventory {
+    struct Contact: Identifiable {
         let id, name, email: String
         let member, active: Bool
     }
+    let memberIDs: [String]
     let organization: String
     let contacts: [Contact]
 }
@@ -69,8 +70,7 @@ struct PartnerContactsView: View {
         }
         .task { if inventory == nil { await request(nil) } }
         .navigationBarBackButtonHidden(busy && inventory != nil)
-        .alert(action.title + "?", isPresented: $confirming) {
-            Button("Cancel", role: .cancel) {}
+        .ufuqConfirmation(action.title + "?", isPresented: $confirming) {
             Button(action.title, role: action == .add ? nil : .destructive) {
                 Task { await request(action) }
             }
@@ -151,37 +151,94 @@ struct PartnerContactsView: View {
         error = nil
         defer { busy = false }
         if change == nil { inventory = nil; targetID = "" }
-        let ref = Firestore.firestore().collection("partnerOrganisationRequests").document()
         do {
-            try await ref.setData([
-                "actorID": actor.id, "sourceID": account.id, "targetID": targetID,
-                "action": change?.rawValue ?? "inventory", "status": "pending",
-                "createdAt": FieldValue.serverTimestamp()
-            ])
-            for delay in [250, 500, 750, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 11000] {
-                try await Task.sleep(for: .milliseconds(delay))
-                let result = try await ref.getDocument(source: .server)
-                guard session.account?.id == actor.id, session.role == .coordinator else { return }
-                switch result.get("status") as? String {
-                case "done":
-                    if let change {
-                        if change == .transfer { account.status = .suspended }
-                        CoordinatorRefreshCenter.shared.notifyDataDidChange()
-                        showSuccess(change == .transfer ? "Ownership transferred" : "Contact access updated")
-                        dismiss()
-                    } else {
-                        inventory = try result.data(as: PartnerInventory.self)
-                    }
-                    return
-                case "failed":
-                    error = result.get("message") as? String ?? "Couldn’t update access."
-                    return
-                default: continue
-                }
+            if let change, let inventory, let target {
+                try await save(change, target: target, inventory: inventory, actorID: actor.id)
+                if change == .transfer { account.status = .suspended }
+                CoordinatorRefreshCenter.shared.notifyDataDidChange()
+                showSuccess(change == .transfer ? "Ownership transferred" : "Contact access updated")
+                dismiss()
+            } else if change == nil {
+                inventory = try await loadInventory()
             }
-            error = "Still waiting for the partner service. Refresh the directory before trying again."
         } catch {
-            if !Task.isCancelled { self.error = "Couldn’t confirm the request. Check your connection and reload." }
+            guard !Task.isCancelled else { return }
+            self.error = (error as? ContactError)?.message ?? "Couldn’t confirm access. Check your connection and reload."
         }
+    }
+
+    private struct ContactError: Error { let message: String }
+
+    private func loadInventory() async throws -> PartnerInventory {
+        let directory = try await FirebasePartnerDirectoryService().partners()
+        let registrations = try await FirebasePartnerRegistrationService().allRegistrations()
+        let approved = registrations.filter { $0.status == .approved }
+        guard let org = approved.first(where: { $0.id == account.id })?.organizationName else {
+            throw ContactError(message: "An approved registration is required.")
+        }
+        let memberships = Firestore.firestore().collection("partnerMemberships")
+        let source = try await memberships.document(account.id).getDocument(source: .server)
+        if let owner = source.get("ownerID") as? String, owner != account.id {
+            let name = directory.first { $0.id == owner }?.displayName ?? "the primary contact"
+            throw ContactError(message: "Manage this organisation through " + name + ".")
+        }
+        let ids = source.get("contactIDs") as? [String] ?? []
+        let peers = Set(approved.filter { $0.organizationName == org }.map(\.id))
+        var contacts: [PartnerInventory.Contact] = []
+        for person in directory where person.id != account.id && peers.contains(person.id) &&
+            person.roles == [.industryPartner] {
+            let member = ids.contains(person.id)
+            if !member {
+                guard person.status == .active else { continue }
+                let record = try await memberships.document(person.id).getDocument(source: .server)
+                if record.exists && (record.get("ownerID") as? String != person.id ||
+                    !(record.get("contactIDs") as? [String] ?? []).isEmpty) { continue }
+            }
+            contacts.append(.init(id: person.id, name: person.displayName, email: person.email,
+                                  member: member, active: person.status == .active))
+        }
+        return PartnerInventory(memberIDs: ids, organization: org, contacts: contacts)
+    }
+
+    private func save(_ action: Action, target: PartnerInventory.Contact,
+                      inventory: PartnerInventory, actorID: String) async throws {
+        let db = Firestore.firestore()
+        let source = account.id
+        let transfer = action == .transfer
+        let owner = transfer ? target.id : source
+        let contacts = action == .add ? inventory.memberIDs + [target.id]
+            : inventory.memberIDs.filter { $0 != target.id }
+        let team = [owner] + contacts
+        let origins = target.member ? [source] : [source, target.id]
+        let listings = try await db.collection("opportunities").whereField("publisherID", in: origins)
+            .getDocuments(source: .server)
+        let projects = try await FirebaseProjectService().projects(uid: actorID, role: .coordinator)
+            .filter { $0.industryPartnerIDs.first.map(origins.contains) == true }
+        let op = db.collection("partnerOrganisationChanges").document()
+        let batch = db.batch()
+        let now = FieldValue.serverTimestamp()
+        batch.setData(["actorID": actorID, "action": action.rawValue, "sourceID": source, "targetID": target.id,
+                       "ownerID": owner, "contactIDs": contacts, "createdAt": now], forDocument: op)
+        for id in Set([source, target.id] + inventory.memberIDs) {
+            let included = team.contains(id)
+            batch.setData(["ownerID": included ? owner : id, "contactIDs": included ? contacts : [],
+                           "changeID": op.documentID], forDocument: db.collection("partnerMemberships").document(id))
+        }
+        for listing in listings.documents {
+            batch.updateData(["publisherID": owner, "contactIDs": contacts, "partnerChangeID": op.documentID],
+                             forDocument: listing.reference)
+        }
+        for project in projects {
+            batch.updateData(["industryPartnerIDs": team, "partnerChangeID": op.documentID],
+                             forDocument: db.collection("projects").document(project.id))
+        }
+        if transfer && account.status == .active {
+            let audit = db.collection("partnerAccountAccessOperations").document(op.documentID)
+            batch.updateData(["status": "suspended", "updatedAt": now, "partnerAccessOperationID": audit.documentID],
+                             forDocument: db.collection("users").document(source))
+            batch.setData(["id": audit.documentID, "actorID": actorID, "targetUID": source,
+                           "fromStatus": "active", "toStatus": "suspended", "createdAt": now], forDocument: audit)
+        }
+        try await batch.commit()
     }
 }

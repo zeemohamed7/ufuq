@@ -57,7 +57,7 @@ struct PartnerDirectoryView: View {
 
     private var filteredRequests: [IndustryPartnerRegistration] {
         requests.filter {
-            let statusMatches = filter == .pending ? $0.status == .pending : $0.status == .rejected
+            let statusMatches = filter == .pending ? $0.isReadyForReview : $0.status == .rejected
             return statusMatches
                 && (query.isEmpty || $0.organizationName.localizedCaseInsensitiveContains(query)
                     || $0.contactName.localizedCaseInsensitiveContains(query)
@@ -308,10 +308,9 @@ private struct PartnerAccountDetailView: View {
             }
         }
         .task(id: account.id) { await loadProfile() }
-        .alert(
+        .ufuqConfirmation(
             account.status == .active ? "Deactivate partner account?" : "Restore partner access?", isPresented: $confirming
         ) {
-            Button("Cancel", role: .cancel) {}
             Button(
                 account.status == .active ? "Deactivate account" : "Restore access",
                 role: account.status == .active ? .destructive : nil
