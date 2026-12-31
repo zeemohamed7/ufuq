@@ -82,11 +82,10 @@ struct ProjectFilesView: View {
         .sheet(item: $preview) { file in
             ProjectPDFPreview(fileName: file.fileName) { try await service.download(file) }
         }
-        .alert("Remove this PDF from the project?", isPresented: Binding(
+        .ufuqConfirmation("Remove this PDF from the project?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }
         ), presenting: removing) { file in
             Button("Remove file", role: .destructive) { Task { await delete(file) } }
-            Button("Cancel", role: .cancel) { removing = nil }
         } message: { file in
             Text("The team will lose access to \(file.fileName). Copies already downloaded will remain.")
         }

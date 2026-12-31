@@ -141,6 +141,7 @@ struct MeetingsView: View {
         .navigationTitle("Meetings")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: key) {
+            loading = true
             visibleCount = 5
             composingTeam = false
             selected = nil
@@ -149,7 +150,7 @@ struct MeetingsView: View {
             inbox = .init()
             await load()
         }
-        .refreshable { await load() }
+        .refreshable { await Task { @MainActor in await load() }.value }
         .sheet(item: $selected) { request in
             if let account = session.account, let role = session.role {
                 MeetingDetailSheet(request: request, uid: account.id, role: role, project: inbox.project(request.projectID),
@@ -327,29 +328,29 @@ struct MeetingsView: View {
         guard let uid = session.account?.id, let role = session.role else { loading = false; failed = true; return }
         let token = UUID()
         refreshID = token
-        loading = true
+        let scope = key
+        loading = loading || failed
         failed = false
-        teamFailed = false
+        defer { if refreshID == token { loading = false } }
         do {
-            let value = try await FirebaseMeetingService().load(uid: uid, role: role, projectID: projectID)
-            guard refreshID == token, !Task.isCancelled else { return }
+            let service = FirebaseMeetingService()
+            let projects = try await service.accessibleProjects(uid: uid, role: role, projectID: projectID)
+            guard refreshID == token, key == scope, !Task.isCancelled else { return }
+            async let team = try? FirebaseTeamMeetingService().load(
+                projects: projects, uid: uid, coordinator: role == .coordinator
+            )
+            let value = try await service.loadInbox(uid: uid, role: role, projects: projects, resolveNames: true)
+            let meetings = await team
+            guard refreshID == token, key == scope, !Task.isCancelled else { return }
             inbox = value
-            do {
-                let meetings = try await FirebaseTeamMeetingService().load(projects: value.projects, uid: uid, coordinator: role == .coordinator)
-                guard refreshID == token, !Task.isCancelled else { return }
-                teamMeetings = meetings
-            } catch {
-                guard refreshID == token, !Task.isCancelled else { return }
-                teamMeetings = []
-                teamFailed = true
-            }
+            teamMeetings = meetings ?? []
+            teamFailed = meetings == nil
         } catch {
-            guard refreshID == token, !Task.isCancelled else { return }
+            guard refreshID == token, key == scope, !Task.isCancelled else { return }
             inbox = .init()
             teamMeetings = []
             failed = true
         }
-        loading = false
     }
 }
 
@@ -900,7 +901,7 @@ private struct MeetingDetailSheet: View {
             if active && request.canChange(to: .cancelled, uid: uid, role: role, at: .now) {
                 Button("Cancel meeting", role: .destructive) { cancelling = true }
                     .font(.headline).foregroundStyle(UfuqTheme.destructive).frame(minHeight: 44)
-                    .confirmationDialog("Cancel this meeting?", isPresented: $cancelling, titleVisibility: .visible) {
+                    .ufuqConfirmation("Cancel this meeting?", isPresented: $cancelling, cancelTitle: "Keep meeting") {
                         Button("Cancel meeting", role: .destructive) { Task { await change(.cancelled) } }
                     }
             }

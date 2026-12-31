@@ -66,12 +66,12 @@ struct GroupRoomInfo: View {
             }
         }
         .disabled(saving)
-        .alert(item: $pending) { choice in
-            Alert(title: Text(choice.action), message: Text(choice.explanation),
-                  primaryButton: choice.destructive
-                    ? .destructive(Text(choice.action)) { save(choice.edit) }
-                    : .default(Text(choice.action)) { save(choice.edit) },
-                  secondaryButton: .cancel())
+        .ufuqConfirmation(pending?.action ?? "Group", isPresented: Binding(
+            get: { pending != nil }, set: { if !$0 { pending = nil } }
+        ), presenting: pending) { choice in
+            Button(choice.action, role: choice.destructive ? .destructive : nil) { save(choice.edit) }
+        } message: { choice in
+            Text(choice.explanation)
         }
     }
 

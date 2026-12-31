@@ -14,6 +14,7 @@ struct ProjectDiscussionView: View {
     @State private var showingReaders: ProjectMessage?
     @State private var timeline = JourneyTimeline(milestones: [])
     @State private var showingProgress = false
+    @Environment(ChatInboxStore.self) private var inbox: ChatInboxStore?
     @Environment(\.scenePhase) private var scenePhase
 
     @Environment(AuthenticatedSession.self) private var authentication
@@ -96,12 +97,14 @@ struct ProjectDiscussionView: View {
                     }
                 }.presentationDetents([.medium, .large])
             }
-            .confirmationDialog("Delete this message for everyone?", isPresented: Binding(
+            .ufuqConfirmation("Delete this message for everyone?", isPresented: Binding(
                 get: { deleting != nil }, set: { if !$0 { deleting = nil } }
-            ), titleVisibility: .visible, presenting: deleting) { message in
+            ), presenting: deleting) { message in
                 Button("Delete for everyone", role: .destructive) {
                     Task { if await viewModel.change(message, text: nil), editing?.id == message.id { endEdit() } }
                 }
+            } message: { _ in
+                Text("This removes the message from the project discussion for all participants.")
             }
             .alert("Message update failed", isPresented: Binding(
                 get: { viewModel.actionError != nil }, set: { _ in viewModel.actionError = nil }
@@ -354,6 +357,7 @@ struct ProjectDiscussionView: View {
         Task {
             do {
                 try await FirebaseChatReadService().markRead(conversation, uid: account.id, messageID: latest.id)
+                inbox?.confirmRead(conversation, uid: account.id, through: latest)
                 guard authentication.account?.id == account.id else { return }
                 if room == nil { DiscussionReadState.markRead(date, projectID: projectID, accountID: account.id) }
                 readError = nil

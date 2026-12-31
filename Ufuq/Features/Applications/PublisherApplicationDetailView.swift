@@ -107,7 +107,7 @@ struct PublisherApplicationDetailView: View {
                 .id(application.id)
             }
         }
-        .alert(pendingAction?.title ?? "Update application", isPresented: Binding(
+        .ufuqConfirmation(pendingAction?.title ?? "Update application", isPresented: Binding(
             get: { pendingAction != nil }, set: { if !$0 { pendingAction = nil } }
         )) {
             if let action = pendingAction, let application {
@@ -115,7 +115,6 @@ struct PublisherApplicationDetailView: View {
                     Task { await apply(action, to: application) }
                 }
             }
-            Button("Cancel", role: .cancel) { }
         } message: {
             Text("The student will see that their application was not selected and receive a notification.")
         }

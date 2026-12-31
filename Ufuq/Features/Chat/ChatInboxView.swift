@@ -120,9 +120,9 @@ struct ChatInboxView: View {
         .scrollContentBackground(.hidden)
         .foregroundStyle(UfuqTheme.ink)
         .navigationDestination(item: $opened) { destination($0) }
-        .confirmationDialog(pending?.row.title ?? "Chat", isPresented: Binding(
+        .ufuqConfirmation(pending?.row.title ?? "Chat", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
-        ), titleVisibility: .visible, presenting: pending) { choice in
+        ), presenting: pending) { choice in
             Button(choice.label, role: .destructive) {
                 Task { await store.perform(choice.action, on: choice.row.id) }
             }
@@ -630,6 +630,7 @@ struct AcademicConversationView: View {
             guard phase == .active, let uid = session.account?.id, let last = messages?.last else { return }
             do {
                 try await FirebaseChatReadService().markRead(.academic(chat), uid: uid, messageID: last.id)
+                inbox?.confirmRead(.academic(chat), uid: uid, through: last)
             } catch {
                 guard !Task.isCancelled, uid == session.account?.id, last.id == messages?.last?.id else { return }
                 readFailed = true

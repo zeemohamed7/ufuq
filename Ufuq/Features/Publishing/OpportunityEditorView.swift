@@ -126,13 +126,18 @@ struct OpportunityEditorView: View {
         .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink).tint(UfuqTheme.action)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if editable, focused != nil {
-                Button("Done") { focused = nil }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
-                    .padding(.horizontal, UfuqTheme.spacing)
-                    .background(UfuqTheme.background)
-            } else if editable {
-                footer
+            if editable, focused == nil { footer }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if editable, focused != nil {
+                    Spacer()
+                    Button { focused = nil } label: {
+                        Label("Hide keyboard", systemImage: "keyboard.chevron.compact.down")
+                            .labelStyle(.iconOnly)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                }
             }
         }
         .navigationBarBackButtonHidden(true)
@@ -355,7 +360,10 @@ struct OpportunityEditorView: View {
         focused = nil
         if await editor.save(uid: uid) {
             onSaved()
-            if !editor.dirty { showSuccess("Opportunity draft saved") }
+            if !editor.dirty, !uploadingImage, authentication.account?.id == uid {
+                showSuccess("Opportunity draft saved")
+                dismiss()
+            }
         }
         updateExitGuard()
     }

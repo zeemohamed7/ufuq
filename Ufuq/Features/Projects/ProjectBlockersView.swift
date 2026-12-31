@@ -383,12 +383,11 @@ struct ProjectBlockersView: View {
                     .background(UfuqTheme.background).overlay(alignment: .top) { Divider() }
                 }
             }
-            .alert(confirmEscalation ? "Escalate this blocker?" : "Mark this blocker as resolved?",
+            .ufuqConfirmation(confirmEscalation ? "Escalate this blocker?" : "Mark this blocker as resolved?",
                    isPresented: Binding(
                     get: { confirmEscalation || confirmResolution },
                     set: { if !$0 { confirmEscalation = false; confirmResolution = false } }
                    )) {
-                Button("Cancel", role: .cancel) {}
                 Button(confirmEscalation ? "Escalate" : "Mark resolved",
                        role: confirmEscalation ? .destructive : nil) {
                     if confirmEscalation {
