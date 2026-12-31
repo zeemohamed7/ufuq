@@ -56,13 +56,20 @@ struct PlacementProvisioning: Sendable {
         let template = try FirebaseProjectService.decodeStructure(JourneyTemplate.self, data: version.data())
         let listing = try await db.collection("opportunities").document(application.opportunityID)
             .getDocument(source: .server)
-        guard let title = listing.get("title") as? String, let publisher = listing.get("publisherID") as? String else {
+        guard let title = listing.get("title") as? String,
+              let publisher = listing.get("publisherID") as? String,
+              let organizationName = listing.get("organizationName") as? String else {
             throw problem("The placement details are unavailable. Please refresh and try again.")
+        }
+        let partnerOrganizationName = organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !partnerOrganizationName.isEmpty, !partnerOrganizationName.contains("@") else {
+            throw problem("The placement’s organisation name is unavailable. Please ask the partner to update the listing.")
         }
         let project = Project(id: sharedID, opportunityID: application.opportunityID, title: title,
                               studentIDs: [uid], supervisorIDs: [], industryPartnerIDs: [publisher] + (listing.get("contactIDs") as? [String] ?? []),
                               coordinatorIDs: [], cohortID: cohort, journeyTemplateID: version.documentID,
-                              status: .active, createdAt: Date(), completedAt: nil)
+                              status: .active, createdAt: Date(), completedAt: nil,
+                              industryPartnerOrganizationName: partnerOrganizationName)
         guard template.isPublishedVersion(for: project) else {
             throw problem("Ask your coordinator to check the published CLP structure.")
         }

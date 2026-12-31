@@ -29,6 +29,8 @@ public struct Project: Codable, Identifiable, Sendable {
     /// Trusted display-only snapshot of assigned supervisors; private user accounts remain private.
     public var supervisorNames: [String: String]?
     public var industryPartnerIDs: [String]
+    /// Display-only organization name copied from the linked opportunity and validated by Firestore rules.
+    public var industryPartnerOrganizationName: String?
     public var coordinatorIDs: [String]
     public var cohortID: String
     public var journeyTemplateID: String
@@ -49,7 +51,8 @@ public struct Project: Codable, Identifiable, Sendable {
         createdAt: Date,
         completedAt: Date?,
         supervisorNames: [String: String]? = nil,
-        supervisorAssignmentOperationID: String? = nil
+        supervisorAssignmentOperationID: String? = nil,
+        industryPartnerOrganizationName: String? = nil
     ) {
         self.id = id
         self.opportunityID = opportunityID
@@ -59,6 +62,7 @@ public struct Project: Codable, Identifiable, Sendable {
         self.supervisorAssignmentOperationID = supervisorAssignmentOperationID
         self.supervisorNames = supervisorNames
         self.industryPartnerIDs = industryPartnerIDs
+        self.industryPartnerOrganizationName = industryPartnerOrganizationName
         self.coordinatorIDs = coordinatorIDs
         self.cohortID = cohortID
         self.journeyTemplateID = journeyTemplateID

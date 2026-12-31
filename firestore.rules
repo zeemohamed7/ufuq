@@ -2031,8 +2031,11 @@ service cloud.firestore {
         b6(uid).projectID == id &&
         ar(appID).joinedAt == request.time &&
         p.keys().hasOnly(['id','opportunityID','title','studentIDs','supervisorIDs','industryPartnerIDs',
-          'coordinatorIDs','cohortID','journeyTemplateID','status','createdAt']) &&
+          'industryPartnerOrganizationName','coordinatorIDs','cohortID','journeyTemplateID','status','createdAt']) &&
         p.id == id && p.opportunityID == app.opportunityID && p.title == listing.title &&
+        (!('industryPartnerOrganizationName' in p) ||
+          (p.industryPartnerOrganizationName is string &&
+           p.industryPartnerOrganizationName == listing.organizationName.trim())) &&
         p.studentIDs == [uid] && p.industryPartnerIDs == [listing.publisherID].concat(listing.get('contactIDs', [])) &&
         p.supervisorIDs == [] && p.coordinatorIDs == [] && p.status == 'active' &&
         p.createdAt == request.time && M(p.cohortID) &&
@@ -2041,6 +2044,16 @@ service cloud.firestore {
         template.publishedAt is timestamp && template.stages.size() > 0 &&
         !exists(/databases/$(database)/documents/journeyTemplates/$(p.cohortID + '_v' + string(template.version + 1))) &&
         aj(appID + '_stage_0').projectID == id;
+    }
+    function partnerOrganizationNameProjection(id, before, next) {
+      let listing = T(before.opportunityID);
+      let name = next.get('industryPartnerOrganizationName', '');
+      return bu(before) && before.id == id && before.status == 'active' &&
+        before.opportunityID == listing.id && listing.status in ['published','closed'] &&
+        next.diff(before).affectedKeys().hasOnly(['industryPartnerOrganizationName']) &&
+        name is string && name.size() > 0 && name.size() <= 200 &&
+        name.trim().size() > 0 && !name.matches('.*@.*') &&
+        name == listing.organizationName.trim();
     }
     function fh(id, m) {
       let p = ad(m.projectID);
@@ -2111,6 +2124,7 @@ service cloud.firestore {
       allow update: if L().hasAny(['lastSignOffID']) && recordSignOff(D());
       allow create: if fg(id, B());
       allow update: if F(D().cohortID) && projectedTeam(D().industryPartnerIDs[0], false);
+      allow update: if partnerOrganizationNameProjection(id, D(), B());
       allow read: if bu(D());
       allow get: if ff(id);
       allow update: if fb(id) || fe(id, D(), B());

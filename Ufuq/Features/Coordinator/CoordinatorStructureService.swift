@@ -491,8 +491,6 @@ enum CoordinatorStructureError: LocalizedError {
     case emptyStageInstructions(stageTitle: String)
     case noChangesToPublish
     case scopeAcknowledgementRequired
-    case draftPersistenceUnavailable
-    case publicationBackendUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -510,10 +508,6 @@ enum CoordinatorStructureError: LocalizedError {
             return "Make at least one change to the draft structure before publishing a new template version."
         case .scopeAcknowledgementRequired:
             return "Confirm that you reviewed the affected cohort and publication scope before publishing."
-        case .draftPersistenceUnavailable:
-            return "Persistent draft saving is not connected to a backend service yet. Under Firestore security rules, journeyTemplates documents are read-only to client devices and unpublished drafts cannot be stored or read directly from the app. Your edits remain available during this session."
-        case .publicationBackendUnavailable:
-            return "Template publication is not connected to a trusted backend service yet. Firestore security rules restrict journeyTemplates writes to server operations so published template versions remain immutable and existing active journeys keep their assigned version."
         }
     }
 }

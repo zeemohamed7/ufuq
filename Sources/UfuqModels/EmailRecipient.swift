@@ -13,6 +13,14 @@ public struct EmailRecipient: Sendable {
         self.address = address
     }
 
+    /// Catch common typing errors before submitting a form. Firebase verifies the account.
+    public static func isValidAccountAddress(_ raw: String) -> Bool {
+        guard let recipient = EmailRecipient(raw),
+              let domain = recipient.address.split(separator: "@").last else { return false }
+        let labels = domain.split(separator: ".", omittingEmptySubsequences: false)
+        return labels.count >= 2 && labels.allSatisfy { !$0.isEmpty }
+    }
+
     public enum Client: String, CaseIterable, Sendable {
         case system = "Default email app"
         case gmail = "Gmail"

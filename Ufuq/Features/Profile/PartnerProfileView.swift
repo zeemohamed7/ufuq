@@ -8,6 +8,7 @@ struct PartnerProfileView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var organization: PartnerOrganization?
     @State private var loadError: String?
+    @State private var showingApplicants = false
     @State private var showingEditProfile = false
 
     private var shownAccount: UserAccount { authentication.account ?? account }
@@ -27,7 +28,7 @@ struct PartnerProfileView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: "Profile") {
+        WorkspaceList(title: "Profile") {
             ProfileIdentityHeader(
                 account: shownAccount,
                 details: headerDetails,
@@ -40,9 +41,7 @@ struct PartnerProfileView: View {
                 }
                 .buttonStyle(.plain)
                 Divider()
-                NavigationLink {
-                    PublisherApplicationsView(account: shownAccount).id(shownAccount.id)
-                } label: {
+                Button { showingApplicants = true } label: {
                     ProfileMenuRow(title: "Review applicants", symbol: "person")
                 }
                 .buttonStyle(.plain)
@@ -62,6 +61,9 @@ struct PartnerProfileView: View {
             }
         }
         .task { await load() }
+        .navigationDestination(isPresented: $showingApplicants) {
+            PublisherApplicationsView(account: shownAccount).id(shownAccount.id)
+        }
         .navigationDestination(isPresented: $showingEditProfile) {
             PartnerEditProfileView(
                 account: shownAccount,

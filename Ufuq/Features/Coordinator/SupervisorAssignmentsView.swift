@@ -23,7 +23,7 @@ struct SupervisorAssignmentsView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: "Supervisor access") {
+        WorkspaceList(title: "Supervisor access") {
             if loadingCatalogue {
                 UfuqPageLoadingView("Loading cohorts…")
             } else if let catalogueError {

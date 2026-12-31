@@ -69,7 +69,7 @@ struct PartnerDirectoryView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: "Industry partners") {
+        WorkspaceList(title: "Industry partners") {
             if !loading && accountsError == nil {
                 DirectoryAccountMetrics(total: accounts.count, active: accounts.filter { $0.status == .active }.count)
             }

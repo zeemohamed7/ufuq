@@ -11,9 +11,10 @@ struct AcademicFormSheet<Content: View, Footer: View>: View {
 
     var body: some View {
         NavigationStack {
-            WorkspacePage(title: title) {
+            WorkspaceForm {
                 content().disabled(busy)
             }
+            .workspaceScreenTitle(title, presentation: .pushed)
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

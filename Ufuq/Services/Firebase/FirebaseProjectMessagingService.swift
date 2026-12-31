@@ -330,8 +330,15 @@ struct DiscussionMember: Identifiable {
                 name = project.supervisorDisplayName(for: id)
             } else {
                 role = "Industry partner"
-                if let opportunity = try? await FirebasePlacementOnboardingService().opportunity(for: project, includeClosed: true),
-                   opportunity.publisherID == id { name = opportunity.organizationName }
+                let savedName = project.industryPartnerOrganizationName?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if let savedName, !savedName.isEmpty, !savedName.contains("@") {
+                    name = savedName
+                } else if let opportunity = try? await FirebasePlacementOnboardingService()
+                    .opportunity(for: project, includeClosed: true),
+                    opportunity.publisherID == id {
+                    name = opportunity.organizationName
+                }
             }
             let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             result.append(Self(id: id, name: label.isEmpty || label.contains("@") ? role : label, role: role))

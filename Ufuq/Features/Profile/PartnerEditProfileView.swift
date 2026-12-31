@@ -14,6 +14,8 @@ struct PartnerEditProfileView: View {
     @State private var phone: String
     @State private var website: String
     @State private var organizationDescription: String
+    private enum Field: CaseIterable { case job, phone, organisation, website, about }
+    @FocusState private var focused: Field?
     @State private var saving = false
     @State private var errorMessage: String?
 
@@ -87,7 +89,7 @@ struct PartnerEditProfileView: View {
     // MARK: - Body
 
     var body: some View {
-        WorkspacePage(title: "Edit profile") {
+        WorkspaceForm {
             ProfilePhotoPicker()
             section("About you")
             VStack(alignment: .leading, spacing: 8) {
@@ -98,16 +100,16 @@ struct PartnerEditProfileView: View {
                     .ufuqGlass(radius: UfuqTheme.controlRadius)
                     .accessibilityLabel("Name, \(account.displayName), read only")
             }
-            field("Job title", $jobTitle, prompt: "For example, Engineering Manager", error: jobTitleError)
+            field(.job, "Job title", $jobTitle, prompt: "For example, Engineering Manager", error: jobTitleError)
                 .textContentType(.jobTitle)
-            field("Phone", $phone, prompt: "Optional", error: phoneError)
+            field(.phone, "Phone (optional)", $phone, prompt: "Optional", error: phoneError)
                 .textContentType(.telephoneNumber)
                 .keyboardType(.phonePad)
 
             section("Your organisation").padding(.top, UfuqTheme.contentSpacing)
-            field("Organisation name", $organizationName, prompt: "Organisation", error: organisationError)
+            field(.organisation, "Organisation name", $organizationName, prompt: "Organisation", error: organisationError)
                 .textContentType(.organizationName)
-            field("Website", $website, prompt: "Optional, for example https://example.com", error: websiteError)
+            field(.website, "Website (optional)", $website, prompt: "https://example.com", error: websiteError)
                 .textContentType(.URL)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
@@ -116,6 +118,7 @@ struct PartnerEditProfileView: View {
                 title: "About the organisation", text: $organizationDescription,
                 prompt: "What does your organisation do?", axis: .vertical, lines: 4...10,
                 error: descriptionError, counter: 2000)
+                .focused($focused, equals: .about)
                 .disabled(saving)
 
             if let errorMessage {
@@ -130,6 +133,18 @@ struct PartnerEditProfileView: View {
             .disabled(!canSave)
             .padding(.top, UfuqTheme.contentSpacing)
         }
+        .workspaceScreenTitle("Edit profile", presentation: .pushed)
+        .scrollDismissesKeyboard(.interactively)
+        .protectFormEdits(hasChanges, saving: saving)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                if let focused, let next = nextField(after: focused) {
+                    Button("Next") { self.focused = next }
+                }
+                Button("Done") { focused = nil }
+            }
+        }
     }
 
     private func section(_ title: String) -> some View {
@@ -140,12 +155,22 @@ struct PartnerEditProfileView: View {
         }
     }
 
-    private func field(_ title: String, _ text: Binding<String>, prompt: String,
+    private func nextField(after field: Field) -> Field? {
+        Field.allCases.drop(while: { $0 != field }).dropFirst().first
+    }
+
+    private func field(_ field: Field, _ title: String, _ text: Binding<String>, prompt: String,
                        error: String?) -> some View {
-        ProfileFormField(title: title, text: text, prompt: prompt, error: error).disabled(saving)
+        ProfileFormField(title: title, text: text, prompt: prompt, error: error)
+            .focused($focused, equals: field)
+            .submitLabel(.next)
+            .onSubmit { focused = nextField(after: field) }
+            .disabled(saving)
     }
 
     private func save() {
+        guard canSave else { return }
+        focused = nil
         saving = true
         errorMessage = nil
         let details = draft

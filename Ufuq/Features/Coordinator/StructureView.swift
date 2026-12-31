@@ -640,7 +640,7 @@ struct StructureView: View {
     private func deleteDraftStage(_ stage: JourneyStageDefinition) {
         guard selectedTab == .draft, draftStages.count > 1,
               let index = draftStages.firstIndex(where: { $0.stage == stage.stage }) else { return }
-        withAnimation { draftStages.remove(at: index) }
+        withAnimation { _ = draftStages.remove(at: index) }
         recomputeHasLocalEdits()
         saveStatusMessage = nil
     }

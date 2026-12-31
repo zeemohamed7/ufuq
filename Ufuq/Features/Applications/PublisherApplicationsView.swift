@@ -68,7 +68,7 @@ struct PublisherApplicationsView: View {
     var body: some View {
         let results = records
         let shown = presentation(for: results)
-        WorkspacePage(title: "Applicants") {
+        WorkspaceList(title: "Applicants") {
             VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                 if let listing {
                     Text(store.listings.first?.title ?? listing.title).font(.title2.bold())
@@ -110,7 +110,7 @@ struct PublisherApplicationsView: View {
                     }
                 }
             }
-            LazyVStack(spacing: UfuqTheme.contentSpacing) {
+            Section {
                 ForEach(shown.items.prefix(visibleCount)) { application in
                     if let heading = shown.headers[application.id] { groupHeader(heading) }
                     NavigationLink {

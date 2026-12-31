@@ -84,10 +84,19 @@ final class ProfileViewModel {
             .filter { !$0.isEmpty }
     }
 
+    var hasProfileEdits: Bool {
+        guard let profile else { return false }
+        return draftIntroduction != profile.introduction || parsedInterests != profile.interests ||
+            draftConsent != profile.recommendationConsent || draftGitHub != (profile.githubURL ?? "") ||
+            draftLinkedIn != (profile.linkedInURL ?? "")
+    }
+
+    var tooManyInterests: Bool { parsedInterests.count > 30 }
+
     var canSave: Bool {
         !saving && profile != nil
             && draftIntroduction.count <= Self.introductionLimit
-            && parsedInterests.count <= 30
+            && !tooManyInterests
             && githubError == nil && linkedInError == nil
         
     }

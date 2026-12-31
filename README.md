@@ -1,18 +1,27 @@
 # Ufuq
 
-Bahrain Polytechnic opportunity and CLP app. This foundation includes a SwiftUI iOS app and a shared Swift models package.
+Bahrain Polytechnic opportunity and CLP app. The repository contains a SwiftUI iOS app and the shared `UfuqModels` Swift package.
 
 ## Run the app
 
-1. Open `Ufuq.xcodeproj` in Xcode 26.6 or later.
-2. Select the **Ufuq** scheme and an iOS 26+ simulator.
-3. Run, then sign in with an active provisioned Firebase account.
+1. Open `Ufuq.xcodeproj` in Xcode 26.6 or later. Select the **Ufuq** scheme and an iOS 26+ simulator. Xcode resolves the Firebase Swift packages and the local package at `Sources/UfuqModels`.
+2. Choose the backend in the Debug scheme's launch arguments. With `--use-firebase-emulators` enabled, the app uses local Auth, Firestore and Storage emulators; without it, the app uses the configured hosted Firebase project. The Firebase plist is required in either mode.
+3. Configure `Ufuq/GoogleService-Info.plist` for the intended Firebase project and sign in with an active provisioned test account. Rules and indexes must already be deployed to the hosted project. See [Firebase setup](docs/FIREBASE_SETUP.md) and [local demo setup](docs/SEEDING.md).
 
-For a physical device, select your own development team in Signing & Capabilities and use a unique bundle identifier if required. No team or provisioning profile is committed.
+CV and encrypted project-PDF uploads require a local `Ufuq/CVServiceConfig.plist` based on the example file; this is not needed to launch the app. See [Cloudinary CV setup](docs/CLOUDINARY_CV_SETUP.md).
 
-Signed-in students can browse published placements, save and resume application drafts, and review their profile/CV selection. My applications groups records into Active, Drafts and History with dates, status details and owner withdrawal before acceptance. Industry partners can filter received applications, inspect the submitted CV, mark applications under review and offer or reject applicants. Students receive in-app notifications with application-status links. Publisher decisions require deployment of the matching Firestore rules. Other unfinished features show explicit placeholders. Demo entry and sample records have been removed.
+For a physical device, configure your own signing team. Hosted Firebase is reachable over the device's network connection. Local emulator testing also requires the app's emulator host to be the Mac's reachable network address and the emulator services to accept network connections; the checked-in emulator configuration binds to localhost, so use the hosted backend unless you have configured a local network-accessible emulator. No signing files or Firebase plist are committed.
 
-Industry partner signup and coordinator review are implemented on `feature/ip-onboarding`; onboarding rules were deployed on 12 December 2026. See [Partner onboarding](docs/IP_ONBOARDING.md).
+The app's current role navigation and secondary feature access are documented below. Account, cohort and project permissions still control which data and actions are available.
+
+| Role | Tabs | Secondary access |
+| --- | --- | --- |
+| Student | Home, Explore (Journey while an active placement is confirmed), Chat, Profile | Applications, saved opportunities, recommendations and notifications open from their relevant screens and header actions. |
+| Supervisor | Home, Students, Chat, Profile | Reviews, follow-up and meetings open from Home; assigned project tools are available from the student/project views. |
+| Industry Partner | Home, Postings, Chat, Profile | Applicants open from a posting; project approvals and meetings are available from assigned project workflows. |
+| Coordinator | Home, Cohort, Chat, Profile | CLP Structure, meetings, directories, partner administration and blocker escalation open from Home; cohort tools are available from Cohort. |
+
+Industry partner self-registration and coordinator review are implemented. See [Partner onboarding](docs/IP_ONBOARDING.md) for required configuration and rule deployment.
 
 ## Known limitations
 
@@ -130,7 +139,7 @@ The importer rejects a partial emulator configuration. Both services must run on
 ## Project structure
 
 - `Ufuq/App`: app entry point, authenticated session and role-based tabs.
-- `Ufuq/Shared`: adaptive theme, reusable components and placeholder view.
+- `Ufuq/Shared`: adaptive theme and reusable UI components.
 - `Ufuq/Features`: independently editable feature folders.
 - `Sources/UfuqModels`: shared Codable records, enums and progress calculation.
 - `Tests/UfuqModelsTests`: shared-model tests.
@@ -160,6 +169,6 @@ The [Firestore index configuration](firestore.indexes.json) covers enrolments, m
 
 ## Backend status
 
-The Firebase SDKs, optional initialization and account service are prepared on the Firebase setup branch; see [Firebase setup](docs/FIREBASE_SETUP.md). The sign-in screen verifies the account and opens its assigned role’s navigation. Profile displays real account details and supports sign-out. Signed-in students can browse published Firestore opportunities from Explore and save, resume and review real application drafts from Home. Their provisioned student profile supplies the shared profile fields and optional CV metadata. Incomplete drafts can be saved before completing the profile and CV. Final submission uses a transaction validated by Firestore rules, with a frozen profile/CV snapshot and an atomic event. Deploy the reviewed submission rules before live use; see [Application submissions](docs/APPLICATION_SUBMISSIONS.md). Project journeys use the shared Firebase project service. Other unfinished feature screens remain placeholders. The checked-in Firestore rules now include active-student opportunity/profile reads and private application drafts. These updated rules must be tested and explicitly deployed to the intended Firebase project before live use. Direct Cloudinary CV uploads use an unsigned PDF preset; configure it and deploy the reviewed profile rules before live use. Before connecting live data, implement the permissions and state transitions described in the data contract. Cloudinary secrets belong on a trusted backend. Local Firebase configuration is ignored by Git.
+Firebase Authentication restores its persisted session on launch and verifies the account's active status and assigned role before opening the workspace. Cloud Firestore stores the app's operational records and enforces access through the deployed security rules; selected features use Firestore snapshot listeners for live updates. Builds do not deploy rules or indexes. Check [Firebase setup](docs/FIREBASE_SETUP.md) before connecting to hosted data.
 
-Direct Cloudinary CV upload setup: [Cloudinary CV setup](docs/CLOUDINARY_CV_SETUP.md). This integration requires a configured unsigned PDF preset and reviewed Firestore rules.
+Current media flows use Cloudinary for CVs, profile photos, opportunity cover images and encrypted project PDFs. Firebase Storage remains a compatibility path for older private CV files. Cloudinary configuration and upload-preset requirements are documented in [Cloudinary CV setup](docs/CLOUDINARY_CV_SETUP.md), [profile photos](docs/PROFILE_PHOTOS.md) and [opportunity images](docs/OPPORTUNITY_IMAGES.md). Firebase Analytics and Firebase Realtime Database are not integrated.

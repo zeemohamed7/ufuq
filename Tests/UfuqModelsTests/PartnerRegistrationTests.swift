@@ -21,3 +21,17 @@ import UfuqModels
     draft.website = ""; draft.contactName = "  \n "
     #expect(draft.validationMessage != nil)
 }
+
+@Test func accountEmailAcceptsExternalPartnersAndRejectsMalformedInput() {
+    #expect(EmailRecipient.isValidAccountAddress("  name+work@example.com  "))
+    #expect(EmailRecipient.isValidAccountAddress("user@ufuq.test"))
+    var draft = PartnerRegistrationDraft()
+    draft.contactName = "Contact"
+    draft.organizationName = "Studio"
+    draft.organizationDescription = "Placements"
+    draft.jobTitle = "Manager"
+    for value in ["no-at-sign", "a@@example.org", "a b@example.org", "a@.org", "a@example", "a@host..org"] {
+        draft.email = value
+        #expect(draft.validationMessage == "Enter a valid work email address.")
+    }
+}

@@ -46,7 +46,7 @@ struct ProjectList: View {
                     Button("Clear filters") { search = ""; status = nil }
                 }
             } else {
-                LazyVStack(spacing: 0) {
+                LazyVGrid(columns: [GridItem(.flexible())], spacing: 0) {
                     ForEach(filtered.prefix(visibleCount)) { project in
                         if project.id != filtered.first?.id { UfuqManagementDivider() }
                         Button { select(project) } label: {

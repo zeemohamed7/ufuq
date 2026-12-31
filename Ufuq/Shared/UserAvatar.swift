@@ -47,18 +47,18 @@ struct UserAvatar: View {
             resolvedURL = nil
             guard let viewer = session.account?.id, let userID,
                   !userID.isEmpty, !userID.contains("/"), userID != viewer else { return }
-            let updates = AsyncStream<URL?> { continuation in
-                let listener = Firestore.firestore().collection("profilePhotos").document(userID)
-                    .addSnapshotListener { document, error in
-                        guard error == nil, let document else { continuation.finish(); return }
-                        // Older photos are mirrored when their owner signs in again.
-                        guard document.exists else { return }
-                        let image = try? document.data(as: Photo.self).avatar
-                        let valid = image.flatMap { ProfilePhotoPolicy.isValid($0, ownerID: userID) ? $0.secureURL : nil }
-                        continuation.yield(valid)
-                    }
-                continuation.onTermination = { _ in listener.remove() }
-            }
+            let (updates, continuation) = AsyncStream<URL?>.makeStream()
+            let listener = Firestore.firestore().collection("profilePhotos").document(userID)
+                .addSnapshotListener { document, error in
+                    guard error == nil, let document else { continuation.finish(); return }
+                    // Older photos are mirrored when their owner signs in again.
+                    guard document.exists else { return }
+                    let image = try? document.data(as: Photo.self).avatar
+                    let valid = image.flatMap { ProfilePhotoPolicy.isValid($0, ownerID: userID) ? $0.secureURL : nil }
+                    continuation.yield(valid)
+                }
+            // Keep teardown in the task that owns the Firestore registration.
+            defer { listener.remove() }
             for await url in updates {
                 guard !Task.isCancelled else { break }
                 resolvedURL = url

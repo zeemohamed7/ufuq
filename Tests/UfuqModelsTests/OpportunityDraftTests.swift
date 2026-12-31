@@ -2,6 +2,26 @@ import Foundation
 import Testing
 import UfuqModels
 
+@Test func opportunityAutosaveIgnoresDefaultsAndBlankInput() {
+    var defaults = OpportunityDraft()
+    defaults.capacityText = "1"
+    defaults.organizationName = "Example Studio"
+    var draft = defaults
+    #expect(!draft.hasInput(comparedTo: defaults))
+    draft.title = "  \n"
+    draft.description = " "
+    #expect(!draft.hasInput(comparedTo: defaults))
+    draft.location = "Manama"
+    #expect(draft.hasInput(comparedTo: defaults))
+    draft.location = ""
+    #expect(!draft.hasInput(comparedTo: defaults))
+    draft.arrangement = .remote
+    #expect(draft.hasInput(comparedTo: defaults))
+    draft = defaults
+    draft.organizationName = "Another Studio"
+    #expect(draft.hasInput(comparedTo: defaults))
+}
+
 @Test func incompleteOpportunityDraftCanBeSaved() {
     #expect(OpportunityDraft().validationMessage == nil)
 }

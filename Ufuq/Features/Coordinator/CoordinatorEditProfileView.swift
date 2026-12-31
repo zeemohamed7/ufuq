@@ -7,6 +7,7 @@ struct CoordinatorEditProfileView: View {
     @Environment(\.showSuccess) private var showSuccess
     @Environment(\.dismiss) private var dismiss
     @State private var introduction: String
+    @FocusState private var editingIntroduction: Bool
     @State private var saving = false
     @State private var errorMessage: String?
 
@@ -21,7 +22,7 @@ struct CoordinatorEditProfileView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: "Edit profile") {
+        WorkspaceForm {
             ProfilePhotoPicker()
 
             VStack(alignment: .leading, spacing: 16) {
@@ -43,6 +44,7 @@ struct CoordinatorEditProfileView: View {
                     .lineLimit(4...8)
                     .padding(14)
                     .ufuqGlass(radius: 12, interactive: true)
+                    .focused($editingIntroduction)
                     .disabled(saving)
                     .accessibilityLabel("Description")
                 Text("\(introduction.count) / 1,000")
@@ -55,6 +57,7 @@ struct CoordinatorEditProfileView: View {
                 Text(errorMessage).font(.footnote).foregroundStyle(UfuqTheme.destructive)
             }
             Button {
+                guard canSave else { return }
                 saving = true
                 errorMessage = nil
                 Task {
@@ -73,5 +76,9 @@ struct CoordinatorEditProfileView: View {
             .disabled(!canSave)
             .padding(.top, UfuqTheme.contentSpacing)
         }
+        .workspaceScreenTitle("Edit profile", presentation: .pushed)
+        .protectFormEdits(introduction != (account.introduction ?? ""), saving: saving)
+        .scrollDismissesKeyboard(.interactively)
+        .formKeyboardDone { editingIntroduction = false }
     }
 }

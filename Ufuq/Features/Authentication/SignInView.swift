@@ -1,4 +1,5 @@
 import SwiftUI
+import UfuqModels
 
 struct SignInView: View {
 
@@ -6,6 +7,10 @@ struct SignInView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
 
+    @Environment(\.openURL) private var openURL
+    @State private var showsAccessHelp = false
+    @State private var mailUnavailable = false
+    @State private var formHeight: CGFloat = 0
     @State private var email = ""
     @State private var password = ""
     @State private var showsPassword = false
@@ -25,8 +30,17 @@ struct SignInView: View {
         !password.isEmpty
     }
 
+    private func validateEmail() -> Bool {
+        guard EmailRecipient.isValidAccountAddress(email) else {
+            focusedField = nil
+            showsEmailPrompt = true
+            return false
+        }
+        return true
+    }
+
     private func signIn() {
-        guard canSignIn else { return }
+        guard canSignIn, validateEmail() else { return }
 
         focusedField = nil
 
@@ -37,6 +51,7 @@ struct SignInView: View {
             )
 
             password = ""
+            showsPassword = false
         }
     }
 
@@ -45,12 +60,13 @@ struct SignInView: View {
             GeometryReader { geometry in
                 let compact = geometry.size.height < 680
                 let editingWithLimitedSpace = focusedField != nil && geometry.size.height < 440
-                let heroHeight = min(300, max(0, geometry.size.height - (compact ? 448 : 518)))
+                // Give the form its intrinsic height first. Only the artwork shrinks.
+                let heroHeight = min(300, max(0, geometry.size.height - formHeight))
 
-                VStack(spacing: 0) {
+                ScrollView {
                     if heroHeight >= 72 {
                         OrbitHeroView(isPaused: scenePhase != .active)
-                            .frame(minHeight: 0, maxHeight: heroHeight)
+                            .frame(height: heroHeight)
                             .clipped()
                     }
 
@@ -76,7 +92,7 @@ struct SignInView: View {
                                         .foregroundStyle(UfuqTheme.secondaryText)
                                         .accessibilityHidden(true)
 
-                                    TextField("name@ufuq.com", text: $email, prompt: Text(verbatim: "name@ufuq.com").foregroundStyle(UfuqTheme.secondaryText))
+                                    TextField("name@example.com", text: $email, prompt: Text(verbatim: "name@example.com").foregroundStyle(UfuqTheme.secondaryText))
                                         .accessibilityLabel("Email")
                                         .focused($focusedField, equals: .email)
                                         .submitLabel(.next)
@@ -119,6 +135,7 @@ struct SignInView: View {
                                     .submitLabel(.go)
                                     .onSubmit(signIn)
                                     .textContentType(.password)
+                                    .autocorrectionDisabled()
                                     .textInputAutocapitalization(.never)
                                     .foregroundStyle(UfuqTheme.ink)
 
@@ -146,11 +163,7 @@ struct SignInView: View {
                                 HStack {
                                     Spacer()
                                     Button {
-                                        guard !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                                            focusedField = nil
-                                            showsEmailPrompt = true
-                                            return
-                                        }
+                                        guard validateEmail() else { return }
 
                                         focusedField = nil
                                         Task {
@@ -185,6 +198,24 @@ struct SignInView: View {
                                     .font(.footnote)
                                     .foregroundStyle(UfuqTheme.destructive)
                                     .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            if authentication.sessionRestoreFailed {
+                                Button {
+                                    Task { await authentication.restore() }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Text(authentication.busy ? "Checking session…" : "Retry session check")
+                                        if authentication.busy {
+                                            ProgressView().controlSize(.mini)
+                                        }
+                                    }
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                                }
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(UfuqTheme.action)
+                                .disabled(authentication.busy || FirebaseBootstrap.status != .ready)
                             }
 
                             if let status = authentication.statusMessage {
@@ -231,26 +262,29 @@ struct SignInView: View {
                             .disabled(authentication.busy)
                             .padding(.top, 8)
 
-                            HStack(spacing: 5) {
-                                Text("Need access?")
+                            Button {
+                                focusedField = nil
+                                showsAccessHelp = true
+                            } label: {
+                                Text("Need access? \(Text("Contact your coordinator").fontWeight(.semibold).foregroundStyle(UfuqTheme.action))")
                                     .foregroundStyle(UfuqTheme.secondaryText)
-                                Text("Contact your coordinator")
-                                    .fontWeight(.semibold)
-                                    .foregroundStyle(UfuqTheme.action)
+                                    .font(.footnote)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
-                            .font(.footnote)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, compact ? 12 : 56)
+                            .buttonStyle(.plain)
+                            .padding(.top, compact ? 0 : 42)
                         }
                     }
                     .padding(.horizontal, UfuqTheme.spacing)
                     .padding(.top, 12)
                     .padding(.bottom, UfuqTheme.spacing)
-                    .layoutPriority(1)
                     .frame(maxWidth: 520, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .frame(maxWidth: .infinity)
+                    .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { formHeight = $0 }
                 }
-                .frame(maxHeight: .infinity, alignment: .top)
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
                 .foregroundStyle(UfuqTheme.ink)
                 .background(alignment: .top) {
                     if heroHeight >= 72 {
@@ -263,12 +297,29 @@ struct SignInView: View {
                 .toolbar(.hidden, for: .navigationBar)
             }
         }
-        .alert("Enter your email", isPresented: $showsEmailPrompt) {
+        .alert("Request Ufuq access", isPresented: $showsAccessHelp) {
+            Button("Draft email") {
+                var draft = URLComponents()
+                draft.scheme = "mailto"
+                draft.queryItems = [URLQueryItem(name: "subject", value: "Ufuq access request")]
+                guard let url = draft.url else { mailUnavailable = true; return }
+                openURL(url) { accepted in mailUnavailable = !accepted }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Enter your programme coordinator’s email address in the To field. Include your name, programme and university email so they can check your access.")
+        }
+        .alert("Mail unavailable", isPresented: $mailUnavailable) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Use your university email app to ask your programme coordinator for Ufuq access.")
+        }
+        .alert(email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Enter your email" : "Check your email address", isPresented: $showsEmailPrompt) {
             Button("OK", role: .cancel) {
                 focusedField = .email
             }
         } message: {
-            Text("Type your email address above to get a password reset link.")
+            Text("Enter an email address in the format name@example.com.")
         }
     }
 

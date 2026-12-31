@@ -17,7 +17,9 @@ enum PartnerProjectApprovalService {
         var result: [QueueItem] = []
         for project in projects where project.status != .cancelled && project.industryPartnerIDs.contains(uid) {
             try Task.checkCancellation()
-            let reviews = try await items(project: project).filter {
+            let projectItems = try await items(project: project)
+            try await reconcileCompletions(project: project, items: projectItems)
+            let reviews = projectItems.filter {
                 project.studentIDs.contains($0.milestone.studentID) && $0.ready
             }
             guard !reviews.isEmpty else { continue }
@@ -32,6 +34,18 @@ enum PartnerProjectApprovalService {
             let first = $0.review.submission?.submittedAt ?? .distantFuture
             let second = $1.review.submission?.submittedAt ?? .distantFuture
             return first == second ? $0.id < $1.id : first < second
+        }
+    }
+
+    static func reconcileCompletions(project: Project, items: [Item]) async throws {
+        guard project.status == .active else { return }
+        for item in items where item.kind == .finalSignOff && item.decision != nil {
+            try Task.checkCancellation()
+            try await FirebaseProjectCompletion.reconcile(
+                projectID: project.id,
+                studentID: item.milestone.studentID,
+                receiptID: item.decision?.submissionID
+            )
         }
     }
 
@@ -95,12 +109,6 @@ enum PartnerProjectApprovalService {
             }
             output.append(Item(projectStatus: project.status, milestone: milestone, submission: submission, decision: receipt,
                                proposalMilestoneID: proposal?.documentID ?? "", proposalApproved: proposalApproved))
-        }
-        if project.status == .active {
-            for item in output where item.kind == .finalSignOff && item.decision != nil {
-                try await FirebaseProjectCompletion.reconcile(projectID: projectID,
-                    studentID: item.milestone.studentID, receiptID: item.decision?.submissionID)
-            }
         }
         return output.sorted {
             if $0.milestone.studentID != $1.milestone.studentID { return $0.milestone.studentID < $1.milestone.studentID }

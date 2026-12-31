@@ -2,34 +2,67 @@ import SwiftUI
 import UfuqModels
 
 struct RecommendationsView: View {
-    let profile: StudentProfile?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let profileViewModel: ProfileViewModel
+    let loadsProfileOnAppear: Bool
     @State private var model: RecommendationsViewModel
     @State private var savedStore: SavedOpportunitiesStore
     @State private var selectedID: String?
 
-    init(account: UserAccount, profile: StudentProfile?) {
-        self.profile = profile
+    private var profile: StudentProfile? { profileViewModel.profile }
+
+    init(profileViewModel: ProfileViewModel) {
+        self.profileViewModel = profileViewModel
+        loadsProfileOnAppear = false
+        _model = State(initialValue: RecommendationsViewModel(account: profileViewModel.account))
+        _savedStore = State(initialValue: SavedOpportunitiesStore(userID: profileViewModel.account.id))
+    }
+
+    init(account: UserAccount) {
+        let profileViewModel = ProfileViewModel(account: account)
+        self.profileViewModel = profileViewModel
+        loadsProfileOnAppear = true
         _model = State(initialValue: RecommendationsViewModel(account: account))
         _savedStore = State(initialValue: SavedOpportunitiesStore(userID: account.id))
     }
 
     var body: some View {
         WorkspacePage(title: "Recommendations") {
-            if let profile {
-                if profile.recommendationConsent {
-                    advisor(profile)
-                    content
+            switch profileViewModel.state {
+            case .loading:
+                UfuqPageLoadingView("Loading your profile…")
+            case .failed:
+                ContentUnavailableView("Unable to load your profile", systemImage: "exclamationmark.triangle",
+                    description: Text("Check your connection and try again."))
+                Button("Retry") { Task { await profileViewModel.load() } }
+                    .buttonStyle(UfuqActionButtonStyle(emphasis: .secondary))
+            case .loaded:
+                if let profile {
+                    if profile.recommendationConsent {
+                        advisor(profile)
+                        content
+                    } else {
+                        ContentUnavailableView("Recommendations are off", systemImage: "hand.raised",
+                            description: Text("Turn on “Use my profile for recommendations” in Edit profile & CV to see matches."))
+                    }
                 } else {
-                    ContentUnavailableView("Recommendations are off", systemImage: "hand.raised",
-                        description: Text("Turn on “Use my profile for recommendations” in Edit profile & CV to see matches."))
+                    ContentUnavailableView("Profile not set up yet", systemImage: "person.crop.circle.badge.questionmark",
+                        description: Text("Set up your student profile to see recommendations."))
                 }
-            } else {
-                ContentUnavailableView("Profile not set up yet", systemImage: "person.crop.circle.badge.questionmark",
-                    description: Text("Set up your student profile to see recommendations."))
             }
         }
-        .task { await reload() }
-        .refreshable { await reload() }
+        .task {
+            if loadsProfileOnAppear { await profileViewModel.load() }
+        }
+        .task(id: profileViewModel.state) {
+            guard case .loaded = profileViewModel.state else { return }
+            await reload()
+        }
+        .refreshable {
+            await profileViewModel.load()
+            guard case .loaded = profileViewModel.state else { return }
+            await reload()
+        }
         .navigationDestination(item: $selectedID) { id in
             if let match = model.matches.first(where: { $0.id == id }),
                let opportunity = model.opportunity(for: match) {
@@ -98,8 +131,12 @@ struct RecommendationsView: View {
                 }
                 if model.matches.count > 1 {
                     WorkspaceSection(title: "More matches") {
-                        ForEach(model.matches.dropFirst()) { match in
-                            listing(match)
+                        let width: GridItem.Size = typeSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: 290)
+                        LazyVGrid(columns: [GridItem(width, spacing: UfuqTheme.contentSpacing, alignment: .top)],
+                                  spacing: UfuqTheme.contentSpacing) {
+                            ForEach(model.matches.dropFirst()) { match in
+                                listing(match)
+                            }
                         }
                     }
                 }

@@ -58,70 +58,66 @@ struct OpportunityEditorView: View {
 
     var body: some View {
         @Bindable var editor = editor
-        ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                if dynamicTypeSize >= .xxLarge { editorTitle }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(editable ? "Draft · Not visible to students" : "\(editor.record?.status.rawValue.capitalized ?? "") · Read only").font(.headline)
-                    Text(editable ? "Publish when you're ready to share this opportunity with students." : "Existing applications are kept.")
-                        .foregroundStyle(muted)
-                }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                    .ufuqGlass(radius: 14)
-                    .overlay { RoundedRectangle(cornerRadius: 14).stroke(UfuqTheme.action.opacity(0.4)) }
-                progress
-                coverImageSection
-                VStack(alignment: .leading, spacing: 22) {
-                    field("Title", text: $editor.draft.title, limit: 200)
-                    field("Organization name", text: $editor.draft.organizationName, limit: 200)
-                    if organizationLoadFailed {
-                        Text("Couldn’t load your organization name. You can enter it above.")
-                            .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
-                    }
-                    field("Summary", text: $editor.draft.description, multiline: true, limit: 20000)
-                    field("Objectives (optional)", text: $editor.draft.objectives, multiline: true, limit: 5000)
-                    field("Key deliverables (optional)", text: $editor.draft.deliverables, multiline: true, limit: 5000)
-                    skills
+        WorkspaceForm(spacing: 32) {
+            if dynamicTypeSize >= .xxLarge { editorTitle }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(editable ? "Draft · Not visible to students" : "\(editor.record?.status.rawValue.capitalized ?? "") · Read only").font(.headline)
+                Text(editable ? "Publish when you're ready to share this opportunity with students." : "Existing applications are kept.")
+                    .foregroundStyle(muted)
+            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .ufuqGlass(radius: 14)
+                .overlay { RoundedRectangle(cornerRadius: 14).stroke(UfuqTheme.action.opacity(0.4)) }
+            progress
+            coverImageSection
+            VStack(alignment: .leading, spacing: 22) {
+                field("Title", text: $editor.draft.title, limit: 200)
+                field("Organization name", text: $editor.draft.organizationName, limit: 200)
+                if organizationLoadFailed {
+                    Text("Couldn’t load your organization name. You can enter it above.")
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 }
-                .disabled(!editable || !authorized || publishing)
-                VStack(alignment: .leading, spacing: 22) {
-                    heading("Location & Commitment")
-                    field("Location", text: $editor.draft.location, limit: 500)
-                    workMode
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .top, spacing: 12) {
-                            dateField("Start date", value: $editor.draft.startDate)
-                            dateField("End date", value: $editor.draft.endDate)
-                        }
-                        VStack(alignment: .leading, spacing: 16) {
-                            dateField("Start date", value: $editor.draft.startDate)
-                            dateField("End date", value: $editor.draft.endDate)
-                        }
-                    }
-                    if let message = editor.draft.endDateError { validation(message) }
-                    HStack(alignment: .firstTextBaseline, spacing: UfuqTheme.contentSpacing) {
-                        Text("Duration").font(.subheadline.weight(.semibold))
-                        Text(editor.draft.durationWeeks().map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) weeks" } ?? "—")
-                            .font(.subheadline).foregroundStyle(muted)
-                    }
-                    .accessibilityElement(children: .combine)
-                    dateField("Application deadline", value: $editor.draft.applicationDeadline)
-                    if let message = editor.draft.deadlineError { validation(message) }
-                    if let deadline = editor.draft.applicationDeadline, deadline <= Date() {
-                        validation("Choose a future deadline before publishing.")
-                    }
-                    Stepper(value: places, in: 1...Int.max) {
-                        Text("Available places: \(places.wrappedValue)").font(.subheadline.weight(.semibold))
-                    }.frame(minHeight: 48)
-                }.disabled(!editable || !authorized || publishing)
-                VStack(alignment: .leading, spacing: 22) {
-                    heading("Participation Requirements")
-                    field("Eligibility / requirements", text: $editor.draft.eligibility, multiline: true, limit: 5000)
-                    Toggle("CV required", isOn: $editor.draft.cvRequired).frame(minHeight: 44)
-                }.disabled(!editable || !authorized || publishing)
-                if let error = editor.error { validation(error) }
+                field("Summary", text: $editor.draft.description, multiline: true, limit: 20000)
+                field("Objectives (optional)", text: $editor.draft.objectives, multiline: true, limit: 5000)
+                field("Key deliverables (optional)", text: $editor.draft.deliverables, multiline: true, limit: 5000)
+                skills
             }
-            .padding(20).padding(.bottom, 24)
-            .frame(maxWidth: 650).frame(maxWidth: .infinity)
+            .disabled(!editable || !authorized || publishing)
+            VStack(alignment: .leading, spacing: 22) {
+                heading("Location & Commitment")
+                field("Location", text: $editor.draft.location, limit: 500)
+                workMode
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 12) {
+                        dateField("Start date", value: $editor.draft.startDate)
+                        dateField("End date", value: $editor.draft.endDate)
+                    }
+                    VStack(alignment: .leading, spacing: 16) {
+                        dateField("Start date", value: $editor.draft.startDate)
+                        dateField("End date", value: $editor.draft.endDate)
+                    }
+                }
+                if let message = editor.draft.endDateError { validation(message) }
+                HStack(alignment: .firstTextBaseline, spacing: UfuqTheme.contentSpacing) {
+                    Text("Duration").font(.subheadline.weight(.semibold))
+                    Text(editor.draft.durationWeeks().map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) weeks" } ?? "—")
+                        .font(.subheadline).foregroundStyle(muted)
+                }
+                .accessibilityElement(children: .combine)
+                dateField("Application deadline", value: $editor.draft.applicationDeadline)
+                if let message = editor.draft.deadlineError { validation(message) }
+                if let deadline = editor.draft.applicationDeadline, deadline <= Date() {
+                    validation("Choose a future deadline before publishing.")
+                }
+                Stepper(value: places, in: 1...Int.max) {
+                    Text("Available places: \(places.wrappedValue)").font(.subheadline.weight(.semibold))
+                }.frame(minHeight: 48)
+            }.disabled(!editable || !authorized || publishing)
+            VStack(alignment: .leading, spacing: 22) {
+                heading("Participation Requirements")
+                field("Eligibility / requirements", text: $editor.draft.eligibility, multiline: true, limit: 5000)
+                Toggle("CV required", isOn: $editor.draft.cvRequired).frame(minHeight: 44)
+            }.disabled(!editable || !authorized || publishing)
+            if let error = editor.error { validation(error) }
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -133,8 +129,7 @@ struct OpportunityEditorView: View {
                 .background(UfuqTheme.background)
                 .overlay(alignment: .bottom) { Divider() }
         }
-        .background { WorkspaceBackground() }
-        .foregroundStyle(UfuqTheme.ink).tint(UfuqTheme.action)
+        .tint(UfuqTheme.action)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if editable, focused == nil { footer }
         }
@@ -183,7 +178,7 @@ struct OpportunityEditorView: View {
                   editor.draft.organizationName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             guard let name else { organizationLoadFailed = true; return }
             organizationLoadFailed = false
-            editor.draft.organizationName = name
+            editor.prefillOrganization(name)
         } catch {
             if !Task.isCancelled, authentication.account?.id == uid { organizationLoadFailed = true }
         }

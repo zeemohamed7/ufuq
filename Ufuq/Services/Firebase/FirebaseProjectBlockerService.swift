@@ -40,17 +40,26 @@ struct FirebaseProjectBlockerService {
                 category: ProjectBlocker.Category, urgency: ProjectBlocker.Urgency, files: [CVFile]) async throws {
         guard let value = ProjectBlocker.validatedText(text) else { throw CocoaError(.coderInvalidValue) }
         let attachments = files.isEmpty ? [] : try await upload(files)
+        do {
+            try await createReport(id: id, studentID: studentID, value: value, category: category,
+                                   urgency: urgency, attachments: attachments)
+        } catch {
+            // A previous attempt may have committed before the client lost its connection.
+            guard let existing = try? await reports.document(id).getDocument(source: .server),
+                  existing.get("studentID") as? String == studentID else { throw error }
+        }
+    }
+
+    private func createReport(id: String, studentID: String, value: String,
+                              category: ProjectBlocker.Category, urgency: ProjectBlocker.Urgency,
+                              attachments: [UploadedAttachment]) async throws {
         let projectID = self.projectID
         _ = try await Firestore.firestore().runTransaction { @Sendable transaction, errorPointer in
             let db = Firestore.firestore()
             let projectRef = db.collection("projects").document(projectID)
             let reportRef = projectRef.collection("blockers").document(id)
             do {
-                let existing = try transaction.getDocument(reportRef)
-                if existing.exists {
-                    if existing.get("studentID") as? String == studentID { return nil }
-                    throw CocoaError(.coderInvalidValue)
-                }
+                // Student reads require an existing report with a matching studentID.
                 let projectSnap = try transaction.getDocument(projectRef)
                 let timestamp = FieldValue.serverTimestamp()
                 var data: [String: Any] = [

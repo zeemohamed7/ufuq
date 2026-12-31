@@ -3,7 +3,11 @@ import UfuqModels
 
 struct MyApplicationsView: View {
     @Bindable var store: LiveApplications
-    @State private var selectedApplicationID: String?
+    private enum Destination: Hashable {
+        case details(String)
+        case resume(String)
+    }
+    @State private var destination: Destination?
     @State private var section: ApplicationSection = .active
     @Environment(\.showSuccess) private var showSuccess
 
@@ -20,7 +24,7 @@ struct MyApplicationsView: View {
                 listing.organizationName.localizedStandardContains(query)
         }
         let records = matches.filter { $0.status.section == section }.sorted { $0.updatedAt > $1.updatedAt }
-        WorkspacePage(title: "My applications") {
+        WorkspaceList(title: "My applications") {
             UfuqSearchFilters {
                 UfuqSearchField(title: "Search title or organisation", text: $search)
                 UfuqFilterBar(
@@ -60,7 +64,7 @@ struct MyApplicationsView: View {
                     if !query.isEmpty { Button("Clear search") { search = "" } }
                 }
             }
-            LazyVStack(spacing: UfuqTheme.contentSpacing) {
+            Section {
                 ForEach(records.prefix(visibleCount)) { application in
                     applicationCard(application, opportunity: listings[application.opportunityID])
                 }
@@ -73,8 +77,17 @@ struct MyApplicationsView: View {
         .onChange(of: section) { visibleCount = 10 }
         .onChange(of: search) { visibleCount = 10 }
         // Keep the destination alive when acceptance moves the row to History.
-        .navigationDestination(item: $selectedApplicationID) { id in
-            ApplicationStatusView(store: store, applicationID: id)
+        .navigationDestination(item: $destination) { selection in
+            switch selection {
+            case .details(let id):
+                ApplicationStatusView(store: store, applicationID: id)
+            case .resume(let id):
+                if let opportunity = listings[id] {
+                    LiveApplicationForm(store: store, opportunity: opportunity)
+                } else {
+                    ContentUnavailableView("Opportunity unavailable", systemImage: "doc.questionmark")
+                }
+            }
         }
         .refreshable { await store.load() }
     }
@@ -83,7 +96,7 @@ struct MyApplicationsView: View {
         let draft = application.status == .draft
         return UfuqGlassCard {
             Button {
-                selectedApplicationID = application.id
+                destination = .details(application.id)
             } label: {
                 VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                     OpportunitySummaryRow(opportunity: opportunity)
@@ -111,9 +124,7 @@ struct MyApplicationsView: View {
                 if let reason = store.placementRestriction {
                     Label(reason, systemImage: "info.circle").font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                 } else if let opportunity, opportunity.status == .published {
-                    NavigationLink {
-                        LiveApplicationForm(store: store, opportunity: opportunity)
-                    } label: {
+                    Button { destination = .resume(opportunity.id) } label: {
                         Label(application.status.nextActionTitle, systemImage: "square.and.pencil")
                     }
                     .buttonStyle(DirectoryGlassButtonStyle())

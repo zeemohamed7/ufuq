@@ -10,6 +10,9 @@ func participantName(_ id: String, project: Project, names: [String: String], ui
         return project.supervisorDisplayName(for: id) ?? "Supervisor \((project.supervisorIDs.firstIndex(of: id) ?? 0) + 1)"
     }
     if project.industryPartnerIDs.contains(id) {
+        if let name = names[id]?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
         return "Industry partner \((project.industryPartnerIDs.firstIndex(of: id) ?? 0) + 1)"
     }
     return "Former participant"

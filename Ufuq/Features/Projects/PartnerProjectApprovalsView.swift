@@ -10,6 +10,10 @@ struct PartnerProjectApprovalsView: View {
     @State private var names: [String: String] = [:]
     @State private var loading = true
     @State private var error: String?
+    @State private var reconciliationFailed = false
+    @State private var reconcilingCompletion = false
+    @State private var loadRequestID = UUID()
+    @State private var reconciliationRequestID = UUID()
 
     private var liveProject: Project { currentProject ?? project }
 
@@ -25,6 +29,16 @@ struct PartnerProjectApprovalsView: View {
                 )
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(liveProject.status == .active ? UfuqTheme.success : UfuqTheme.action)
+            }
+            if reconciliationFailed {
+                UfuqFeedback(
+                    kind: .warning,
+                    message: "Approvals loaded, but project completion status couldn't be updated."
+                ) {
+                    Task { await retryReconciliation() }
+                }
+            } else if reconcilingCompletion {
+                UfuqLoadingView("Updating project completion…")
             }
             if loading {
                 ForEach(0..<2, id: \.self) { _ in
@@ -105,17 +119,63 @@ struct PartnerProjectApprovalsView: View {
     }
 
     @MainActor private func load() async {
+        let requestID = UUID()
+        loadRequestID = requestID
+        reconciliationRequestID = UUID()
+        reconcilingCompletion = false
+        reconciliationFailed = false
         loading = true; error = nil
-        defer { loading = false }
+        defer {
+            if loadRequestID == requestID { loading = false }
+        }
         do {
             let current = try await FirebaseProjectMessagingService().project(id: project.id)
+            try Task.checkCancellation()
+            guard loadRequestID == requestID else { return }
             let roster = await DiscussionMember.roster(current, ids: current.studentIDs)
+            try Task.checkCancellation()
+            guard loadRequestID == requestID else { return }
             let result = try await PartnerProjectApprovalService.items(project: current)
             try Task.checkCancellation()
+            guard loadRequestID == requestID else { return }
             currentProject = current
             names = Dictionary(roster.map { ($0.id, $0.name == $0.role ? "Name unavailable" : $0.name) }, uniquingKeysWith: { first, _ in first })
             items = result
-        } catch { if !Task.isCancelled { self.error = "Couldn’t load the approval details. Check your connection and project access, then try again." } }
+            loading = false
+            await reconcileCompletion(project: current, items: result, loadRequestID: requestID)
+        } catch {
+            guard loadRequestID == requestID, !Task.isCancelled else { return }
+            self.error = "Couldn’t load the approval details. Check your connection and project access, then try again."
+        }
+    }
+
+    @MainActor private func retryReconciliation() async {
+        guard let currentProject else { return }
+        await reconcileCompletion(project: currentProject, items: items, loadRequestID: loadRequestID)
+    }
+
+    @MainActor private func reconcileCompletion(
+        project: Project,
+        items: [PartnerProjectApprovalService.Item],
+        loadRequestID: UUID
+    ) async {
+        let requestID = UUID()
+        reconciliationRequestID = requestID
+        reconciliationFailed = false
+        reconcilingCompletion = true
+        defer {
+            if reconciliationRequestID == requestID { reconcilingCompletion = false }
+        }
+        do {
+            try await PartnerProjectApprovalService.reconcileCompletions(project: project, items: items)
+            guard self.loadRequestID == loadRequestID,
+                  reconciliationRequestID == requestID else { return }
+        } catch {
+            guard self.loadRequestID == loadRequestID,
+                  reconciliationRequestID == requestID,
+                  !Task.isCancelled else { return }
+            reconciliationFailed = true
+        }
     }
 }
 

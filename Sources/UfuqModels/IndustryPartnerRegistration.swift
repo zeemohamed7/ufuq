@@ -4,7 +4,7 @@ public enum PartnerRegistrationStatus: String, Codable, Sendable {
     case pending, approved, rejected
 }
 
-public struct PartnerRegistrationDraft: Sendable {
+public struct PartnerRegistrationDraft: Sendable, Equatable {
     public var contactName = ""
     public var email = ""
     public var organizationName = ""
@@ -33,6 +33,7 @@ public struct PartnerRegistrationDraft: Sendable {
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return message }
             if text.count > limit { return "Keep each field within its character limit (name/job title 120, organisation 200, description 2,000)." }
         }
+        guard EmailRecipient.isValidAccountAddress(email) else { return "Enter a valid work email address." }
         if phone.count > 40 { return "Keep the phone number within 40 characters." }
         let address = website.trimmingCharacters(in: .whitespacesAndNewlines)
         if !address.isEmpty {

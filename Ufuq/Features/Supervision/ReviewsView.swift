@@ -10,6 +10,7 @@ import UfuqModels
 
 struct ReviewsView: View {
     let isDemo: Bool
+    @State private var selectedAction: SupervisorCardDestination?
 
     enum ReviewFilter: String, CaseIterable {
         case all = "All"
@@ -61,25 +62,18 @@ struct ReviewsView: View {
     // MARK: - Body
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                if isDemo {
-                    Label("Preview data", systemImage: "eye")
-                        .font(.caption)
-                        .foregroundStyle(UfuqTheme.action)
-                }
-                if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
-                reviewQueueSection
+        WorkspaceList(title: "Reviews") {
+            if isDemo {
+                Label("Preview data", systemImage: "eye")
+                    .font(.caption)
+                    .foregroundStyle(UfuqTheme.action)
             }
-            .padding(UfuqTheme.spacing)
-            .foregroundStyle(UfuqTheme.ink)
+            if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
+            reviewQueueSection
         }
-        .background {
-            WorkspaceBackground()
-                .ignoresSafeArea()
+        .navigationDestination(item: $selectedAction) { action in
+            action.destination(isDemo: isDemo)
         }
-        .navigationTitle("Reviews")
-        .navigationBarTitleDisplayMode(.inline)
         .modifier(SupervisorNameUpdates(snapshot: $snapshot, enabled: !isDemo && !isLoading))
         .task(id: sessionTaskKey) {
             await load()
@@ -99,7 +93,7 @@ struct ReviewsView: View {
     // MARK: - Review Queue
 
     private var reviewQueueSection: some View {
-        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+        Section {
             HStack(alignment: .firstTextBaseline) {
                 Text("Review Queue")
                     .font(.title3.bold())
@@ -204,9 +198,7 @@ struct ReviewsView: View {
     @ViewBuilder
     private func secondaryAction(for item: SupervisorQueueItem) -> some View {
         if item.kind == .revision {
-            NavigationLink {
-                SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(queueItem: item), isDemo: isDemo)
-            } label: {
+            Button { selectedAction = .submission(SupervisorMoodleItem(queueItem: item)) } label: {
                 Text("View submission")
             }
             .accessibilityLabel("View submission for \(item.studentLabel)")
@@ -223,16 +215,12 @@ struct ReviewsView: View {
         switch item.kind {
         case .needsReview:
             let title = item.stageName == JourneyStage.launch.workspaceName ? "Review proposal" : "Review submission"
-            NavigationLink {
-                SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(queueItem: item), isDemo: isDemo)
-            } label: {
+            Button { selectedAction = .submission(SupervisorMoodleItem(queueItem: item)) } label: {
                 Text(title)
             }
             .accessibilityLabel("\(title) for \(item.studentLabel), \(item.milestoneTitle)")
         case .revision, .overdue:
-            NavigationLink {
-                SupervisorStudentProgressView(student: item.asAssignedStudentRecord, isDemo: isDemo)
-            } label: {
+            Button { selectedAction = .progress(item.asAssignedStudentRecord) } label: {
                 Text("Review progress")
             }
             .accessibilityLabel("Review progress for \(item.studentLabel)")
