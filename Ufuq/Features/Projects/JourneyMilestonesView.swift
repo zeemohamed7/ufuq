@@ -145,6 +145,12 @@ struct JourneyMilestonesView: View {
            let node = timeline.nodes.first(where: { $0.milestone?.id == current.id }) {
             let isStudent = authentication.role == .student
             let submitsInApp = isStudent && current.stage.supportsInAppSubmission
+            if isStudent && current.status == .approved {
+                Label(current.stage == .launch
+                      ? "Waiting for partner approval before Reflection 1 opens."
+                      : "Waiting for the industry partner’s final sign-off.", systemImage: "clock")
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+            }
             TimelineView(.periodic(from: .now, by: 60)) { _ in
                 Button {
                     selectedMilestone = current
@@ -702,6 +708,7 @@ extension JourneyTimeline {
     }
 
     func isSubmissionLocked(for node: Node) -> Bool {
+        if let milestone = node.milestone, !proposalAllows(milestone) { return true }
         if let milestone = node.milestone, milestone.stage.supportsInAppSubmission {
             return [.upcoming, .inProgress, .changesRequested].contains(milestone.status) && !canSubmit(milestone)
         }

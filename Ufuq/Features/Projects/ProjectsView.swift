@@ -76,6 +76,7 @@ struct ProjectsView: View {
             if let project = projects.first(where: { $0.id == id }) {
                 if authentication.role == .industryPartner {
                     StaffProjectWorkspaceView(project: project)
+                        .id("\(project.id)/\(authentication.account?.id ?? "")")
                 } else {
                     JourneyMilestonesView(project: project, presentation: .pushed,
                                           cohortProjects: authentication.role == .coordinator ? projects.filter { $0.cohortID == project.cohortID } : [])
@@ -225,8 +226,8 @@ private struct StaffProjectWorkspaceView: View {
     @State private var loading = true
     @State private var error: String?
     @State private var showingMilestones = false
-    @State private var members: [DiscussionMember] = []
-    @State private var teamLoading = true
+    @State private var members: [DiscussionMember]?
+    @State private var teamRequest = UUID()
     @State private var teamError: String?
 
     private var current: Milestone? { timeline.current }
@@ -234,8 +235,11 @@ private struct StaffProjectWorkspaceView: View {
     var body: some View {
         staffWorkspace
             .toolbar(.visible, for: .tabBar)
-            .task(id: "\(project.id)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")") { await loadWorkspace() }
-            .refreshable { await loadWorkspace() }
+            .task { await loadWorkspace() }
+            .refreshable {
+                // Let the read finish even if SwiftUI ends the pull gesture early.
+                await Task { @MainActor in await loadWorkspace() }.value
+            }
             .sheet(isPresented: $showingMilestones) {
                 WorkspaceMilestonesPreview(project: project, milestones: timeline.milestones, timeline: timeline)
             }
@@ -245,8 +249,10 @@ private struct StaffProjectWorkspaceView: View {
         WorkspacePage(title: "Project Workspace") {
             ProjectMissionHeader(project: project)
             if authentication.role == .industryPartner {
-                Text("Discuss the project, arrange meetings and share files with your crew.")
-                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                if project.status == .active {
+                    Text("Discuss the project, arrange meetings and share files with your crew.")
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                }
             } else {
                 UfuqGlassCard {
                     if loading {
@@ -299,15 +305,13 @@ private struct StaffProjectWorkspaceView: View {
             }
             WorkspaceSection(title: "Your crew") {
                 UfuqGlassCard {
-                    if teamLoading {
-                        UfuqLoadingView("Loading team…")
-                    } else if let teamError {
+                    if let teamError {
                         Text("Unable to load team").font(.headline)
                         Text(teamError).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
                         Button("Try again") { Task { await loadWorkspace() } }
-                    } else if members.isEmpty {
+                    } else if let members, members.isEmpty {
                         Text("No team members assigned.").foregroundStyle(UfuqTheme.secondaryText)
-                    } else {
+                    } else if let members {
                         ForEach(members) { member in
                             if member.id != members.first?.id { Divider() }
                             HStack(spacing: UfuqTheme.contentSpacing) {
@@ -319,6 +323,8 @@ private struct StaffProjectWorkspaceView: View {
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }
+                    } else {
+                        UfuqLoadingView("Loading team…")
                     }
                 }
             }
@@ -326,18 +332,22 @@ private struct StaffProjectWorkspaceView: View {
     }
 
     @MainActor private func loadWorkspace() async {
-        teamLoading = true
+        guard let uid = authentication.account?.id, let role = authentication.role else { return }
+        let request = UUID()
+        teamRequest = request
         teamError = nil
-        members = []
         do {
             let latest = try await FirebaseProjectMessagingService().project(id: project.id)
             let roster = await DiscussionMember.roster(latest, ids: latest.studentIDs + latest.supervisorIDs)
-            try Task.checkCancellation()
+            guard !Task.isCancelled, request == teamRequest,
+                  authentication.account?.id == uid, authentication.role == role else { return }
             members = roster
         } catch {
-            if !Task.isCancelled { teamError = error.localizedDescription }
+            guard !Task.isCancelled, request == teamRequest,
+                  authentication.account?.id == uid, authentication.role == role else { return }
+            members = nil
+            teamError = error.localizedDescription
         }
-        teamLoading = false
         if authentication.role != .industryPartner { await loadMilestones() }
     }
 

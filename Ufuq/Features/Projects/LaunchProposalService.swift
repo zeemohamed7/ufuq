@@ -14,7 +14,7 @@ enum LaunchProposalService {
     }
 
     static func submit(file: CVFile?, milestone: Milestone, reflection: Reflection? = nil,
-                       prerequisiteID: String? = nil, fieldResponses: [StageFieldResponse]? = nil) async throws {
+                       launchID: String?, prerequisiteID: String? = nil, fieldResponses: [StageFieldResponse]? = nil) async throws {
         guard (file?.data.count ?? 0) <= maximumSize else { throw Failure("Choose a PDF of 7 MiB or smaller.") }
         let db = Firestore.firestore()
         let milestoneRef = db.collection("milestones").document(milestone.id)
@@ -52,7 +52,7 @@ enum LaunchProposalService {
                       status == "upcoming" else {
                     throw Failure("This stage is no longer open for submission.")
                 }
-                if let currentID = state["currentSubmissionID"] as? String {
+                if status != "changesRequested", let currentID = state["currentSubmissionID"] as? String {
                     let approval = try transaction.getDocument(db.collection("partnerProjectDecisions").document(currentID))
                     guard !approval.exists else { throw Failure("This submission is locked because the industry partner has approved it.") }
                 }
@@ -79,6 +79,7 @@ enum LaunchProposalService {
                     record["individualContribution"] = text.count > 1 ? text[1] : ""
                     record["nextAction"] = text.count > 2 ? text[2] : ""
                 }
+                if let launchID { record["launchMilestoneID"] = launchID }
                 if let prerequisiteID { record["prerequisiteMilestoneID"] = prerequisiteID }
                 if let previous = state["currentSubmissionID"] as? String {
                     record["previousSubmissionID"] = previous
@@ -304,6 +305,11 @@ enum LaunchProposalService {
                 error?.pointee = failure as NSError
             }
             return nil
+        }
+        if decision == .approved {
+            // A final sign-off can precede approval of a pending earlier reflection.
+            // Partner approvals retry reconciliation if the connection drops.
+            try? await FirebaseProjectCompletion.reconcile(projectID: projectID, studentID: studentID)
         }
     }
 

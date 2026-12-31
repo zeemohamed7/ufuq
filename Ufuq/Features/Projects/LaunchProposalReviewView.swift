@@ -76,14 +76,18 @@ struct LaunchProposalReviewView: View {
             Text(saveError ?? "")
         }
         .task(id: milestoneID) { await load() }
-        .alert(decision == .approved ? "Submission approved" : "Revision requested",
-               isPresented: $showingReviewConfirmation) {
-            Button("OK") {
-                dismiss()
-                Task { await onReviewed() }
+        .fullScreenCover(isPresented: $showingReviewConfirmation, onDismiss: {
+            dismiss()
+            Task { await onReviewed() }
+        }) {
+            UfuqConfirmationOverlay(
+                title: decision == .approved ? "Submission approved" : "Revision requested",
+                message: decision == .approved ? "Your approval has been recorded." : "Your revision request has been recorded.",
+                actionTitle: "Done"
+            ) {
+                showingReviewConfirmation = false
             }
-        } message: {
-            Text(decision == .approved ? "Your approval has been recorded." : "Your revision request has been recorded.")
+            .presentationBackground(.clear)
         }
     }
 

@@ -234,6 +234,9 @@ public struct ProgressWidgetSnapshot: Codable, Equatable, Sendable {
                 smallFooter = "Next: \(stageName)"
                 mediumSubtitle = "\(stageName) · Open stage details"
             }
+        case .approved where current.stage == .launch || current.stage == .landing:
+            smallFooter = current.stage == .launch ? "Awaiting partner approval" : "Awaiting final sign-off"
+            mediumSubtitle = "\(stageName) · \(smallFooter)"
         case .approved, .notApplicable:
             smallFooter = "Next: \(stageName)"
             mediumSubtitle = "\(stageName) · Progress overview"

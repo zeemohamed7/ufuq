@@ -13,15 +13,13 @@ struct PartnerProjectApprovalsView: View {
     var body: some View {
         WorkspacePage(title: "Partner approvals") {
             Text(project.title).font(.title2.bold())
-            Text("Approve each student’s proposal and sign off their final delivery.")
-                .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             if loading {
                 ForEach(0..<2, id: \.self) { _ in
                     UfuqGlassCard {
                         Text("Student name").font(.headline)
                         Label("Partner approval", systemImage: "doc.text")
                         Text("Submission status").font(.subheadline)
-                        Text("Open review").font(.subheadline.weight(.semibold))
+                        Text("Review proposal").font(.subheadline.weight(.semibold))
                     }
                     .redacted(reason: .placeholder).disabled(true).accessibilityHidden(true)
                 }
@@ -32,19 +30,16 @@ struct PartnerProjectApprovalsView: View {
                 ContentUnavailableView("No stages assigned", systemImage: "doc.badge.clock",
                                        description: Text("Proposal and final delivery stages will appear here once assigned."))
             } else {
-                ForEach(items) { item in
-                    NavigationLink {
-                        PartnerProjectReviewView(item: item, studentName: names[item.milestone.studentID] ?? "Name unavailable")
-                    } label: {
-                        UfuqGlassCard {
-                            Text(names[item.milestone.studentID] ?? "Name unavailable").font(.headline)
-                            Label(item.title, systemImage: item.kind == .proposalApproval ? "doc.text" : "checkmark.seal")
-                                .foregroundStyle(UfuqTheme.action)
-                            Text(status(item)).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
-                            HStack { Text("Open review"); Spacer(); Image(systemName: "chevron.right") }
-                                .font(.subheadline.weight(.semibold)).foregroundStyle(UfuqTheme.action)
+                let groups = Dictionary(grouping: items) { $0.milestone.studentID }
+                ForEach(groups.keys.sorted(), id: \.self) { id in
+                    let name = names[id] ?? "Name unavailable"
+                    UfuqGlassCard {
+                        Text(name).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                        ForEach(groups[id] ?? []) { item in
+                            Divider()
+                            approvalStep(item, student: name)
                         }
-                    }.buttonStyle(.plain)
+                    }
                 }
             }
         }
@@ -52,11 +47,48 @@ struct PartnerProjectApprovalsView: View {
         .refreshable { await load() }
     }
 
-    private func status(_ item: PartnerProjectApprovalService.Item) -> String {
-        if item.decision != nil { return item.kind == .proposalApproval ? "Approved by partner" : "Signed off by partner" }
-        if item.submission == nil { return "Awaiting student submission" }
-        if item.ready { return "Ready for your review" }
-        return "Awaiting proposal approval and academic Demo approval"
+    @ViewBuilder
+    private func approvalStep(_ item: PartnerProjectApprovalService.Item, student: String) -> some View {
+        let proposal = item.kind == .proposalApproval
+        let title = proposal ? "1. Project proposal" : "2. Final sign-off"
+        let completed = item.decision != nil
+        let icon = completed ? "checkmark.circle.fill" : item.ready ? "doc.text.magnifyingglass" : "lock.fill"
+        let tint = completed ? UfuqTheme.success : item.ready ? UfuqTheme.action : UfuqTheme.secondaryText
+        Label(title, systemImage: icon).font(.headline).foregroundStyle(tint)
+        if item.ready {
+            let action = proposal ? "Review proposal" : "Review final delivery"
+            NavigationLink {
+                PartnerProjectReviewView(item: item, studentName: student)
+            } label: {
+                Label(action, systemImage: "arrow.right.circle")
+            }
+            .buttonStyle(DirectoryGlassButtonStyle())
+            .accessibilityLabel("\(action) for \(student)")
+        } else {
+            if item.submission == nil {
+                Text("Awaiting student submission").font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+            } else {
+                let action = completed ? (proposal ? "View approved proposal" : "View signed delivery") : (proposal ? "Preview proposal" : "Preview delivery")
+                if !completed {
+                    Text(item.decisionRequirement).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                }
+                NavigationLink {
+                    PartnerProjectReviewView(item: item, studentName: student)
+                } label: {
+                    HStack {
+                        Text(action)
+                        Spacer()
+                        Image(systemName: "chevron.right").accessibilityHidden(true)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(UfuqTheme.secondaryText)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(action) for \(student)")
+            }
+        }
     }
 
     @MainActor private func load() async {
@@ -65,11 +97,26 @@ struct PartnerProjectApprovalsView: View {
         do {
             let current = try await FirebaseProjectMessagingService().project(id: project.id)
             let roster = await DiscussionMember.roster(current, ids: current.studentIDs)
-            let result = try await PartnerProjectApprovalService.items(projectID: current.id)
+            let result = try await PartnerProjectApprovalService.items(project: current)
             try Task.checkCancellation()
             names = Dictionary(roster.map { ($0.id, $0.name == $0.role ? "Name unavailable" : $0.name) }, uniquingKeysWith: { first, _ in first })
             items = result
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        } catch { if !Task.isCancelled { self.error = "Couldn’t load the approval details. Check your connection and project access, then try again." } }
+    }
+}
+
+private extension PartnerProjectApprovalService.Item {
+    var decisionRequirement: String {
+        if projectStatus == .cancelled { return "This project was cancelled. Reviews are closed." }
+        if kind == .proposalApproval {
+            return "This proposal is not ready for review."
+        }
+        if !proposalApproved {
+            return milestone.status == .approved
+                ? "Approve the project proposal to unlock final sign-off."
+                : "Approve the proposal first. The demo also needs supervisor approval."
+        }
+        return "Waiting for the supervisor to approve the demo."
     }
 }
 
@@ -111,7 +158,7 @@ struct PartnerProjectReviewView: View {
                 if item.submission == nil {
                     Text("Waiting for the student to submit this stage.").foregroundStyle(UfuqTheme.secondaryText)
                 } else if !item.ready {
-                    Label("Final sign-off requires partner approval of the current proposal and academic approval of Demo & viva voce.", systemImage: "lock")
+                    Label(item.decisionRequirement, systemImage: "lock")
                         .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
                 } else {
                     UfuqGlassCard {
@@ -132,8 +179,7 @@ struct PartnerProjectReviewView: View {
             }
         }
         .task { await load() }
-        .alert(item.kind == .proposalApproval ? "Approve this proposal?" : "Sign off this delivery?", isPresented: $confirming) {
-            Button("Cancel", role: .cancel) { }
+        .ufuqConfirmation(item.kind == .proposalApproval ? "Approve this proposal?" : "Sign off this delivery?", isPresented: $confirming) {
             Button("Confirm") { Task { await save() } }
         } message: {
             Text("Your decision will be recorded for this student and revision. It cannot be edited and does not change academic approval.")
@@ -154,7 +200,7 @@ struct PartnerProjectReviewView: View {
                 throw LaunchProposalService.Failure("The submitted PDF could not be opened.")
             }
             pdf = document
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        } catch { if !Task.isCancelled { self.error = "Couldn’t load the approval details. Check your connection and project access, then try again." } }
     }
 
     @MainActor private func save() async {
@@ -165,7 +211,11 @@ struct PartnerProjectReviewView: View {
             try await PartnerProjectApprovalService.approve(item, feedback: feedback)
             decision = try await PartnerProjectApprovalService.decision(submissionID: submission.id)
             guard decision != nil else { throw LaunchProposalService.Failure("Could not confirm the decision. Reload to check before retrying.") }
-        } catch { self.error = error.localizedDescription }
+        } catch let failure as LaunchProposalService.Failure {
+            self.error = failure.localizedDescription
+        } catch {
+            self.error = "Couldn’t confirm this decision. Return to Partner approvals and refresh to check the project status and your access."
+        }
     }
 }
 

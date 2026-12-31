@@ -74,12 +74,29 @@ final class FirebaseProjectService {
         return try Firestore.Decoder().decode(type, from: fields)
     }
 
+    func partnerDecisions(for records: [Milestone]) async throws -> [PartnerProjectDecision] {
+        let ids = records.filter {
+            $0.status == .approved && ($0.stage == .launch || $0.stage == .landing)
+        }.compactMap(\.currentSubmissionID)
+        var decisions: [PartnerProjectDecision] = []
+        try await concurrentReads(ids) { id in
+            try await PartnerProjectApprovalService.decision(submissionID: id)
+        } consume: { receipt in
+            if let receipt { decisions.append(receipt) }
+        }
+        return decisions
+    }
+
     func journey(project: Project, uid: String, role: UserRole, studentID: String? = nil) async throws -> JourneyTimeline {
         let all = try await milestones(projectID: project.id, uid: uid, role: role)
         let staffJourney = role == .supervisor || role == .coordinator
         let records = role != .student && studentID != nil ? all.filter { $0.studentID == studentID } : all
+        var decisions: [PartnerProjectDecision] = []
+        if role == .student || (staffJourney && Set(records.map(\.studentID)).count == 1) {
+            decisions = try await partnerDecisions(for: records)
+        }
         guard role == .student || (staffJourney && Set(records.map(\.studentID)).count <= 1), !project.journeyTemplateID.isEmpty,
-              !project.journeyTemplateID.contains("/") else { return JourneyTimeline(milestones: records) }
+              !project.journeyTemplateID.contains("/") else { return JourneyTimeline(milestones: records, partnerDecisions: decisions) }
 
         // Always read the project's immutable version, never the newest cohort template.
         do {
@@ -88,11 +105,11 @@ final class FirebaseProjectService {
             guard let data = document.data() else { throw ReadError.invalidRecord }
             let template = try Self.decodeStructure(JourneyTemplate.self, data: data)
             guard template.isPublishedVersion(for: project) else { throw ReadError.invalidRecord }
-            return JourneyTimeline(milestones: records, template: template)
+            return JourneyTimeline(milestones: records, template: template, partnerDecisions: decisions)
         } catch {
             try Task.checkCancellation()
             guard !records.isEmpty else { throw error }
-            return JourneyTimeline(milestones: records, templateUnavailable: true)
+            return JourneyTimeline(milestones: records, templateUnavailable: true, partnerDecisions: decisions)
         }
     }
 

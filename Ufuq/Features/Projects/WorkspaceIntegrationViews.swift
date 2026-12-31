@@ -59,7 +59,8 @@ struct StageDetailsCard: View {
             submitsInApp: isStudent && milestone.stage.supportsInAppSubmission,
             showUpcoming: !isStudent || (!locked && node?.id == timeline.nextUpcomingStageID),
             submissionLocked: locked,
-            prerequisiteTitle: milestone.stage.submissionPrerequisite.flatMap { timeline.title(for: $0) }
+            prerequisiteTitle: milestone.stage.submissionPrerequisite.flatMap { timeline.title(for: $0) },
+            needsProposalApproval: !timeline.proposalAllows(milestone)
         )
     }
 }
@@ -72,6 +73,7 @@ struct MilestoneDetails: View {
     var showUpcoming = true
     var submissionLocked = false
     var prerequisiteTitle: String?
+    var needsProposalApproval = false
     var showsMoodleLink = true
     @Environment(\.dynamicTypeSize) private var typeSize
     private var statusColor: Color {
@@ -98,7 +100,7 @@ struct MilestoneDetails: View {
             StageRequirementsCard(requirements: node?.submissionRequirements, legacy: milestone.requiredEvidence)
             if submissionLocked, milestone.status == .upcoming || milestone.stage.supportsInAppSubmission {
                 let message = milestone.stage.submissionPrerequisite.map { "Submit \(prerequisiteTitle ?? $0.workspaceTitle) first." }
-                Label(message ?? "Available after supervisor feedback on the previous stages.", systemImage: "lock")
+                Label(needsProposalApproval ? "Your supervisor and industry partner must both approve the proposal first." : (message ?? "Available after supervisor feedback on the previous stages."), systemImage: "lock")
                     .font(.subheadline)
                     .foregroundStyle(UfuqTheme.secondaryText)
             } else if showsMoodleLink, !submitsInApp, !submissionLocked, let url = milestone.moodleURL, url.scheme == "https" {
