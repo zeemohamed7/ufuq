@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import {areas,people,partners,assignments,applications,listings,journeys,stageInfo} from './demo-catalogue.mjs';
 import {pdf,cvFor,encryptedFile} from './demo-files.mjs';
 import {collaboration} from './demo-collaboration.mjs';
+import {validateDemo} from './demo-validation.mjs';
+import {coverGroupFor,readOpportunityCovers} from './opportunity-covers.mjs';
 
 export function buildDemo(suffix = '') {
   const email = id => id + '@ufuq.test';
+  const covers = readOpportunityCovers();
   const now = new Date();
   const day = offset => new Date(now.getTime() + offset * 86400000);
   const names = Object.fromEntries(people.map(([id,name])=>[id,name]));
@@ -123,7 +126,7 @@ export function buildDemo(suffix = '') {
       const status=id==='draft'?'draft':project||id==='summer'?'closed':'published';
       const capacity=project?journeys.filter(j=>j[1]===id).length:id==='design'?2:id==='mobile'?1:3;
       const start=['campus','maps'].includes(id)?-9:project?-130:status==='closed'?-90:18;
-      create('opportunities/'+id,{...listing,...(publisherID===palm.ownerID?{contactIDs:palm.contactIDs}:{}),organizationName:partners[publisherID][0],
+      create('opportunities/'+id,{...listing,coverImage:covers[coverGroupFor[id]],...(publisherID===palm.ownerID?{contactIDs:palm.contactIDs}:{}),organizationName:partners[publisherID][0],
         location:['Manama','Muharraq','Riffa'][index%3],arrangement:['hybrid','remote','onsite'][index%3],
         cvRequired:['data','api','brand'].includes(id),skillClusters:areas[eligibility],
         objectives:listing.description,deliverables:'A working prototype, test results and a handover presentation.',
@@ -267,10 +270,42 @@ export function buildDemo(suffix = '') {
     }
   }
 
+  // Trusted seed awards use the same evidence as Horizon's read-only projection.
+  function achievements() {
+    const projects = [...records].filter(([path]) => /^projects\/[^/]+$/.test(path)).map(([,project]) => project);
+    for (const project of projects) for (const studentID of project.studentIDs) {
+      const approved = [...records].filter(([path,m]) => path.startsWith('milestones/') &&
+        m.projectID === project.id && m.studentID === studentID && m.status === 'approved').map(([,m]) => m);
+      if (!approved.length) continue;
+      const reviews = approved.map(m => records.get('submissionReviews/' + m.currentSubmissionID));
+      function award(kind, evidence, awardedAt) {
+        const id = kind + '_' + project.id;
+        create('users/' + studentID + '/achievements/' + id, {id, studentID, kind, projectID:project.id,
+          supportingReviewIDs:evidence.map(review => review.id), awardedAt});
+      }
+      if (project.studentIDs.length > 1) {
+        const first = reviews.toSorted((a,b) => a.createdAt - b.createdAt)[0];
+        award('teamCollaborator', [first], first.createdAt);
+      }
+      const thesis = approved.find(m => m.stage === 'finalOrbit');
+      if (thesis) {
+        const review = records.get('submissionReviews/' + thesis.currentSubmissionID);
+        award('researchContributor', [review], review.createdAt);
+      }
+      if (project.status === 'completed') {
+        for (const kind of ['milestoneMaster','firstProjectCompleted','industryExperience']) {
+          award(kind, reviews, project.completedAt);
+        }
+      }
+    }
+  }
+
   accounts();
   recruitment();
   projects();
   collaboration({create,names,day,coordinator,suffix});
+  achievements();
+  validateDemo(records);
   const users = people.map(([uid,displayName])=>({uid,email:email(uid),displayName,emailVerified:true}));
   return {users,records,names,profiles,email};
 }

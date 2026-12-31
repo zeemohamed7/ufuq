@@ -26,6 +26,38 @@ Use the [team testing plan](TESTING.md) for individual assignments, negative cas
 4. Wait for **Verified hosted accounts**. The terminal shows the private login file in your home folder (`ufuq-demo-*.tsv`). Each run generates fresh passwords. Share only the needed logins privately. Never commit the file.
 5. Launch the normal Ufuq scheme with `--use-firebase-emulators` disabled. Check Ghassan’s coordinator dashboard, Zainab’s shared brief and Fatima’s blocker evidence. Everyone shares this database. Use the local steps below for repeatable tests and emulator email links.
 
+### Reseed hosted Firestore while preserving logins
+
+Use this path when refreshing demo records without resetting existing passwords. It replaces **all documents in the default Firestore database of `ufuq-afa76`**, including nested collections. Ask the team to sign out and pause writes first. Rules, indexes, Storage objects and existing Auth accounts remain unchanged. Synthetic Cloudinary uploads are verified before Firestore deletion.
+
+```sh
+node tools/hosted-demo.mjs --preview --firestore-only
+node tools/hosted-demo.mjs --replace --firestore-only --confirm=ufuq-afa76
+```
+
+These commands use Application Default Credentials. Maintainers already signed into the locally installed Firebase CLI can explicitly add `--firebase-cli` to both commands instead. Credentials are never printed or saved by the tool.
+
+A missing Auth identity stops the reset. To add missing synthetic demo identities while preserving all existing accounts and passwords, review the preview and explicitly add `--create-missing-accounts` to both commands. An email registered under a different UID is a conflict and stops the operation. New passwords, if needed, are saved only in a private `~/ufuq-demo-new-accounts-*.tsv` file; never commit or post it. No existing password changes.
+
+### Latest hosted Firestore refresh · 31 December 2026
+
+Refreshed `ufuq-afa76` with **640 documents, eight projects, ten partner decision receipts and 13 awards**. Existing 26 Auth accounts/passwords were preserved; the missing `sara.hr` and `palm-contact` synthetic contacts were created, bringing the demo to 28 identities. The private login list for those new contacts stays outside the repository. Rules, indexes and Storage configuration were not deployed.
+
+Validation passed: eight seed regression cases; isolated emulator rehearsal with 28 sign-ins and 91 access checks; full and Firestore-only resets with password preservation; hosted read-back integrity for every seeded document. The current main app also built successfully for the simulator. These automated checks do not replace a new manual walkthrough of every screen.
+
+### Approval and achievement integrity
+
+Every generated seed, and the records read back after a Firestore-only reset, must pass `tools/demo-validation.mjs`:
+
+- **Proposal gate:** the student's current proposal needs supervisor academic approval **and** the assigned industry partner's proposal receipt before any reflection or later-stage submission. Both approval dates precede the later submission.
+- **Final sign-off:** Demo & viva voce needs academic approval and the assigned partner's final sign-off before project completion. Final sign-off happens after the reflections and final submission; it is not a prerequisite for starting reflections.
+- **Maryam:** Clinic waiting time analytics is completed, all seven stages are academically approved, both partner receipts exist, all eight skills have verified review evidence, and five awards are stored under her account.
+- **Earned skills and awards:** each evidence source belongs to that student and an ongoing or completed project. No pre-placement account receives earned Horizon skills or awards. CV keywords and recommendation interests are not earned skills.
+- **Opportunity covers:** all 25 postings include one of seven professionally styled editorial photographs. Metadata is preserved in `seed-assets/opportunity-covers/covers.json` and reused on every reset.
+- **Awards:** 13 explicit `users/{uid}/achievements` records back the passport examples. Maryam and Yusuf each have five; Omar has research contributor; Zainab and Jude have team collaborator. Every award points to approved supervisor review evidence from its recipient's project.
+
+Run `node --test tools/demo-validation.test.mjs` for negative regression cases and `npm run seed:check` for the isolated emulator rehearsal, access checks and reset verification. A malformed seed fails before destructive writes.
+
 ### Change hosted demo passwords without resetting data
 
 For a temporary shared login, set `UFUQ_DEMO_PASSWORD` privately in your shell and run `npm run seed:passwords -- --confirm=ufuq-afa76`. Then unset the variable. This checks every demo UID and email before updating Firebase Authentication, including the coordinator. It leaves Firestore untouched. Share the password privately. The previous TSV passwords will no longer work. A full reseed generates fresh individual passwords again.
@@ -138,7 +170,7 @@ For a disposable rehearsal run `npm run seed:check` after installing both sets o
 
 **Shahad → Dana** · `maryam` → `leena` → `sarah`
 
-1. Open **Home → Horizon competencies → Progress** as Maryam. Compare seven approvals with **Skills** and **Awards**. Open a constellation and inspect the supporting work. Compare with an unfinished skill on Dana's account.
+1. Open **Home → Horizon competencies → Progress** as Maryam. Compare seven approvals with **Skills** (eight verified) and **Awards** (five evidence-backed stamps). Open a constellation and inspect the supporting work. Compare with an unfinished skill on Dana's account.
 2. As Leena, open **Meetings → History → Sarah**. Record attendance, enable demonstrated skills and select one. Check Sarah's evidence source after refresh. Compare Jude's absence with Zainab's attended meeting.
 3. Confirm attendance alone does not verify skills. A supervisor must select them. Repeated evidence for one skill should increase evidence without counting a new skill. Awards are automatic.
 

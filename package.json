@@ -6,7 +6,7 @@
     "demo": "Tests/FirebaseRules/node_modules/.bin/firebase emulators:exec --only auth,firestore,storage --project ufuq-afa76 \"node tools/local-demo.mjs --serve\"",
     "seed:preview": "node tools/hosted-demo.mjs --preview",
     "seed:firebase": "node tools/hosted-demo.mjs --replace",
-    "seed:check": "Tests/FirebaseRules/node_modules/.bin/firebase emulators:exec --config firebase.seed-check.json --only auth,firestore,storage --project ufuq-afa76 \"node tools/local-demo.mjs --check && node tools/check-demo-reset.mjs\"",
+    "seed:check": "node --test tools/demo-validation.test.mjs && Tests/FirebaseRules/node_modules/.bin/firebase emulators:exec --config firebase.seed-check.json --only auth,firestore,storage --project ufuq-afa76 \"node tools/local-demo.mjs --check && node tools/check-demo-reset.mjs\"",
     "seed:passwords": "node tools/demo-passwords.mjs"
   }
 }

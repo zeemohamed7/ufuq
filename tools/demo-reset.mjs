@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {demoFiles} from './demo-files.mjs';
 import {writeDemo} from './demo-data.mjs';
+import {validateDemo} from './demo-validation.mjs';
 
 export async function inventory(auth,db) {
   const uids = [];
@@ -67,4 +68,57 @@ export async function replaceData(auth,db,{uids,roots},demo,passwordFor) {
     const docs = await db.getAll(...paths.slice(i,i+100).map(path=>db.doc(path)));
     for (const doc of docs) assert(doc.exists,'Missing '+doc.ref.path);
   }
+}
+
+// Firestore-only replacement preserves existing Auth UIDs, passwords and verification flags.
+export async function checkExistingDemoAccounts(auth, demo, {allowMissing = false} = {}) {
+  const missing = [];
+  for (const expected of demo.users) {
+    let user;
+    try { user = await auth.getUser(expected.uid); }
+    catch (error) {
+      if (!allowMissing || error.code !== 'auth/user-not-found') throw error;
+      // A matching email under a different UID is a conflict, never an account to overwrite.
+      try {
+        await auth.getUserByEmail(expected.email);
+        assert.fail('Hosted demo email belongs to another UID: ' + expected.uid);
+      } catch (lookup) { if (lookup.code !== 'auth/user-not-found') throw lookup; }
+      missing.push(expected);
+      continue;
+    }
+    assert.equal(user.email, expected.email, 'Hosted demo identity mismatch: ' + expected.uid);
+    assert(!user.disabled, 'Disabled demo identity: ' + expected.uid);
+  }
+  return missing;
+}
+
+export async function verifySeedRecords(db, demo) {
+  const saved = new Map();
+  const paths = [...demo.records.keys()];
+  for (let i = 0; i < paths.length; i += 100) {
+    const docs = await db.getAll(...paths.slice(i, i + 100).map(path => db.doc(path)));
+    for (const doc of docs) {
+      assert(doc.exists, 'Missing ' + doc.ref.path);
+      saved.set(doc.ref.path, doc.data());
+    }
+  }
+  return validateDemo(saved);
+}
+
+export async function replaceFirestoreData(auth, db, {roots}, demo) {
+  validateDemo(demo.records);
+  await checkExistingDemoAccounts(auth, demo);
+  for (const root of roots) await db.recursiveDelete(root);
+  assert.equal((await db.listCollections()).length, 0, 'Firestore still has documents. Stop other writers and retry.');
+  const entries = [...demo.records];
+  for (let i = 0; i < entries.length; i += 350) {
+    const batch = db.batch();
+    for (const [path, data] of entries.slice(i, i + 350)) {
+      if (path.includes('/studentDisplay/')) batch.set(db.doc(path), data);
+      else batch.create(db.doc(path), data);
+    }
+    await batch.commit();
+  }
+  await checkExistingDemoAccounts(auth, demo);
+  return verifySeedRecords(db, demo);
 }
