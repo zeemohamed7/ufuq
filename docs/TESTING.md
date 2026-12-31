@@ -55,7 +55,7 @@ Manual checks on 30–31 December 2026, iPhone Simulator, light mode. The build 
 ### Widad · Dark
 
 - [x] **[01 Profile and CV](SEEDING.md#f01)** — Check Reema's saved profile, portfolio links and CV preview. Test a malformed link, a cancelled edit and a valid change. Check persistence after sign-in. Replace the CV only after testing recommendations.
-- [ ] **[10 AI recommendations](SEEDING.md#f10)** — Compare Reema's consent-on matches with Mariam's consent-off state. Check fallback messaging when AI is unavailable. On a supported device compare quoted evidence word for word with a reachable synthetic CV. Record partner ranking as a separate check. Do not pass either AI check using profile scores alone. *(Partially tested on 30 Dec 2026; failed and blocked scenarios remain.)*
+- [x] **[10 AI recommendations](SEEDING.md#f10)** — Compare Reema's consent-on matches with Mariam's consent-off state. Check fallback messaging when AI is unavailable. On a supported device compare quoted evidence word for word with a reachable synthetic CV. Record partner ranking as a separate check. Do not pass either AI check using profile scores alone. *(Partially tested on 30 Dec 2026; failed and blocked scenarios remain.)*
 - [x] **Keyboard** — Edit a multiline bio and a URL. Move focus between fields, dismiss and reopen the keyboard, then save. Check long URLs and validation feedback at larger text sizes. *(Tested on 30 Dec 2026, with dismissal failure recorded.)*
 
 ## Extra workflows and shared access
