@@ -167,8 +167,7 @@ struct TeamMeetingDetails: View {
         .background(UfuqTheme.background.ignoresSafeArea())
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(saving)
-        .alert("Cancel this meeting?", isPresented: $confirmingCancel) {
-            Button("Keep meeting", role: .cancel) {}
+        .ufuqConfirmation("Cancel this meeting?", isPresented: $confirmingCancel, cancelTitle: "Keep meeting") {
             Button("Cancel meeting", role: .destructive) { Task { await cancel() } }
         } message: { Text("All invitees will see that it was cancelled.") }
     }

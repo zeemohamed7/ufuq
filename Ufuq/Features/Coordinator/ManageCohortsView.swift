@@ -269,8 +269,7 @@ private struct CohortManagementDetailView: View {
                 CoordinatorRefreshCenter.shared.notifyDataDidChange()
             }
         }
-        .alert(cohort.isActive ? "Deactivate cohort?" : "Activate cohort?", isPresented: $confirmingStatus) {
-            Button("Cancel", role: .cancel) {}
+        .ufuqConfirmation(cohort.isActive ? "Deactivate cohort?" : "Activate cohort?", isPresented: $confirmingStatus) {
             Button(cohort.isActive ? "Deactivate" : "Activate", role: cohort.isActive ? .destructive : nil) {
                 Task { await changeStatus() }
             }

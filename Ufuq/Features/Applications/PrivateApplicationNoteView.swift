@@ -52,9 +52,8 @@ struct PrivateApplicationNoteView: View {
         }
         .tint(UfuqTheme.action)
         .task { await store.load() }
-        .alert("Discard unsaved note changes?", isPresented: $confirmingReload) {
+        .ufuqConfirmation("Discard unsaved note changes?", isPresented: $confirmingReload) {
             Button("Reload", role: .destructive) { Task { await store.load() } }
-            Button("Cancel", role: .cancel) { }
         } message: { Text("Reloading replaces your unsaved note with the saved version.") }
     }
 }

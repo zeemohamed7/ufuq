@@ -40,8 +40,9 @@ final class FirebasePartnerRegistrationService {
     func refreshIdentity() async throws {
         guard let user = Auth.auth().currentUser else { throw failure("Sign in again to check your registration.") }
         try await user.reload()
-        _ = try await user.getIDTokenResult(forcingRefresh: true)
-        if user.isEmailVerified {
+        let token = try await user.getIDTokenResult(forcingRefresh: true)
+        guard Auth.auth().currentUser?.uid == user.uid else { throw failure("Sign in again to check your registration.") }
+        if token.claims["email_verified"] as? Bool == true {
             let reference = Firestore.firestore().collection("industryPartnerRegistrations").document(user.uid)
             let saved = try await reference.getDocument(source: .server)
             if saved.exists, saved.data()?["status"] as? String == "pending", saved.data()?["emailVerifiedAt"] as? Timestamp == nil {
@@ -58,7 +59,7 @@ final class FirebasePartnerRegistrationService {
             let request = try document.data(as: IndustryPartnerRegistration.self)
             guard request.id == document.documentID else { throw failure("A registration has invalid identity metadata.") }
             return request
-        }.sorted { $0.createdAt < $1.createdAt }
+        }.filter(\.isReadyForReview).sorted { $0.createdAt < $1.createdAt }
     }
 
     func allRegistrations() async throws -> [IndustryPartnerRegistration] {
@@ -138,7 +139,7 @@ final class FirebasePartnerRegistrationService {
                     return nil
                 }
                 guard registration.status == .pending, registration.updatedAt == expectedUpdatedAt,
-                      !approve || registration.emailVerifiedAt != nil else {
+                      !approve || registration.isReadyForReview else {
                     throw NSError(domain: "PartnerRegistration", code: 4, userInfo: [NSLocalizedDescriptionKey: "The registration changed or its email is not verified. Refresh before reviewing."])
                 }
                 transaction.updateData([

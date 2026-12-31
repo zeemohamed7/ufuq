@@ -10,23 +10,23 @@ struct FirebaseTeamMeetingService {
 
     func load(projects: [Project], uid: String, coordinator: Bool = false) async throws -> [ProjectMeeting] {
         var meetings: [ProjectMeeting] = []
-        for project in projects {
+        try await concurrentReads(projects, read: { project -> [ProjectMeeting] in
             try Task.checkCancellation()
-            let meetingsRef = collection(project.id)
+            let meetingsRef = self.collection(project.id)
             let query = coordinator
                 ? meetingsRef.whereField("organizerID", isEqualTo: uid).whereField("coordinatorOrganized", isEqualTo: true)
                 : meetingsRef.whereField("participantIDs", arrayContains: uid)
             let snapshot = try await query.getDocuments(source: .server)
-            for document in snapshot.documents {
+            return try snapshot.documents.map { document in
                 let meeting = try document.data(as: ProjectMeeting.self)
                 guard meeting.id == document.documentID, meeting.projectID == project.id,
                       meeting.participantIDs.contains(uid),
                       !coordinator || (meeting.organizerID == uid && meeting.coordinatorOrganized == true) else {
                     throw FirebaseProjectService.ReadError.invalidRecord
                 }
-                meetings.append(meeting)
+                return meeting
             }
-        }
+        }, consume: { meetings.append(contentsOf: $0) })
         return meetings.sorted { $0.startsAt < $1.startsAt }
     }
 

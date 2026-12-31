@@ -111,10 +111,9 @@ struct CoordinatorAssignSupervisorView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if allowsAssignment { assignButton }
             }
-            .alert("Remove project access?", isPresented: Binding(
+            .ufuqConfirmation("Remove project access?", isPresented: Binding(
                 get: { removalID != nil }, set: { if !$0 { removalID = nil } }
             ), presenting: removalID) { id in
-                Button("Cancel", role: .cancel) {}
                 Button("Remove", role: .destructive) { Task { await removeSupervisor(id) } }
             } message: { _ in
                 Text("This removes the supervisor’s access to this project.")
@@ -147,7 +146,7 @@ struct CoordinatorAssignSupervisorView: View {
                 Text(isSubmitting ? "Saving…" : "Grant project access")
             }
         }
-        .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+        .buttonStyle(DirectoryGlassButtonStyle())
         .disabled(isSubmitting || selectedCandidate == nil || projectID.isEmpty)
         .padding(.horizontal, UfuqTheme.spacing)
         .padding(.vertical, UfuqTheme.contentSpacing)

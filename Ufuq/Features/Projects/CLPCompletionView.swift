@@ -5,7 +5,7 @@ struct CLPCompletionView: View {
     let projectTitle: String
     let timeline: JourneyTimeline
     var projectStatus: ProjectStatus = .active
-    var finalSignOffDecision: PartnerProjectDecision? = nil
+    private var finalSignOffDecision: PartnerProjectDecision? { timeline.finalSignOffDecision }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
     @State private var landed = false
@@ -15,7 +15,7 @@ struct CLPCompletionView: View {
     private var completed: Bool { timeline.isComplete }
     private var placementStatus: PlacementCompletionStatus {
         PlacementCompletionStatus.evaluate(
-            academicComplete: timeline.isComplete,
+            academicComplete: timeline.isAcademicallyComplete,
             hasPartnerFinalSignOff: finalSignOffDecision?.kind == .finalSignOff,
             projectStatus: projectStatus
         )

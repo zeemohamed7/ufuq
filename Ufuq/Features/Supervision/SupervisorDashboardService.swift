@@ -889,7 +889,7 @@ final class SupervisorDashboardService {
         return name.isEmpty ? "Academic supervisor" : name
     }
 
-    func fetchSnapshot(uid: String, publish: (SupervisionSnapshot) -> Void = { _ in }) async throws -> SupervisionSnapshot {
+    func fetchSnapshot(uid: String) async throws -> SupervisionSnapshot {
         let projects = try await projectService.projects(uid: uid, role: .supervisor)
         let roster = try? await FirebaseAcademicAccessService().supervisedStudents(uid: uid)
         try Task.checkCancellation()
@@ -908,7 +908,7 @@ final class SupervisorDashboardService {
             names: { try await self.fetchStudentNames(project: $0) },
             milestones: { try await self.projectService.milestones(projectID: $0.id, uid: uid, role: .supervisor) },
             submissions: { try await self.fetchSubmittedRevisions(projectID: $0.id) },
-            publish: { publish(combined($0)) }
+            publish: { _ in }
         )
         return combined(data)
     }

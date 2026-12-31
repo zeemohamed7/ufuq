@@ -102,7 +102,7 @@ export async function provisionAcceptedPlacement(db, applicationID) {
     transaction.create(projectRef, {
       id: projectRef.id, opportunityID, title: listing.title,
       studentIDs: [studentID], supervisorIDs, supervisorNames,
-      industryPartnerIDs: partner ? [listing.publisherID] : [],
+      industryPartnerIDs: partner ? [listing.publisherID, ...(listing.contactIDs ?? [])] : [],
       coordinatorIDs: [], cohortID, journeyTemplateID: published[0].id,
       status: 'active', createdAt: FieldValue.serverTimestamp()
     });

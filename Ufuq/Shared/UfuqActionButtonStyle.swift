@@ -24,3 +24,41 @@ struct UfuqActionButtonStyle: ButtonStyle {
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.5)
     }
 }
+
+struct ReviewActionPair<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: UfuqTheme.compactSpacing) { content() }
+            VStack(spacing: UfuqTheme.compactSpacing) { content() }
+        }
+    }
+}
+
+struct ReviewActionStyle: ButtonStyle {
+    let isPrimary: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .foregroundStyle(isPrimary ? UfuqTheme.onAction : UfuqTheme.ink)
+            .background(isPrimary ? UfuqTheme.action : UfuqTheme.surface.opacity(0.6), in: Capsule())
+            .overlay {
+                if !isPrimary {
+                    Capsule().strokeBorder(UfuqTheme.ink.opacity(0.35), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(Capsule())
+            .scaleEffect(configuration.isPressed && !reduced ? 0.97 : 1)
+            .animation(reduced ? nil : .easeOut(duration: 0.13), value: configuration.isPressed)
+            .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.5)
+    }
+}

@@ -1,4 +1,3 @@
-import FirebaseFirestore
 import SwiftUI
 import UfuqModels
 
@@ -28,13 +27,12 @@ struct JourneyMilestonesView: View {
     @State private var partnerName: String?
     @State private var names: [String: String] = [:]
     @State private var refreshedProject: Project?
-    @State private var finalSignOffDecision: PartnerProjectDecision?
 
     private var liveProject: Project { refreshedProject ?? project }
     private var placementStatus: PlacementCompletionStatus {
         PlacementCompletionStatus.evaluate(
-            academicComplete: timeline.isComplete,
-            hasPartnerFinalSignOff: finalSignOffDecision?.kind == .finalSignOff,
+            academicComplete: timeline.isAcademicallyComplete,
+            hasPartnerFinalSignOff: timeline.finalSignOffDecision != nil,
             projectStatus: liveProject.status
         )
     }
@@ -54,14 +52,13 @@ struct JourneyMilestonesView: View {
                         currentStage
                         coordinatorActions
                     } else {
-                        if authentication.role == .student && error == nil && timeline.isComplete {
+                        if authentication.role == .student && error == nil && timeline.isAcademicallyComplete {
                             VStack(alignment: .leading, spacing: 8) {
                                 NavigationLink {
                                     CLPCompletionView(
                                         projectTitle: liveProject.title,
                                         timeline: timeline,
-                                        projectStatus: liveProject.status,
-                                        finalSignOffDecision: finalSignOffDecision
+                                        projectStatus: liveProject.status
                                     )
                                 } label: {
                                     Label(
@@ -179,6 +176,12 @@ struct JourneyMilestonesView: View {
            let node = timeline.nodes.first(where: { $0.milestone?.id == current.id }) {
             let isStudent = authentication.role == .student
             let submitsInApp = isStudent && current.stage.supportsInAppSubmission
+            if isStudent && current.status == .approved {
+                Label(current.stage == .launch
+                      ? "Waiting for partner approval before Reflection 1 opens."
+                      : "Waiting for the industry partner’s final sign-off.", systemImage: "clock")
+                    .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+            }
             TimelineView(.periodic(from: .now, by: 60)) { _ in
                 Button {
                     selectedMilestone = current
@@ -433,16 +436,6 @@ struct JourneyMilestonesView: View {
             guard !Task.isCancelled, studentID == progressStudentID, authentication.account?.id == account.id, authentication.role == role else { return }
             refreshedProject = latestProject
             timeline = records
-            if let landing = records.milestones.first(where: { $0.stage == .landing }),
-               let submissionID = try? await Firestore.firestore().collection("milestones")
-                .document(landing.id).getDocument(source: .server).get("currentSubmissionID") as? String,
-               !submissionID.isEmpty {
-                let decision = try? await PartnerProjectApprovalService.decision(submissionID: submissionID)
-                guard !Task.isCancelled, studentID == progressStudentID else { return }
-                finalSignOffDecision = decision?.kind == .finalSignOff ? decision : nil
-            } else {
-                finalSignOffDecision = nil
-            }
             if role == .student {
                 if latestProject.status == .active {
                     ProgressWidgetBridge.syncStudentProject(latestProject, timeline: records)
@@ -748,6 +741,7 @@ extension JourneyTimeline {
     }
 
     func isSubmissionLocked(for node: Node) -> Bool {
+        if let milestone = node.milestone, !proposalAllows(milestone) { return true }
         if let milestone = node.milestone, milestone.stage.supportsInAppSubmission {
             return [.upcoming, .inProgress, .changesRequested].contains(milestone.status) && !canSubmit(milestone)
         }

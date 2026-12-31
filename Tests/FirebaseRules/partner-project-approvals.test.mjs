@@ -88,6 +88,7 @@ test('final sign-off requires current proposal approval and academic demo approv
  const ref=doc(db('ip'),'partnerProjectDecisions/demo-sub');
  await no(setDoc(ref,receipt('finalSignOff')));
  await ok(setDoc(doc(db('ip'),'partnerProjectDecisions/launch-sub'),receipt()));
+ await no(setDoc(ref,receipt('finalSignOff')));
  await seed({'milestones/demo':{projectID:'p',studentID:'s',stage:'landing',status:'pendingReview',currentSubmissionID:'demo-sub'}});
  await no(setDoc(ref,receipt('finalSignOff')));
  await seed({'milestones/demo':{projectID:'p',studentID:'s',stage:'landing',status:'approved',currentSubmissionID:'demo-sub'}});
@@ -180,8 +181,43 @@ test('blocker alerts follow report, escalation and resolution and exclude teamma
     's', 'p_b_resolved', 'Blocker resolved', 'A reported blocker was marked as resolved.', 'p', true));
 });
 
+test('completed project accepts a late proposal receipt before final sign-off without reopening academic work', async () => {
+  const project = {cohortID:'cohort',status:'completed',studentIDs:['s','peer'],supervisorIDs:['t'],industryPartnerIDs:['ip']};
+  const launch = {projectID:'p',studentID:'s',stage:'launch',status:'approved',currentSubmissionID:'launch-sub',reviewerID:'t'};
+  await seed({'projects/p':project, 'milestones/launch':launch});
+  const partner = db('ip');
+  const proposal = doc(partner, 'partnerProjectDecisions/launch-sub');
+  const final = doc(partner, 'partnerProjectDecisions/demo-sub');
+  await no(setDoc(final, receipt('finalSignOff')));
+  await no(setDoc(doc(db('other'), proposal.path), receipt('proposalApproval', {partnerID:'other', partnerName:'Other'})));
+  const batch = writeBatch(partner);
+  batch.set(proposal, receipt());
+  const id = 'launch-sub_partnerApproved';
+  for (const recipientID of ['s','t']) {
+    batch.set(doc(partner, 'users/'+recipientID+'/notifications/'+id), {
+      id, recipientID, title:'Partner approved proposal', destination:'submission', recordID:'launch',
+      message:'Partner Reviewer approved '+(recipientID === 's' ? 'your' : 'the')+' project proposal.',
+      createdAt:serverTimestamp(), readAt:null
+    });
+  }
+  await ok(batch.commit());
+  await no(setDoc(proposal, receipt()));
+  await ok(setDoc(final, receipt('finalSignOff')));
+  await env.withSecurityRulesDisabled(async context => {
+    const store = context.firestore();
+    assert.deepEqual((await getDoc(doc(store,'projects/p'))).data(), project);
+    assert.deepEqual((await getDoc(doc(store,'milestones/launch'))).data(), launch);
+  });
+});
+
+test('cancelled projects cannot receive outstanding partner approvals', async () => {
+  await seed({'projects/p':{cohortID:'cohort',status:'cancelled',studentIDs:['s'],supervisorIDs:['t'],industryPartnerIDs:['ip']}});
+  await no(setDoc(doc(db('ip'),'partnerProjectDecisions/launch-sub'),receipt()));
+});
+
 test('direct client project closure is denied for all roles and completed projects preserve historical read access', async () => {
   await ok(setDoc(doc(db('ip'), 'partnerProjectDecisions/launch-sub'), receipt()));
+  await seed({'milestones/launch':{projectID:'p',studentID:'s',stage:'launch',status:'approved',currentSubmissionID:'launch-sub',reviewerID:'t'}});
   await ok(setDoc(doc(db('ip'), 'partnerProjectDecisions/demo-sub'), receipt('finalSignOff')));
 
   // No client role may directly update projects/{id}.status to completed (server-authoritative only).

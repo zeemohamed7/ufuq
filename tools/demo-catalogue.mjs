@@ -8,6 +8,8 @@ export const areas = {
 };
 
 export const partners = {
+  'sara.hr': ['Palm Digital Studio', 'Mobile products and accessibility research.'],
+  'palm-contact': ['Palm Digital Studio', 'Mobile products and accessibility research.'],
   'eng-fatima': ['Palm Digital Studio', 'Mobile products and accessibility research.'],
   hamed: ['Pearl Systems', 'Network monitoring and data analytics.'],
   'inactive-partner':['Tide Consulting','Retail operations and inventory planning.'],
@@ -40,7 +42,9 @@ export const people = [
   ['inactive-student','Amal Hasan','student'],
   ['inactive-supervisor','Dr. Rana Isa','supervisor'],
   ['inactive-partner','Nasser Ali','industryPartner'],
-  ['pending-partner','Aisha Adel','industryPartner']
+  ['pending-partner','Aisha Adel','industryPartner'],
+  ['sara.hr','Sara Hassan','industryPartner'],
+  ['palm-contact','Maha Hassan','industryPartner']
 ];
 
 // Student, project, supervisor, zero-based current stage, state, days to deadline.

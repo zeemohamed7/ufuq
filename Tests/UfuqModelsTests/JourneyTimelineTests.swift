@@ -3,15 +3,30 @@ import Testing
 import UfuqModels
 
 private func stage(_ stage: JourneyStage, _ status: MilestoneStatus, due: Date? = nil) -> Milestone {
-    Milestone(id: stage.rawValue, projectID: "project", studentID: "student", stage: stage,
+    var result = Milestone(id: stage.rawValue, projectID: "project", studentID: "student", stage: stage,
               instructions: "", requiredEvidence: [], dueAt: due, moodleURL: nil,
               reviewerID: "reviewer", status: status, exemptionReason: nil, approvedAt: nil)
+    result.currentSubmissionID = stage.rawValue + "-v1"
+    return result
+}
+
+func testReceipt(_ milestone: Milestone, launch: Milestone) -> PartnerProjectDecision {
+    let id = milestone.currentSubmissionID!
+    return PartnerProjectDecision(id: id, submissionID: id, milestoneID: milestone.id,
+        projectID: milestone.projectID, studentID: milestone.studentID, partnerID: "partner",
+        partnerName: "Partner", kind: milestone.stage == .launch ? .proposalApproval : .finalSignOff,
+        feedback: "", proposalMilestoneID: launch.id, createdAt: Date())
+}
+
+private var approvedLaunchReceipt: PartnerProjectDecision {
+    let launch = stage(.launch, .approved)
+    return testReceipt(launch, launch: launch)
 }
 
 @Test func timelineUsesStageOrderInsteadOfDeadlines() {
     let timeline = JourneyTimeline(milestones: [
         stage(.landing, .upcoming, due: .distantPast), stage(.orbit, .upcoming), stage(.launch, .approved)
-    ])
+    ], partnerDecisions: [approvedLaunchReceipt])
     #expect(timeline.milestones.map(\.stage) == [.launch, .orbit, .landing])
     #expect(timeline.current?.stage == .orbit)
 }
@@ -21,7 +36,7 @@ private func stage(_ stage: JourneyStage, _ status: MilestoneStatus, due: Date? 
         let timeline = JourneyTimeline(milestones: [
             stage(.launch, .approved), stage(.orbit, .notApplicable),
             stage(.firstContact, .upcoming), stage(.checkpoint, status)
-        ])
+        ], partnerDecisions: [approvedLaunchReceipt])
         #expect(timeline.current?.stage == .checkpoint)
         #expect(timeline.applicableCount == 3)
         #expect(timeline.approvedCount == 1)
@@ -30,7 +45,7 @@ private func stage(_ stage: JourneyStage, _ status: MilestoneStatus, due: Date? 
 }
 
 @Test func finishedEmptyAndExemptJourneysDoNotInventACurrentStage() {
-    let complete = JourneyTimeline(milestones: [stage(.launch, .approved), stage(.orbit, .notApplicable)])
+    let complete = JourneyTimeline(milestones: [stage(.launch, .approved), stage(.orbit, .notApplicable)], partnerDecisions: [approvedLaunchReceipt])
     #expect(complete.current == nil)
     #expect(complete.progress == 1)
     for milestones in [[], [stage(.launch, .notApplicable)]] {
@@ -55,7 +70,7 @@ func timelineUsesTemplateLengthAndRepeatsOnlyArtwork(count: Int) {
         i < defaults.count ? defaults[i] : JourneyStage(rawValue: "custom-\(i)")
     }
     let records = ids.reversed().map { stage($0, $0 == ids.last ? .inProgress : .approved) }
-    let timeline = JourneyTimeline(milestones: records, template: template(ids))
+    let timeline = JourneyTimeline(milestones: records, template: template(ids), partnerDecisions: [approvedLaunchReceipt])
     let images = ["JourneyLaunch", "JourneyOrbit", "JourneyFirstContact", "JourneyCheckpoint",
                   "JourneyAlignment", "JourneyFinalOrbit", "JourneyLanding"]
     #expect(timeline.nodes.map(\.stage) == ids)
@@ -91,7 +106,7 @@ func timelineUsesTemplateLengthAndRepeatsOnlyArtwork(count: Int) {
     let assigned = JourneyTimeline(milestones: [stage(.launch, .approved), stage(.orbit, .upcoming)],
                                    template: template([.launch, .orbit]))
     #expect(assigned.nodes.map(\.id) == timeline.nodes.map(\.id))
-    #expect(timeline.current == nil)
+    #expect(timeline.current?.stage == .launch)
     #expect(timeline.hasUnassignedStages)
     #expect(timeline.progress == 0.5)
     let exempt = JourneyTimeline(milestones: [stage(.launch, .notApplicable)], template: template([.launch]))
@@ -117,7 +132,20 @@ func timelineUsesTemplateLengthAndRepeatsOnlyArtwork(count: Int) {
 @Test func completionRequiresEveryApplicableStageOnThePublishedTemplate() {
     let published = template([.launch, .orbit])
     let approved = stage(.launch, .approved)
-    #expect(JourneyTimeline(milestones: [approved, stage(.orbit, .notApplicable)], template: published).isComplete)
+    #expect(!JourneyTimeline(milestones: [approved, stage(.orbit, .notApplicable)], template: published).isComplete)
+    let final = stage(.landing, .approved)
+    let plan = template([.launch, .orbit, .landing])
+    let receipts = [approvedLaunchReceipt, testReceipt(final, launch: approved)]
+    let records = [approved, stage(.orbit, .notApplicable), final]
+    #expect(JourneyTimeline(milestones: records, template: plan, partnerDecisions: receipts).isComplete)
+    let awaitingPartner = JourneyTimeline(milestones: records, template: plan, partnerDecisions: [approvedLaunchReceipt])
+    #expect(awaitingPartner.isAcademicallyComplete)
+    #expect(!awaitingPartner.isComplete)
+    #expect(!JourneyTimeline(milestones: records, template: plan, partnerDecisions: [receipts[1]]).isComplete)
+    var changed = final
+    changed.currentSubmissionID = "revised"
+    #expect(!JourneyTimeline(milestones: [approved, records[1], changed], template: plan, partnerDecisions: receipts).isComplete)
+    #expect(!JourneyTimeline(milestones: [approved, stage(.orbit, .inProgress), final], template: plan, partnerDecisions: receipts).isComplete)
     #expect(!JourneyTimeline(milestones: [approved, stage(.orbit, .pendingReview)], template: published).isComplete)
     #expect(!JourneyTimeline(milestones: [approved], template: published).isComplete)
     #expect(!JourneyTimeline(milestones: [approved]).isComplete)
@@ -176,7 +204,7 @@ private func awardProject() -> Project {
     #expect(kinds([stage(.finalOrbit, .pendingReview)]).isEmpty)
     #expect(kinds([thesis]) == [.researchContributor, .teamCollaborator])
     #expect(kinds([thesis], uid: "peer").isEmpty)
-    #expect(kinds([thesis, stage(.landing, .notApplicable)]) == Set(AchievementKind.allCases))
+    #expect(kinds([thesis, stage(.landing, .notApplicable)]) == [.researchContributor, .teamCollaborator])
     #expect(kinds([stage(.finalOrbit, .notApplicable), stage(.landing, .notApplicable)]).isEmpty)
 }
 
@@ -191,8 +219,19 @@ private func awardProject() -> Project {
                                    projectID: "prior", supportingReviewIDs: [], awardedAt: .distantPast)
     let awards = HorizonAward.earned(studentID: "student", issued: [issued], journeys: [(project, timeline)])
     #expect(awards.map(\.projectID) == ["prior"])
-    #expect(HorizonAward.earned(studentID: "student", issued: [], journeys: [(project, timeline)]).map(\.kind)
-            == [.firstProjectCompleted])
+    #expect(HorizonAward.earned(studentID: "student", issued: [], journeys: [(project, timeline)]).isEmpty)
     project.status = .cancelled
     #expect(HorizonAward.earned(studentID: "student", issued: [], journeys: [(project, timeline)]).isEmpty)
+}
+
+@Test func overdueReflectionRequiresTheStudentsOwnProposalApproval() {
+    let launch = stage(.launch, .approved)
+    let records = [launch, stage(.orbit, .approved), stage(.firstContact, .inProgress, due: .distantPast)]
+    var other = launch
+    other.studentID = "another-student"
+    let blocked = JourneyTimeline(milestones: records, partnerDecisions: [testReceipt(other, launch: other)])
+    #expect(blocked.current?.isSubmissionOverdue(at: Date()) == false)
+    let active = JourneyTimeline(milestones: records, partnerDecisions: [approvedLaunchReceipt])
+    #expect(active.current?.stage == .firstContact)
+    #expect(active.current?.isSubmissionOverdue(at: Date()) == true)
 }

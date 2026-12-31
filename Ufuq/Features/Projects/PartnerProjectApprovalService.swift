@@ -17,11 +17,8 @@ enum PartnerProjectApprovalService {
         var result: [QueueItem] = []
         for project in projects where project.status != .cancelled && project.industryPartnerIDs.contains(uid) {
             try Task.checkCancellation()
-            let reviews = try await items(projectID: project.id).filter {
-                project.studentIDs.contains($0.milestone.studentID) &&
-                $0.kind.requiresAction(projectStatus: project.status, milestoneStatus: $0.milestone.status,
-                    hasSubmission: $0.submission != nil, hasDecision: $0.decision != nil,
-                    proposalApproved: $0.proposalApproved)
+            let reviews = try await items(project: project).filter {
+                project.studentIDs.contains($0.milestone.studentID) && $0.ready
             }
             guard !reviews.isEmpty else { continue }
             let roster = await DiscussionMember.roster(project, ids: Array(Set(reviews.map { $0.milestone.studentID })))
@@ -39,6 +36,7 @@ enum PartnerProjectApprovalService {
     }
 
     struct Item: Identifiable, Sendable {
+        let projectStatus: ProjectStatus
         let milestone: Milestone
         let submission: ProgressSubmission?
         let decision: PartnerProjectDecision?
@@ -48,8 +46,9 @@ enum PartnerProjectApprovalService {
         var kind: PartnerDecisionKind { milestone.stage == .launch ? .proposalApproval : .finalSignOff }
         var title: String { kind == .proposalApproval ? "Proposal approval" : "Final sign-off" }
         var ready: Bool {
-            submission != nil && decision == nil &&
-            (kind == .proposalApproval || (milestone.status == .approved && proposalApproved))
+            kind.requiresAction(projectStatus: projectStatus, milestoneStatus: milestone.status,
+                                hasSubmission: submission != nil, hasDecision: decision != nil,
+                                proposalApproved: proposalApproved)
         }
     }
 
@@ -64,7 +63,8 @@ enum PartnerProjectApprovalService {
         return record
     }
 
-    static func items(projectID: String) async throws -> [Item] {
+    static func items(project: Project) async throws -> [Item] {
+        let projectID = project.id
         let db = Firestore.firestore()
         let documents = try await db.collection("milestones").whereField("projectID", isEqualTo: projectID)
             .getDocuments(source: .server).documents
@@ -89,10 +89,18 @@ enum PartnerProjectApprovalService {
             let proposal = documents.first { $0.get("studentID") as? String == milestone.studentID && $0.get("stage") as? String == "launch" }
             var proposalApproved = false
             if let sid = proposal?.get("currentSubmissionID") as? String {
-                proposalApproved = try await decision(submissionID: sid)?.kind == .proposalApproval
+                let receipt = try await decision(submissionID: sid)
+                proposalApproved = proposal?.get("status") as? String == "approved" &&
+                    receipt?.kind == .proposalApproval && receipt?.milestoneID == proposal?.documentID
             }
-            output.append(Item(milestone: milestone, submission: submission, decision: receipt,
+            output.append(Item(projectStatus: project.status, milestone: milestone, submission: submission, decision: receipt,
                                proposalMilestoneID: proposal?.documentID ?? "", proposalApproved: proposalApproved))
+        }
+        if project.status == .active {
+            for item in output where item.kind == .finalSignOff && item.decision != nil {
+                try await FirebaseProjectCompletion.reconcile(projectID: projectID,
+                    studentID: item.milestone.studentID, receiptID: item.decision?.submissionID)
+            }
         }
         return output.sorted {
             if $0.milestone.studentID != $1.milestone.studentID { return $0.milestone.studentID < $1.milestone.studentID }
@@ -129,9 +137,13 @@ enum PartnerProjectApprovalService {
                     }
                     return nil
                 }
+                guard let status = team.get("status") as? String,
+                      status == "active" || status == "completed" else {
+                    throw LaunchProposalService.Failure("Partner decisions are unavailable for this project. Refresh and try again.")
+                }
                 if item.kind == .finalSignOff {
                     let proposal = try transaction.getDocument(db.collection("milestones").document(item.proposalMilestoneID))
-                    guard let sid = proposal.get("currentSubmissionID") as? String else {
+                    guard proposal.get("status") as? String == "approved", let sid = proposal.get("currentSubmissionID") as? String else {
                         throw LaunchProposalService.Failure("The current proposal needs partner approval first.")
                     }
                     let approval = try transaction.getDocument(db.collection("partnerProjectDecisions").document(sid))
@@ -178,6 +190,10 @@ enum PartnerProjectApprovalService {
                 }
             } catch let failure { error?.pointee = failure as NSError }
             return nil
+        }
+        if item.kind == .finalSignOff {
+            try await FirebaseProjectCompletion.reconcile(projectID: item.milestone.projectID,
+                studentID: item.milestone.studentID, receiptID: submission.id)
         }
     }
 }

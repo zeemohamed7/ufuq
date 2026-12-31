@@ -74,3 +74,35 @@ import UfuqModels
         #expect(decoded.resolvedSubmissionRequirements == [StageSubmissionRequirement(title: "Evidence", type: expectedType)])
     }
 }
+
+@Test func stageDeadlineUsesSemesterCalendarDay() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 10800)!
+    let midnight = calendar.startOfDay(for: Date(timeIntervalSince1970: 1700000000))
+    let start = midnight.addingTimeInterval(36000)
+    func early(_ date: Date?) -> Bool {
+        JourneyStageDefinition.isDueBeforeSemester(date, start: start, calendar: calendar)
+    }
+    #expect(early(midnight.addingTimeInterval(-1)))
+    #expect(!early(midnight))
+    #expect(!early(midnight.addingTimeInterval(86400)))
+    #expect(!early(nil))
+    #expect(!JourneyStageDefinition.isDueBeforeSemester(midnight, start: nil))
+}
+
+@Test func draftDeadlinesMustIncreaseAcrossUndatedStages() {
+    let calendar = Calendar.current
+    let day = calendar.startOfDay(for: Date(timeIntervalSince1970: 1700000000))
+    let first = JourneyStageDefinition(stage: .launch, instructions: "", requiredEvidence: [],
+                                       daysAfterStart: 0, reviewerRole: .supervisor, dueDate: day)
+    var middle = first
+    middle.stage = .orbit
+    middle.dueDate = nil
+    var last = first
+    last.stage = .landing
+    last.dueDate = day.addingTimeInterval(3600)
+    #expect(JourneyStageDefinition.firstDeadlineConflict(in: [first, middle, last])?.later.stage == .landing)
+    last.dueDate = calendar.date(byAdding: .day, value: 1, to: day)
+    #expect(JourneyStageDefinition.firstDeadlineConflict(in: [first, middle, last]) == nil)
+    #expect(JourneyStageDefinition.firstDeadlineConflict(in: [last, first])?.later.stage == .launch)
+}

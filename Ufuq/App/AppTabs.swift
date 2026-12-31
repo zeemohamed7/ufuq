@@ -337,11 +337,10 @@ struct AppTabs: View {
         .sensoryFeedback(.selection, trigger: selectedTab)
         .environment(postingExit)
         .environment(tabController)
-        .alert("Unsaved changes", isPresented: Binding(
-            get: { postingExit.pending != nil }, set: { if !$0 { postingExit.pending = nil } })) {
+        .ufuqConfirmation("Unsaved changes", isPresented: Binding(
+            get: { postingExit.pending != nil }, set: { if !$0 { postingExit.pending = nil } }), cancelTitle: "Keep editing") {
             Button("Discard unsaved changes and leave", role: .destructive) { postingExit.leave() }
                 .disabled(postingExit.saving)
-            Button("Keep editing", role: .cancel) { postingExit.pending = nil }
         } message: {
             Text(postingExit.saving ? "Your draft is saving. Wait for it to finish before leaving." : "Your latest changes have not been saved. Stay to save or retry.")
         }

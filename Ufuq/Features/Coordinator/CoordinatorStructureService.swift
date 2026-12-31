@@ -444,6 +444,7 @@ struct CoordinatorStructureSnapshot {
     var draftStartDate: Date?
     var warnings: [String] = []
     let selectableScopes: [CoordinatorStructureScope]
+    var publishedVersions: [JourneyTemplate] = []
 
     var draftVersion: Int {
         (publishedTemplate?.version ?? 0) + 1
@@ -485,6 +486,8 @@ struct CoordinatorStructureScope: Identifiable, Hashable {
 enum CoordinatorStructureError: LocalizedError {
     case missingCohortScope
     case emptyStages
+    case earlyDeadline(String)
+    case unorderedDeadline(String, String)
     case emptyStageInstructions(stageTitle: String)
     case noChangesToPublish
     case scopeAcknowledgementRequired
@@ -495,6 +498,10 @@ enum CoordinatorStructureError: LocalizedError {
         switch self {
         case .missingCohortScope:
             return "No authorized cohort scope was found for your coordinator account."
+        case .unorderedDeadline(let earlier, let later):
+            return "Set the due date for \(later) after \(earlier), or reorder the stages."
+        case .earlyDeadline(let title):
+            return "Choose a due date for \(title) on or after the semester start."
         case .emptyStages:
             return "A CLP structure template must include at least one stage."
         case .emptyStageInstructions(let stageTitle):
@@ -530,6 +537,7 @@ final class CoordinatorStructureService {
             ?? grantedCohorts.first
         let programmeTitleFromCohort = scopes.first { $0.cohortID == primaryCohortID }?.programmeName
         var cohortProjects: [Project] = []
+        var publishedVersions: [JourneyTemplate] = []
         var activePublishedTemplate: JourneyTemplate?
         var draft: StructureWritePayload?
         if let id = primaryCohortID {
@@ -546,7 +554,8 @@ final class CoordinatorStructureService {
                 }
                 return template
             }
-            activePublishedTemplate = JourneyTemplate.latestPublished(in: id, among: templates)
+            publishedVersions = templates.sorted { $0.version > $1.version }
+            activePublishedTemplate = publishedVersions.first
             let saved = try await db.collection("journeyTemplateDrafts").document(id).getDocument(source: .server)
             if let data = saved.data() {
                 let candidate = try FirebaseProjectService.decodeStructure(StructureWritePayload.self, data: data)
@@ -605,7 +614,8 @@ final class CoordinatorStructureService {
             lastSavedAt: draft?.updatedAt,
             draftStartDate: draft?.semesterStartDate ?? activePublishedTemplate?.semesterStartDate,
             warnings: Array(Set(warnings)).sorted(),
-            selectableScopes: scopes
+            selectableScopes: scopes,
+            publishedVersions: publishedVersions
         )
     }
 
@@ -615,7 +625,7 @@ final class CoordinatorStructureService {
         stages: [JourneyStageDefinition],
         semesterStartDate: Date?
     ) async throws -> Date {
-        try validateStages(cohortID: cohortID, stages: stages)
+        try validateStages(cohortID: cohortID, stages: stages, semesterStartDate: semesterStartDate)
         guard draftVersion >= 1 else {
             throw CoordinatorStructureError.emptyStages
         }
@@ -635,7 +645,7 @@ final class CoordinatorStructureService {
         semesterStartDate: Date?,
         acknowledgedScope: Bool
     ) async throws -> (template: JourneyTemplate, failedNotifications: Int) {
-        try validateStages(cohortID: cohortID, stages: stages)
+        try validateStages(cohortID: cohortID, stages: stages, semesterStartDate: semesterStartDate)
 
         guard acknowledgedScope else {
             throw CoordinatorStructureError.scopeAcknowledgementRequired
@@ -938,9 +948,20 @@ final class CoordinatorStructureService {
 
     // MARK: - Validation
 
+    static func scheduleError(_ stages: [JourneyStageDefinition], start: Date?) -> CoordinatorStructureError? {
+        if let early = stages.first(where: { JourneyStageDefinition.isDueBeforeSemester($0.dueDate, start: start) }) {
+            return .earlyDeadline(early.structureTitle)
+        }
+        if let conflict = JourneyStageDefinition.firstDeadlineConflict(in: stages) {
+            return .unorderedDeadline(conflict.earlier.structureTitle, conflict.later.structureTitle)
+        }
+        return nil
+    }
+
     private func validateStages(
         cohortID: String?,
-        stages: [JourneyStageDefinition]
+        stages: [JourneyStageDefinition],
+        semesterStartDate: Date?
     ) throws {
         let trimmedCohort = cohortID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !trimmedCohort.isEmpty else {
@@ -949,6 +970,7 @@ final class CoordinatorStructureService {
         guard !stages.isEmpty else {
             throw CoordinatorStructureError.emptyStages
         }
+        if let error = Self.scheduleError(stages, start: semesterStartDate) { throw error }
         for stageDef in stages {
             if let fields = stageDef.submissionRequirements, fields.first?.isRequired != nil,
                fields.count > 8 || fields.contains(where: { $0.title.count > 200 }) {

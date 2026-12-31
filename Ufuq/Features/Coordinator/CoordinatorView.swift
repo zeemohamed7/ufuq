@@ -19,13 +19,13 @@ struct CoordinatorView: View {
         case all = "All"
         case unassigned = "Access"
         case blockers = "Blockers"
+        case registrations = "Registrations"
     }
 
     private let previewMode: PreviewMode
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var snapshot: CoordinatorOverviewSnapshot?
     @State private var studentCount: Int?
@@ -41,6 +41,10 @@ struct CoordinatorView: View {
     @State private var countAccountID: String?
     @State private var managementRefreshID = 0
     @State private var blockerStore = CoordinatorBlockerStore()
+    @State private var registrations: [IndustryPartnerRegistration] = []
+    @State private var registrationOwner: String?
+    @State private var registrationFailed = false
+    @State private var registrationRequest = UUID()
     @State private var selectedFilter: ActionFilter = .all
     @State private var selectedBlocker: BlockerQueueItem?
     @State private var fullQueueBlocker: BlockerQueueItem?
@@ -77,14 +81,19 @@ struct CoordinatorView: View {
     @ViewBuilder private func coordinatorGreeting(_ greeting: String) -> some View {
         let blocker = blockerStore.openItems.first
         let assignment = actionItems.min { $0.createdAt < $1.createdAt }
+        let registration = pendingRegistrations.first
         let prompt = blocker.map { "\($0.studentName) needs your help with an escalated blocker." }
             ?? assignment.map { "Let’s set up supervisor access for \($0.projectTitle)." }
+            ?? registration.map { "Review \($0.contactName)’s partner registration." }
         let label = CrewGreeting(role: .control, greeting: greeting, count: totalActions, prompt: prompt,
-                                 incomplete: errorMessage != nil || blockerStore.failed || snapshot?.warnings.isEmpty == false)
+                                 incomplete: errorMessage != nil || registrationFailed || blockerStore.failed || snapshot?.warnings.isEmpty == false)
         if let blocker {
             Button { selectedBlocker = blocker } label: { label }.buttonStyle(.plain)
         } else if let assignment {
             Button { assigningSupervisor = assignment } label: { label }.buttonStyle(.plain)
+        } else if let registration {
+            NavigationLink { PartnerRegistrationReviewView(request: registration) } label: { label }
+                .buttonStyle(.plain)
         } else {
             label
         }
@@ -115,7 +124,7 @@ struct CoordinatorView: View {
             actionQueueSection
 
             CoordinatorManagementSection(isPreview: isPreview, refreshID: managementRefreshID,
-                                         blockerStore: blockerStore)
+                                         blockerStore: blockerStore, registrationCount: registrationCount)
 
             if let snapshot, !snapshot.isLoadingDetails {
                 StudentStageChart(stages: snapshot.stageDistribution)
@@ -131,7 +140,9 @@ struct CoordinatorView: View {
         .task(id: sessionTaskKey) {
             await loadBlockers()
         }
+        .task(id: sessionTaskKey) { await loadRegistrations() }
         .refreshable {
+            await loadRegistrations()
             managementRefreshID += 1
             await loadCounts()
             await load()
@@ -287,10 +298,40 @@ struct CoordinatorView: View {
 
     // MARK: - Action Queue
 
+    private var pendingRegistrations: [IndustryPartnerRegistration] {
+        guard !isPreview, authentication.role == .coordinator, let uid = authentication.account?.id,
+              registrationOwner == uid else { return [] }
+        return registrations
+    }
+
+    private var registrationCount: Int? {
+        if isPreview { return 0 }
+        guard !registrationFailed, registrationOwner != nil, registrationOwner == authentication.account?.id else { return nil }
+        return pendingRegistrations.count
+    }
+
+    @MainActor private func loadRegistrations() async {
+        guard !isPreview, let uid = authentication.account?.id, authentication.role == .coordinator else { return }
+        let request = UUID()
+        registrationRequest = request
+        do {
+            let result = try await FirebasePartnerRegistrationService().pendingRequests()
+            guard registrationRequest == request, authentication.account?.id == uid,
+                  authentication.role == .coordinator else { return }
+            registrations = result
+            registrationOwner = uid
+            registrationFailed = false
+        } catch {
+            guard !Task.isCancelled, registrationRequest == request, authentication.account?.id == uid else { return }
+            registrationFailed = true
+        }
+    }
+
     private var totalActions: Int? {
+        guard let registrationCount else { return nil }
         guard let snapshot, !snapshot.isLoadingDetails, snapshot.warnings.isEmpty,
               isPreview || (blockerStore.hasLoaded && !blockerStore.failed) else { return nil }
-        return actionItems.count + blockerStore.openItems.count
+        return actionItems.count + blockerStore.openItems.count + registrationCount
     }
 
     private var fullQueue: some View {
@@ -301,7 +342,9 @@ struct CoordinatorView: View {
         }
         .background { WorkspaceBackground().ignoresSafeArea() }
         .workspaceScreenTitle("Action queue", presentation: .pushed)
+        .task(id: sessionTaskKey) { await loadRegistrations() }
         .refreshable {
+            await loadRegistrations()
             await load()
             await loadBlockers()
         }
@@ -323,12 +366,20 @@ struct CoordinatorView: View {
     }
 
     private func actionQueueContent(full: Bool) -> some View {
-        let showAssignments = selectedFilter != .blockers
-        let showBlockers = selectedFilter != .unassigned
+        let showAssignments = selectedFilter == .all || selectedFilter == .unassigned
+        let showBlockers = selectedFilter == .all || selectedFilter == .blockers
+        let showRegistrations = selectedFilter == .all || selectedFilter == .registrations
+        let requests = showRegistrations ? pendingRegistrations : []
+        let registrationsLoading = showRegistrations && registrationCount == nil && !registrationFailed
+        let registrationsFailed = showRegistrations && registrationFailed
         let allProjects = showAssignments ? actionItems : []
         let allBlockers = showBlockers ? blockerStore.openItems : []
-        let blockers = full ? allBlockers : Array(allBlockers.prefix(3))
-        let projects = full ? allProjects : Array(allProjects.prefix(max(0, 3 - blockers.count)))
+        // Reserve one of Home’s three slots for each nonempty category.
+        let remaining = requests.isEmpty ? 3 : 2
+        let blockerLimit = allProjects.isEmpty ? remaining : remaining - 1
+        let blockers = full ? allBlockers : Array(allBlockers.prefix(blockerLimit))
+        let projects = full ? allProjects : Array(allProjects.prefix(remaining - blockers.count))
+        let visibleRequests = full ? requests : Array(requests.prefix(max(0, 3 - blockers.count - projects.count)))
         let assignmentsLoading = showAssignments && ((isLoading && snapshot == nil)
             || (snapshot?.isLoadingDetails == true && actionItems.isEmpty))
         let blockersLoading = showBlockers && !isPreview && (blockerStore.loading
@@ -344,11 +395,20 @@ struct CoordinatorView: View {
                     case .all: "tray"
                     case .unassigned: "person.crop.circle.badge.questionmark"
                     case .blockers: "flag"
+                    case .registrations: "building.2"
                     }
                 }
             )
 
-            if assignmentsLoading || blockersLoading {
+            if registrationsFailed {
+                HStack {
+                    Label("Unable to load registrations", systemImage: "exclamationmark.triangle")
+                        .font(.subheadline)
+                    Spacer()
+                    Button("Retry") { Task { await loadRegistrations() } }.frame(minHeight: 44)
+                }
+            }
+            if assignmentsLoading || blockersLoading || registrationsLoading {
                 UfuqLoadingView("Loading actions…").font(.subheadline)
             }
             if assignmentsFailed {
@@ -374,21 +434,26 @@ struct CoordinatorView: View {
                 Label("Some student names are unavailable.", systemImage: "exclamationmark.triangle")
                     .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
-            if !blockers.isEmpty || !projects.isEmpty {
+            if !blockers.isEmpty || !projects.isEmpty || !visibleRequests.isEmpty {
                 ForEach(blockers, id: \.id) { item in
                     blockerAction(item, full: full)
                 }
                 ForEach(projects, id: \.id) { item in
                     unassignedProjectCard(item, full: full)
                 }
-            } else if !assignmentsLoading && !blockersLoading && !assignmentsFailed && !blockersFailed {
-                UfuqEmptyActionQueue(
-                    title: selectedFilter == .all ? emptyQueueTitle : "Nothing in this category",
-                    message: selectedFilter == .all
-                        ? "No assignments or escalated blockers need your attention."
-                        : "There are no items in this category.",
-                    crew: selectedFilter == .all ? .control : nil
-                )
+                ForEach(visibleRequests) { request in
+                    NavigationLink {
+                        PartnerRegistrationReviewView(request: request)
+                    } label: {
+                        UfuqActionQueueCard(symbol: "building.2", tint: UfuqTheme.action,
+                            status: "Partner registration",
+                            title: request.contactName, subtitle: request.organizationName)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else if !assignmentsLoading && !blockersLoading && !registrationsLoading
+                        && !assignmentsFailed && !blockersFailed && !registrationsFailed {
+                UfuqEmptyActionQueue(isFiltered: selectedFilter != .all)
             }
         }
     }
@@ -398,22 +463,18 @@ struct CoordinatorView: View {
         let blockersReady = isPreview || blockerStore.hasLoaded
         switch filter {
         case .all:
-            guard assignmentsReady && blockersReady else { return filter.rawValue }
-            return "\(filter.rawValue) \(actionItems.count + blockerStore.openItems.count)"
+            guard assignmentsReady && blockersReady, let registrationCount else { return filter.rawValue }
+            return "\(filter.rawValue) \(actionItems.count + blockerStore.openItems.count + registrationCount)"
         case .unassigned:
             guard assignmentsReady else { return filter.rawValue }
             return "\(filter.rawValue) \(actionItems.count)"
+        case .registrations:
+            guard let registrationCount else { return filter.rawValue }
+            return "\(filter.rawValue) \(registrationCount)"
         case .blockers:
             guard blockersReady else { return filter.rawValue }
             return "\(filter.rawValue) \(blockerStore.openItems.count)"
         }
-    }
-
-    private var emptyQueueTitle: String {
-        if let snapshot, snapshot.grantedCohortIDs.isEmpty && snapshot.projectsCount == 0 {
-            return "No cohort assignments yet"
-        }
-        return "No pending actions"
     }
 
     // MARK: - Unassigned Project Card
@@ -455,13 +516,13 @@ struct CoordinatorView: View {
 
             Divider()
 
-            responsiveActionPair {
+            ReviewActionPair {
                 Button {
                     selectedStudentItem = item
                 } label: {
                     Text("View student")
                 }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: false))
+                .buttonStyle(ReviewActionStyle(isPrimary: false))
                 .accessibilityLabel("View student details for \(item.student.label)")
 
                 NavigationLink {
@@ -472,7 +533,7 @@ struct CoordinatorView: View {
                 } label: {
                     Text("Review progress")
                 }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                .buttonStyle(ReviewActionStyle(isPrimary: true))
                 .accessibilityLabel("Review checkpoint progress for \(item.student.label)")
             }
         }
@@ -508,20 +569,7 @@ struct CoordinatorView: View {
         }
     }
 
-    @ViewBuilder
-    private func responsiveActionPair<Content: View>(
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                content()
-            }
-        } else {
-            HStack(spacing: UfuqTheme.contentSpacing) {
-                content()
-            }
-        }
-    }
+
 
     // MARK: - Data Loading
 
@@ -683,7 +731,7 @@ private struct CoordinatorManagementSection: View {
     @Environment(AuthenticatedSession.self) private var session
     @Environment(\.colorScheme) private var colorScheme
     @State private var pendingMeetingCount: Int?
-    @State private var registrationCount: Int?
+    let registrationCount: Int?
     @State private var countsUnavailable = false
     @State private var requestID = UUID()
 
@@ -779,16 +827,6 @@ private struct CoordinatorManagementSection: View {
         func isCurrent() -> Bool {
             !Task.isCancelled && requestID == currentRequest &&
                 session.account?.id == uid && session.role == .coordinator
-        }
-
-        do {
-            let requests = try await FirebasePartnerRegistrationService().pendingRequests()
-            guard isCurrent() else { return }
-            registrationCount = requests.count
-        } catch {
-            guard isCurrent() else { return }
-            registrationCount = nil
-            countsUnavailable = true
         }
 
         do {

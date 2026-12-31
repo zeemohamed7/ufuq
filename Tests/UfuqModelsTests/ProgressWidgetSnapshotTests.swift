@@ -20,7 +20,7 @@ private func makeProject(id: String = "proj-1", title: String = "Campus Companio
 }
 
 private func makeMilestone(_ stage: JourneyStage, _ status: MilestoneStatus, version: Int? = nil) -> Milestone {
-    Milestone(
+    var result = Milestone(
         id: "m-\(stage.rawValue)",
         projectID: "proj-1",
         studentID: "student-1",
@@ -35,7 +35,12 @@ private func makeMilestone(_ stage: JourneyStage, _ status: MilestoneStatus, ver
         approvedAt: status == .approved ? Date() : nil,
         currentVersion: version
     )
+    result.currentSubmissionID = stage.rawValue + "-1"
+    return result
 }
+
+private let launch = makeMilestone(.launch, .approved)
+private let proposalReceipt = testReceipt(launch, launch: launch)
 
 @Test func activeSnapshotMatchesFigmaCheckpointProgressAndQuickUpdate() {
     let timeline = JourneyTimeline(milestones: [
@@ -46,7 +51,7 @@ private func makeMilestone(_ stage: JourneyStage, _ status: MilestoneStatus, ver
         makeMilestone(.alignment, .upcoming),
         makeMilestone(.finalOrbit, .upcoming),
         makeMilestone(.landing, .upcoming)
-    ])
+    ], partnerDecisions: [proposalReceipt])
 
     let snapshot = ProgressWidgetSnapshot.active(project: makeProject(), timeline: timeline)
     #expect(snapshot.status == .active)
@@ -86,7 +91,7 @@ private func makeMilestone(_ stage: JourneyStage, _ status: MilestoneStatus, ver
         makeMilestone(.launch, .approved),
         makeMilestone(.orbit, .notApplicable),
         makeMilestone(.landing, .approved)
-    ])
+    ], partnerDecisions: [proposalReceipt, testReceipt(makeMilestone(.landing, .approved), launch: launch)])
     let complete = ProgressWidgetSnapshot.active(project: makeProject(), timeline: completeTimeline)
     #expect(complete.fractionText == "2 / 2")
     #expect(complete.progressFraction == 1.0)
@@ -132,12 +137,19 @@ private func makeMilestone(_ stage: JourneyStage, _ status: MilestoneStatus, ver
 @Test func submissionOrderRequiresWorkButDoesNotWaitForReview() {
     let empty = JourneyTimeline(milestones: [])
     #expect(empty.canSubmit(makeMilestone(.launch, .upcoming)))
-    #expect(empty.canSubmit(makeMilestone(.orbit, .upcoming)))
+    let first = makeMilestone(.orbit, .upcoming)
+    #expect(!empty.canSubmit(first))
+    #expect(!JourneyTimeline(milestones: [launch, first]).canSubmit(first))
+    #expect(!JourneyTimeline(milestones: [makeMilestone(.launch, .pendingReview), first], partnerDecisions: [proposalReceipt]).canSubmit(first))
+    #expect(JourneyTimeline(milestones: [launch, first], partnerDecisions: [proposalReceipt]).canSubmit(first))
+    var revised = launch
+    revised.currentSubmissionID = "new"
+    #expect(!JourneyTimeline(milestones: [revised, first], partnerDecisions: [proposalReceipt]).canSubmit(first))
     for (prior, stage) in zip(JourneyStage.defaults.dropFirst(), JourneyStage.defaults.dropFirst(2)) {
         let target = makeMilestone(stage, .upcoming)
         #expect(!empty.canSubmit(target))
         for status in [MilestoneStatus.inProgress, .upcoming, .pendingReview, .approved, .changesRequested, .notApplicable] {
-            let timeline = JourneyTimeline(milestones: [makeMilestone(prior, status), target])
+            let timeline = JourneyTimeline(milestones: [launch, makeMilestone(prior, status), target], partnerDecisions: [proposalReceipt])
             #expect(timeline.canSubmit(target) == (status != .inProgress && status != .upcoming))
             #expect(!timeline.canSubmit(makeMilestone(stage, .pendingReview)))
         }

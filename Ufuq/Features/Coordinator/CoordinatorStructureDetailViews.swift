@@ -12,12 +12,13 @@ import UfuqModels
 struct StructureDateField: View {
     let title: String
     @Binding var date: Date?
+    var allowedDates: ClosedRange<Date> = Date.distantPast...Date.distantFuture
     @State private var choosing = false
     @State private var selection = Date()
 
     var body: some View {
         Button {
-            selection = date ?? Date()
+            selection = min(max(date ?? Date(), allowedDates.lowerBound), allowedDates.upperBound)
             choosing = true
         } label: {
             HStack {
@@ -30,7 +31,7 @@ struct StructureDateField: View {
         }
         .sheet(isPresented: $choosing) {
             NavigationStack {
-                DatePicker(title, selection: $selection, displayedComponents: .date)
+                DatePicker(title, selection: $selection, in: allowedDates, displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -64,11 +65,17 @@ struct StructureStageEditorPayload: Identifiable {
     let publishedBaseline: JourneyStageDefinition?
     let dueAt: Date?
     let isEditable: Bool
+    let semesterStartDate: Date?
+    let previousDue: Date?
+    let nextDue: Date?
 }
 
 struct StructureStageEditorSheet: View {
     let payload: StructureStageEditorPayload
     let onApply: (JourneyStageDefinition) -> Void
+    let onDelete: () -> Void
+    @State private var confirmingDelete = false
+    @State private var confirmingDiscard = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -86,15 +93,41 @@ struct StructureStageEditorSheet: View {
 
     init(
         payload: StructureStageEditorPayload,
-        onApply: @escaping (JourneyStageDefinition) -> Void = { _ in }
+        onDelete: @escaping () -> Void,
+        onApply: @escaping (JourneyStageDefinition) -> Void
     ) {
         self.payload = payload
         self.onApply = onApply
+        self.onDelete = onDelete
         self._stageTitle = State(initialValue: payload.stageDefinition.structureTitle)
         self._instructions = State(initialValue: payload.stageDefinition.instructions)
         self._evidenceItems = State(initialValue: payload.stageDefinition.resolvedSubmissionRequirements)
         self._daysAfterStart = State(initialValue: max(0, payload.stageDefinition.daysAfterStart))
         self._dueDate = State(initialValue: payload.stageDefinition.dueDate)
+    }
+
+    private var allowedDates: ClosedRange<Date>? {
+        let calendar = Calendar.current
+        let start = payload.semesterStartDate.map { calendar.startOfDay(for: $0) } ?? .distantPast
+        let after = payload.previousDue.flatMap {
+            calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: $0))
+        } ?? .distantPast
+        let end = payload.nextDue.map { calendar.startOfDay(for: $0).addingTimeInterval(-1) } ?? .distantFuture
+        let lower = max(start, after)
+        return lower <= end ? lower...end : nil
+    }
+
+    private var invalidDeadline: Bool {
+        guard let dueDate else { return false }
+        return allowedDates?.contains(Calendar.current.startOfDay(for: dueDate)) != true
+    }
+
+    private var hasChanges: Bool {
+        let original = payload.stageDefinition
+        return payload.isEditable && (stageTitle != original.structureTitle ||
+            instructions != original.instructions || evidenceItems != original.resolvedSubmissionRequirements ||
+            daysAfterStart != max(0, original.daysAfterStart) || dueDate != original.dueDate ||
+            !newEvidenceText.isEmpty || newEvidenceOptional || newEvidenceType != .pdf)
     }
 
     private var workingDefinition: JourneyStageDefinition {
@@ -146,7 +179,7 @@ struct StructureStageEditorSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(payload.isEditable ? "Cancel" : "Done") {
-                        dismiss()
+                        if hasChanges { confirmingDiscard = true } else { dismiss() }
                     }
                 }
                 if payload.isEditable {
@@ -154,10 +187,25 @@ struct StructureStageEditorSheet: View {
                         Button("Apply") {
                             applyChanges()
                         }
+                        .disabled(invalidDeadline)
                         .fontWeight(.semibold)
                     }
                 }
             }
+        }
+        .interactiveDismissDisabled(hasChanges)
+        .ufuqConfirmation("Discard stage changes?", isPresented: $confirmingDiscard, cancelTitle: "Keep editing") {
+            Button("Discard changes", role: .destructive) { dismiss() }
+        } message: {
+            Text("Your edits haven’t been applied to the draft.")
+        }
+        .ufuqConfirmation("Delete stage?", isPresented: $confirmingDelete, cancelTitle: "Keep stage") {
+            Button("Delete stage", role: .destructive) {
+                onDelete()
+                dismiss()
+            }
+        } message: {
+            Text("Remove \(payload.stageDefinition.structureTitle) from this draft? Any unapplied edits to this stage will be lost.")
         }
     }
 
@@ -166,6 +214,12 @@ struct StructureStageEditorSheet: View {
             editableGuidanceCard
             editableEvidenceCard
             editableScheduleCard
+            if payload.totalCount > 1 {
+                Button(role: .destructive) { confirmingDelete = true } label: {
+                    Label("Delete stage", systemImage: "trash")
+                }
+                .buttonStyle(UfuqDestructiveButtonStyle())
+            }
         }
     }
 
@@ -335,8 +389,26 @@ struct StructureStageEditorSheet: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
 
-            StructureDateField(title: "Due date", date: $dueDate)
-                .font(.subheadline.weight(.semibold))
+            if let allowedDates {
+                StructureDateField(title: "Due date", date: $dueDate, allowedDates: allowedDates)
+                    .font(.subheadline.weight(.semibold))
+                if invalidDeadline {
+                    Label("Choose a date within the allowed range.", systemImage: "exclamationmark.triangle")
+                        .font(.subheadline).foregroundStyle(UfuqTheme.destructive)
+                }
+                if allowedDates.lowerBound != .distantPast {
+                    Text("Earliest date · \(allowedDates.lowerBound.formatted(date: .abbreviated, time: .omitted))")
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+                }
+                if allowedDates.upperBound != .distantFuture {
+                    Text("Latest date · \(allowedDates.upperBound.formatted(date: .abbreviated, time: .omitted))")
+                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+                }
+            } else {
+                Label("No available day. Change a neighbouring deadline or reorder the stages first.",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.subheadline).foregroundStyle(UfuqTheme.destructive)
+            }
 
         }
     }

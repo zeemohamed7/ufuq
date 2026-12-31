@@ -29,19 +29,16 @@ final class PublisherApplicationsViewModel {
         do {
             let db = Firestore.firestore()
             let opportunities = db.collection("opportunities")
-            let documents: [DocumentSnapshot]
+            let owned: [Opportunity]
             if let listingID {
-                documents = [try await opportunities.document(listingID).getDocument(source: .server)]
-            } else {
-                documents = try await opportunities.whereField("publisherID", isEqualTo: account.id)
-                    .getDocuments(source: .server).documents
-            }
-            let owned = try documents.map { document in
+                let document = try await opportunities.document(listingID).getDocument(source: .server)
                 let listing = try document.data(as: Opportunity.self)
-                guard listing.id == document.documentID, listing.publisherID == account.id else {
-                    throw Self.failure("An opportunity has invalid ownership metadata.")
+                guard listing.id == document.documentID, listing.canManagePosting(account.id) else {
+                    throw Self.failure("You no longer manage this opportunity.")
                 }
-                return listing
+                owned = [listing]
+            } else {
+                owned = try await OpportunityPostingService().listings(uid: account.id)
             }
             var received: [Application] = []
             for listing in owned {
@@ -115,7 +112,7 @@ final class PublisherApplicationsViewModel {
                 guard current.id == reference.documentID,
                       current.opportunityID == original.opportunityID, current.studentID == original.studentID,
                       current.studentID != uid, listing.id == current.opportunityID,
-                      listing.publisherID == uid, listing.status != .draft else {
+                      listing.canManagePosting(uid), listing.status != .draft else {
                     throw Self.failure("You no longer have permission to review this application.")
                 }
                 if current.status == action.status {
@@ -198,7 +195,7 @@ final class PublisherApplicationsViewModel {
     }
 
     private func closeFinishedApplications(listing: Opportunity, candidates: [Application]) async throws -> [Application] {
-        guard listing.publisherID == account.id, listing.status != .draft else { return [] }
+        guard listing.canManagePosting(account.id), listing.status != .draft else { return [] }
         let relevant = candidates.filter { $0.opportunityID == listing.id }
         let acceptedCount = relevant.filter { $0.status == .accepted }.count
         let db = Firestore.firestore()
@@ -218,7 +215,7 @@ final class PublisherApplicationsViewModel {
                     let currentListing = try transaction.getDocument(listingReference).data(as: Opportunity.self)
                     guard current.id == candidate.id, current.studentID == candidate.studentID,
                           current.opportunityID == listing.id, current.studentID != uid,
-                          currentListing.id == listing.id, currentListing.publisherID == uid,
+                          currentListing.id == listing.id, currentListing.canManagePosting(uid),
                           currentListing.status != .draft, currentListing.capacity == listing.capacity,
                           ApplicationCleanup.shouldReject(current, capacity: currentListing.capacity,
                                                           acceptedCount: acceptedCount, now: Date()) else { return nil }

@@ -132,9 +132,9 @@ These rules are requirements for the service layer and backend rules/functions; 
 
 Use Firebase Authentication for identity and Firestore for app records. Enforce permissions with deployed Firestore Security Rules and trusted backend actions; hiding buttons is insufficient.
 
-Students can edit their own profile and drafts and view their own applications/project records. Verified publishers manage their own opportunities and review applications to those listings. Supervisors and partners access only assigned projects. Coordinators access only their assigned cohorts; this scope must be represented in trusted claims or a protected access collection before deployment.
+Students can edit their own profile and drafts and view their own applications/project records. Verified publishers and contacts explicitly assigned to a posting can manage it and review its applications. Supervisors and partners access only assigned projects. Coordinators access only their assigned cohorts; this scope must be represented in trusted claims or a protected access collection before deployment.
 
-Keep applicationReviews separate: a student-readable document must never contain private reviewer notes. Notes are readable/writable only by their industryPartner reviewer while that account owns the listing; other roles/partners gain no access. New IDs are `{applicationID}_{reviewerID}`. Notes have a 5,000-character limit, immutable identity/createdAt, and a server updatedAt (optional for legacy records). A publisher reviews the immutable submitted snapshot. An industry partner may also get the current applicant account/profile through `publisherApplicantAccess/{partnerID}/students/{studentID}`, whose application reference is validated on every read against current ownership, submitted consent and non-draft/non-withdrawn status. Unrelated profiles and collection lists remain denied. Protect role changes, project provisioning, review approvals, template publishing and achievement awards. Publisher status changes atomically create a fixed-content notification and immutable application event, validated by Firestore rules. Allowed publisher transitions are submitted → reviewing, submitted/reviewing → shortlisted, and submitted/reviewing/shortlisted → offered/rejected; the actor must own a published/closed listing and cannot be the applicant. Other notification creation remains trusted-backend work; recipients update readAt only. No rules are deployed by this package.
+Keep applicationReviews separate: a student-readable document must never contain private reviewer notes. Notes are readable/writable only by their industryPartner reviewer while that account owns or manages the listing; other roles/partners gain no access. New IDs are `{applicationID}_{reviewerID}`. Notes have a 5,000-character limit, immutable identity/createdAt, and a server updatedAt (optional for legacy records). A publisher reviews the immutable submitted snapshot. An industry partner may also get the current applicant account/profile through `publisherApplicantAccess/{partnerID}/students/{studentID}`, whose application reference is validated on every read against current ownership, submitted consent and non-draft/non-withdrawn status. Unrelated profiles and collection lists remain denied. Protect role changes, project provisioning, review approvals, template publishing and achievement awards. Publisher status changes atomically create a fixed-content notification and immutable application event, validated by Firestore rules. Allowed publisher transitions are submitted → reviewing, submitted/reviewing → shortlisted, and submitted/reviewing/shortlisted → offered/rejected; the actor must own a published/closed listing and cannot be the applicant. Other notification creation remains trusted-backend work; recipients update readAt only. No rules are deployed by this package.
 
 ### Academic account access management
 
@@ -344,13 +344,12 @@ required. First Contact and Checkpoint require a supporting PDF; Orbit and
 Alignment accept one optionally. Files use the encrypted Cloudinary workflow
 already used by Launch. Students submit directly without persisted drafts.
 
-Project Proposal and Biweekly Reflection 1 open independently. Reflections
+Every later submission requires supervisor and partner approval of the same current Project Proposal. Reflections
 2–4 each store the immediately preceding reflection's ID in
 `prerequisiteMilestoneID`. Firestore checks that the stage belongs to the same
 student and project and is pending review, approved, returned for changes or
 exempt. Students can continue while the supervisor reviews earlier work.
-Older submissions retain their original fields. Update the app and rules
-together because older clients still send `launchMilestoneID`.
+Every new post-proposal submission must include `launchMilestoneID` for the same student and project. Historical submissions keep their original fields.
 
 Each submitted revision and decision uses the existing immutable records and
 atomic milestone transitions. Assigned academic supervisors review the current
@@ -421,22 +420,16 @@ and individual document gets.
 (`proposalApproval` or `finalSignOff`), `feedback` (up to 2,000 characters),
 `proposalMilestoneID` and server `createdAt`. Records cannot be edited or deleted.
 A current partner other than the student may approve a submitted Launch revision
-on an active project. This is separate from academic approval. It does not change
-milestone state, awards, submission gates or project completion.
+on an active or completed project. Either reviewer can approve first. Both approvals must refer to the current revision before the student can progress.
 
-Final sign-off requires the current Landing milestone to be academically approved
-and an existing partner approval for the current Launch revision of the same
-student and project. It may be recorded on active or completed projects. A new
+Final sign-off requires supervisor approval of the current Landing revision and both approvals of the current Launch revision for the same student and project. It may be recorded on active or completed projects. A new
 revision requires its own decision; an earlier proposal approval cannot authorize
 sign-off after the proposal is replaced. Transactions recheck the current revision,
 project assignment and prerequisites before creating the decision.
 
 The student, assigned supervisors, assigned partners and scoped coordinators can
 get decision receipts while their relevant project/cohort access remains valid.
-Other students in the shared project cannot read another student's receipt. The
-original academic submissions, reviews and completion logic are not modified.
-No migration or Cloud Function is required. Deploy the updated Firestore rules
-before live testing; this repository change does not deploy them automatically.
+Other students in the shared project cannot read another student's receipt. The app records progress in `projects/{projectID}/completionProofs/{studentID}`. Firestore rules verify up to four stages per write. A transaction adds the student to `signedStudentIDs` after both proposal approvals, all applicable stage approvals and partner sign-off on the supervisor-approved final revision. The project completes when every student qualifies. Reopening partner approvals retries interrupted completion checks.
 
 Supervisors see the current partner decision in the submission review and under
 Launch/Landing in Student progress → Milestones. Pending partner decisions are
@@ -451,7 +444,7 @@ Coordinator stage editors can mark each text/PDF field optional. Newly edited de
 
 Configured submissions store ordered `fieldResponses: [{title, type, text}]`, matching the pinned definition exactly (1–8 fields, text up to 5,000 characters). Optional text can be empty. PDF slots have empty text; all PDF requirements use the stage's single encrypted PDF attachment. Required PDF slots require that attachment, while an all-optional PDF set may be omitted. Labels and types are preserved with each revision for history and review. Legacy summary text fields remain present for compatibility.
 
-Students may edit a current submitted stage before approval, including while awaiting review or after changes are requested. Saving creates a new immutable revision linked by `previousSubmissionID`; earlier revisions and feedback remain visible. Either supervisor approval or an industry-partner approval of the current revision locks further editing. Submission transactions recheck the milestone and partner receipt, so an edit open during approval cannot save afterward. Review and partner decisions must still target the current revision.
+Students may edit a current submitted stage before approval, including while awaiting review or after changes are requested. Saving creates a new immutable revision linked by `previousSubmissionID`; earlier revisions and feedback remain visible. Either supervisor approval or an industry-partner approval of the current revision locks further editing unless the supervisor requests changes. A replacement proposal needs both approvals again. Submission transactions recheck the milestone and partner receipt, so an edit open during approval cannot save afterward. Review and partner decisions must still target the current revision.
 
 ### Shared profile photos
 
@@ -477,7 +470,7 @@ On open or refresh, Awards combines owner-only achievement records with a read-o
 - Team collaborator requires an approved milestone on a multi-student project.
 - Research contributor requires approval of Final Orbit (thesis and reflection).
 - Milestone master requires a complete published journey with at least one applicable stage and all applicable stages approved.
-- First project completed requires a completed project or complete published journey.
+- First project completed requires a complete published journey with both partner decisions.
 - Industry experience uses the same completion check and requires an industry partner.
 
 Cancelled projects are excluded. Awards never contribute skill evidence.
@@ -508,3 +501,16 @@ while the owning publisher opens/refreshes Applications or sends another offer;
 it cannot update records while all clients are offline. Existing server deadline
 checks still prevent late acceptance immediately. The expiry rejection rule change
 must be deployed before the app can persist that transition.
+
+## Industry partner contacts
+
+Coordinators manage individual partner accounts in Industry partners → Partner Details. Each person registers separately and keeps their own identity. Confirm the contact’s work email and organisation before granting access. Eligibility uses the exact organisation name on the approved registration, independent of the editable partner profile. Accounts with multiple roles require administrator review.
+
+- **Add contact** links another approved employee to the primary partner. Confirming the link also moves any existing postings and linked projects from that employee to the primary account. Matching names alone never grant access. An employee can belong to one managed team at a time.
+- **Remove access** removes that employee from all organisation postings and projects, including completed workspaces. The account stays registered. The organisation keeps its work.
+- **Transfer ownership** replaces the primary contact, retains other contacts and suspends the previous owner in the same transaction. Restoring the old account does not undo the transfer.
+- **Deactivate account** suspends the account while preserving assignments for restoration.
+
+The coordinator app writes a private `partnerMemberships/{uid}` record for each team member with the same `ownerID` and `contactIDs`. A single independent partner needs no record. Every posting stores the primary account as `publisherID` and additional employees as `contactIDs`. Newly accepted placements copy that team into `industryPartnerIDs`. Firestore checks both lists at creation and restricts team changes to coordinators. Organisation access includes drafts, applicants, CVs, offers, project workspaces and partner decisions. Private reviewer notes and private chats retain their individual permissions. Past decisions retain their original authors.
+
+Publish the Firestore rules with the updated app. Contact management and project completion require no Cloud Functions. The coordinator writes an immutable `partnerOrganisationChanges/{changeID}` record, memberships, posting teams and project teams in one batch. Firestore checks the registrations, membership and permitted field changes. Coordinators can query postings by publisher, including drafts. Only projects in the coordinator’s authorised cohorts are included, so use a coordinator with access to all affected cohorts. The changes must fit in one batch. Earlier per-item grants require an explicit Add contact to join the organisation.

@@ -64,6 +64,7 @@ async function verify(){
     ['zainab','projects/opportunity_network/blockers/access'],['noora','projects/opportunity_network/meetingRequests/review'],
     ['noora','projects/opportunity_campus/messages/welcome',403],['leena','projects/opportunity_network/messages/welcome',403],
     ['sami','projects/opportunity_campus/messages/welcome',403],['dana','projects/opportunity_network/blockers/access',403],
+    ['sara.hr','applications/ali_mobile'],['sara.hr','applications/ali_data',403],
     ['eng-fatima','applications/ali_mobile'],['hamed','applications/ali_data'],
     ['eng-fatima','applications/ali_data',403],['hamed','applications/ali_mobile',403],
     ['coordinator','universityAccounts/new-student@ufuq.test'],['coordinator','universityAccounts/new-supervisor@ufuq.test'],
@@ -89,7 +90,7 @@ async function verify(){
     ['leena','progressSubmissions/sarah_portal_stage_4_v2'],['sarah','submissionReviews/sarah_portal_stage_4_v1'],
     ['fatima','projects/opportunity_audit/blockers/device'],
     ['eng-fatima','projects/opportunity_audit/blockers/device',403],
-    ['coordinator','studentEnrollments/mariam_biz'],['coordinator','projects/opportunity_maps'],
+    ['coordinator','studentEnrollments/mariam_biz',403],['coordinator','projects/opportunity_maps'],
     ['leena','projects/opportunity_maps'],['leena','milestones/ahmed_maps_stage_0'],['sami','projects/opportunity_maps',403],
     ['coordinator','journeyTemplates/spring_v2'],['noora','projects/opportunity_maps/messages/intro',403]
   ];
@@ -139,6 +140,11 @@ async function verify(){
       const sid=doc.get('currentSubmissionID');
       if(sid){
         assert.equal(records.get('progressSubmissions/'+sid).milestoneID,doc.id);
+        if(i===0 || i===6){
+          const receipt=records.get('partnerProjectDecisions/'+sid);
+          assert.equal(receipt?.kind,doc.get('status')==='approved'?(i===0?'proposalApproval':'finalSignOff'):undefined);
+          if(receipt) checks.push([student,'partnerProjectDecisions/'+sid]);
+        }
         if(doc.get('status')!=='pendingReview') assert.equal(records.get('submissionReviews/'+sid).decision,doc.get('status'));
       }
     }

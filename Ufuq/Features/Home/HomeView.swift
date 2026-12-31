@@ -257,8 +257,6 @@ private struct StudentDashboard: View {
                 UfuqManagementRow(title: "Horizon competencies", symbol: "sparkles", color: .mint,
                                   subtitle: horizonSnapshot?.homeSummaryText)
             }
-            UfuqManagementDivider()
-            ProjectWorkspacesLink()
         }
     }
 
@@ -437,9 +435,7 @@ private struct StudentQueue: View {
                 Text("Some actions couldn’t be checked. Refresh Home to try again.")
                     .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             } else {
-                UfuqEmptyActionQueue(title: items.isEmpty ? "All systems clear" : "Nothing in this category",
-                                     message: items.isEmpty ? "You’re up to date." : "Nothing needs attention in this filter.",
-                                     crew: items.isEmpty ? .student : nil)
+                UfuqEmptyActionQueue(isFiltered: filter != .all)
             }
         } else {
             VStack(spacing: UfuqTheme.contentSpacing) {

@@ -97,13 +97,13 @@ struct IndustryPartnerDashboardView: View {
     @ViewBuilder private func partnerGreeting(_ greeting: String) -> some View {
         if let item = current?.approvals.first {
             let prompt = item.review.kind == .proposalApproval
-                ? "Your team is waiting for you to review the proposal for \(item.project.title)."
+                ? "Review the proposal for \(item.project.title)."
                 : "\(item.project.title) is ready for your final sign-off."
             NavigationLink {
                 PartnerProjectReviewView(item: item.review, studentName: item.studentName)
                     .onDisappear { Task { await load() } }
             } label: {
-                CrewGreeting(role: nil, greeting: greeting, count: nil, prompt: prompt)
+                CrewGreeting(role: .partner, greeting: greeting, count: nil, prompt: prompt)
             }
             .buttonStyle(.plain)
         } else if let current, let pending = oldestPendingApplicant(in: current) {
@@ -111,11 +111,11 @@ struct IndustryPartnerDashboardView: View {
             let prompt = review ? "You have an application to review for \(pending.listing.title)."
                 : "Let’s follow up with applicants for \(pending.listing.title)."
             NavigationLink(value: Destination.applicants(pending.listing.id, review ? .toReview : .followUp)) {
-                CrewGreeting(role: nil, greeting: greeting, count: nil, prompt: prompt)
+                CrewGreeting(role: .partner, greeting: greeting, count: nil, prompt: prompt)
             }
             .buttonStyle(.plain)
         } else {
-            CrewGreeting(role: nil, greeting: greeting, count: current == nil ? nil : 0, prompt: nil,
+            CrewGreeting(role: .partner, greeting: greeting, count: current == nil ? nil : 0, prompt: nil,
                          incomplete: error != nil || approvalError)
         }
     }
@@ -251,9 +251,7 @@ struct IndustryPartnerDashboardView: View {
                 }
             }
             if queue.isEmpty && !approvalError {
-                UfuqEmptyActionQueue(title: queueFilter == .all ? "All systems clear" : "Nothing in this category", message: queueFilter == .all
-                    ? "No applications or project approvals need your attention."
-                    : "There are no items in this category.")
+                UfuqEmptyActionQueue(isFiltered: queueFilter != .all)
             } else if !queue.isEmpty {
                 ForEach(items, id: \.id) { item in
                     switch item {
@@ -338,7 +336,8 @@ struct IndustryPartnerDashboardView: View {
                        symbol: "list.bullet.rectangle", tint: UfuqTheme.action)
             }
             NavigationLink { applicants(.all) } label: {
-                metric("Applications", snapshot?.count(.all) ?? 0, symbol: "person.2", tint: .blue)
+                UfuqDashboardKPICard(title: "Applications", symbol: "person.2",
+                                     value: (snapshot?.count(.all) ?? 0).formatted(), color: .blue, singleLineTitle: true)
             }
             NavigationLink { applicants(.toReview) } label: {
                 metric("To review", snapshot?.count(.toReview) ?? 0, symbol: "doc.text.magnifyingglass", tint: deadlineTint)

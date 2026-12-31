@@ -34,7 +34,7 @@ function submit(id='r1',version=1,previous=null,answers=responses,hasPDF=false,f
  const client=db('s'), batch=writeBatch(client);
  batch.update(doc(client,'milestones/m'),{status:'pendingReview',currentSubmissionID:id,currentVersion:version,feedbackRecorded});
  const sub={id,projectID:'p',milestoneID:'m',studentID:'s',version,
-  ...(previous?{previousSubmissionID:previous}:{}),...(prerequisiteMilestoneID?{prerequisiteMilestoneID}:{}),completedWork:'',individualContribution:'',nextAction:'',
+  ...(previous?{previousSubmissionID:previous}:{}),...(prerequisiteMilestoneID?{prerequisiteMilestoneID,launchMilestoneID:'launch'}:{}),completedWork:'',individualContribution:'',nextAction:'',
   images:[],createdAt:serverTimestamp(),submittedAt:serverTimestamp(),evidence:[],
   ...(answers===null?{}:{fieldResponses:answers})};
  if(hasPDF) {
@@ -126,6 +126,13 @@ test('reflection PDF can be saved repeatedly before review, with absent historic
  await seed({'journeyTemplates/template':{stages:[{stage:'checkpoint',submissionRequirements:fields}]},
   'milestones/m':{id:'m',projectID:'p',studentID:'s',stage:'checkpoint',stageIndex:0,status:'inProgress',reviewerID:'t'},
   'milestones/prior':{projectID:'p',studentID:'s',stage:'firstContact',status:'pendingReview',reviewerID:'t'}});
+ const launch={projectID:'p',studentID:'s',stage:'launch',status:'approved',currentSubmissionID:'proposal'};
+ const receipt={projectID:'p',studentID:'s',kind:'proposalApproval',milestoneID:'launch',submissionID:'proposal'};
+ await seed({'milestones/launch':launch});
+ await no(submit('r1',1,null,responses,true,false,'prior'));
+ await seed({'partnerProjectDecisions/proposal':receipt,'milestones/launch':{...launch,status:'pendingReview'}});
+ await no(submit('r1',1,null,responses,true,false,'prior'));
+ await seed({'milestones/launch':launch});
  await ok(submit('r1',1,null,responses,true,false,'prior'));
  await ok(submit('r2',2,'r1',responses,true,false,'prior'));
  // The save transaction checks the first revision for legacy feedback proof.

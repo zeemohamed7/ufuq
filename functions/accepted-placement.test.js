@@ -18,7 +18,7 @@ test('provisions one active placement and preserves an existing workspace', {ski
     'studentProfiles/student': {id: 'student', cohortID: 'cohort'},
     'studentEnrollments/student_cohort': {studentID: 'student', cohortID: 'cohort', programmeID: 'programme', status: 'active'},
     'cohorts/cohort': {id: 'cohort', programmeID: 'programme', isActive: true},
-    'opportunities/placement': {id: 'placement', publisherID: 'partner', title: 'Placement', status: 'closed'}
+    'opportunities/placement': {id: 'placement', publisherID: 'partner', contactIDs: ['second'], title: 'Placement', status: 'closed'}
   };
 
   try {
@@ -44,7 +44,7 @@ test('provisions one active placement and preserves an existing workspace', {ski
     assert.equal(project.status, 'active');
     assert.equal(project.journeyTemplateID, 'cohort_v2');
     assert.deepEqual(project.studentIDs, ['student']);
-    assert.deepEqual(project.industryPartnerIDs, ['partner']);
+    assert.deepEqual(project.industryPartnerIDs, ['partner','second']);
     const membership = (await db.doc('projectMemberships/' + id).get()).data();
     assert.equal(membership.projectID, id);
     assert.equal(membership.applicationID, id);

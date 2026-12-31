@@ -26,7 +26,7 @@ import Testing
     #expect(PartnerDecisionKind(rawValue: "changesRequested") == nil)
 }
 
-@Test func proposalQueueRequiresAnActionableCurrentSubmissionInAnActiveProject() {
+@Test func proposalQueueAllowsOutstandingApprovalsAfterAcademicCompletion() {
     func pending(_ project: ProjectStatus = .active, _ status: MilestoneStatus = .pendingReview,
                  submitted: Bool = true, decided: Bool = false) -> Bool {
         PartnerDecisionKind.proposalApproval.requiresAction(projectStatus: project, milestoneStatus: status,
@@ -37,7 +37,9 @@ import Testing
     #expect(pending(.active, .changesRequested))
     #expect(!pending(submitted: false))
     #expect(!pending(decided: true))
-    #expect(!pending(.completed))
+    #expect(pending(.completed, .approved))
+    #expect(!pending(.completed, .approved, decided: true))
+    #expect(!pending(.completed, .approved, submitted: false))
     #expect(!pending(.cancelled))
     for status in [MilestoneStatus.upcoming, .inProgress, .notApplicable] {
         #expect(!pending(.active, status))
@@ -53,6 +55,7 @@ import Testing
     #expect(pending())
     #expect(pending(.completed)) // A completed project may still need its partner receipt.
     #expect(!pending(.cancelled))
+    #expect(!pending(.completed, proposalApproved: false))
     #expect(!pending(proposalApproved: false))
     #expect(!pending(submitted: false))
     #expect(!pending(decided: true))

@@ -125,6 +125,15 @@ final class ChatInboxStore {
         feeds[.academic(chat)]?.conversation.title ?? "Academic supervision"
     }
 
+    // Apply a confirmed write immediately, without waiting for the Firestore listener.
+    func confirmRead(_ id: ChatConversationID, uid: String, through message: ProjectMessage) {
+        guard self.uid == uid, let date = message.createdAt, let feed = feeds[id] else { return }
+        let position = MessageReadPosition(createdAt: date, messageID: message.id)
+        guard feed.readPosition.map({ $0 < position }) ?? true else { return }
+        feeds[id]?.readPosition = position
+        updateRows(uid: uid)
+    }
+
     var chatAlerts: [ChatInboxRow] {
         rows.filter { row in
             if case .blocker = row.id { return false }
@@ -352,7 +361,10 @@ final class ChatInboxStore {
                 }
                 guard !snapshot.metadata.isFromCache else { return }
                 do {
-                    self.feeds[conversation.id]?.readPosition = try FirebaseChatReadService.position(snapshot)
+                    let position = try FirebaseChatReadService.position(snapshot)
+                    if let current = self.feeds[conversation.id]?.readPosition,
+                       position.map({ $0 < current }) ?? true { return }
+                    self.feeds[conversation.id]?.readPosition = position
                     self.updateRows(uid: uid)
                 } catch {
                     self.remove(conversation.id, uid: uid)

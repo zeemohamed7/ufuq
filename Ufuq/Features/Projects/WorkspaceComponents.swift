@@ -157,29 +157,36 @@ struct WorkspaceQuickActions<Content: View>: View {
 
 struct ProjectMissionHeader: View {
     let project: Project
-    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var completed: Bool { project.status == .completed }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
+            if completed {
+                Label("Project completed", systemImage: "checkmark.seal.fill")
+                    .font(.headline)
+                    .foregroundStyle(UfuqTheme.success)
+            } else {
                 Label("MISSION CONTROL", systemImage: "sparkles")
                     .font(.caption.weight(.semibold)).foregroundStyle(UfuqTheme.action)
-                Text(project.title).font(.title2.bold())
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+            }
+            Text(project.title).font(.title2.bold())
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if completed {
+                if let date = project.completedAt {
+                    Text(date, style: .date)
+                        .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
+                }
+            } else {
                 Label(project.status.rawValue.capitalized,
-                      systemImage: project.status == .active ? "circle.fill" : project.status == .completed ? "checkmark.circle" : "xmark.circle")
+                      systemImage: project.status == .active ? "circle.fill" : "xmark.circle")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(project.status == .active ? UfuqTheme.success : UfuqTheme.action)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !typeSize.isAccessibilitySize {
-                JourneyPlanetArtwork(asset: "JourneyOrbit", showsOrbit: true)
-                    .frame(width: 76, height: 76)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .ufuqGlass(tint: UfuqTheme.action.opacity(0.07))
+        .ufuqGlass(tint: completed ? UfuqTheme.success.opacity(0.14) : UfuqTheme.action.opacity(0.07))
     }
 }

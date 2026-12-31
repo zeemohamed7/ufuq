@@ -68,7 +68,7 @@ export function buildDemo(suffix = '') {
       if(id.startsWith('new-')) continue;
       if(partners[id]){
         const [organizationName,organizationDescription] = partners[id];
-        const details = {id,organizationName,organizationDescription,jobTitle:'Placement lead',
+        const details = {id,organizationName,organizationDescription,jobTitle:id==='sara.hr'?'Recruitment Officer':'Placement lead',
           phone:'+9730000000'+index,website:'https://example.org'};
         const pending = id==='pending-partner';
         create('industryPartnerRegistrations/'+id,{...details,contactName:displayName,email:email(id),
@@ -112,14 +112,18 @@ export function buildDemo(suffix = '') {
     }
   }
 
+  const palm = {ownerID:'eng-fatima',contactIDs:['sara.hr'],changeID:'seed-palm'};
   function recruitment(){
+    create('partnerOrganisationChanges/'+palm.changeID,{actorID:coordinator,action:'add',
+      sourceID:palm.ownerID,targetID:'sara.hr',ownerID:palm.ownerID,contactIDs:palm.contactIDs,createdAt:day(-157)});
+    for(const uid of [palm.ownerID,...palm.contactIDs]) create('partnerMemberships/'+uid,palm);
     for(const [index,listing] of Object.values(listings).entries()){
       const {id,publisherID,eligibility}=listing;
       const project=journeys.some(j=>j[1]===id);
       const status=id==='draft'?'draft':project||id==='summer'?'closed':'published';
       const capacity=project?journeys.filter(j=>j[1]===id).length:id==='design'?2:id==='mobile'?1:3;
       const start=['campus','maps'].includes(id)?-9:project?-130:status==='closed'?-90:18;
-      create('opportunities/'+id,{...listing,organizationName:partners[publisherID][0],
+      create('opportunities/'+id,{...listing,...(publisherID===palm.ownerID?{contactIDs:palm.contactIDs}:{}),organizationName:partners[publisherID][0],
         location:['Manama','Muharraq','Riffa'][index%3],arrangement:['hybrid','remote','onsite'][index%3],
         cvRequired:['data','api','brand'].includes(id),skillClusters:areas[eligibility],
         objectives:listing.description,deliverables:'A working prototype, test results and a handover presentation.',
@@ -193,7 +197,7 @@ export function buildDemo(suffix = '') {
       if(!records.has(path)){
         const studentIDs=journeys.filter(j=>j[1]===opportunityID).map(j=>j[0]);
         create(path,{id:projectID,title,opportunityID,studentIDs,supervisorIDs:[supervisorID],
-          supervisorNames:{[supervisorID]:names[supervisorID]},industryPartnerIDs:[publisherID],coordinatorIDs:[coordinator],
+          supervisorNames:{[supervisorID]:names[supervisorID]},industryPartnerIDs:publisherID===palm.ownerID?[publisherID,...palm.contactIDs]:[publisherID],coordinatorIDs:[coordinator],
           cohortID:'spring',journeyTemplateID,createdAt,status:completed?'completed':'active',...(completed?{completedAt:day(-7)}:{})});
         const listing=records.get('opportunities/'+opportunityID);
         const fields=['organizationName','description','objectives','deliverables','skillClusters','startDate','endDate'];
@@ -238,13 +242,20 @@ export function buildDemo(suffix = '') {
               version===2?'Revision: included individual test outcomes and a list of remaining risks.':'Next step: '+nextAction]);
             create('launchProposalPDFs/'+submissionID,{data});
             create('progressSubmissions/'+submissionID,{id:submissionID,projectID,milestoneID:id,studentID,version,
-              ...(version>1?{previousSubmissionID:sid(version-1)}:{}),...(i>1?{prerequisiteMilestoneID:key(i-1)}:{}),
+              ...(version>1?{previousSubmissionID:sid(version-1)}:{}),...(i>0?{launchMilestoneID:key(0)}:{}),...(i>1?{prerequisiteMilestoneID:key(i-1)}:{}),
               completedWork:reflection?work:'',nextAction:reflection?nextAction:'',individualContribution:reflection?contribution:'',
               images:[],createdAt:submittedAt,submittedAt,evidence:[{id:submissionID,storagePath:'launchProposalPDFs/'+submissionID,
                 fileName:label+' v'+version+'.pdf',contentType:'application/pdf',byteCount:data.length,uploadedBy:studentID,uploadedAt:submittedAt}]});
             if(decision==='pendingReview') continue;
             const approved=decision==='approved';
             if(approved) milestone.approvedAt=day(offset+1);
+            if(approved && (stage==='launch' || (stage==='landing' && completed))){
+              create('partnerProjectDecisions/'+submissionID,{
+                id:submissionID,submissionID,milestoneID:id,projectID,studentID,
+                partnerID:publisherID,partnerName:names[publisherID],proposalMilestoneID:key(0),
+                kind:stage==='launch'?'proposalApproval':'finalSignOff',feedback:'',createdAt:day(offset+2)
+              });
+            }
             create('submissionReviews/'+submissionID,{id:submissionID,submissionID,reviewerID:supervisorID,decision,
               feedback:approved?'Your evidence supports the agreed goals. '+nextAction:'Please separate your contribution from the team results.',
               requestedChanges:approved?[]:['Include individual test outcomes and remaining risks.'],

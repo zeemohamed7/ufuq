@@ -95,3 +95,13 @@ import UfuqModels
     message.createdAt = cutoff.addingTimeInterval(1)
     #expect(message.isNewer(thanDeletion: cutoff))
 }
+
+@Test func confirmedMessageStaysReadDespiteTimestampRounding() {
+    let date = Date(timeIntervalSince1970: 1_800_000_000.053)
+    let receipt = MessageReadPosition(createdAt: date.addingTimeInterval(-0.0000003), messageID: "map")
+    let message = ProjectMessage(id: "map", senderID: "peer", text: "Map", createdAt: date)
+    let next = ProjectMessage(id: "next", senderID: "peer", text: "Next", createdAt: date)
+    #expect(message.wasRead(through: receipt))
+    #expect(!message.isUnread(by: "me", after: receipt))
+    #expect(next.isUnread(by: "me", after: receipt))
+}

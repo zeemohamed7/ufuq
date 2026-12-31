@@ -59,6 +59,7 @@ public struct IndustryPartnerRegistration: Codable, Identifiable, Sendable {
     public var createdAt: Date
     public var updatedAt: Date
     public var emailVerifiedAt: Date?
+    public var isReadyForReview: Bool { status == .pending && emailVerifiedAt != nil }
     public var reviewedBy: String?
     public var reviewedAt: Date?
     public var rejectionReason: String?

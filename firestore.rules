@@ -104,9 +104,77 @@ service cloud.firestore {
       return (E('student') && C() == d.studentID &&
         bu(K(d.projectID))) || bv(d.projectID);
     }
+    // All projected team changes must match the same fresh, coordinator-authored operation.
+    function previousTeam(uid) {
+      let path = /databases/$(database)/documents/partnerMemberships/$(uid);
+      return exists(path) ? get(path).data : {'ownerID':uid, 'contactIDs':[]};
+    }
+    function freshTeamChange(id) {
+      let path = /databases/$(database)/documents/partnerOrganisationChanges/$(id);
+      let change = getAfter(path).data;
+      return !exists(path) && change.actorID == C() && change.createdAt == request.time;
+    }
+    function teamChange(id) {
+      return getAfter(/databases/$(database)/documents/partnerOrganisationChanges/$(id)).data;
+    }
+    function validTeamChange(d) {
+      let a = d.sourceID;
+      let b = d.targetID;
+      let old = previousTeam(a);
+      let other = previousTeam(b);
+      let before = old.contactIDs;
+      let remaining = before.removeAll([b]);
+      let transfer = d.action == 'transfer';
+      return d.keys().hasOnly(['actorID','action','sourceID','targetID','ownerID','contactIDs','createdAt']) &&
+        d.actorID == C() && d.createdAt == request.time && a != b && a != C() && b != C() &&
+        old.ownerID == a && (before.hasAny([b]) ? other.ownerID == a : (other.ownerID == b && other.contactIDs == [])) &&
+        H(a).roles == ['industryPartner'] && H(b).roles == ['industryPartner'] &&
+        H(a).status in ['active','suspended'] && (d.action == 'remove' || H(b).status == 'active') &&
+        b3(a).status == 'approved' && b3(b).status == 'approved' &&
+        b3(a).organizationName == b3(b).organizationName && b3(a).organizationName.size() > 0 &&
+        d.ownerID == (transfer ? b : a) &&
+        ((d.action == 'add' && !(b in before) && d.contactIDs == before.concat([b])) ||
+         (d.action == 'remove' && b in before && d.contactIDs == remaining) ||
+         (transfer && d.contactIDs == remaining && Y(a).status == 'suspended'));
+    }
+    match /partnerOrganisationChanges/{id} {
+      allow create: if E('coordinator') && validTeamChange(B()) &&
+        getAfter(/databases/$(database)/documents/partnerMemberships/$(B().ownerID)).data.changeID == id;
+      allow get: if E('coordinator');
+    }
+    match /partnerMemberships/{uid} {
+      allow get: if E('coordinator') || (E('industryPartner') && C() == uid);
+      function projected(d) {
+        let op = teamChange(d.changeID);
+        let member = uid == op.ownerID || uid in op.contactIDs;
+        return d.keys().hasOnly(['changeID','ownerID','contactIDs']) && freshTeamChange(d.changeID) &&
+          (member || uid == op.sourceID || uid == op.targetID) &&
+          d.ownerID == (member ? op.ownerID : uid) && d.contactIDs == (member ? op.contactIDs : []);
+      }
+      allow create, update: if E('coordinator') && projected(B());
+    }
+    function projectedTeam(oldOwner, listing) {
+      let op = teamChange(B().partnerChangeID);
+      return freshTeamChange(B().partnerChangeID) &&
+        (oldOwner == op.sourceID || (op.action != 'remove' && oldOwner == op.targetID)) &&
+        (listing
+          ? L().hasOnly(['publisherID','contactIDs','partnerChangeID']) &&
+            B().publisherID == op.ownerID && B().contactIDs == op.contactIDs
+          : L().hasOnly(['industryPartnerIDs','partnerChangeID']) &&
+            B().industryPartnerIDs == [op.ownerID].concat(op.contactIDs));
+    }
+    function postingTeam(d) {
+      let path = /databases/$(database)/documents/partnerMemberships/$(request.auth.uid);
+      return exists(path)
+        ? d.publisherID == get(path).data.ownerID && d.contactIDs == get(path).data.contactIDs
+        : d.publisherID == C() && d.get('contactIDs', []) == [];
+    }
+    function managesPosting(l) {
+      return l.publisherID == C() || C() in l.get('contactIDs', []);
+    }
     function bx(id) {
       return E('industryPartner') &&
-        T(id).publisherID == C();
+        managesPosting(T(id));
     }
     function bz(a) {
       return I(a.studentID) || (a.status != 'draft' && bx(a.opportunityID));
@@ -118,7 +186,7 @@ service cloud.firestore {
       return E('industryPartner') && C() == partnerID && studentID != partnerID &&
         application.id == applicationID && application.studentID == studentID &&
         application.status in ['submitted','reviewing','shortlisted','offered','accepted','rejected','declined'] &&
-        application.consentedAt is timestamp && listing.publisherID == partnerID &&
+        application.consentedAt is timestamp && managesPosting(listing) &&
         listing.status in ['published','closed'];
     }
     function c1(studentID) {
@@ -672,7 +740,7 @@ service cloud.firestore {
     function dm(before, after) {
       let listing = T(before.opportunityID);
       return dl(before, after) &&
-        before.studentID != C() && listing.publisherID == C() &&
+        before.studentID != C() && managesPosting(listing) &&
         E('industryPartner') && listing.status in ['published','closed'] &&
         (after.status == 'offered'
           ? (after.diff(before).affectedKeys().hasOnly(['status','updatedAt','offer','offerSeatReserved']) &&
@@ -732,7 +800,7 @@ service cloud.firestore {
         note.recipientID == recipientID && app.id == appID &&
         app.studentID == recipientID &&
         app.status in ['submitted','reviewing','shortlisted','offered'] &&
-        oppBefore.id == oppID && oppBefore.publisherID == C() &&
+        oppBefore.id == oppID && managesPosting(oppBefore) &&
         oppBefore.status == 'published' &&
         oppAfter.status == 'closed' && oppAfter.updatedAt == request.time &&
         note.createdAt == request.time && note.readAt == null &&
@@ -1630,8 +1698,10 @@ service cloud.firestore {
       allow create: if cz(id, B());
     }
     match /opportunities/{id} {
+      allow list: if E('coordinator') && D().publisherID is string;
+      allow update: if E('coordinator') && projectedTeam(D().publisherID, true);
       allow read: if J() && (D().status == 'published' ||
-        (E('industryPartner') && D().publisherID == C()));
+        (E('industryPartner') && (D().publisherID == C() || C() in D().contactIDs)));
       // Offer holders need the original listing to verify placement details, even after it closes.
       function zg() {
         let application = O(C() + '_' + id);
@@ -1641,9 +1711,9 @@ service cloud.firestore {
       allow get: if D().status == 'closed' && E('student') && zg();
       // Spark-compatible lifecycle: the rules validate every status write.
       allow create: if E('industryPartner') && B().id == id &&
-        B().publisherID == C() && B().status == 'draft' && c7(B()) &&
+        postingTeam(B()) && B().status == 'draft' && c7(B()) &&
         B().createdAt == request.time && B().updatedAt == request.time &&
-        B().keys().hasOnly(['id','publisherID','title','organizationName','description','objectives','deliverables','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','supervisorID','skillClusters','coverImage','status','createdAt','updatedAt']) &&
+        B().keys().hasOnly(['id','publisherID','contactIDs','title','organizationName','description','objectives','deliverables','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','supervisorID','skillClusters','coverImage','status','createdAt','updatedAt']) &&
         B().get('supervisorID', null) == null;
       allow update: if bx(id) && D().status == 'draft' && c7(B()) &&
         L().hasOnly(['title','organizationName','description','objectives','deliverables','location','arrangement','startDate','endDate','applicationDeadline','capacity','eligibility','cvRequired','skillClusters','coverImage','updatedAt']) && B().updatedAt == request.time;
@@ -1865,7 +1935,7 @@ service cloud.firestore {
         let listing = T(application.opportunityID);
         return E('industryPartner') && d.reviewerID == C() &&
           application.studentID != C() && application.status != 'draft' &&
-          listing.publisherID == C() && listing.status in ['published','closed'];
+          managesPosting(listing) && listing.status in ['published','closed'];
       }
       function f9(d) {
         return d.keys().hasOnly(['id','applicationID','reviewerID','internalNote','createdAt','updatedAt']) &&
@@ -1963,7 +2033,7 @@ service cloud.firestore {
         p.keys().hasOnly(['id','opportunityID','title','studentIDs','supervisorIDs','industryPartnerIDs',
           'coordinatorIDs','cohortID','journeyTemplateID','status','createdAt']) &&
         p.id == id && p.opportunityID == app.opportunityID && p.title == listing.title &&
-        p.studentIDs == [uid] && p.industryPartnerIDs == [listing.publisherID] &&
+        p.studentIDs == [uid] && p.industryPartnerIDs == [listing.publisherID].concat(listing.get('contactIDs', [])) &&
         p.supervisorIDs == [] && p.coordinatorIDs == [] && p.status == 'active' &&
         p.createdAt == request.time && M(p.cohortID) &&
         al(uid).cohortID == p.cohortID &&
@@ -1990,8 +2060,57 @@ service cloud.firestore {
         m.reviewerID == '' && m.status == (i == 0 ? 'inProgress' : 'upcoming') &&
         (due is number ? m.dueAt.toMillis() == int((due + 978307200) * 1000) : m.get('dueAt',null) == due);
     }
+    // Terminal academic stages are immutable. Verify a bounded slice per write
+    // so longer templates and larger student rosters fit the rule read budget.
+    function completionActor(p) {
+      return p.status == 'active' &&
+        ((E('industryPartner') && C() in p.industryPartnerIDs) ||
+         (E('supervisor') && C() in p.supervisorIDs && Q(p.cohortID)));
+    }
+    function passedStage(p, student, t, index) {
+      let key = student + '_' + p.opportunityID + '_stage_' + string(index);
+      let m = W(key);
+      return m.id == key && m.studentID == student && m.projectID == p.id &&
+        m.stageIndex == index && m.stage == t.stages[index].stage &&
+        (m.status == 'approved' || (m.status == 'notApplicable' && !(m.stage in ['launch','landing'])));
+    }
+    function advanceProof(p, student, start) {
+      let t = b7(p.journeyTemplateID);
+      let stop = B().count;
+      return completionActor(p) && student in p.studentIDs && t.cohortID == p.cohortID &&
+        t.publishedAt is timestamp && B().keys().hasOnly(['count']) && stop is int &&
+        stop > start && stop <= t.stages.size() && stop <= start + 4 &&
+        passedStage(p,student,t,start) &&
+        (stop <= start+1 || passedStage(p,student,t,start+1)) &&
+        (stop <= start+2 || passedStage(p,student,t,start+2)) &&
+        (stop <= start+3 || passedStage(p,student,t,start+3));
+    }
+    function recordSignOff(p) {
+      let receipt = b9(B().lastSignOffID);
+      let u = receipt.studentID;
+      let landing = W(receipt.milestoneID);
+      let done = p.get('signedStudentIDs', []);
+      let next = done.concat([u]);
+      let proof = get(/databases/$(database)/documents/projects/$(p.id)/completionProofs/$(u)).data;
+      return completionActor(p) && L().hasOnly(['signedStudentIDs','lastSignOffID','status','completedAt']) &&
+        receipt.kind == 'finalSignOff' && receipt.projectID == p.id && u in p.studentIDs && !(u in done) &&
+        landing.stage == 'landing' && landing.currentSubmissionID == B().lastSignOffID &&
+        landing.studentID == u && landing.projectID == p.id && landing.status == 'approved' &&
+        approvedLaunch(receipt.proposalMilestoneID,receipt) &&
+        proof.count == b7(p.journeyTemplateID).stages.size() && B().signedStudentIDs == next &&
+        (next.hasAll(p.studentIDs)
+          ? B().status == 'completed' && B().completedAt == request.time
+          : B().status == 'active' && !L().hasAny(['completedAt']));
+    }
     match /projects/{id} {
+      match /completionProofs/{student} {
+        allow get: if bv(id);
+        allow create: if advanceProof(K(id), student, 0);
+        allow update: if advanceProof(K(id), student, D().count);
+      }
+      allow update: if L().hasAny(['lastSignOffID']) && recordSignOff(D());
       allow create: if fg(id, B());
+      allow update: if F(D().cohortID) && projectedTeam(D().industryPartnerIDs[0], false);
       allow read: if bu(D());
       allow get: if ff(id);
       allow update: if fb(id) || fe(id, D(), B());

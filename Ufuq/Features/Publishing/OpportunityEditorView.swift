@@ -29,7 +29,7 @@ struct OpportunityEditorView: View {
     private var editable: Bool { editor.editable && !readOnly }
     private var authorized: Bool {
         authentication.role == .industryPartner &&
-        (editor.record == nil || editor.record?.publisherID == authentication.account?.id)
+        (editor.record == nil || editor.record?.canManagePosting(authentication.account?.id) == true)
     }
     private var muted: Color { scheme == .dark ? Color(red: 0.72, green: 0.74, blue: 0.83) : Color(red: 0.30, green: 0.33, blue: 0.41) }
     private var completion: [Bool] { editor.draft.sectionCompletion() }
@@ -126,13 +126,18 @@ struct OpportunityEditorView: View {
         .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink).tint(UfuqTheme.action)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if editable, focused != nil {
-                Button("Done") { focused = nil }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
-                    .padding(.horizontal, UfuqTheme.spacing)
-                    .background(UfuqTheme.background)
-            } else if editable {
-                footer
+            if editable, focused == nil { footer }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if editable, focused != nil {
+                    Spacer()
+                    Button { focused = nil } label: {
+                        Label("Hide keyboard", systemImage: "keyboard.chevron.compact.down")
+                            .labelStyle(.iconOnly)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                }
             }
         }
         .navigationBarBackButtonHidden(true)
@@ -355,7 +360,10 @@ struct OpportunityEditorView: View {
         focused = nil
         if await editor.save(uid: uid) {
             onSaved()
-            if !editor.dirty { showSuccess("Opportunity draft saved") }
+            if !editor.dirty, !uploadingImage, authentication.account?.id == uid {
+                showSuccess("Opportunity draft saved")
+                dismiss()
+            }
         }
         updateExitGuard()
     }

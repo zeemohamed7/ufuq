@@ -409,8 +409,7 @@ struct CohortAccessCard: View {
                 DirectoryAccessButton(active: active, saving: saving, title: action) {
                     confirmingChange = true
                 }
-                .alert(action + "?", isPresented: $confirmingChange) {
-                    Button("Cancel", role: .cancel) {}
+                .ufuqConfirmation(action + "?", isPresented: $confirmingChange) {
                     Button(active ? "Revoke access" : "Restore access", role: active ? .destructive : nil) {
                         saving = true
                         accessError = nil

@@ -43,3 +43,19 @@ import UfuqModels
     #expect(!listing(status: .closed, deadline: now.addingTimeInterval(3_600)).isOpenForApplications(at: now))
     #expect(!listing(status: .draft, deadline: now.addingTimeInterval(3_600)).isOpenForApplications(at: now))
 }
+
+@Test func postingContactCanManageOnlyExplicitlySharedPostings() throws {
+    var listing = Opportunity(id: "opp", publisherID: "publisher", title: "Placement",
+        organizationName: "Partner", description: "Description", location: "Bahrain", arrangement: .onsite,
+        startDate: nil, endDate: nil, applicationDeadline: nil, capacity: nil, eligibility: "",
+        cvRequired: false, supervisorID: nil, skillClusters: [], coverImage: nil,
+        status: .published, createdAt: Date(), updatedAt: Date())
+    #expect(listing.canManagePosting("publisher"))
+    #expect(!listing.canManagePosting("backup"))
+    listing.contactIDs = ["backup"]
+    let shared = try JSONDecoder().decode(Opportunity.self, from: JSONEncoder().encode(listing))
+    #expect(shared.canManagePosting("backup"))
+    #expect(shared.publisherID == "publisher")
+    #expect(!shared.canManagePosting("mentor"))
+    #expect(!shared.canManagePosting(nil))
+}

@@ -45,7 +45,7 @@ struct ProfilePhotoPicker: View {
             }
         }
         .photosPicker(isPresented: $showingPhotoPicker, selection: $selection, matching: .images)
-        .alert("Delete profile photo?", isPresented: $confirmingRemoval) {
+        .ufuqConfirmation("Delete profile photo?", isPresented: $confirmingRemoval) {
             Button("Delete photo", role: .destructive) {
                 uploading = true
                 errorMessage = nil
@@ -55,7 +55,6 @@ struct ProfilePhotoPicker: View {
                     catch { errorMessage = error.localizedDescription }
                 }
             }
-            Button("Cancel", role: .cancel) {}
         } message: {
             Text("Your initials will appear instead.")
         }

@@ -33,8 +33,8 @@ public struct HorizonAward: Identifiable, Sendable {
             if timeline.isComplete {
                 add(.milestoneMaster, finalApproval)
             }
-            if project.status == .completed || timeline.isComplete {
-                let completion = project.completedAt ?? (timeline.isComplete ? finalApproval : nil)
+            if timeline.isComplete {
+                let completion = project.completedAt ?? timeline.finalSignOffDate
                 add(.firstProjectCompleted, completion)
                 if !project.industryPartnerIDs.isEmpty { add(.industryExperience, completion) }
             }

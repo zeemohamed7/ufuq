@@ -11,6 +11,7 @@ struct PublishingView: View {
     @State private var showApplicants = false
     @State private var applications: [String: [Application]] = [:]
     @State private var unavailableCounts: Set<String> = []
+    @State private var loadedSession: String?
     @State private var listings: [Opportunity] = []
     @State private var loading = true
     @State private var busy = false
@@ -38,7 +39,7 @@ struct PublishingView: View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return listings }
         return listings.filter {
-            $0.title.localizedStandardContains(query) || $0.organizationName.localizedStandardContains(query)
+            $0.title.localizedStandardContains(query)
         }
     }
 
@@ -49,7 +50,7 @@ struct PublishingView: View {
             if authorized {
                 UfuqSearchFilters {
                     HStack(spacing: UfuqTheme.compactSpacing) {
-                        UfuqSearchField(title: "Search title or organisation", text: $search)
+                        UfuqSearchField(title: "Search by title", text: $search)
                         Button {
                             readOnly = false
                             editing = nil
@@ -119,7 +120,7 @@ struct PublishingView: View {
         .onChange(of: filter) { visibleCount = 10 }
         .toolbar(.visible, for: .tabBar)
         .task(id: sessionKey) { await load() }
-        .refreshable { await load() }
+        .refreshable { await Task { @MainActor in await load() }.value }
         .navigationDestination(isPresented: $showEditor) {
             OpportunityEditorView(original: editing, readOnly: readOnly, onSaved: { Task { await load() } }).id(editorID)
         }
@@ -130,7 +131,7 @@ struct PublishingView: View {
                 }
                 .toolbar(.visible, for: .navigationBar)
                 .toolbar {
-                    if authorized, previewing.publisherID == authentication.account?.id,
+                    if authorized, previewing.canManagePosting(authentication.account?.id),
                        previewing.status == .draft {
                         ToolbarItem(placement: .topBarTrailing) {
                             NavigationLink {
@@ -146,7 +147,7 @@ struct PublishingView: View {
         .navigationDestination(isPresented: $showApplicants) {
             if let reviewing { OpportunityApplicantsView(listing: reviewing) }
         }
-        .alert(pending?.title ?? "Confirm action", isPresented: Binding(
+        .ufuqConfirmation(pending?.title ?? "Confirm action", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } })) {
             if let action = pending {
                 Button(action.title, role: action.kind == .delete ? .destructive : nil) {
@@ -154,7 +155,6 @@ struct PublishingView: View {
                     Task { await perform(action) }
                 }
             }
-            Button("Cancel", role: .cancel) { pending = nil }
         } message: {
             if let action = pending { Text(action.message) }
         }
@@ -257,7 +257,12 @@ struct PublishingView: View {
 
     @MainActor private func load() async {
         let request = UUID(); requestID = request
-        loading = true; error = nil; listings = []; applications = [:]; unavailableCounts = []
+        if loadedSession != sessionKey || !authorized {
+            listings = []; applications = [:]; unavailableCounts = []
+            loadedSession = nil
+        }
+        loading = loadedSession == nil
+        error = nil
         defer { if requestID == request { loading = false } }
         guard authorized, let account = authentication.account else { return }
         let key = sessionKey
@@ -269,18 +274,25 @@ struct PublishingView: View {
                 self.previewing = refreshed
             }
             loading = false
-            for listing in loaded where listing.status != .draft {
-                do {
-                    let records = try await OpportunityPostingService().applicants(opportunityID: listing.id, uid: account.id)
-                    guard !Task.isCancelled, requestID == request, sessionKey == key else { return }
-                    applications[listing.id] = records
-                } catch {
-                    guard !Task.isCancelled, requestID == request, sessionKey == key else { return }
-                    unavailableCounts.insert(listing.id)
-                }
-            }
+            loadedSession = key
+            let ids = loaded.filter { $0.status != .draft }.map(\.id)
+            let currentIDs = Set(ids)
+            applications = applications.filter { currentIDs.contains($0.key) }
+            unavailableCounts = []
+            let uid = account.id
+            try await concurrentReads(ids, read: { id -> (String, [Application]?) in
+                let records = try? await OpportunityPostingService().applicants(opportunityID: id, uid: uid)
+                return (id, records)
+            }, consume: { result in
+                guard requestID == request, sessionKey == key else { return }
+                let (id, records) = result
+                applications[id] = records
+                if records == nil { unavailableCounts.insert(id) }
+            })
         } catch {
             guard !Task.isCancelled, requestID == request, sessionKey == key else { return }
+            listings = []; applications = [:]; unavailableCounts = []
+            loadedSession = nil
             self.error = error.localizedDescription
         }
     }

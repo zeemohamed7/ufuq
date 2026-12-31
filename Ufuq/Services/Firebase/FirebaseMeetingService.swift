@@ -50,13 +50,15 @@ struct FirebaseMeetingService {
     }
 
     func load(uid: String, role: UserRole, projectID: String? = nil, resolveNames: Bool = true) async throws -> Inbox {
-        let projects: [Project]
-        if let projectID {
-            projects = [try await FirebaseProjectMessagingService().project(id: projectID)]
-        } else {
-            projects = try await FirebaseProjectService().projects(uid: uid, role: role)
-        }
+        let projects = try await accessibleProjects(uid: uid, role: role, projectID: projectID)
         return try await loadInbox(uid: uid, role: role, projects: projects, resolveNames: resolveNames)
+    }
+
+    func accessibleProjects(uid: String, role: UserRole, projectID: String?) async throws -> [Project] {
+        if let projectID {
+            return [try await FirebaseProjectMessagingService().project(id: projectID)]
+        }
+        return try await FirebaseProjectService().projects(uid: uid, role: role)
     }
 
     func loadInbox(uid: String, role: UserRole, projects: [Project], resolveNames: Bool = false) async throws -> Inbox {
@@ -86,32 +88,39 @@ struct FirebaseMeetingService {
             }
             return inbox
         }
-        for project in inbox.projects {
-            try Task.checkCancellation()
-            if role != .industryPartner {
-                let page = try await collection(project.id)
+        if role != .industryPartner {
+            try await concurrentReads(projects, read: { project -> [MeetingRequest] in
+                let page = try await self.collection(project.id)
                     .whereField(role == .student ? "studentID" : "supervisorID", isEqualTo: uid)
                     .getDocuments(source: .server)
-                for doc in page.documents {
+                return try page.documents.map { doc in
                     let item = try doc.data(as: MeetingRequest.self)
                     guard item.id == doc.documentID, item.projectID == project.id else {
                         throw FirebaseProjectService.ReadError.invalidRecord
                     }
-                    inbox.requests.append(item)
+                    return item
+                }
+            }, consume: { inbox.requests.append(contentsOf: $0) })
+        }
+        if resolveNames {
+            var projectsByStudent: [String: [String]] = [:]
+            for project in projects {
+                for student in project.studentIDs where student != uid {
+                    projectsByStudent[student, default: []].append(project.id)
                 }
             }
-            if resolveNames {
-                for student in project.studentIDs where student != uid && inbox.names[student] == nil {
+            try await concurrentReads(Array(projectsByStudent), read: { entry -> (String, String?) in
+                for id in entry.value {
                     try Task.checkCancellation()
-                    do {
-                        inbox.names[student] = try await directory.studentDisplayName(
-                            projectID: project.id, studentID: student)
-                    } catch {
-                        try Task.checkCancellation()
-                        inbox.namesUnavailable = true
+                    if let name = try? await directory.studentDisplayName(projectID: id, studentID: entry.key) {
+                        return (entry.key, name)
                     }
                 }
-            }
+                return (entry.key, nil)
+            }, consume: { result in
+                inbox.names[result.0] = result.1
+                if result.1 == nil { inbox.namesUnavailable = true }
+            })
         }
         inbox.requests.sort { $0.startsAt < $1.startsAt }
         return inbox

@@ -17,6 +17,7 @@ struct SupervisionView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var requestID = UUID()
+    @State private var snapshotKey: String?
     @State private var snapshot: SupervisionSnapshot?
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -178,7 +179,10 @@ struct SupervisionView: View {
             await load()
         }
         .refreshable {
-            await load()
+            // The scroll view can cancel its gesture task when rows change.
+            await Task { @MainActor in
+                await load()
+            }.value
         }
     }
 
@@ -311,7 +315,8 @@ struct SupervisionView: View {
 
         let request = UUID()
         requestID = request
-        snapshot = nil
+        let key = sessionTaskKey
+        if snapshotKey != key { snapshot = nil }
         errorMessage = nil
         isLoading = true
         defer { if requestID == request { isLoading = false } }
@@ -324,17 +329,16 @@ struct SupervisionView: View {
         }
 
         do {
-            let loaded = try await SupervisorDashboardService().fetchSnapshot(uid: account.id) { partial in
-                guard !Task.isCancelled, requestID == request,
-                      authentication.account?.id == account.id, authentication.role == .supervisor else { return }
-                snapshot = partial
-            }
+            let loaded = try await SupervisorDashboardService().fetchSnapshot(uid: account.id)
             guard !Task.isCancelled, requestID == request, authentication.account?.id == account.id,
                   authentication.role == .supervisor else { return }
+            guard sessionTaskKey == key else { return }
+            snapshotKey = key
             snapshot = loaded
         } catch {
             guard !Task.isCancelled, requestID == request,
                   authentication.account?.id == account.id, authentication.role == .supervisor else { return }
+            snapshot = nil
             errorMessage = error.localizedDescription
         }
     }

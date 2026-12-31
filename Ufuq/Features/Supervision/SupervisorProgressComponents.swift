@@ -676,7 +676,7 @@ struct SupervisorReviewDecisionCard: View {
                     Text("Submit decision")
                 }
             }
-            .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+            .buttonStyle(DirectoryGlassButtonStyle())
             .disabled(isSubmitting)
 
             if onSubmit == nil {
@@ -958,39 +958,8 @@ struct SupervisorConfirmationAlertOverlay: View {
     var buttonTitle: String = "Done"
     let onDone: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        ZStack {
-            Color.black
-                .opacity(colorScheme == .dark ? 0.66 : 0.48)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
-                Text(title)
-                    .font(.title3.bold())
-                    .foregroundStyle(UfuqTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
-
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Button(action: onDone) {
-                    Text(buttonTitle)
-                }
-                .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-                .padding(.top, UfuqTheme.compactSpacing)
-            }
-            .padding(UfuqTheme.spacing)
-            .frame(maxWidth: 360, alignment: .leading)
-            .ufuqGlass()
-            .padding(.horizontal, UfuqTheme.spacing)
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
-        }
+        UfuqConfirmationOverlay(title: title, message: message, actionTitle: buttonTitle, action: onDone)
     }
 }
 
@@ -1103,7 +1072,7 @@ struct SupervisorProgressUpdateRequestSection: View {
                     Text(buttonLabelText)
                 }
             }
-            .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+            .buttonStyle(DirectoryGlassButtonStyle())
             .disabled(state.isActionDisabled)
 
             switch state {

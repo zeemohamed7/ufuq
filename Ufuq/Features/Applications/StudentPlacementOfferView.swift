@@ -74,7 +74,7 @@ struct StudentPlacementOfferView: View {
             }
             .presentationDragIndicator(.visible)
         }
-        .alert(pending == .accepted ? "Accept this offer?" : "Decline this offer?", isPresented: Binding(
+        .ufuqConfirmation(pending == .accepted ? "Accept this offer?" : "Decline this offer?", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
         )) {
             if let pending {
@@ -83,7 +83,6 @@ struct StudentPlacementOfferView: View {
                     respond(pending)
                 }
             }
-            Button("Cancel", role: .cancel) {}
         }
         .alert(item: $feedback) { feedback in
             Alert(title: Text(feedback.title), message: Text(feedback.message), dismissButton: .default(Text("OK")))

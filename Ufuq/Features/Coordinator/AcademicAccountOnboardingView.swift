@@ -139,11 +139,10 @@ struct AcademicAccountOnboardingView: View {
             isReviewing = false
             clearResults()
         }
-        .alert("Confirm access", isPresented: $showingConfirmation) {
-            Button("Cancel", role: .cancel) {
-                pendingEmails = []
-                pendingCohortID = nil
-            }
+        .ufuqConfirmation("Confirm access", isPresented: $showingConfirmation, onCancel: {
+            pendingEmails = []
+            pendingCohortID = nil
+        }) {
             Button(pendingRetry ? "Retry failed" : "Onboard accounts") {
                 Task { await provisionPendingEmails() }
             }

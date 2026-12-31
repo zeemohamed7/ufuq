@@ -60,7 +60,7 @@ struct PlacementProvisioning: Sendable {
             throw problem("The placement details are unavailable. Please refresh and try again.")
         }
         let project = Project(id: sharedID, opportunityID: application.opportunityID, title: title,
-                              studentIDs: [uid], supervisorIDs: [], industryPartnerIDs: [publisher],
+                              studentIDs: [uid], supervisorIDs: [], industryPartnerIDs: [publisher] + (listing.get("contactIDs") as? [String] ?? []),
                               coordinatorIDs: [], cohortID: cohort, journeyTemplateID: version.documentID,
                               status: .active, createdAt: Date(), completedAt: nil)
         guard template.isPublishedVersion(for: project) else {

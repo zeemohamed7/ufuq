@@ -42,6 +42,7 @@ struct CohortsView: View {
 
     @Environment(AuthenticatedSession.self) private var authentication
 
+    @State private var snapshotKey: String?
     @State private var snapshot: CoordinatorOverviewSnapshot?
     @State private var availableCohorts: [Cohort] = []
     @State private var availableProgrammes: [Programme] = []
@@ -145,8 +146,11 @@ struct CohortsView: View {
             await load()
         }
         .refreshable {
-            await loadCohorts()
-            await load()
+            // The scroll view can cancel its gesture task when rows change.
+            await Task { @MainActor in
+                await loadCohorts()
+                await load()
+            }.value
         }
         .onChange(of: searchText) { _, _ in
             visibleCount = pageSize
@@ -484,7 +488,8 @@ struct CohortsView: View {
         currentLoadID = loadID
         let cohortID = selectedCohortID
         let scope = programmeCohortIDs
-        snapshot = nil
+        let key = studentTaskKey
+        if snapshotKey != key { snapshot = nil }
         errorMessage = nil
         isLoading = true
         defer {
@@ -506,6 +511,8 @@ struct CohortsView: View {
             guard !Task.isCancelled, currentLoadID == loadID, selectedCohortID == cohortID, programmeCohortIDs == scope,
                   authentication.account?.id == account.id,
                   authentication.role == .coordinator else { return }
+            guard studentTaskKey == key else { return }
+            snapshotKey = key
             snapshot = loaded
         } catch is CancellationError {
             return

@@ -91,7 +91,7 @@ private struct HorizonView: View {
     }
 
     @ViewBuilder private var skills: some View {
-        navigationShortcuts
+        evidenceLogLink
         skillsHeader
         LazyVGrid(columns: gridColumns, spacing: 12) {
             ForEach(displaySnapshot.competencies) { summary in
@@ -100,74 +100,55 @@ private struct HorizonView: View {
         }
     }
 
-    private var navigationShortcuts: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                constellationsLink
-                evidenceLogLink
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                constellationsLink
-                evidenceLogLink
-            }
-        }
-    }
-
-    private var constellationsLink: some View {
-        NavigationLink {
-            SkillConstellationsView(snapshot: displaySnapshot)
-        } label: {
-            shortcutPill(
-                title: "Skill constellations",
-                detail: "\(displaySnapshot.verifiedCompetencyCount)/\(displaySnapshot.totalCompetenciesCount) verified",
-                symbol: "sparkles"
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
     private var evidenceLogLink: some View {
         NavigationLink {
             SkillEvidenceListView(snapshot: displaySnapshot)
         } label: {
-            shortcutPill(
-                title: "Evidence log",
-                detail: "\(displaySnapshot.allEvidence.count)",
-                symbol: "checkmark.seal"
-            )
+            HStack(spacing: 8) {
+                Label("Evidence log", systemImage: "checkmark.seal")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.ink)
+                    .tint(UfuqTheme.action)
+                Spacer(minLength: 0)
+                Text("\(displaySnapshot.allEvidence.count)")
+                    .font(.subheadline.monospacedDigit())
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(UfuqTheme.secondaryText)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(minHeight: 44)
+            .ufuqGlass(radius: 16, interactive: true)
         }
         .buttonStyle(.plain)
     }
 
-    private func shortcutPill(title: String, detail: String, symbol: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(UfuqTheme.action)
-                .accessibilityHidden(true)
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(UfuqTheme.ink)
-            Text(detail)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(UfuqTheme.secondaryText)
-            Image(systemName: "chevron.right")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(UfuqTheme.secondaryText)
-                .accessibilityHidden(true)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .ufuqGlass(radius: 16, interactive: true)
-    }
-
     private var skillsHeader: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Employability skills")
-                .font(.title3.bold())
-                .foregroundStyle(UfuqTheme.ink)
-                .accessibilityAddTraits(.isHeader)
+        let title = Text("Employability skills")
+            .font(.title3.bold())
+            .foregroundStyle(UfuqTheme.ink)
+            .accessibilityAddTraits(.isHeader)
+        let count = Text("\(displaySnapshot.verifiedCompetencyCount)/\(displaySnapshot.totalCompetenciesCount) verified")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(UfuqTheme.action)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(UfuqTheme.action.opacity(0.12), in: Capsule())
+
+        return VStack(alignment: .leading, spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    title
+                    Spacer(minLength: 0)
+                    count
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    title
+                    count
+                }
+            }
             Text("Verified by your supervisor during reviews and meetings.")
                 .font(.subheadline)
                 .foregroundStyle(UfuqTheme.secondaryText)
@@ -176,28 +157,29 @@ private struct HorizonView: View {
     }
 
     private func skillCard(_ summary: CompetencySummary) -> some View {
-        Button {
+        let earned = summary.verifiedCount > 0
+        return Button {
             presentSkillDetails(summary, into: $selectedCompetency)
         } label: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top) {
                     SkillConstellationEmblem(skill: summary.skill, size: 46)
-                        .saturation(summary.verifiedCount > 0 ? 1 : 0.35)
-                        .revealReward(summary.verifiedCount > 0 ? "skill.\(uid).\(summary.skill.rawValue)" : nil)
+                        .opacity(earned ? 1 : 0.5)
+                        .revealReward(earned ? "skill.\(uid).\(summary.skill.rawValue)" : nil)
                     Spacer(minLength: 4)
-                    if summary.verifiedCount > 0 {
+                    if earned {
                         Image(systemName: "checkmark.seal.fill")
                             .font(.title3.weight(.semibold))
-                            .foregroundStyle(UfuqTheme.action)
+                            .foregroundStyle(UfuqTheme.onAction)
                             .padding(6)
-                            .background(UfuqTheme.action.opacity(0.14), in: Circle())
+                            .background(UfuqTheme.action, in: Circle())
                             .accessibilityHidden(true)
                     }
                 }
 
                 Text(summary.skill.horizonTitle)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(UfuqTheme.ink)
+                    .font(.subheadline.weight(earned ? .bold : .medium))
+                    .foregroundStyle(earned ? UfuqTheme.action : UfuqTheme.secondaryText)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -216,13 +198,14 @@ private struct HorizonView: View {
                             .font(.caption2.weight(.semibold))
                             .accessibilityHidden(true)
                     }
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(UfuqTheme.secondaryText)
+                    .font(.caption.weight(earned ? .bold : .medium))
+                    .foregroundStyle(earned ? UfuqTheme.action : UfuqTheme.secondaryText)
                 }
             }
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: 168, maxHeight: .infinity, alignment: .topLeading)
-            .ufuqGlass(radius: 20, interactive: true)
+            .glassControl(selected: earned, radius: 20)
+            .grayscale(earned ? 0 : 1)
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.plain)

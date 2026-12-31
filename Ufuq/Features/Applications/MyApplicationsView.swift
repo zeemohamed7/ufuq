@@ -317,7 +317,7 @@ private struct WithdrawApplicationButton: View {
             }
         }
         .disabled(store.busy || store.withdrawingIDs.contains(application.id))
-        .alert("Withdraw this application?", isPresented: $confirming) {
+        .ufuqConfirmation("Withdraw this application?", isPresented: $confirming) {
             Button("Withdraw application", role: .destructive) {
                 Task {
                     guard !store.withdrawingIDs.contains(application.id) else { return }
@@ -328,7 +328,6 @@ private struct WithdrawApplicationButton: View {
                     } catch { errorMessage = error.localizedDescription }
                 }
             }
-            Button("Cancel", role: .cancel) { }
         } message: {
             Text("You will no longer be considered for this opportunity.")
         }

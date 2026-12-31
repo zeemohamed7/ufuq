@@ -66,6 +66,7 @@ struct PrivateBlockerConversationView: View {
     let blockerID: String
     let coordinatorID: String
     @Environment(AuthenticatedSession.self) private var session
+    @Environment(ChatInboxStore.self) private var inbox: ChatInboxStore?
     @Environment(\.scenePhase) private var scenePhase
     @State private var project: Project?
     @State private var report: ProjectBlocker?
@@ -220,6 +221,7 @@ struct PrivateBlockerConversationView: View {
         Task {
             do {
                 try await FirebaseChatReadService().markRead(conversation, uid: uid, messageID: message.id)
+                inbox?.confirmRead(conversation, uid: uid, through: message)
                 guard session.account?.id == uid else { return }
                 readError = nil
             } catch {

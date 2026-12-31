@@ -57,7 +57,7 @@ struct PartnerDirectoryView: View {
 
     private var filteredRequests: [IndustryPartnerRegistration] {
         requests.filter {
-            let statusMatches = filter == .pending ? $0.status == .pending : $0.status == .rejected
+            let statusMatches = filter == .pending ? $0.isReadyForReview : $0.status == .rejected
             return statusMatches
                 && (query.isEmpty || $0.organizationName.localizedCaseInsensitiveContains(query)
                     || $0.contactName.localizedCaseInsensitiveContains(query)
@@ -285,8 +285,14 @@ private struct PartnerAccountDetailView: View {
                     .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
             }
             if canChangeAccess {
+                NavigationLink {
+                    PartnerContactsView(account: $account)
+                } label: {
+                    DirectoryActionRow(title: "Manage contacts", symbol: "person.2")
+                }
+                .buttonStyle(.plain)
                 DirectoryAccessButton(active: account.status == .active, saving: saving,
-                                      title: account.status == .active ? "Revoke access" : "Restore access") {
+                                      title: account.status == .active ? "Deactivate account" : "Restore access") {
                     confirming = true
                 }
             } else {
@@ -302,12 +308,11 @@ private struct PartnerAccountDetailView: View {
             }
         }
         .task(id: account.id) { await loadProfile() }
-        .alert(
-            account.status == .active ? "Revoke partner access?" : "Restore partner access?", isPresented: $confirming
+        .ufuqConfirmation(
+            account.status == .active ? "Deactivate partner account?" : "Restore partner access?", isPresented: $confirming
         ) {
-            Button("Cancel", role: .cancel) {}
             Button(
-                account.status == .active ? "Revoke access" : "Restore access",
+                account.status == .active ? "Deactivate account" : "Restore access",
                 role: account.status == .active ? .destructive : nil
             ) {
                 Task { await changeAccess() }
@@ -315,7 +320,7 @@ private struct PartnerAccountDetailView: View {
         } message: {
             Text(
                 account.status == .active
-                    ? "This suspends the entire account across all projects and postings. Records are kept."
+                    ? "This blocks access to all projects and postings. Records stay assigned. Use Transfer ownership if someone is taking over."
                     : "This restores access to the account's existing projects and postings.")
         }
     }

@@ -397,6 +397,7 @@ final class CoordinatorDashboardService {
 
         // Publish initial project + cohort skeleton while memberships, milestones and submissions load.
         var allMilestones: [Milestone] = []
+        var decisions: [PartnerProjectDecision] = []
         var membershipStudentIDsByProject: [String: Set<String>] = [:]
         var latestSubmissionsByMilestone: [String: ProgressSubmission] = [:]
         var loadingProjectIDs = Set(projects.map(\.id))
@@ -448,6 +449,13 @@ final class CoordinatorDashboardService {
                     role: .coordinator
                 )
                 allMilestones.append(contentsOf: projectMilestones)
+                do {
+                    decisions += try await projectService.partnerDecisions(for: projectMilestones)
+                } catch {
+                    try Task.checkCancellation()
+                    unavailableMilestoneProjectIDs.insert(project.id)
+                    warnings.append("\(project.title): partner approvals could not be verified.")
+                }
             } catch {
                 try Task.checkCancellation()
                 unavailableMilestoneProjectIDs.insert(project.id)
@@ -477,6 +485,7 @@ final class CoordinatorDashboardService {
                     membershipStudentIDsByProject: membershipStudentIDsByProject,
                     profilesByID: profilesByStudentID,
                     milestones: allMilestones,
+                    partnerDecisions: decisions,
                     latestSubmissions: latestSubmissionsByMilestone,
                     loadingProjectIDs: loadingProjectIDs,
                     unavailableProjectIDs: unavailableMilestoneProjectIDs,
@@ -492,6 +501,7 @@ final class CoordinatorDashboardService {
             membershipStudentIDsByProject: membershipStudentIDsByProject,
             profilesByID: profilesByStudentID,
             milestones: allMilestones,
+            partnerDecisions: decisions,
             latestSubmissions: latestSubmissionsByMilestone,
             loadingProjectIDs: [],
             unavailableProjectIDs: unavailableMilestoneProjectIDs,
@@ -590,6 +600,7 @@ final class CoordinatorDashboardService {
         membershipStudentIDsByProject: [String: Set<String>],
         profilesByID: [String: CoordinatorStudentInfo],
         milestones: [Milestone],
+        partnerDecisions: [PartnerProjectDecision] = [],
         latestSubmissions: [String: ProgressSubmission],
         loadingProjectIDs: Set<String>,
         unavailableProjectIDs: Set<String>,
@@ -645,9 +656,10 @@ final class CoordinatorDashboardService {
         let unplacedCohortStudents = allStudentIDs.subtracting(projectStudentIDs)
 
         // Only the current stage can require action; submitted stages await review.
-        let overdueMilestones = Dictionary(grouping: monitoredMilestones) {
-            "\($0.projectID)#\($0.studentID)"
-        }.values.compactMap { JourneyTimeline(milestones: $0).current }
+        let currentByStudentProject = milestonesByProjectAndStudent.compactMapValues {
+            JourneyTimeline(milestones: $0, partnerDecisions: partnerDecisions).current
+        }
+        let overdueMilestones = currentByStudentProject.values
             .filter { $0.isSubmissionOverdue(at: now) }
             .sorted { lhs, rhs in
                 let lhsDue = lhs.dueAt ?? .distantFuture
@@ -723,6 +735,7 @@ final class CoordinatorDashboardService {
 
         // Build one Cohort student record per distinct authorized student (zero double-counting).
         let cohortStudents = buildCohortStudentRecords(
+            currentByStudentProject: currentByStudentProject,
             allStudentIDs: allStudentIDs,
             monitoredProjects: monitoredProjects,
             participantIDsByProject: participantIDsByProject,
@@ -781,6 +794,7 @@ final class CoordinatorDashboardService {
     // MARK: - Cohort Student Record Construction
 
     private func buildCohortStudentRecords(
+        currentByStudentProject: [String: Milestone],
         allStudentIDs: Set<String>,
         monitoredProjects: [Project],
         participantIDsByProject: [String: [String]],
@@ -833,8 +847,7 @@ final class CoordinatorDashboardService {
             var allOverdueForStudent: [(Project, Milestone)] = []
             for project in studentProjects where project.status == .active {
                 let key = "\(project.id)#\(studentID)"
-                let ms = milestonesByProjectAndStudent[key] ?? []
-                if let milestone = JourneyTimeline(milestones: ms).current,
+                if let milestone = currentByStudentProject[key],
                    milestone.isSubmissionOverdue(at: now) {
                     allOverdueForStudent.append((project, milestone))
                 }
@@ -857,9 +870,7 @@ final class CoordinatorDashboardService {
             let approved = applicable.filter { $0.status == .approved }
 
             let orderedStages = Self.orderedStages(studentMilestones)
-            let focusMilestone = orderedStages.first {
-                [.inProgress, .pendingReview, .changesRequested].contains($0.status)
-            } ?? orderedStages.first { $0.status == .upcoming }
+            let focusMilestone = currentByStudentProject[primaryKey]
               ?? orderedStages.last { $0.status == .approved }
             let isProjectUnverified = loadingProjectIDs.contains(primaryProject.id)
                 || unavailableProjectIDs.contains(primaryProject.id)

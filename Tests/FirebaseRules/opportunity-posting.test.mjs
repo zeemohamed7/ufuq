@@ -166,3 +166,39 @@ test('brief fields are optional bounded text on partner drafts', async () => {
  await no(updateDoc(ref,{deliverables:'x'.repeat(5001),updatedAt:serverTimestamp()}));
  await ok(updateDoc(ref,{deliverables:'Final report',updatedAt:serverTimestamp()}));
 });
+
+test('only a coordinator can request contact changes and a contact cannot extend access', async()=>{
+ await env.withSecurityRulesDisabled(async ctx=>{
+  const admin=ctx.firestore();
+  await setDoc(doc(admin,'users/c'),{roles:['coordinator'],status:'active'});
+  await setDoc(doc(admin,'opportunities/delegated'),{...draft('delegated','ip'),contactIDs:['other']});
+  await setDoc(doc(admin,'applications/delegated'),{opportunityID:'delegated',studentID:'s',status:'submitted'});
+ });
+ const contact=db('other');
+ const posting=doc(contact,'opportunities/delegated');
+ await ok(getDocs(query(collection(contact,'opportunities'),where('contactIDs','array-contains','other'))));
+ await ok(getDoc(doc(contact,'applications/delegated')));
+ await ok(updateDoc(posting,{title:'Updated',updatedAt:serverTimestamp()}));
+ await no(updateDoc(posting,{contactIDs:['s'],updatedAt:serverTimestamp()}));
+ await no(updateDoc(posting,{publisherID:'other',updatedAt:serverTimestamp()}));
+ await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'opportunities/delegated'),{contactIDs:[]}));
+ await no(getDoc(doc(contact,'applications/delegated')));
+ await no(getDoc(posting));
+});
+
+test('new postings must use the trusted organisation membership for every creator',async()=>{
+ const team={ownerID:'ip',contactIDs:['other']};
+ await env.withSecurityRulesDisabled(async ctx=>{
+  for(const id of ['ip','other']) await setDoc(doc(ctx.firestore(),'partnerMemberships',id),team);
+ });
+ for(const uid of ['ip','other']) {
+  const client=db(uid), id='shared-'+uid;
+  const membership=doc(client,'partnerMemberships',uid), posting=doc(client,'opportunities',id);
+  await ok(getDoc(membership));
+  await no(setDoc(membership,{ownerID:uid,contactIDs:[]}));
+  await no(setDoc(posting,draft(id,uid)));
+  await no(setDoc(posting,{...draft(id,'ip'),contactIDs:['other','outsider']}));
+  await ok(setDoc(posting,{...draft(id,'ip'),contactIDs:['other']}));
+  await ok(getDoc(doc(db(uid==='ip'?'other':'ip'),'opportunities',id)));
+ }
+});

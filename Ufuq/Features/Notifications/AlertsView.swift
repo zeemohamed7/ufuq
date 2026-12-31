@@ -77,13 +77,8 @@ private struct RoleNotificationsView: View {
     @State private var filter: Filter = .all
     @State private var markingAll = false
     @State private var hasLoaded = false
-    @AppStorage(NotificationPreferenceCategory.clpDeadlines.storageKey) private var clpDeadlines = true
-    @AppStorage(NotificationPreferenceCategory.supervisorFeedback.storageKey) private var supervisorFeedback = true
-    @AppStorage(NotificationPreferenceCategory.applications.storageKey) private var applications = true
-    @AppStorage(NotificationPreferenceCategory.recommendations.storageKey) private var recommendations = true
-    @AppStorage(NotificationPreferenceCategory.partnerRegistrations.storageKey) private var partnerRegistrations = true
-    @AppStorage(NotificationPreferenceCategory.meetings.storageKey) private var meetings = true
-    @AppStorage(PartnerRegistrationAlertState.storageKey) private var seenPartnerRegistrations = ""
+    private var preferences: AccountNotificationPreferences
+    @AppStorage private var seenPartnerRegistrations: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum Filter: String, CaseIterable {
@@ -97,19 +92,11 @@ private struct RoleNotificationsView: View {
     }
 
     init(account: UserAccount, role: UserRole) {
+        let uid = account.id
+        preferences = AccountNotificationPreferences(uid: uid)
+        _seenPartnerRegistrations = AppStorage(wrappedValue: "", PartnerRegistrationAlertState.key(for: uid))
         self.role = role
         _store = State(initialValue: NotificationsViewModel(account: account, role: role))
-    }
-
-    private var preferenceFilter: NotificationPreferenceFilter {
-        NotificationPreferenceFilter(
-            clpDeadlines: clpDeadlines,
-            supervisorFeedback: supervisorFeedback,
-            applications: applications,
-            recommendations: recommendations,
-            partnerRegistrations: partnerRegistrations,
-            meetings: meetings
-        )
     }
 
     @Environment(ChatInboxStore.self) private var chat: ChatInboxStore?
@@ -128,9 +115,9 @@ private struct RoleNotificationsView: View {
         allEntries.filter { entry in
             switch entry {
             case .notification(let item):
-                preferenceFilter.allows(item)
+                preferences.filter.allows(item)
             case .partnerRegistration:
-                preferenceFilter.allowsPartnerRegistrations
+                preferences.filter.allowsPartnerRegistrations
             }
         }
     }
@@ -151,19 +138,6 @@ private struct RoleNotificationsView: View {
 
     private func entries(in group: DayGroup) -> [NotificationEntry] {
         visibleEntries.filter { Calendar.current.isDateInToday($0.sortDate) == (group == .today) }
-    }
-
-    private func enableAllPreferences() {
-        for category in NotificationPreferenceCategory.categories(for: role) {
-            switch category {
-            case .clpDeadlines: clpDeadlines = true
-            case .supervisorFeedback: supervisorFeedback = true
-            case .applications: applications = true
-            case .recommendations: recommendations = true
-            case .partnerRegistrations: partnerRegistrations = true
-            case .meetings: meetings = true
-            }
-        }
     }
 
     private var emptyStateMessage: String {
@@ -238,9 +212,9 @@ private struct RoleNotificationsView: View {
                 } description: {
                     Text(emptyStateMessage)
                 } actions: {
-                    if !preferenceFilter.allEnabled(for: role) {
+                    if !preferences.filter.allEnabled(for: role) {
                         NavigationLink("Notification settings") {
-                            NotificationSettingsView()
+                            NotificationSettingsView(uid: store.account.id)
                         }
                         .buttonStyle(.bordered)
                         .frame(minHeight: 44)
@@ -253,14 +227,14 @@ private struct RoleNotificationsView: View {
                     Text("\(hiddenCount) \(hiddenCount == 1 ? "notification is" : "notifications are") hidden by your Notification settings.")
                 } actions: {
                     Button("Show all types") {
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { enableAllPreferences() }
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { preferences.enableAll(for: role) }
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(UfuqTheme.action)
                     .frame(minHeight: 44)
 
                     NavigationLink("Notification settings") {
-                        NotificationSettingsView()
+                        NotificationSettingsView(uid: store.account.id)
                     }
                     .buttonStyle(.bordered)
                     .frame(minHeight: 44)
@@ -322,7 +296,7 @@ private struct RoleNotificationsView: View {
             // Figma: the settings gear sits at the top right of the title bar.
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink {
-                    NotificationSettingsView()
+                    NotificationSettingsView(uid: store.account.id)
                 } label: {
                     Image(systemName: "gearshape")
                         .foregroundStyle(UfuqTheme.ink)
@@ -358,7 +332,7 @@ private struct RoleNotificationsView: View {
 
     private var settingsNoticeLink: some View {
         NavigationLink("Settings") {
-            NotificationSettingsView()
+            NotificationSettingsView(uid: store.account.id)
         }
         .font(.subheadline.weight(.semibold))
         .foregroundStyle(UfuqTheme.action)

@@ -179,6 +179,12 @@ test('authorized supervisor requests changes with structured requestedChanges an
     });
   });
   await seedPendingMilestone('m-revise', 'sub-revise-1', {stage: 'orbit'});
+  await seed({
+    'partnerProjectDecisions/sub-launch-prereq': {
+      kind: 'proposalApproval', projectID: 'proj1', studentID: 's',
+      milestoneID: 'm-launch-prereq', submissionID: 'sub-launch-prereq'
+    }
+  });
   await ok(submitDecision({
     milestoneID: 'm-revise',
     submissionID: 'sub-revise-1',
@@ -214,6 +220,7 @@ test('authorized supervisor requests changes with structured requestedChanges an
   });
   resubmit.set(doc(studentClient, 'progressSubmissions/sub-revise-2'), {
     id: 'sub-revise-2',
+    launchMilestoneID: 'm-launch-prereq',
     projectID: 'proj1',
     milestoneID: 'm-revise',
     studentID: 's',
