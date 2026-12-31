@@ -10,6 +10,7 @@ struct OpportunityEditorView: View {
     @Environment(OpportunityExitGuard.self) private var exitGuard
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var editor: OpportunityEditorState
     @State private var showSkills = false
     @State private var preview = false
@@ -59,7 +60,7 @@ struct OpportunityEditorView: View {
         @Bindable var editor = editor
         ScrollView {
             VStack(alignment: .leading, spacing: 32) {
-                header
+                if dynamicTypeSize >= .xxLarge { editorTitle }
                 VStack(alignment: .leading, spacing: 8) {
                     Text(editable ? "Draft · Not visible to students" : "\(editor.record?.status.rawValue.capitalized ?? "") · Read only").font(.headline)
                     Text(editable ? "Publish when you're ready to share this opportunity with students." : "Existing applications are kept.")
@@ -123,6 +124,15 @@ struct OpportunityEditorView: View {
             .frame(maxWidth: 650).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            header
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .frame(maxWidth: 650)
+                .frame(maxWidth: .infinity)
+                .background(UfuqTheme.background)
+                .overlay(alignment: .bottom) { Divider() }
+        }
         .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink).tint(UfuqTheme.action)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -224,20 +234,44 @@ struct OpportunityEditorView: View {
         } catch { imageError = error.localizedDescription }
     }
 
+    private var editorTitle: some View {
+        Text(editable ? "Edit Opportunity" : "Opportunity Listing")
+            .font(.title3.bold())
+            .accessibilityAddTraits(.isHeader)
+    }
+
     private var header: some View {
         HStack(spacing: 8) {
-            Button { exitGuard.request { dismiss() } } label: {
+            Button {
+                focused = nil
+                exitGuard.request { dismiss() }
+            } label: {
                 Image(systemName: "xmark").font(.title3).frame(width: 44, height: 44)
             }.accessibilityLabel("Close opportunity editor")
             VStack(alignment: .leading, spacing: 4) {
-                Text(editable ? "Edit Opportunity" : "Opportunity Listing").font(.title3.bold())
+                if dynamicTypeSize < .xxLarge { editorTitle }
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     Text(saveStatus(now: context.date)).font(.caption).foregroundStyle(muted)
                 }
             }
             Spacer(minLength: 0)
-            Button("Preview") { focused = nil; preview = true }.disabled(uploadingImage).frame(minHeight: 44)
-                .padding(.horizontal, 12).overlay { Capsule().stroke(UfuqTheme.border) }
+            Button {
+                focused = nil
+                preview = true
+            } label: {
+                Group {
+                    if dynamicTypeSize >= .xxLarge {
+                        Image(systemName: "eye")
+                    } else {
+                        Text("Preview").fixedSize().padding(.horizontal, 12)
+                    }
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Capsule())
+                .overlay { Capsule().stroke(UfuqTheme.border) }
+            }
+            .accessibilityLabel("Preview")
+            .disabled(uploadingImage)
         }
     }
     private var progress: some View {
