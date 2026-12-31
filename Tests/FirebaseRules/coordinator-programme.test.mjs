@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {before, after, test} from 'node:test';
 import {initializeTestEnvironment, assertSucceeds, assertFails} from '@firebase/rules-unit-testing';
-import {doc, getDoc, setDoc, updateDoc, serverTimestamp, Timestamp, writeBatch} from 'firebase/firestore';
+import {collection, query, where, getDocs, doc, getDoc, setDoc, updateDoc, serverTimestamp, Timestamp, writeBatch} from 'firebase/firestore';
 
 let env;
 const root = 'programme-scope';
@@ -38,6 +38,13 @@ before(async () => {
   });
 });
 after(async () => env?.cleanup());
+
+test('Home and Cohort can list projects only in the assigned programme', async () => {
+  const projects = collection(db(), 'projects');
+  const list = id => getDocs(query(projects, where('cohortID', '==', id)));
+  await assertSucceeds(list(own));
+  await assertFails(list(other));
+});
 
 test('single programme excludes stale foreign cohort grants from management and structure', async () => {
   for (const prefix of ['cohorts/', 'journeyTemplates/']) {

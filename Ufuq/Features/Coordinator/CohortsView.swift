@@ -519,7 +519,7 @@ struct CohortsView: View {
         } catch {
             guard !Task.isCancelled, currentLoadID == loadID, selectedCohortID == cohortID else { return }
             snapshot = nil
-            errorMessage = error.localizedDescription
+            errorMessage = CoordinatorDashboardService.loadMessage(for: error)
         }
     }
 

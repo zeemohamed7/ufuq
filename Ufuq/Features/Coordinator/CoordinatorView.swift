@@ -626,7 +626,7 @@ struct CoordinatorView: View {
         } catch {
             guard !Task.isCancelled, overviewRequestID == request else { return }
             snapshot = nil
-            errorMessage = error.localizedDescription
+            errorMessage = CoordinatorDashboardService.loadMessage(for: error)
         }
     }
 

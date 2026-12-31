@@ -94,6 +94,27 @@ async function verify(){
     ['leena','projects/opportunity_maps'],['leena','milestones/ahmed_maps_stage_0'],['sami','projects/opportunity_maps',403],
     ['coordinator','journeyTemplates/spring_v2'],['noora','projects/opportunity_maps/messages/intro',403]
   ];
+  // Home and Cohort list projects by cohort, including archived cohorts.
+  // Individual document reads alone do not exercise Firestore list permissions.
+  const grants = records.get('coordinatorAccess/coordinator');
+  for (const cohortID of [...grants.cohortIDs, 'biz']) {
+    const response = await fetch('http://'+firestoreHost+'/v1/projects/'+projectId+'/databases/(default)/documents:runQuery', {
+      method: 'POST', redirect: 'error',
+      headers: {Authorization: 'Bearer '+tokens.get('coordinator'), 'Content-Type': 'application/json'},
+      body: JSON.stringify({structuredQuery: {
+        from: [{collectionId: 'projects'}],
+        where: {fieldFilter: {field: {fieldPath: 'cohortID'}, op: 'EQUAL', value: {stringValue: cohortID}}}
+      }})
+    });
+    assert.equal(response.status, cohortID === 'biz' ? 403 : 200, 'Coordinator project list for '+cohortID);
+    if (response.ok) {
+      const expected = [...records].filter(([path, project]) =>
+        /^projects\/[^/]+$/.test(path) && project.cohortID === cohortID).map(([path]) => path).sort();
+      const actual = (await response.json()).filter(row => row.document)
+        .map(row => row.document.name.split('/documents/')[1]).sort();
+      assert.deepEqual(actual, expected, 'Coordinator project list for '+cohortID);
+    }
+  }
   const adminCases = [
     ['projects/opportunity_network/rooms/group_traffic','zainab','jude','hamed'],
     ['projects/opportunity_network/rooms/group_review','noora','zainab','hamed'],
