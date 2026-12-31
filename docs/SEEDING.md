@@ -2,7 +2,7 @@
 
 Section 05 · Group 01 · Based on the **final feature list**, 26 December 2026
 
-**Local password for all 27 accounts — `123456`.** In the walkthroughs, `leena` means `leena@ufuq.test`. Use the [full account directory](#account-directory) to jump straight to any stage. Dates move with the seed, so find records by title or name.
+**Local password for all 28 accounts — `123456`.** In the walkthroughs, `leena` means `leena@ufuq.test`. Use the [full account directory](#account-directory) to jump straight to any stage. Dates move with the seed, so find records by title or name.
 
 Use the [team testing plan](TESTING.md) for individual assignments, negative cases and keyboard checks.
 
@@ -110,9 +110,9 @@ For a disposable rehearsal run `npm run seed:check` after installing both sets o
 
 **Dana → Zainab** · `zainab` → `noora` or `leena` → `dana`
 
-1. As Zainab, inspect the lock on Reflection 2, submit Reflection 1 and reopen the journey. Check Reflection 2 unlocks on submission. The proposal and first reflection can both open initially.
+1. As Zainab, inspect the lock on Reflection 2, submit Reflection 1 and reopen the journey. Check Reflection 2 unlocks on submission. Zainab already has both proposal approvals.
 2. As Noora, find the new submission. For a ready-to-review PDF, use Leena → **Submission reviews → Dana → Project proposal**. Open the PDF, approve with one demonstrated skill, then check Dana's feedback, progress and Horizon evidence.
-3. Jump to Hiba for thesis evidence or Omar for the final presentation. See [coverage limits](#coverage-limits) before promising a partner sign-off demo.
+3. Jump to Hiba for thesis evidence or Omar for the final presentation. Follow the partner checks in [coverage limits](#coverage-limits).
 
 <a id="f07"></a>
 ### 07 · Student Progress Monitoring and Supervisor Feedback
@@ -131,7 +131,7 @@ For a disposable rehearsal run `npm run seed:check` after installing both sets o
 
 1. In **Cohort**, find Fatima under **Overdue**. Open her progress. In **Home → Escalated blockers**, open her Accessibility audit report, inspect **Lab ticket.pdf**, send a private reply and resolve with a note.
 2. As Fatima, check **My blockers** and the private conversation. Verify the case is resolved and no longer counted as open on Ghassan's dashboard.
-3. As Ghassan, open **CLP structure** and compare Semester 1 versions 1 and 2. Check the proposal risk register. Use Engineering for a fresh draft. Add, edit, reorder and remove a test stage where permitted. Review the differences before publishing. Reopen the published structure and confirm earlier projects retain their version.
+3. As Ghassan, open **CLP structure → Semester 1 → Published → Version history**. Select Version 2 and choose **Compare with → Version 1**. Confirm that only Version 2 requires a risk register for the project proposal. Use Engineering for a fresh draft. Add, edit, reorder and remove a test stage where permitted. Review the differences before publishing. Reopen the published structure and confirm earlier projects retain their version.
 
 <a id="f09"></a>
 ### 09 · Horizon Competencies and Skill Evidence
@@ -215,13 +215,14 @@ For a disposable rehearsal run `npm run seed:check` after installing both sets o
 | Dr. Leena Abbas · supervisor | leena@ufuq.test | Review Dana and Sarah, respond to Dana’s meeting request, record Sarah’s attendance and review Fatima’s overdue checkpoint. Check Ahmed’s Bus journey planner workspace, the open campus blocker and edit About me. |
 | Noora Qassim · supervisor | noora@ufuq.test | Check Profile → About me for her mobile and game development and tutoring bio. Students → Ali → Message before placement. Respond to Jude’s proposed time, record attendance for the past group meeting and compare Zainab’s and Jude’s progress in one workspace. |
 | Dr. Sami Khalid · supervisor | sami@ufuq.test | Check Reema in Students and the empty project list. Ahmed’s project should only appear for Leena among supervisors. |
+| Sara Hassan · Palm Digital Studio | sara.hr@ufuq.test | Already linked to Eng. Fatima. Verify all Palm postings and no other organisation’s postings in Test 38. |
 | Maha Hassan · Palm Digital Studio | palm-contact@ufuq.test | Approved second contact with no initial assignments. Use for optional access and handover tests. |
 | Eng. Fatima · Palm Digital Studio | eng-fatima@ufuq.test | Applicants → Ali for a shortlisted applicant and private note, Mariam for a new applicant, Noor for an outstanding offer. Test applicant CVs, the last vacancy, posting filters, organisation edits and shared files. |
 | Hamed Sayed · Pearl Systems | hamed@ufuq.test | Edit the Traffic analysis toolkit draft. Review Ali’s Data visualisation application. Open the Network monitoring dashboard workspace, shared brief, direct chat with Zainab and confirmed handover meeting. |
 
 ### Students by journey stage
 
-Use **Home → Open journey** for the planets and stage details. Open the corresponding project workspace for submissions, feedback, files, meetings and discussions. The proposal and first reflection are available together. Later stages depend on submission of the preceding stage.
+Use **Home → Open journey** for the planets and stage details. Open the corresponding project workspace for submissions, feedback, files, meetings and discussions. Reflection 1 requires supervisor and partner approval of the current proposal. Later stages depend on submission of the preceding stage.
 
 | Student | Email | Stage and test |
 | --- | --- | --- |
@@ -267,7 +268,7 @@ These have local Auth credentials but do not all start with workspace access. Te
 - **Local files** include selectable-text CVs, submission PDFs, encrypted shared briefs and encrypted blocker evidence. Local Auth, Firestore and Storage use ports 9099, 8080 and 9199. A loopback server on port 9376 serves only generated demo assets. Use the updated Debug build on the same Mac. Sample GitHub and LinkedIn links are illustrative.
 - **AI** runs on a supported device with Apple Intelligence available. The simulator can show profile-based recommendations even when AI evidence is unavailable. The seed does not precompute AI results or provide remote access to the Mac’s file server.
 - **External services** remain external. Newly uploaded files or photos can reach Cloudinary and survive resets. Use synthetic files only. The Teams demo has no live call link. No real password emails are delivered by the Auth emulator.
-- **Partner approvals** — The seed includes submissions without pre-recorded partner decisions. As the project’s industry partner, open the action queue and approve the latest proposal. For final sign-off, use a student with an academically approved Demo & viva voce and an approved current proposal. Check that both decisions appear against the correct submissions.
+- **Partner approvals** — As Leena, approve Dana’s proposal. Check that Dana’s Reflection 1 stays locked until Eng. Fatima approves that same proposal. For final sign-off, submit Omar’s Demo PDF and check that Eng. Fatima cannot sign until Leena approves it. Verify the project stays active until Eng. Fatima signs, then refresh and check completion. Maryam and Yusuf already have both decisions.
 
 ## Troubleshooting
 
@@ -276,4 +277,4 @@ These have local Auth credentials but do not all start with workspace access. Te
 - **Old data** — Sign out, stop the app and relaunch from Xcode after reset. Reinstall only on a dedicated test simulator if needed.
 - **Missing PDF** — Keep the terminal open, use the updated app and check port 9376. The synthetic files disappear when the demo stops.
 
-The [seed script](../tools/local-demo.mjs) checks the local emulator addresses, rejects populated Auth or Firestore instances and uses create-only writes. Startup verifies the 27 Auth sign-ins, expected allowed and denied reads, stage links, document downloads and filter coverage. These checks do not exercise every screen or button.
+The [seed script](../tools/local-demo.mjs) checks the local emulator addresses, rejects populated Auth or Firestore instances and uses create-only writes. Startup verifies the 28 Auth sign-ins, expected allowed and denied reads, stage links, document downloads and filter coverage. These checks do not exercise every screen or button.
