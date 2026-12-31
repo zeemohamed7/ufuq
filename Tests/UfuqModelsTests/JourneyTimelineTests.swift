@@ -235,3 +235,24 @@ private func awardProject() -> Project {
     #expect(active.current?.stage == .firstContact)
     #expect(active.current?.isSubmissionOverdue(at: Date()) == true)
 }
+
+@Test func partnerOnlyApprovalWaitHasNoStudentDeadline() {
+    let now = Date()
+    let launch = stage(.launch, .approved, due: .distantPast)
+    let proposalWait = JourneyTimeline(milestones: [launch])
+    #expect(proposalWait.pendingPartnerDecision == .proposalApproval)
+    #expect(!proposalWait.currentNeedsStudentSubmission)
+    #expect(proposalWait.urgentCheckpoint(at: now) == nil)
+    #expect(proposalWait.studentAction(at: now) == nil)
+
+    let landing = stage(.landing, .approved, due: .distantPast)
+    let finalWait = JourneyTimeline(milestones: [launch, landing], partnerDecisions: [testReceipt(launch, launch: launch)])
+    #expect(finalWait.pendingPartnerDecision == .finalSignOff)
+    #expect(!finalWait.currentNeedsStudentSubmission)
+    #expect(finalWait.studentAction(at: now) == nil)
+
+    let revision = JourneyTimeline(milestones: [stage(.launch, .changesRequested, due: .distantPast)])
+    #expect(revision.pendingPartnerDecision == nil)
+    #expect(revision.currentNeedsStudentSubmission)
+    #expect(revision.studentAction(at: now) == .revise)
+}

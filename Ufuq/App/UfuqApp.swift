@@ -38,6 +38,11 @@ struct UfuqApp: App {
                     SignInView()
                 }
             }
+            .background {
+                KeyboardDismissalInstaller()
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
             .environment(authentication)
             .environment(widgetRouter)
             .environment(SystemNotificationService.shared)
