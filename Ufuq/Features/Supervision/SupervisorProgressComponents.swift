@@ -107,6 +107,7 @@ struct SupervisorSubmissionEvidenceCard: View {
     let feedbackState: SupervisorReviewFeedbackState
     let isDemo: Bool
     let onRetryFeedback: () -> Void
+    var onPreviewPDF: (() -> Void)? = nil
 
     var body: some View {
         UfuqGlassCard {
@@ -138,7 +139,8 @@ struct SupervisorSubmissionEvidenceCard: View {
         if !submission.evidenceFiles.isEmpty {
             VStack(spacing: 8) {
                 ForEach(submission.evidenceFiles) { file in
-                    SupervisorEvidenceFileRow(file: file, fallbackDate: submission.submittedAt)
+                    SupervisorEvidenceFileRow(file: file, fallbackDate: submission.submittedAt,
+                                              onPreview: file.shortFileTypeLabel == "PDF" ? onPreviewPDF : nil)
                 }
             }
         }
@@ -212,6 +214,7 @@ struct SupervisorSubmissionEvidenceCard: View {
 struct SupervisorEvidenceFileRow: View {
     let file: EvidenceFileSummary
     let fallbackDate: Date
+    var onPreview: (() -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -225,15 +228,28 @@ struct SupervisorEvidenceFileRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text("\(file.shortFileTypeLabel) · \(file.formattedByteCount)")
                     .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
-                Text("Submitted \((file.uploadedAt ?? fallbackDate).formatted(.dateTime.day().month(.abbreviated)))")
-                    .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                if onPreview == nil {
+                    Text("Submitted \((file.uploadedAt ?? fallbackDate).formatted(.dateTime.day().month(.abbreviated)))")
+                        .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if let onPreview {
+                Button(action: onPreview) {
+                    Image(systemName: "eye")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(UfuqTheme.action)
+                .accessibilityLabel("Preview \(file.displayTitle)")
+            }
         }
         .padding(12)
         .background(UfuqTheme.action.opacity(0.04), in: RoundedRectangle(cornerRadius: 16))
         .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(UfuqTheme.action.opacity(0.2)) }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 }
 

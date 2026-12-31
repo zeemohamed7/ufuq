@@ -13,7 +13,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 | programmes | Programme | Admin-managed catalog; IDs are stable keys |
 | cohorts | Cohort | programmeID → programmes; created by a scoped coordinator transaction validated by rules |
 | cohortNameReservations | — | Unique programme, normalized cohort name and academic-year key |
-| coordinatorAccess | CoordinatorAccess | Protected coordinator cohortIDs and optional programmeIDs grants |
+| coordinatorAccess | CoordinatorAccess | Protected single `programmeID` assignment plus `cohortIDs` within that programme. Legacy `programmeIDs` use their first entry only; cohort-only grants use the first cohort’s programme. Clients cannot change the programme assignment. |
 | universityAccounts | UniversityAccountRegistryEntry | Protected simulated university registry keyed by normalized email; coordinator direct-get only |
 | academicAccountManagement | — | Allowlisted per-cohort projection created atomically during onboarding |
 | academicDirectory | AcademicDirectoryEntry | Allowlisted account projection scoped to one cohort |

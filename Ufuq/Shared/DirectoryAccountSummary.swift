@@ -4,14 +4,16 @@ import UfuqModels
 struct DirectoryAccountMetrics: View {
     let total: Int
     let active: Int
+    var activeTitle = "Active"
+    var inactiveTitle = "Inactive"
 
     var body: some View {
         UfuqDashboardKPIGrid {
             UfuqDashboardKPICard(title: "Total", symbol: "person.3",
                                  value: String(total), color: UfuqTheme.action)
-            UfuqDashboardKPICard(title: "Active", symbol: "checkmark.circle",
+            UfuqDashboardKPICard(title: activeTitle, symbol: "checkmark.circle",
                                  value: String(active), color: UfuqTheme.success)
-            UfuqDashboardKPICard(title: "Inactive", symbol: "pause.circle",
+            UfuqDashboardKPICard(title: inactiveTitle, symbol: "pause.circle",
                                  value: String(total - active), color: .gray)
         }
     }

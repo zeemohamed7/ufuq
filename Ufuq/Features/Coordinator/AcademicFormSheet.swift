@@ -80,8 +80,16 @@ struct AcademicProgrammeField: View {
     @Binding var selection: String?
 
     var body: some View {
-        AcademicMenuField(title: "Programme", icon: "graduationcap", placeholder: "Select a programme",
-                          value: programmes.first { $0.id == selection }?.name, selection: $selection,
-                          options: programmes.map { ($0.id, $0.name) })
+        if let programme = programmes.first, programmes.count == 1 {
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                Text("Programme").font(.subheadline.bold())
+                Text(programme.name).foregroundStyle(UfuqTheme.secondaryText)
+            }
+            .task(id: programme.id) { selection = programme.id }
+        } else {
+            AcademicMenuField(title: "Programme", icon: "graduationcap", placeholder: "Select a programme",
+                              value: programmes.first { $0.id == selection }?.name, selection: $selection,
+                              options: programmes.map { ($0.id, $0.name) })
+        }
     }
 }

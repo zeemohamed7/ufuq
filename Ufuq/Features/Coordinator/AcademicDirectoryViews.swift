@@ -6,8 +6,8 @@ struct AcademicDirectoryView: View {
 
     enum StatusFilter: String, CaseIterable {
         case all = "All"
-        case active = "Active"
-        case inactive = "Inactive"
+        case active = "Enabled"
+        case inactive = "Disabled"
     }
 
     init(role: UserRole, initialStatus: StatusFilter = .all, initialCohort: Cohort? = nil) {
@@ -82,7 +82,8 @@ struct AcademicDirectoryView: View {
                     )
                 } else {
                     if !loadingEntries && directoryError == nil {
-                        DirectoryAccountMetrics(total: accounts.count, active: accounts.filter(\.isActive).count)
+                        DirectoryAccountMetrics(total: accounts.count, active: accounts.filter(\.isActive).count,
+                                                activeTitle: "Access on", inactiveTitle: "Access off")
                     }
 
                     Text("Directory").font(.title3.bold())
@@ -93,8 +94,11 @@ struct AcademicDirectoryView: View {
                         AcademicFilterRow(programmes: programmes, programmeID: $selectedProgrammeID,
                                           cohorts: filteredCohorts, cohortID: $selectedCohortID)
 
+                        Text("Cohort access")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(UfuqTheme.secondaryText)
                         UfuqFilterBar(
-                            label: "Account status", selection: $selectedStatus, options: StatusFilter.allCases,
+                            label: "Cohort access", selection: $selectedStatus, options: StatusFilter.allCases,
                             title: { $0.rawValue }, symbol: { status in
                                 switch status {
                                 case .all: "person.2"
@@ -202,7 +206,8 @@ struct AcademicDirectoryView: View {
     private func directoryRow(_ account: AcademicDirectoryAccount) -> some View {
         let entry = account.entry
         return UfuqAccountDirectoryRow(userID: entry.id, name: entry.displayName, email: entry.email,
-                                       status: account.isActive ? "Active" : "Inactive",
+                                       status: entry.accountStatus != .active ? "Account \(entry.accountStatus.rawValue)" :
+                                           (account.isActive ? "Access on" : "Access off"),
                                        isActive: account.isActive)
     }
 
@@ -323,6 +328,10 @@ private struct AcademicDirectoryDetailView: View {
                         DirectoryDetailRow("Programme", programmeName(membership), symbol: "graduationcap")
                         Divider()
                         DirectoryDetailRow("Cohort", cohortName(membership), symbol: "person.3")
+                        Divider()
+                        DirectoryDetailRow("Cohort access", memberships[membership.cohortID].map {
+                            $0 ? "Active" : "Inactive"
+                        } ?? "Checking…", symbol: "person.badge.key")
                         if entry.role == .student, memberships[membership.cohortID] == true {
                             Divider()
                             HStack(spacing: UfuqTheme.contentSpacing) {
@@ -444,7 +453,7 @@ struct AcademicFilterRow: View {
 
     var body: some View {
         UfuqFilterRow {
-            if !programmes.isEmpty {
+            if programmes.count > 1 {
                 UfuqFilterMenu(label: "Programme", value: programmes.first { $0.id == programmeID }?.name, fallback: "All programmes") {
                     Picker("Programme", selection: $programmeID) {
                         Text("All programmes").tag(String?.none)

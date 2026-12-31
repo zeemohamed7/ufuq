@@ -131,7 +131,7 @@ For a disposable rehearsal run `npm run seed:check` after installing both sets o
 
 1. In **Cohort**, find Fatima under **Overdue**. Open her progress. In **Home → Escalated blockers**, open her Accessibility audit report, inspect **Lab ticket.pdf**, send a private reply and resolve with a note.
 2. As Fatima, check **My blockers** and the private conversation. Verify the case is resolved and no longer counted as open on Ghassan's dashboard.
-3. As Ghassan, open **CLP structure** and compare Semester 1 versions 1 and 2. Check the proposal risk register. Use Engineering for a fresh draft. Add, edit, reorder and remove a test stage where permitted. Review the differences before publishing. Reopen the published structure and confirm earlier projects retain their version.
+3. As Ghassan, open **CLP structure** and compare Semester 1 versions 1 and 2. Check the proposal risk register. Use an ICT cohort for a fresh draft; Engineering and other programmes must not be selectable. Add, edit, reorder and remove a test stage where permitted. Review the differences before publishing. Reopen the published structure and confirm earlier projects retain their version.
 
 <a id="f09"></a>
 ### 09 · Horizon Competencies and Skill Evidence
@@ -211,7 +211,7 @@ For a disposable rehearsal run `npm run seed:check` after installing both sets o
 
 | Name | Email | Starting point and checks |
 | --- | --- | --- |
-| Ghassan Alshajjar · coordinator | coordinator@ufuq.test | Home → Management for student, supervisor, partner, cohort and CLP directories. Test KPIs, the queue, pagination, programme filters and notifications. Open Cohort → Unassigned for Mariam or Overdue for Fatima. Meetings has a confirmed check-in with Jude and Noora. |
+| Ghassan Alshajjar · coordinator | coordinator@ufuq.test | Home → Management for student, supervisor, partner, cohort and CLP directories. Assigned programme: ICT only. Test KPIs, the queue, pagination, cohort filters and notifications; other programmes’ cohorts and students must not appear. Open Cohort → Unassigned for Mariam or Overdue for Fatima. Meetings has a confirmed check-in with Jude and Noora. |
 | Dr. Leena Abbas · supervisor | leena@ufuq.test | Review Dana and Sarah, respond to Dana’s meeting request, record Sarah’s attendance and review Fatima’s overdue checkpoint. Check Ahmed’s Bus journey planner workspace, the open campus blocker and edit About me. |
 | Noora Qassim · supervisor | noora@ufuq.test | Check Profile → About me for her mobile and game development and tutoring bio. Students → Ali → Message before placement. Respond to Jude’s proposed time, record attendance for the past group meeting and compare Zainab’s and Jude’s progress in one workspace. |
 | Dr. Sami Khalid · supervisor | sami@ufuq.test | Check Reema in Students and the empty project list. Ahmed’s project should only appear for Leena among supervisors. |

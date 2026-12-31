@@ -181,3 +181,24 @@ struct ProfileFormField: View {
         }
     }
 }
+
+/// University-managed identity, displayed without an editable text field.
+struct ProfileReadOnlyField: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Label(value, systemImage: "lock")
+                .foregroundStyle(UfuqTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .padding(14)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .ufuqGlass(radius: UfuqTheme.controlRadius)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(title), \(value), read only")
+        }
+    }
+}

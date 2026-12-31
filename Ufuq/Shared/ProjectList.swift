@@ -112,10 +112,9 @@ private struct ProjectListRow: View {
     }
 
     private func projectSupervisorSummary(_ project: Project) -> String {
-        let names = project.supervisorIDs.compactMap { project.supervisorDisplayName(for: $0) }
-        if !names.isEmpty && names.count == project.supervisorIDs.count { return names.joined(separator: ", ") }
-        return project.supervisorIDs.isEmpty
-            ? "Supervisor access pending"
-            : "\(project.supervisorIDs.count) assigned supervisor\(project.supervisorIDs.count == 1 ? "" : "s")"
+        guard !project.supervisorIDs.isEmpty else { return "Supervisor access pending" }
+        return project.supervisorIDs.map {
+            project.supervisorDisplayName(for: $0) ?? "Supervisor name unavailable"
+        }.joined(separator: ", ")
     }
 }
