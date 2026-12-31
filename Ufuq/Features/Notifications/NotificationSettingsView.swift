@@ -5,43 +5,15 @@ import UfuqModels
 /// and filter the in-app Notifications list.
 struct NotificationSettingsView: View {
     @Environment(AuthenticatedSession.self) private var authentication
-    @AppStorage(NotificationPreferenceCategory.clpDeadlines.storageKey) private var clpDeadlines = true
-    @AppStorage(NotificationPreferenceCategory.supervisorFeedback.storageKey) private var supervisorFeedback = true
-    @AppStorage(NotificationPreferenceCategory.applications.storageKey) private var applications = true
-    @AppStorage(NotificationPreferenceCategory.recommendations.storageKey) private var recommendations = true
-    @AppStorage(NotificationPreferenceCategory.partnerRegistrations.storageKey) private var partnerRegistrations = true
-    @AppStorage(NotificationPreferenceCategory.meetings.storageKey) private var meetings = true
+    @Environment(SystemNotificationService.self) private var systemNotifications
+    private var preferences: AccountNotificationPreferences
+
+    init(uid: String) {
+        preferences = AccountNotificationPreferences(uid: uid)
+    }
 
     private var categories: [NotificationPreferenceCategory] {
         NotificationPreferenceCategory.categories(for: authentication.role)
-    }
-
-    private var preferenceFilter: NotificationPreferenceFilter {
-        NotificationPreferenceFilter(
-            clpDeadlines: clpDeadlines,
-            supervisorFeedback: supervisorFeedback,
-            applications: applications,
-            recommendations: recommendations,
-            partnerRegistrations: partnerRegistrations,
-            meetings: meetings
-        )
-    }
-
-    private func binding(for category: NotificationPreferenceCategory) -> Binding<Bool> {
-        switch category {
-        case .clpDeadlines: $clpDeadlines
-        case .supervisorFeedback: $supervisorFeedback
-        case .applications: $applications
-        case .recommendations: $recommendations
-        case .partnerRegistrations: $partnerRegistrations
-        case .meetings: $meetings
-        }
-    }
-
-    private func enableAll() {
-        for category in categories {
-            binding(for: category).wrappedValue = true
-        }
     }
 
     var body: some View {
@@ -60,11 +32,11 @@ struct NotificationSettingsView: View {
             UfuqCard {
                 ForEach(Array(categories.enumerated()), id: \.element.id) { index, category in
                     if index > 0 { Divider() }
-                    NotificationSettingRow(category: category, role: authentication.role, isOn: binding(for: category))
+                    NotificationSettingRow(category: category, role: authentication.role, isOn: preferences.binding(for: category))
                 }
             }
 
-            if preferenceFilter.noneEnabled(for: authentication.role) {
+            if preferences.filter.noneEnabled(for: authentication.role) {
                 Label("All notification categories are turned off. New updates will stay hidden until you re-enable a category.",
                       systemImage: "bell.slash")
                     .font(.footnote)
@@ -72,18 +44,21 @@ struct NotificationSettingsView: View {
                     .padding(.horizontal, 4)
             }
 
-            SystemNotificationStatusCard()
+            if systemNotifications.authorizationStatus == .denied {
+                SystemNotificationStatusCard()
+            }
 
-            if !preferenceFilter.allEnabled(for: authentication.role) {
-                Button("Turn all updates on") { enableAll() }
+            if !preferences.filter.allEnabled(for: authentication.role) {
+                Button("Turn all updates on") { preferences.enableAll(for: authentication.role) }
                     .buttonStyle(WorkspaceActionStyle())
             }
 
-            Text("Disabled categories hide alerts from your inbox and pause banner or reminder delivery on this device. Banners show while Ufuq is open, and upcoming CLP deadlines and confirmed meetings also remind you outside the app. Instant alerts from other users while the app is fully closed require push server delivery.")
+            Text("Turning off a category hides its alerts and pauses reminders on this device.")
                 .font(.footnote)
                 .foregroundStyle(UfuqTheme.secondaryText)
                 .padding(.horizontal, 4)
         }
+        .task { await systemNotifications.refreshAuthorizationStatus() }
     }
 }
 

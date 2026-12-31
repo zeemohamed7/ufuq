@@ -30,7 +30,8 @@ public struct ProjectMessage: Codable, Identifiable, Hashable, Sendable {
 
     public func wasRead(through marker: MessageReadPosition) -> Bool {
         guard let createdAt else { return false }
-        return MessageReadPosition(createdAt: createdAt, messageID: id) <= marker
+        // The receipt identifies an immutable message even if timestamp decoding rounded differently.
+        return id == marker.messageID || MessageReadPosition(createdAt: createdAt, messageID: id) <= marker
     }
 
     public init(id: String, senderID: String, text: String, createdAt: Date?) {
@@ -74,8 +75,7 @@ extension ProjectMessage {
     }
 
     public func isUnread(by accountID: String, after position: MessageReadPosition?) -> Bool {
-        guard deletedAt == nil, senderID != accountID, let createdAt else { return false }
-        let current = MessageReadPosition(createdAt: createdAt, messageID: id)
-        return position.map { current > $0 } ?? true
+        guard deletedAt == nil, senderID != accountID, createdAt != nil else { return false }
+        return position.map { !wasRead(through: $0) } ?? true
     }
 }

@@ -149,7 +149,7 @@ final class SystemNotificationService {
     private var promptedAccountIDs: Set<String> = []
     private var reminderRefreshTask: Task<Void, Never>?
     private var defaultsObserverTask: Task<Void, Never>?
-    private var lastObservedFilter = NotificationPreferenceFilter.current()
+    private var lastObservedFilter: NotificationPreferenceFilter?
     private var lastObservedSeenRegistrations = ""
 
     private init() {}
@@ -272,7 +272,7 @@ final class SystemNotificationService {
         authorizationStatus = status
         guard sessionGeneration == generation, isAuthorized else { return }
 
-        let preferences = NotificationPreferenceFilter.current().localPlannerPreferences
+        let preferences = NotificationPreferenceFilter.current(for: uid).localPlannerPreferences
         if !preferences.clpDeadlines && !preferences.meetings {
             await NotificationCenterBridge.replaceReminders([])
             return
@@ -373,8 +373,8 @@ final class SystemNotificationService {
 
     private func attachListeners(uid: String, role: UserRole, generation: UUID) {
         guard FirebaseBootstrap.status == .ready else { return }
-        lastObservedFilter = NotificationPreferenceFilter.current()
-        lastObservedSeenRegistrations = UserDefaults.standard.string(forKey: PartnerRegistrationAlertState.storageKey) ?? ""
+        lastObservedFilter = NotificationPreferenceFilter.current(for: uid)
+        lastObservedSeenRegistrations = UserDefaults.standard.string(forKey: PartnerRegistrationAlertState.key(for: uid)) ?? ""
         observePreferenceChanges(generation: generation)
         let db = Firestore.firestore()
 
@@ -408,7 +408,7 @@ final class SystemNotificationService {
                     if error == nil, let documents = snapshot?.documents {
                         records = documents.compactMap { document in
                             guard let item = try? document.data(as: IndustryPartnerRegistration.self),
-                                  item.id == document.documentID else { return nil }
+                                  item.id == document.documentID, item.isReadyForReview else { return nil }
                             return item
                         }
                     } else {
@@ -432,7 +432,8 @@ final class SystemNotificationService {
         guard let decoded else { return }
         guard !isFromCache else { return }
 
-        let filter = NotificationPreferenceFilter.current()
+        guard let uid = currentUID else { return }
+        let filter = NotificationPreferenceFilter.current(for: uid)
         let fresh = tracker.consume(notifications: decoded) { filter.allows($0) }
         if !fresh.isEmpty {
             if fresh.contains(where: { payload in
@@ -457,7 +458,8 @@ final class SystemNotificationService {
         }
 
         guard !isFromCache else { return }
-        let filter = NotificationPreferenceFilter.current()
+        guard let uid = currentUID else { return }
+        let filter = NotificationPreferenceFilter.current(for: uid)
         let fresh = tracker.consumePartnerRegistrations(records, enabled: filter.allowsPartnerRegistrations)
         if !fresh.isEmpty && isAuthorized {
             Task {
@@ -467,9 +469,9 @@ final class SystemNotificationService {
     }
 
     private func updateBadgeCount() async {
-        guard currentUID != nil else { return }
-        let filter = NotificationPreferenceFilter.current()
-        let seenStored = UserDefaults.standard.string(forKey: PartnerRegistrationAlertState.storageKey) ?? ""
+        guard let uid = currentUID else { return }
+        let filter = NotificationPreferenceFilter.current(for: uid)
+        let seenStored = UserDefaults.standard.string(forKey: PartnerRegistrationAlertState.key(for: uid)) ?? ""
         let unseenPending = pendingRegistrations.filter {
             !PartnerRegistrationAlertState.isSeen($0, stored: seenStored)
         }.count
@@ -496,13 +498,14 @@ final class SystemNotificationService {
     }
 
     private func handleUserDefaultsChange() {
-        let nextFilter = NotificationPreferenceFilter.current()
-        let nextSeen = UserDefaults.standard.string(forKey: PartnerRegistrationAlertState.storageKey) ?? ""
+        guard let uid = currentUID else { return }
+        let nextFilter = NotificationPreferenceFilter.current(for: uid)
+        let nextSeen = UserDefaults.standard.string(forKey: PartnerRegistrationAlertState.key(for: uid)) ?? ""
         let filterChanged = nextFilter != lastObservedFilter
         let seenChanged = nextSeen != lastObservedSeenRegistrations
         guard filterChanged || seenChanged else { return }
 
-        let reminderSettingsChanged = nextFilter.localPlannerPreferences != lastObservedFilter.localPlannerPreferences
+        let reminderSettingsChanged = nextFilter.localPlannerPreferences != lastObservedFilter?.localPlannerPreferences
         lastObservedFilter = nextFilter
         lastObservedSeenRegistrations = nextSeen
 
@@ -516,57 +519,22 @@ final class SystemNotificationService {
 }
 
 struct SystemNotificationStatusCard: View {
-    @Environment(SystemNotificationService.self) private var systemNotifications
     @Environment(\.openURL) private var openURL
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         UfuqCard {
-            switch systemNotifications.authorizationStatus {
-            case .authorized, .provisional, .ephemeral:
-                Label("Device alerts are active", systemImage: "bell.badge")
-                    .font(.headline)
-                    .foregroundStyle(UfuqTheme.ink)
-                Text("Banners drop in while Ufuq is open, and upcoming deadlines and confirmed meetings alert you outside the app.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            case .denied:
-                Label("Device alerts turned off", systemImage: "bell.slash")
-                    .font(.headline)
-                    .foregroundStyle(UfuqTheme.ink)
-                Text("Allow notifications in iOS Settings to receive banner alerts and upcoming deadline or meeting reminders.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Button("Open iOS Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                        openURL(url)
-                    }
+            Label("Device alerts turned off", systemImage: "bell.slash")
+                .font(.headline)
+                .foregroundStyle(UfuqTheme.ink)
+            Text("Allow notifications in iOS Settings to receive banner alerts and upcoming deadline or meeting reminders.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Button("Open iOS Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    openURL(url)
                 }
-                .buttonStyle(WorkspaceActionStyle())
-            case .notDetermined:
-                Label("Enable banner & lock screen alerts", systemImage: "bell.badge")
-                    .font(.headline)
-                    .foregroundStyle(UfuqTheme.ink)
-                Text("Turn on system notifications for live in-app banners and upcoming deadline or meeting reminders.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Button("Allow notifications") {
-                    Task { await systemNotifications.requestAuthorization() }
-                }
-                .buttonStyle(WorkspaceActionStyle())
-            @unknown default:
-                Label("Check device notification settings", systemImage: "bell")
-                    .font(.headline)
-                    .foregroundStyle(UfuqTheme.ink)
             }
-        }
-        .task {
-            await systemNotifications.refreshAuthorizationStatus()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                Task { await systemNotifications.handleAppDidBecomeActive() }
-            }
+            .buttonStyle(WorkspaceActionStyle())
         }
     }
 }

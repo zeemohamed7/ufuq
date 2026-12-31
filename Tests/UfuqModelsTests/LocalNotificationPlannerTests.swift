@@ -234,6 +234,10 @@ import Testing
     #expect(tracker.consumePartnerRegistrations([reg1], enabled: true).isEmpty)
 
     let reg2 = sampleRegistration(id: "reg-2", updatedAt: base.addingTimeInterval(60), emailVerifiedAt: base)
+    let waiting = sampleRegistration(id: "reg-2", updatedAt: base.addingTimeInterval(30))
+    #expect(!waiting.isReadyForReview)
+    #expect(tracker.consumePartnerRegistrations([waiting], enabled: true).isEmpty)
+    #expect(reg2.isReadyForReview)
     let regBanners = tracker.consumePartnerRegistrations([reg1, reg2], enabled: true)
     #expect(regBanners.count == 1)
     #expect(regBanners[0].id == "ufuq.live.partnerReg.reg-2")

@@ -6,13 +6,25 @@ import UfuqModels
 struct NotificationBellLink: View {
     var showsGlass = true
     @Environment(AuthenticatedSession.self) private var authentication
-    @AppStorage(NotificationPreferenceCategory.clpDeadlines.storageKey) private var clpDeadlines = true
-    @AppStorage(NotificationPreferenceCategory.supervisorFeedback.storageKey) private var supervisorFeedback = true
-    @AppStorage(NotificationPreferenceCategory.applications.storageKey) private var applications = true
-    @AppStorage(NotificationPreferenceCategory.recommendations.storageKey) private var recommendations = true
-    @AppStorage(NotificationPreferenceCategory.partnerRegistrations.storageKey) private var partnerRegistrations = true
-    @AppStorage(NotificationPreferenceCategory.meetings.storageKey) private var meetings = true
-    @AppStorage(PartnerRegistrationAlertState.storageKey) private var seenPartnerRegistrations = ""
+
+    var body: some View {
+        if let uid = authentication.account?.id {
+            AccountNotificationBell(uid: uid, showsGlass: showsGlass).id(uid)
+        }
+    }
+}
+
+private struct AccountNotificationBell: View {
+    @Environment(AuthenticatedSession.self) private var authentication
+    let showsGlass: Bool
+    private var preferences: AccountNotificationPreferences
+    @AppStorage private var seenPartnerRegistrations: String
+
+    init(uid: String, showsGlass: Bool) {
+        self.showsGlass = showsGlass
+        preferences = AccountNotificationPreferences(uid: uid)
+        _seenPartnerRegistrations = AppStorage(wrappedValue: "", PartnerRegistrationAlertState.key(for: uid))
+    }
 
     @State private var unreadNotifications: [AppNotification]?
     @State private var pendingRegistrations: [IndustryPartnerRegistration] = []
@@ -24,17 +36,6 @@ struct NotificationBellLink: View {
         "\(authentication.account?.id ?? ""):\(authentication.role?.rawValue ?? "")"
     }
 
-    private var preferenceFilter: NotificationPreferenceFilter {
-        NotificationPreferenceFilter(
-            clpDeadlines: clpDeadlines,
-            supervisorFeedback: supervisorFeedback,
-            applications: applications,
-            recommendations: recommendations,
-            partnerRegistrations: partnerRegistrations,
-            meetings: meetings
-        )
-    }
-
     @Environment(ChatInboxStore.self) private var chat: ChatInboxStore?
 
     private var unreadCount: Int? {
@@ -44,12 +45,12 @@ struct NotificationBellLink: View {
 
     private var personalCount: Int? {
         guard let unreadNotifications else {
-            guard authentication.role == .coordinator, preferenceFilter.allowsPartnerRegistrations else { return nil }
+            guard authentication.role == .coordinator, preferences.filter.allowsPartnerRegistrations else { return nil }
             let count = unseenRegistrationCount
             return count > 0 ? count : nil
         }
-        let filteredPersonal = unreadNotifications.filter { preferenceFilter.allows($0) }.count
-        let filteredRegistrations = (authentication.role == .coordinator && preferenceFilter.allowsPartnerRegistrations)
+        let filteredPersonal = unreadNotifications.filter { preferences.filter.allows($0) }.count
+        let filteredRegistrations = (authentication.role == .coordinator && preferences.filter.allowsPartnerRegistrations)
             ? unseenRegistrationCount : 0
         return filteredPersonal + filteredRegistrations
     }
@@ -123,7 +124,7 @@ struct NotificationBellLink: View {
                     if error == nil, let documents = snapshot?.documents {
                         records = documents.compactMap { document in
                             guard let item = try? document.data(as: IndustryPartnerRegistration.self),
-                                  item.id == document.documentID else { return nil }
+                                  item.id == document.documentID, item.isReadyForReview else { return nil }
                             return item
                         }
                     } else {

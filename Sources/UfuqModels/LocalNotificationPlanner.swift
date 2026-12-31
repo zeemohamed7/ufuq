@@ -348,14 +348,15 @@ public struct ForegroundBannerTracker: Sendable {
         _ registrations: [IndustryPartnerRegistration],
         enabled: Bool
     ) -> [LocalNotificationPayload] {
+        let ready = registrations.filter(\.isReadyForReview)
         if !registrationsSeeded {
             registrationsSeeded = true
-            seenRegistrationTokens.formUnion(registrations.map(Self.registrationToken))
+            seenRegistrationTokens.formUnion(ready.map(Self.registrationToken))
             return []
         }
 
         var fresh: [IndustryPartnerRegistration] = []
-        for registration in registrations where seenRegistrationTokens.insert(Self.registrationToken(registration)).inserted {
+        for registration in ready where seenRegistrationTokens.insert(Self.registrationToken(registration)).inserted {
             if enabled {
                 fresh.append(registration)
             }
@@ -367,13 +368,10 @@ public struct ForegroundBannerTracker: Sendable {
             return $0.id < $1.id
         }
         return chronological.suffix(Self.maxPerBatch).map { registration in
-            let statusDetail = registration.emailVerifiedAt == nil
-                ? "Awaiting email verification"
-                : "Email verified — ready for review"
             return LocalNotificationPayload(
                 id: "\(LocalNotificationPayload.livePrefix)partnerReg.\(registration.id)",
                 title: "\(registration.organizationName) registered",
-                body: "\(registration.contactName) · \(statusDetail)",
+                body: "\(registration.contactName) · Email verified — ready for review",
                 fireDate: nil,
                 destination: "partnerRegistration",
                 recordID: registration.id

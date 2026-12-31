@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import UfuqModels
 
 /// Notification categories shown in NotificationSettingsView and used to filter AlertsView on this device.
@@ -12,7 +13,9 @@ enum NotificationPreferenceCategory: CaseIterable, Identifiable, Sendable {
 
     var id: String { storageKey }
 
-    var storageKey: String {
+    func key(for uid: String) -> String { "\(storageKey).\(uid)" }
+
+    private var storageKey: String {
         switch self {
         case .clpDeadlines: "notif.deadlines"
         case .supervisorFeedback: "notif.feedback"
@@ -155,23 +158,23 @@ struct NotificationPreferenceFilter: Equatable, Sendable {
         )
     }
 
-    static func current(from defaults: UserDefaults = .standard) -> Self {
+    static func current(for uid: String, from defaults: UserDefaults = .standard) -> Self {
         func boolValue(_ key: String) -> Bool {
             defaults.object(forKey: key) as? Bool ?? true
         }
         return NotificationPreferenceFilter(
-            clpDeadlines: boolValue(NotificationPreferenceCategory.clpDeadlines.storageKey),
-            supervisorFeedback: boolValue(NotificationPreferenceCategory.supervisorFeedback.storageKey),
-            applications: boolValue(NotificationPreferenceCategory.applications.storageKey),
-            recommendations: boolValue(NotificationPreferenceCategory.recommendations.storageKey),
-            partnerRegistrations: boolValue(NotificationPreferenceCategory.partnerRegistrations.storageKey),
-            meetings: boolValue(NotificationPreferenceCategory.meetings.storageKey)
+            clpDeadlines: boolValue(NotificationPreferenceCategory.clpDeadlines.key(for: uid)),
+            supervisorFeedback: boolValue(NotificationPreferenceCategory.supervisorFeedback.key(for: uid)),
+            applications: boolValue(NotificationPreferenceCategory.applications.key(for: uid)),
+            recommendations: boolValue(NotificationPreferenceCategory.recommendations.key(for: uid)),
+            partnerRegistrations: boolValue(NotificationPreferenceCategory.partnerRegistrations.key(for: uid)),
+            meetings: boolValue(NotificationPreferenceCategory.meetings.key(for: uid))
         )
     }
 }
 
 enum PartnerRegistrationAlertState {
-    static let storageKey = "notif.seenPartnerRegistrations"
+    static func key(for uid: String) -> String { "notif.seenPartnerRegistrations.\(uid)" }
 
     static func token(id: String, updatedAt: Date) -> String {
         "\(id):\(Int64((updatedAt.timeIntervalSince1970 * 1000).rounded()))"
@@ -199,5 +202,52 @@ enum PartnerRegistrationAlertState {
 
     private static func tokens(from stored: String) -> Set<String> {
         Set(stored.split(separator: "\n").map(String.init))
+    }
+}
+
+/// The old device-wide keys have no owner. Each account starts with the default choices.
+struct AccountNotificationPreferences: DynamicProperty {
+    @AppStorage private var clpDeadlines: Bool
+    @AppStorage private var supervisorFeedback: Bool
+    @AppStorage private var applications: Bool
+    @AppStorage private var recommendations: Bool
+    @AppStorage private var partnerRegistrations: Bool
+    @AppStorage private var meetings: Bool
+
+    init(uid: String) {
+        _clpDeadlines = AppStorage(wrappedValue: true, NotificationPreferenceCategory.clpDeadlines.key(for: uid))
+        _supervisorFeedback = AppStorage(wrappedValue: true, NotificationPreferenceCategory.supervisorFeedback.key(for: uid))
+        _applications = AppStorage(wrappedValue: true, NotificationPreferenceCategory.applications.key(for: uid))
+        _recommendations = AppStorage(wrappedValue: true, NotificationPreferenceCategory.recommendations.key(for: uid))
+        _partnerRegistrations = AppStorage(wrappedValue: true, NotificationPreferenceCategory.partnerRegistrations.key(for: uid))
+        _meetings = AppStorage(wrappedValue: true, NotificationPreferenceCategory.meetings.key(for: uid))
+    }
+
+    var filter: NotificationPreferenceFilter {
+        NotificationPreferenceFilter(
+            clpDeadlines: clpDeadlines,
+            supervisorFeedback: supervisorFeedback,
+            applications: applications,
+            recommendations: recommendations,
+            partnerRegistrations: partnerRegistrations,
+            meetings: meetings
+        )
+    }
+
+    func binding(for category: NotificationPreferenceCategory) -> Binding<Bool> {
+        switch category {
+        case .clpDeadlines: $clpDeadlines
+        case .supervisorFeedback: $supervisorFeedback
+        case .applications: $applications
+        case .recommendations: $recommendations
+        case .partnerRegistrations: $partnerRegistrations
+        case .meetings: $meetings
+        }
+    }
+
+    func enableAll(for role: UserRole?) {
+        for category in NotificationPreferenceCategory.categories(for: role) {
+            binding(for: category).wrappedValue = true
+        }
     }
 }
