@@ -2,8 +2,7 @@
 import assert from 'node:assert/strict';
 import {initializeApp, deleteApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
-import {processPartnerRequest} from '../functions/partner-contacts.js';
-import {FieldValue,getFirestore} from 'firebase-admin/firestore';
+import {getFirestore} from 'firebase-admin/firestore';
 
 import {areas,people,listings,journeys,stageInfo} from './demo-catalogue.mjs';
 import {serveFiles,verifyFile} from './demo-files.mjs';
@@ -65,6 +64,7 @@ async function verify(){
     ['zainab','projects/opportunity_network/blockers/access'],['noora','projects/opportunity_network/meetingRequests/review'],
     ['noora','projects/opportunity_campus/messages/welcome',403],['leena','projects/opportunity_network/messages/welcome',403],
     ['sami','projects/opportunity_campus/messages/welcome',403],['dana','projects/opportunity_network/blockers/access',403],
+    ['sara.hr','applications/ali_mobile'],['sara.hr','applications/ali_data',403],
     ['eng-fatima','applications/ali_mobile'],['hamed','applications/ali_data'],
     ['eng-fatima','applications/ali_data',403],['hamed','applications/ali_mobile',403],
     ['coordinator','universityAccounts/new-student@ufuq.test'],['coordinator','universityAccounts/new-supervisor@ufuq.test'],
@@ -140,6 +140,11 @@ async function verify(){
       const sid=doc.get('currentSubmissionID');
       if(sid){
         assert.equal(records.get('progressSubmissions/'+sid).milestoneID,doc.id);
+        if(i===0 || i===6){
+          const receipt=records.get('partnerProjectDecisions/'+sid);
+          assert.equal(receipt?.kind,doc.get('status')==='approved'?(i===0?'proposalApproval':'finalSignOff'):undefined);
+          if(receipt) checks.push([student,'partnerProjectDecisions/'+sid]);
+        }
         if(doc.get('status')!=='pendingReview') assert.equal(records.get('submissionReviews/'+sid).decision,doc.get('status'));
       }
     }
@@ -170,15 +175,9 @@ try {
   console.log('Local demo ready:',people.length,'accounts,',records.size,'documents. See docs/SEEDING.md for logins and test flows.');
   if (process.argv[2]==='--serve') {
     console.log('Keep this terminal open. Ctrl+C stops the session. Restart npm run demo to reset.');
-    const stopContacts = db.collection('partnerOrganisationRequests').where('status','==','pending').onSnapshot(snapshot => {
-      for (const change of snapshot.docChanges()) if (change.type !== 'removed') {
-        processPartnerRequest(db,change.doc.ref,()=>FieldValue.serverTimestamp()).catch(error=>console.error('Partner request failed',error));
-      }
-    });
     await new Promise(resolve => {
       const timer = setInterval(() => {}, 60000);
       function stop() {
-        stopContacts();
         clearInterval(timer);
         resolve();
       }

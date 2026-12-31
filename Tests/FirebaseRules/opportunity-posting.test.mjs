@@ -174,12 +174,6 @@ test('only a coordinator can request contact changes and a contact cannot extend
   await setDoc(doc(admin,'opportunities/delegated'),{...draft('delegated','ip'),contactIDs:['other']});
   await setDoc(doc(admin,'applications/delegated'),{opportunityID:'delegated',studentID:'s',status:'submitted'});
  });
- const path='partnerOrganisationRequests/request';
- const request={actorID:'c',sourceID:'ip',targetID:'other',action:'add',status:'pending',createdAt:serverTimestamp()};
- await no(setDoc(doc(db('ip'),path),request));
- await ok(setDoc(doc(db('c'),path),request));
- await no(updateDoc(doc(db('c'),path),{status:'done'}));
- await no(getDoc(doc(db('other'),path)));
  const contact=db('other');
  const posting=doc(contact,'opportunities/delegated');
  await ok(getDocs(query(collection(contact,'opportunities'),where('contactIDs','array-contains','other'))));

@@ -88,6 +88,8 @@ test('final sign-off requires current proposal approval and academic demo approv
  const ref=doc(db('ip'),'partnerProjectDecisions/demo-sub');
  await no(setDoc(ref,receipt('finalSignOff')));
  await ok(setDoc(doc(db('ip'),'partnerProjectDecisions/launch-sub'),receipt()));
+ await no(setDoc(ref,receipt('finalSignOff')));
+ await seed({'milestones/launch':{projectID:'p',studentID:'s',stage:'launch',status:'approved',currentSubmissionID:'launch-sub'}});
  await seed({'milestones/demo':{projectID:'p',studentID:'s',stage:'landing',status:'pendingReview',currentSubmissionID:'demo-sub'}});
  await no(setDoc(ref,receipt('finalSignOff')));
  await seed({'milestones/demo':{projectID:'p',studentID:'s',stage:'landing',status:'approved',currentSubmissionID:'demo-sub'}});
@@ -155,6 +157,7 @@ test('partner decisions notify the student or supervisor and exclude teammates',
     'Partner Reviewer approved your project proposal.', 'launch');
   await no(approve('peer'));
   await ok(approve('s'));
+  await seed({'milestones/launch':{projectID:'p',studentID:'s',stage:'launch',status:'approved',currentSubmissionID:'launch-sub'}});
   await ok(notify('ip', 'partnerProjectDecisions/demo-sub', receipt('finalSignOff'),
     't', 'demo-sub_partnerSignedOff', 'Partner final sign-off',
     'Partner Reviewer signed off on the final delivery.', 'demo'));
@@ -172,4 +175,38 @@ test('blocker alerts follow report, escalation and resolution and exclude teamma
     'c', 'p_b_escalated', 'Blocker escalated', 'A blocker was escalated for review.', 'p', true));
   await ok(notify('c', path, {status: 'resolved', resolvedBy: 'c', resolvedAt: serverTimestamp()},
     's', 'p_b_resolved', 'Blocker resolved', 'A reported blocker was marked as resolved.', 'p', true));
+});
+
+test('completed project accepts a late proposal receipt before final sign-off without reopening academic work', async () => {
+  const project = {cohortID:'cohort',status:'completed',studentIDs:['s','peer'],supervisorIDs:['t'],industryPartnerIDs:['ip']};
+  const launch = {projectID:'p',studentID:'s',stage:'launch',status:'approved',currentSubmissionID:'launch-sub',reviewerID:'t'};
+  await seed({'projects/p':project, 'milestones/launch':launch});
+  const partner = db('ip');
+  const proposal = doc(partner, 'partnerProjectDecisions/launch-sub');
+  const final = doc(partner, 'partnerProjectDecisions/demo-sub');
+  await no(setDoc(final, receipt('finalSignOff')));
+  await no(setDoc(doc(db('other'), proposal.path), receipt('proposalApproval', {partnerID:'other', partnerName:'Other'})));
+  const batch = writeBatch(partner);
+  batch.set(proposal, receipt());
+  const id = 'launch-sub_partnerApproved';
+  for (const recipientID of ['s','t']) {
+    batch.set(doc(partner, 'users/'+recipientID+'/notifications/'+id), {
+      id, recipientID, title:'Partner approved proposal', destination:'submission', recordID:'launch',
+      message:'Partner Reviewer approved '+(recipientID === 's' ? 'your' : 'the')+' project proposal.',
+      createdAt:serverTimestamp(), readAt:null
+    });
+  }
+  await ok(batch.commit());
+  await no(setDoc(proposal, receipt()));
+  await ok(setDoc(final, receipt('finalSignOff')));
+  await env.withSecurityRulesDisabled(async context => {
+    const store = context.firestore();
+    assert.deepEqual((await getDoc(doc(store,'projects/p'))).data(), project);
+    assert.deepEqual((await getDoc(doc(store,'milestones/launch'))).data(), launch);
+  });
+});
+
+test('cancelled projects cannot receive outstanding partner approvals', async () => {
+  await seed({'projects/p':{cohortID:'cohort',status:'cancelled',studentIDs:['s'],supervisorIDs:['t'],industryPartnerIDs:['ip']}});
+  await no(setDoc(doc(db('ip'),'partnerProjectDecisions/launch-sub'),receipt()));
 });

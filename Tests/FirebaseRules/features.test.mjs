@@ -469,7 +469,7 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
   const client=db('s'), batch=writeBatch(client);
   batch.update(doc(client,'milestones/'+stage),{status:'pendingReview',currentSubmissionID:id,currentVersion:1});
   batch.set(doc(client,'progressSubmissions/'+id),{id,projectID:'launch-project',milestoneID:stage,
-   studentID:'s',version:1,...(prior?{prerequisiteMilestoneID:prior}:{}),
+   studentID:'s',version:1,launchMilestoneID:'launch-test',...(prior?{prerequisiteMilestoneID:prior}:{}),
    completedWork:'Built the first screen.',nextAction:'Test the screen.',individualContribution:'Designed the UI.',
    images:[],createdAt:serverTimestamp(),submittedAt:serverTimestamp(),
    evidence:evidence?[{id,storagePath:'launchProposalPDFs/'+id,fileName:'Evidence.pdf',contentType:'application/pdf',
@@ -482,7 +482,7 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
   const client=db('s'), batch=writeBatch(client);
   batch.update(doc(client,'milestones/'+stage),{status:'pendingReview',currentSubmissionID:id,currentVersion:1});
   batch.set(doc(client,'progressSubmissions/'+id),{id,projectID:'launch-project',milestoneID:stage,
-   studentID:'s',version:1,prerequisiteMilestoneID:prerequisite,completedWork:'',nextAction:'',individualContribution:'',
+   studentID:'s',version:1,launchMilestoneID:'launch-test',prerequisiteMilestoneID:prerequisite,completedWork:'',nextAction:'',individualContribution:'',
    images:[],createdAt:serverTimestamp(),submittedAt:serverTimestamp(),
    evidence:[{id,storagePath:'launchProposalPDFs/'+id,fileName:'Deliverable.pdf',contentType:'application/pdf',
     byteCount:4,uploadedBy:'s',uploadedAt:stamp}]});
@@ -506,12 +506,7 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
  await no(reflect('firstContact','reflection-r2','other-orbit',true));
  await no(reflect('firstContact','reflection-r2','different-project',true));
  await no(reflect('checkpoint','reflection-r3','firstContact',true));
- await ok(reflect('orbit','reflection-r1'));
- await no(read('ip','progressSubmissions/reflection-r1'));
- await no(decide('ip','reflection-r1','approved','','milestones/orbit'));
- await no(reflect('firstContact','reflection-r2'));
- await ok(reflect('firstContact','reflection-r2','orbit',true));
- await ok(decide('t','reflection-r1','approved','','milestones/orbit'));
+ await no(reflect('orbit','reflection-r1'));
  await ok(submit('s','launch-r1',1));
  await no(submit('s','launch-r2',2,null));
  await ok(read('s','launchProposalPDFs/launch-r1'));
@@ -524,6 +519,22 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
  await ok(decide('t','launch-r1','changesRequested','Clarify the project scope.'));
  await no(submit('s','launch-r2',3,'launch-r1'));
  await ok(submit('s','launch-r2',2,'launch-r1'));
+ await no(decide('t','launch-r1','approved'));
+ await no(decide('t','launch-r2','approved','',milestone,['unknown']));
+ await no(decide('t','launch-r2','approved','',milestone,['teamwork','teamwork']));
+ await no(decide('t','launch-r2','changesRequested','Add evidence',milestone,['technology']));
+ const selectedSkills = ['teamwork','technology'];
+ await ok(decide('t','launch-r2','approved','',milestone,selectedSkills));
+ assert.deepEqual((await ok(read('s','submissionReviews/launch-r2'))).data().verifiedSkills,selectedSkills);
+ assert.equal((await ok(read('s',milestone))).data().status,'approved');
+ await no(reflect('orbit','reflection-r1'));
+ await seed({'partnerProjectDecisions/launch-r2':{kind:'proposalApproval',submissionID:'launch-r2',milestoneID:'launch-test',projectID:'launch-project',studentID:'s'}});
+ await ok(reflect('orbit','reflection-r1'));
+ await no(read('ip','progressSubmissions/reflection-r1'));
+ await no(decide('ip','reflection-r1','approved','','milestones/orbit'));
+ await no(reflect('firstContact','reflection-r2'));
+ await ok(reflect('firstContact','reflection-r2','orbit',true));
+ await ok(decide('t','reflection-r1','approved','','milestones/orbit'));
  await no(reflect('checkpoint','reflection-r3'));
  await ok(reflect('checkpoint','reflection-r3','firstContact',true));
  await no(deliver('finalOrbit','thesis-r1','alignment'));
@@ -541,14 +552,6 @@ test('Launch proposals submit atomically and only the assigned supervisor can de
  await no(read('ip','launchProposalPDFs/thesis-r1'));
  await ok(decide('t','demo-r1','approved','','milestones/landing'));
 
- await no(decide('t','launch-r1','approved'));
- await no(decide('t','launch-r2','approved','',milestone,['unknown']));
- await no(decide('t','launch-r2','approved','',milestone,['teamwork','teamwork']));
- await no(decide('t','launch-r2','changesRequested','Add evidence',milestone,['technology']));
- const selectedSkills = ['teamwork','technology'];
- await ok(decide('t','launch-r2','approved','',milestone,selectedSkills));
- assert.deepEqual((await ok(read('s','submissionReviews/launch-r2'))).data().verifiedSkills,selectedSkills);
- assert.equal((await ok(read('s',milestone))).data().status,'approved');
  await no(submit('s','launch-r3',3,'launch-r2'));
 });
 

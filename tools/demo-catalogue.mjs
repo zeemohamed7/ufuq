@@ -8,6 +8,7 @@ export const areas = {
 };
 
 export const partners = {
+  'sara.hr': ['Palm Digital Studio', 'Mobile products and accessibility research.'],
   'palm-contact': ['Palm Digital Studio', 'Mobile products and accessibility research.'],
   'eng-fatima': ['Palm Digital Studio', 'Mobile products and accessibility research.'],
   hamed: ['Pearl Systems', 'Network monitoring and data analytics.'],
@@ -42,6 +43,7 @@ export const people = [
   ['inactive-supervisor','Dr. Rana Isa','supervisor'],
   ['inactive-partner','Nasser Ali','industryPartner'],
   ['pending-partner','Aisha Adel','industryPartner'],
+  ['sara.hr','Sara Hassan','industryPartner'],
   ['palm-contact','Maha Hassan','industryPartner']
 ];
 
