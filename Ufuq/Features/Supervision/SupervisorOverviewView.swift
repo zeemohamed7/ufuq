@@ -174,8 +174,8 @@ struct SupervisorOverviewView: View {
             await loadMeetings()
             await loadBlockers()
         }
-        .sheet(item: $selectedItem) { item in
-            studentDetails(item)
+        .navigationDestination(item: $selectedItem) { item in
+            queueDestination(for: item)
         }
     }
 
@@ -300,8 +300,8 @@ struct SupervisorOverviewView: View {
             await loadBlockers()
             await loadMeetings()
         }
-        .sheet(item: $fullQueueSelectedItem) { item in
-            studentDetails(item)
+        .navigationDestination(item: $fullQueueSelectedItem) { item in
+            queueDestination(for: item)
         }
     }
 
@@ -357,10 +357,7 @@ struct SupervisorOverviewView: View {
                     }
                 }
             } else if !waitingForMilestones && !waitingForBlockers && !waitingForAttendance {
-                UfuqEmptyActionQueue(title: selectedFilter == .all ? "All systems clear" : "Nothing in this category", message: selectedFilter == .all
-                    ? "You’re all caught up."
-                    : selectedFilter == .blockers ? "No open blockers." : "There are no items in this category.",
-                    crew: selectedFilter == .all ? .guide : nil)
+                UfuqEmptyActionQueue(isFiltered: selectedFilter != .all)
             }
         }
         .sheet(item: full ? $fullQueueAttendance : $selectedAttendance) { task in
@@ -437,10 +434,6 @@ struct SupervisorOverviewView: View {
         return "\(filter.rawValue) \(count)"
     }
 
-    private var secondaryInk: Color {
-        UfuqTheme.ink.opacity(colorScheme == .dark ? 0.80 : 0.72)
-    }
-
     private func queueRow(_ item: SupervisorQueueItem, full: Bool) -> some View {
         let tint = SupervisionToneStyle.color(for: item.statusTone, colorScheme: colorScheme)
         let status: (symbol: String, title: String) = switch item.kind {
@@ -457,93 +450,12 @@ struct SupervisorOverviewView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Student Details Sheet
-
-    private func studentStatus(
-        _ item: SupervisorQueueItem
-    ) -> some View {
-        let statusColor = SupervisionToneStyle.color(
-            for: item.statusTone,
-            colorScheme: colorScheme
-        )
-
-        return VStack(alignment: .leading, spacing: 6) {
-            SupervisionStatusBadge(text: item.statusLabel, color: statusColor)
-
-            Text(item.detailsText)
-                .font(.subheadline)
-                .foregroundStyle(secondaryInk)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func studentDetails(
-        _ item: SupervisorQueueItem
-    ) -> some View {
-        NavigationStack {
-            Group {
-                if item.category == .followUp {
-                    SupervisorStudentProgressView(student: item.asAssignedStudentRecord, isDemo: isDemo)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                            UfuqGlassCard {
-                                Text(item.studentLabel).font(.title2.bold())
-                                Text(item.projectTitle).foregroundStyle(UfuqTheme.secondaryText)
-                                Text(item.milestoneTitle).font(.headline)
-                                studentStatus(item)
-                                CheckpointApprovalProgress(approved: item.approvedMilestonesCount,
-                                                           applicable: item.applicableMilestonesCount)
-                            }
-                            if !item.instructions.isEmpty {
-                                CheckpointProgressSection(title: "What to do") {
-                                    Text(item.instructions).font(.subheadline)
-                                }
-                            }
-                            if let submission = item.submission {
-                                SupervisorSubmissionCard(submission: submission)
-                            }
-                            if item.submission != nil || !item.revisions.isEmpty {
-                                NavigationLink {
-                                    SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(queueItem: item), isDemo: isDemo)
-                                } label: {
-                                    Text("Review submission")
-                                }
-                                .buttonStyle(DirectoryGlassButtonStyle())
-                            } else if let moodleURL = item.moodleURL {
-                                Link(destination: moodleURL) {
-                                    HStack(spacing: 6) {
-                                        Text("Open Moodle")
-                                        Image(systemName: "arrow.up.right")
-                                            .accessibilityHidden(true)
-                                    }
-                                }
-                                .buttonStyle(DirectoryGlassButtonStyle())
-                            } else {
-                                UfuqGlassCard {
-                                    Label("Moodle Link Unavailable", systemImage: "info.circle")
-                                        .font(.headline)
-                                    Text("No external Moodle URL is configured on this milestone record yet.")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .padding(UfuqTheme.spacing)
-                    }
-                    .background { WorkspaceBackground() }
-                    .navigationTitle("Submission details")
-                    .navigationBarTitleDisplayMode(.inline)
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        selectedItem = nil
-                        fullQueueSelectedItem = nil
-                    }
-                }
-            }
+    @ViewBuilder
+    private func queueDestination(for item: SupervisorQueueItem) -> some View {
+        if item.category == .followUp {
+            SupervisorStudentProgressView(student: item.asAssignedStudentRecord, isDemo: isDemo)
+        } else {
+            SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(queueItem: item), isDemo: isDemo)
         }
     }
 

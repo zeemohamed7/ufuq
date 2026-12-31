@@ -117,7 +117,7 @@ struct SkillDetailsModalView: View {
             .background(UfuqTheme.action.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
 
             Button("Done") { close() }
-                .buttonStyle(WorkspaceActionStyle(primary: true, pill: true))
+                .buttonStyle(DirectoryGlassButtonStyle())
                 .padding(.top, 4)
         }
         .padding(24)

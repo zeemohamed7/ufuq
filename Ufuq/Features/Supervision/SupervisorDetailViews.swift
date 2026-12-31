@@ -1265,59 +1265,7 @@ struct SupervisorStudentProgressView: View {
     }
 }
 
-// MARK: - Shared Submission Card & Tone Styling
-
-struct SupervisorSubmissionCard: View {
-    let submission: ProgressSubmissionSummary
-
-    var body: some View {
-        CheckpointProgressSection(title: "Submitted revision \(submission.version)") {
-
-            Text("Submitted \(submission.submittedAt.formatted(date: .abbreviated, time: .shortened))")
-                .font(.caption)
-                .foregroundStyle(UfuqTheme.secondaryText)
-
-            if let fields = submission.fieldResponses {
-                ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
-                    if field.type == .text {
-                        Text(field.title).font(.subheadline.weight(.semibold))
-                        Text(field.text.isEmpty ? "Not provided" : field.text)
-                            .font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
-                    }
-                }
-            } else {
-            if !submission.completedWork.isEmpty {
-                Text(submission.completedWork)
-                    .font(.subheadline)
-            }
-
-            if !submission.individualContribution.isEmpty {
-                Text("Individual contribution: \(submission.individualContribution)")
-                    .font(.caption)
-                    .foregroundStyle(UfuqTheme.secondaryText)
-            }
-
-            if !submission.nextAction.isEmpty {
-                Text("Next action: \(submission.nextAction)")
-                    .font(.caption)
-                    .foregroundStyle(UfuqTheme.secondaryText)
-            }
-
-            }
-
-            if !submission.evidenceFiles.isEmpty {
-                Divider()
-                ForEach(submission.evidenceFiles) { file in
-                    Label(
-                        "\(file.fileName) · \(ByteCountFormatter.string(fromByteCount: Int64(file.byteCount), countStyle: .file))",
-                        systemImage: "doc"
-                    )
-                    .font(.caption)
-                }
-            }
-        }
-    }
-}
+// MARK: - Tone Styling
 
 enum SupervisionToneStyle {
     static func color(for tone: SupervisionTone, colorScheme: ColorScheme) -> Color {
@@ -1341,50 +1289,6 @@ enum SupervisionToneStyle {
         case .neutral:
             return .secondary
         }
-    }
-}
-
-struct SupervisionCapsuleButtonStyle: ButtonStyle {
-    var isPrimary: Bool
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        let fill: Color = if !isEnabled {
-            UfuqTheme.ink.opacity(colorScheme == .dark ? 0.16 : 0.10)
-        } else if isPrimary {
-            colorScheme == .dark ? Color(red: 182 / 255, green: 156 / 255, blue: 1) : UfuqTheme.ink
-        } else {
-            UfuqTheme.surface
-        }
-
-        let foreground: Color = if !isEnabled {
-            UfuqTheme.ink.opacity(colorScheme == .dark ? 0.84 : 0.72)
-        } else if isPrimary {
-            colorScheme == .dark ? UfuqTheme.background : UfuqTheme.surface
-        } else {
-            UfuqTheme.ink
-        }
-
-        configuration.label
-            .font(.callout.weight(.semibold))
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .foregroundStyle(foreground)
-            .background(fill, in: Capsule())
-            .overlay {
-                if !isPrimary || !isEnabled {
-                    Capsule()
-                        .strokeBorder(UfuqTheme.border, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-            }
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
-            .contentShape(Capsule())
     }
 }
 
@@ -1499,7 +1403,7 @@ struct SupervisorEscalateConcernSheet: View {
                             Text("Escalate to coordinator")
                         }
                     }
-                    .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
+                    .buttonStyle(DirectoryGlassButtonStyle())
                     .disabled(isSubmitting || validatedReason == nil)
                 }
                 .padding(UfuqTheme.spacing)

@@ -128,6 +128,7 @@ struct DirectoryAccessButton: View {
 }
 
 struct DirectoryGlassButtonStyle: ButtonStyle {
+    var compact = false
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.isEnabled) private var enabled
 
@@ -136,9 +137,9 @@ struct DirectoryGlassButtonStyle: ButtonStyle {
             .font(.subheadline.weight(.semibold))
             .multilineTextAlignment(.center)
             .foregroundStyle(UfuqTheme.action)
-            .padding(.horizontal, UfuqTheme.contentSpacing)
+            .padding(.horizontal, compact ? 6 : UfuqTheme.contentSpacing)
             .padding(.vertical, UfuqTheme.compactSpacing)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: compact ? 52 : 50)
             .contentShape(Rectangle())
             .ufuqGlass(radius: 16, tint: UfuqTheme.accent.opacity(0.12), interactive: enabled)
             .scaleEffect(configuration.isPressed && !reduced ? 0.97 : 1)

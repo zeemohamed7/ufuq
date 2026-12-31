@@ -64,6 +64,7 @@ struct UfuqDashboardKPICard: View {
     var symbol: String? = nil
     let value: String
     var color: Color = UfuqTheme.action
+    var singleLineTitle = false
 
     var body: some View {
         Group {
@@ -104,7 +105,9 @@ struct UfuqDashboardKPICard: View {
             Text(title)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(UfuqTheme.secondaryText)
-                .lineLimit(2)
+                .lineLimit(singleLineTitle ? 1 : 2)
+                .allowsTightening(singleLineTitle)
+                .minimumScaleFactor(singleLineTitle ? 0.8 : 1)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(UfuqTheme.compactSpacing)

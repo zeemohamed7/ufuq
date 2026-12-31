@@ -25,10 +25,10 @@ struct ReviewsView: View {
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var selectedFilter: ReviewFilter = .all
     @State private var requestID = UUID()
+    @State private var snapshotKey: String?
     @State private var snapshot: SupervisionSnapshot?
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -78,14 +78,17 @@ struct ReviewsView: View {
             WorkspaceBackground()
                 .ignoresSafeArea()
         }
-        .navigationTitle(selectedFilter == .overdue ? "Overdue checkpoints" : "Reviews")
+        .navigationTitle("Reviews")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(SupervisorNameUpdates(snapshot: $snapshot, enabled: !isDemo && !isLoading))
         .task(id: sessionTaskKey) {
             await load()
         }
         .refreshable {
-            await load()
+            // The scroll view can cancel its gesture task when rows change.
+            await Task { @MainActor in
+                await load()
+            }.value
         }
         .onChange(of: selectedFilter) { _, _ in visibleCount = 5 }
         .sheet(item: $selectedStudentSummary) { student in
@@ -162,17 +165,11 @@ struct ReviewsView: View {
         )
 
         return UfuqGlassCard {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: UfuqTheme.compactSpacing) {
-                    cardHeaderText(item)
-                    Spacer(minLength: UfuqTheme.compactSpacing)
-                    statusText(item.statusLabel.uppercased(), color: statusColor)
-                }
-
-                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                    cardHeaderText(item)
-                    statusText(item.statusLabel.uppercased(), color: statusColor)
-                }
+            VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                Text("\(item.studentLabel) · \(item.projectTitle)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.secondaryText)
+                statusText(item.statusLabel.uppercased(), color: statusColor)
             }
 
             Text(reviewCardTitle(for: item))
@@ -192,84 +189,54 @@ struct ReviewsView: View {
     private func cardActions(for item: SupervisorQueueItem) -> some View {
         switch item.kind {
         case .needsReview:
-            let stage = JourneyStage.defaults.first { $0.workspaceName == item.stageName }
+            reviewAction(for: item)
+                .buttonStyle(DirectoryGlassButtonStyle())
+        case .revision, .overdue:
+            ReviewActionPair {
+                secondaryAction(for: item)
+                    .buttonStyle(ReviewActionStyle(isPrimary: false))
+                reviewAction(for: item)
+                    .buttonStyle(DirectoryGlassButtonStyle(compact: true))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func secondaryAction(for item: SupervisorQueueItem) -> some View {
+        if item.kind == .revision {
             NavigationLink {
                 SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(queueItem: item), isDemo: isDemo)
             } label: {
-                Text(stage == .launch ? "Review proposal" : "Review submission")
+                Text("View submission")
             }
-            .buttonStyle(DirectoryGlassButtonStyle())
-            .accessibilityLabel("Review submission for \(item.studentLabel), \(item.milestoneTitle)")
-
-        case .revision:
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                    revisionActionButtons(for: item)
-                }
-            } else {
-                HStack(spacing: UfuqTheme.contentSpacing) {
-                    revisionActionButtons(for: item)
-                }
+            .accessibilityLabel("View submission for \(item.studentLabel)")
+        } else {
+            Button("View student") {
+                selectedStudentSummary = item.asAssignedStudentRecord
             }
-
-        case .overdue:
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
-                    overdueActionButtons(for: item)
-                }
-            } else {
-                HStack(spacing: UfuqTheme.contentSpacing) {
-                    overdueActionButtons(for: item)
-                }
-            }
+            .accessibilityLabel("View student details for \(item.studentLabel)")
         }
     }
 
     @ViewBuilder
-    private func revisionActionButtons(for item: SupervisorQueueItem) -> some View {
-        NavigationLink {
-            SupervisorMoodleSubmissionView(
-                item: SupervisorMoodleItem(queueItem: item),
-                isDemo: isDemo
-            )
-        } label: {
-            Text("View submission")
+    private func reviewAction(for item: SupervisorQueueItem) -> some View {
+        switch item.kind {
+        case .needsReview:
+            let title = item.stageName == JourneyStage.launch.workspaceName ? "Review proposal" : "Review submission"
+            NavigationLink {
+                SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(queueItem: item), isDemo: isDemo)
+            } label: {
+                Text(title)
+            }
+            .accessibilityLabel("\(title) for \(item.studentLabel), \(item.milestoneTitle)")
+        case .revision, .overdue:
+            NavigationLink {
+                SupervisorStudentProgressView(student: item.asAssignedStudentRecord, isDemo: isDemo)
+            } label: {
+                Text("Review progress")
+            }
+            .accessibilityLabel("Review progress for \(item.studentLabel)")
         }
-        .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: false))
-        .accessibilityLabel("View submission for \(item.studentLabel)")
-
-        NavigationLink {
-            SupervisorStudentProgressView(
-                student: item.asAssignedStudentRecord,
-                isDemo: isDemo
-            )
-        } label: {
-            Text("Review progress")
-        }
-        .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-        .accessibilityLabel("Review progress for \(item.studentLabel)")
-    }
-
-    @ViewBuilder
-    private func overdueActionButtons(for item: SupervisorQueueItem) -> some View {
-        Button {
-            selectedStudentSummary = item.asAssignedStudentRecord
-        } label: {
-            Text("View student")
-        }
-        .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: false))
-        .accessibilityLabel("View student details for \(item.studentLabel)")
-
-        NavigationLink {
-            SupervisorStudentProgressView(
-                student: item.asAssignedStudentRecord,
-                isDemo: isDemo
-            )
-        } label: {
-            Text("Review progress")
-        }
-        .buttonStyle(SupervisionCapsuleButtonStyle(isPrimary: true))
-        .accessibilityLabel("Review progress for \(item.studentLabel)")
     }
 
     private func statusText(_ text: String, color: Color) -> some View {
@@ -284,22 +251,12 @@ struct ReviewsView: View {
             return item.milestoneTitle
         case .revision:
             if item.applicableMilestonesCount == 0 {
-                return "\(item.projectTitle) · No applicable stages"
+                return "No applicable stages"
             }
-            return "\(item.projectTitle) · \(item.approvedMilestonesCount)/\(item.applicableMilestonesCount)"
+            return "\(item.approvedMilestonesCount) of \(item.applicableMilestonesCount) milestones approved"
         case .overdue:
             return "Checkpoint overdue"
         }
-    }
-
-    private func cardHeaderText(_ item: SupervisorQueueItem) -> some View {
-        Text(
-            item.kind == .revision
-                ? item.studentLabel
-                : "\(item.studentLabel) · \(item.projectTitle)"
-        )
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(colorScheme == .dark ? UfuqTheme.ink : .secondary)
     }
 
     // MARK: - Student Summary Sheet
@@ -383,7 +340,8 @@ struct ReviewsView: View {
 
         let request = UUID()
         requestID = request
-        snapshot = nil
+        let key = sessionTaskKey
+        if snapshotKey != key { snapshot = nil }
         errorMessage = nil
         isLoading = true
         defer { if requestID == request { isLoading = false } }
@@ -396,17 +354,16 @@ struct ReviewsView: View {
         }
 
         do {
-            let loaded = try await SupervisorDashboardService().fetchSnapshot(uid: account.id) { partial in
-                guard !Task.isCancelled, requestID == request,
-                      authentication.account?.id == account.id, authentication.role == .supervisor else { return }
-                snapshot = partial
-            }
+            let loaded = try await SupervisorDashboardService().fetchSnapshot(uid: account.id)
             guard !Task.isCancelled, requestID == request, authentication.account?.id == account.id,
                   authentication.role == .supervisor else { return }
+            guard sessionTaskKey == key else { return }
+            snapshotKey = key
             snapshot = loaded
         } catch {
             guard !Task.isCancelled, requestID == request,
                   authentication.account?.id == account.id, authentication.role == .supervisor else { return }
+            snapshot = nil
             errorMessage = error.localizedDescription
         }
     }

@@ -20,32 +20,25 @@ struct UfuqActionQueueHeader<Destination: View>: View {
 }
 
 struct UfuqEmptyActionQueue: View {
-    var title = "No pending actions"
-    let message: String
-    var crew: CrewRole? = nil
+    let isFiltered: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
-            if let crew {
-                UfuqCrew(role: crew)
-                    .overlay(alignment: .bottomTrailing) { DrawnCheck() }
-                    .accessibilityHidden(true)
-            } else {
-                Image(systemName: "checkmark.circle")
-                    .font(.title2)
-                    .foregroundStyle(UfuqTheme.action)
-                    .padding(8)
-                    .background(UfuqTheme.action.opacity(0.1), in: Circle())
-                    .overlay {
-                        Ellipse().stroke(UfuqTheme.action.opacity(0.45), lineWidth: 1)
-                            .frame(width: 46, height: 24).rotationEffect(.degrees(-30))
-                    }
-                    .accessibilityHidden(true)
-            }
+            Image(systemName: "checkmark.circle")
+                .font(.title2)
+                .foregroundStyle(UfuqTheme.action)
+                .padding(8)
+                .background(UfuqTheme.action.opacity(0.1), in: Circle())
+                .overlay {
+                    Ellipse().stroke(UfuqTheme.action.opacity(0.45), lineWidth: 1)
+                        .frame(width: 46, height: 24).rotationEffect(.degrees(-30))
+                }
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title == "No pending actions" ? "All systems clear" : title).font(.subheadline.weight(.semibold))
+                Text(isFiltered ? "Nothing in this category" : "All systems clear").font(.subheadline.weight(.semibold))
                     .foregroundStyle(UfuqTheme.ink)
-                Text(message).font(.footnote)
+                Text(isFiltered ? "Nothing needs attention in this filter." : "You’re up to date.")
+                    .font(.footnote)
                     .foregroundStyle(UfuqTheme.secondaryText)
             }
             .fixedSize(horizontal: false, vertical: true)
