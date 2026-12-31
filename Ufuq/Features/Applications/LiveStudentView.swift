@@ -143,6 +143,7 @@ struct LiveApplicationForm: View {
     }
 
     @FocusState private var focusedApplicationField: String?
+    @State private var motivationTouched = false
 
     private var editor: some View {
         ScrollViewReader { scroll in
@@ -212,6 +213,15 @@ struct LiveApplicationForm: View {
             .onChange(of: reviewing) { _, _ in
                 sharingConsent = false
                 scroll.scrollTo("application-top", anchor: .top)
+            }
+            .onChange(of: focusedApplicationField) { old, field in
+                if old == "motivation" { motivationTouched = true }
+                guard let field else { return }
+                withAnimation { scroll.scrollTo(field, anchor: .center) }
+            }
+            .onChange(of: experience) { _, _ in
+                guard focusedApplicationField == "experience" else { return }
+                scroll.scrollTo("experience", anchor: .bottom)
             }
         }
     }
@@ -304,6 +314,10 @@ struct LiveApplicationForm: View {
                 Text("Shorten your statement to 250 words to continue.")
                     .font(.caption).foregroundStyle(UfuqTheme.destructive)
             }
+            if motivationTouched && wordCount == 0 {
+                Text("Required: tell the opportunity team why you are interested.")
+                    .font(.caption).foregroundStyle(UfuqTheme.destructive)
+            }
         }
     }
 
@@ -319,6 +333,7 @@ struct LiveApplicationForm: View {
         TextField(prompt, text: text, axis: .vertical)
             .font(.body).lineLimit(3...8)
             .focused($focusedApplicationField, equals: focus)
+            .id(focus)
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
             .ufuqGlass(radius: 12)
