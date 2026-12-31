@@ -173,3 +173,33 @@ test('blocker alerts follow report, escalation and resolution and exclude teamma
   await ok(notify('c', path, {status: 'resolved', resolvedBy: 'c', resolvedAt: serverTimestamp()},
     's', 'p_b_resolved', 'Blocker resolved', 'A reported blocker was marked as resolved.', 'p', true));
 });
+
+test('direct client project closure is denied for all roles and completed projects preserve historical read access', async () => {
+  await ok(setDoc(doc(db('ip'), 'partnerProjectDecisions/launch-sub'), receipt()));
+  await ok(setDoc(doc(db('ip'), 'partnerProjectDecisions/demo-sub'), receipt('finalSignOff')));
+
+  // No client role may directly update projects/{id}.status to completed (server-authoritative only).
+  for (const uid of ['s', 'peer', 't', 'ip', 'c', 'other']) {
+    await no(updateDoc(doc(db(uid), 'projects/p'), {status: 'completed'}));
+  }
+
+  // Simulate server-authoritative closure to status: 'completed'.
+  await seed({
+    'projects/p': {cohortID: 'cohort', status: 'completed', studentIDs: ['s', 'peer'], supervisorIDs: ['t'], industryPartnerIDs: ['ip']}
+  });
+
+  // Historical records remain readable by authorized participants after closure.
+  for (const uid of ['s', 'ip', 't', 'c']) {
+    await ok(read(uid, 'projects/p'));
+    await ok(read(uid, 'partnerProjectDecisions/launch-sub'));
+    await ok(read(uid, 'partnerProjectDecisions/demo-sub'));
+  }
+  await ok(read('s', 'milestones/demo'));
+  await ok(read('s', 'progressSubmissions/demo-sub'));
+  await ok(read('t', 'submissionReviews/launch-sub'));
+
+  // Closed project prevents new partner proposal approvals or new student blockers.
+  await no(setDoc(doc(db('s'), 'projects/p/blockers/b_after_close'), {
+    studentID: 's', id: 'b_after_close', text: 'Late blocker', createdAt: serverTimestamp(), status: 'open'
+  }));
+});

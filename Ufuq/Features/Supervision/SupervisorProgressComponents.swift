@@ -64,11 +64,11 @@ struct SupervisorProgressSummaryCard: View {
             SupervisionStatusBadge(text: student.detailStatusLabel, color: statusColor)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(student.currentMilestoneTitle)
+                Text(student.isPlacementComplete ? "Placement complete" : student.currentMilestoneTitle)
                     .font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if let dueAt = student.currentDueAt {
+                if !student.isPlacementComplete, let dueAt = student.currentDueAt {
                     let formattedDate = dueAt.formatted(date: .abbreviated, time: .omitted)
                     Text(isOverdue ? "Overdue · Due \(formattedDate)" : "Due \(formattedDate)")
                         .font(.subheadline.weight(.semibold))

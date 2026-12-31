@@ -1,3 +1,4 @@
+import FirebaseFirestore
 import SwiftUI
 import UfuqModels
 
@@ -26,6 +27,17 @@ struct JourneyMilestonesView: View {
     @State private var expanded = false
     @State private var partnerName: String?
     @State private var names: [String: String] = [:]
+    @State private var refreshedProject: Project?
+    @State private var finalSignOffDecision: PartnerProjectDecision?
+
+    private var liveProject: Project { refreshedProject ?? project }
+    private var placementStatus: PlacementCompletionStatus {
+        PlacementCompletionStatus.evaluate(
+            academicComplete: timeline.isComplete,
+            hasPartnerFinalSignOff: finalSignOffDecision?.kind == .finalSignOff,
+            projectStatus: liveProject.status
+        )
+    }
 
     private var key: String {
         "\(project.id)/\(project.journeyTemplateID)/\(authentication.account?.id ?? "")/\(authentication.role?.rawValue ?? "")"
@@ -35,7 +47,7 @@ struct JourneyMilestonesView: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    ProjectMissionHeader(project: project)
+                    ProjectMissionHeader(project: liveProject)
                     if progressStudentID != nil && project.studentIDs.count > 1 { progressPicker }
                     if isCoordinator {
                         group("Progress") { journey }
@@ -43,12 +55,34 @@ struct JourneyMilestonesView: View {
                         coordinatorActions
                     } else {
                         if authentication.role == .student && error == nil && timeline.isComplete {
-                            NavigationLink {
-                                CLPCompletionView(projectTitle: project.title, timeline: timeline)
-                            } label: {
-                                Label("View CLP completion", systemImage: "checkmark.seal")
+                            VStack(alignment: .leading, spacing: 8) {
+                                NavigationLink {
+                                    CLPCompletionView(
+                                        projectTitle: liveProject.title,
+                                        timeline: timeline,
+                                        projectStatus: liveProject.status,
+                                        finalSignOffDecision: finalSignOffDecision
+                                    )
+                                } label: {
+                                    Label(
+                                        placementStatus == .placementComplete
+                                            ? "View placement completion"
+                                            : "View academic completion",
+                                        systemImage: "checkmark.seal"
+                                    )
+                                }
+                                .buttonStyle(WorkspaceActionStyle(primary: true))
+
+                                if placementStatus == .academicallyCompleteAwaitingSignOff {
+                                    Label("Academic milestones complete · Awaiting industry partner final sign-off", systemImage: "building.2")
+                                        .font(.footnote)
+                                        .foregroundStyle(UfuqTheme.secondaryText)
+                                } else if placementStatus == .signedOffAwaitingProjectClosure {
+                                    Label("Partner final sign-off recorded · Waiting for shared project closure", systemImage: "checkmark.seal")
+                                        .font(.footnote)
+                                        .foregroundStyle(UfuqTheme.secondaryText)
+                                }
                             }
-                            .buttonStyle(WorkspaceActionStyle(primary: true))
                         } else {
                             currentStage
                         }
@@ -393,13 +427,25 @@ struct JourneyMilestonesView: View {
         defer { if studentID == progressStudentID && !Task.isCancelled { loading = false } }
         guard let account = authentication.account, let role = authentication.role else { error = "Project unavailable."; return }
         do {
-            let records = try await FirebaseProjectService().journey(project: project, uid: account.id, role: role,
+            let latestProject = (try? await FirebaseProjectMessagingService().project(id: project.id)) ?? project
+            let records = try await FirebaseProjectService().journey(project: latestProject, uid: account.id, role: role,
                                                                      studentID: studentID)
             guard !Task.isCancelled, studentID == progressStudentID, authentication.account?.id == account.id, authentication.role == role else { return }
+            refreshedProject = latestProject
             timeline = records
+            if let landing = records.milestones.first(where: { $0.stage == .landing }),
+               let submissionID = try? await Firestore.firestore().collection("milestones")
+                .document(landing.id).getDocument(source: .server).get("currentSubmissionID") as? String,
+               !submissionID.isEmpty {
+                let decision = try? await PartnerProjectApprovalService.decision(submissionID: submissionID)
+                guard !Task.isCancelled, studentID == progressStudentID else { return }
+                finalSignOffDecision = decision?.kind == .finalSignOff ? decision : nil
+            } else {
+                finalSignOffDecision = nil
+            }
             if role == .student {
-                if project.status == .active {
-                    ProgressWidgetBridge.syncStudentProject(project, timeline: records)
+                if latestProject.status == .active {
+                    ProgressWidgetBridge.syncStudentProject(latestProject, timeline: records)
                 }
                 consumeSubmissionRouteIfReady(using: records)
             }

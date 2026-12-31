@@ -550,7 +550,7 @@ struct CoordinatorCohortStudentCard: View {
             milestone: milestoneSummary,
             approved: record.approvedMilestonesCount,
             total: record.statusKind == .statusUnavailable ? 0 : record.applicableMilestonesCount,
-            dueAt: record.currentDueAt,
+            dueAt: record.statusKind == .completed ? nil : record.currentDueAt,
             supervisor: record.student.needsAcademicSupervisor ? "Supervisor pending" :
                 record.student.academicSupervisor.map { "Supervisor: \($0)" },
             compact: true,
@@ -566,6 +566,7 @@ struct CoordinatorCohortStudentCard: View {
         case .checkpointOverdue: "Overdue"
         case .awaitingReview: "Awaiting review"
         case .onTrack: "On track"
+        case .completed: "Completed"
         case .noProject: "No project"
         case .statusUnavailable: "Status unavailable"
         }
@@ -576,6 +577,8 @@ struct CoordinatorCohortStudentCard: View {
         case .noProject:
             if let programme = record.student.programme, !programme.isEmpty { return programme }
             return "Awaiting placement in an active cohort project"
+        case .completed:
+            return "Placement complete"
         case .statusUnavailable:
             return "\(record.currentStageName) · Milestone progress not yet verified"
         default:
