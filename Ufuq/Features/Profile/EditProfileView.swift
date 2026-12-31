@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UfuqModels
 
 struct EditProfileView: View {
@@ -10,6 +11,16 @@ struct EditProfileView: View {
 
     private var introTooLong: Bool {
         viewModel.draftIntroduction.count > ProfileViewModel.introductionLimit
+    }
+
+    private func dismissKeyboard() {
+        focused = nil
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil,
+            from: nil,
+            for: nil
+        )
     }
 
     var body: some View {
@@ -118,7 +129,7 @@ struct EditProfileView: View {
                     .foregroundStyle(UfuqTheme.destructive)
             }
             Button {
-                focused = nil
+                dismissKeyboard()
                 Task {
                     if await viewModel.save() {
                         showSuccess("Profile updated")

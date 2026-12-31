@@ -34,6 +34,20 @@ actor FirebaseProfilePhotoService {
         try await ref.setData(["avatar": avatar])
     }
 
+    /// Publishes only the trusted account name; private profile fields stay private.
+    func synchronizeName(uid: String) async throws {
+        guard Auth.auth().currentUser?.uid == uid else { return }
+        let db = Firestore.firestore()
+        let account = try await db.collection("users").document(uid).getDocument(source: .server)
+        if let name = account.get("displayName") as? String, !name.isEmpty, name.count <= 120 {
+            let identity = db.collection("participantNames").document(uid)
+            let saved = try await identity.getDocument(source: .server)
+            if saved.get("displayName") as? String != name {
+                try await identity.setData(["displayName": name])
+            }
+        }
+    }
+
     func uploadAndSave(_ source: Data, uid: String, role: UserRole) async throws -> CloudinaryImage {
         guard let preset = ProfilePhotoPolicy.uploadPreset(for: role) else {
             throw failure("Photo editing is unavailable for this workspace.")

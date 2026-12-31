@@ -8,6 +8,7 @@ Use the collection names below verbatim. Unless noted otherwise, each record's `
 
 | Collection | Swift model | Ownership and relationship |
 | --- | --- | --- |
+| participantNames | Names-only projection | ID = account UID; only `{displayName}` matching the trusted account name. Active signed-in accounts may direct-get known IDs, never list. Owner mirrors on sign-in; existing accounts require a trusted backfill. Group info uses this projection alongside `profilePhotos`, keeping account and registration records private. |
 | profilePhotos | Photo-only projection | ID = account UID; only `{avatar: CloudinaryImage?}`; direct-get for active signed-in accounts, no lists. Owner writes must match the account photo. |
 | users | UserAccount | ID = Auth UID; roles assigned through trusted staff or explicitly rules-validated onboarding; partner-only account status changes use an audited coordinator transaction |
 | programmes | Programme | Admin-managed catalog; IDs are stable keys |
@@ -515,3 +516,9 @@ Coordinators manage individual partner accounts in Industry partners → Partner
 The coordinator app writes a private `partnerMemberships/{uid}` record for each team member with the same `ownerID` and `contactIDs`. A single independent partner needs no record. Every posting stores the primary account as `publisherID` and additional employees as `contactIDs`. Newly accepted placements copy that team into `industryPartnerIDs`. Firestore checks both lists at creation and restricts team changes to coordinators. Organisation access includes drafts, applicants, CVs, offers, project workspaces and partner decisions. Private reviewer notes and private chats retain their individual permissions. Past decisions retain their original authors.
 
 Publish the Firestore rules with the updated app. Contact management and project completion require no Cloud Functions. The coordinator writes an immutable `partnerOrganisationChanges/{changeID}` record, memberships, posting teams and project teams in one batch. Firestore checks the registrations, membership and permitted field changes. Coordinators can query postings by publisher, including drafts. Only projects in the coordinator’s authorised cohorts are included, so use a coordinator with access to all affected cohorts. The changes must fit in one batch. Earlier per-item grants require an explicit Add contact to join the organisation.
+
+For existing accounts, preview `node tools/backfill-participant-identities.mjs --firebase-cli`.
+After publishing the additive `participantNames` rules, apply with
+`--apply --confirm=ufuq-afa76`. This copies only trusted display names and existing
+photo metadata, including null for removed photos. It does not modify accounts,
+roles, memberships or passwords. Rebuild the app and reopen group info afterward.

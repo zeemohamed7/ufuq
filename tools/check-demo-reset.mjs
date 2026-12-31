@@ -4,7 +4,7 @@ import {initializeApp,deleteApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {getFirestore} from 'firebase-admin/firestore';
 import {buildDemo} from './demo-data.mjs';
-import {inventory,publishFiles,replaceData} from './demo-reset.mjs';
+import {inventory,publishFiles,replaceData,replaceFirestoreData} from './demo-reset.mjs';
 
 assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'127.0.0.1:19099');
 assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:18080');
@@ -36,7 +36,20 @@ try {
   const cv = (await db.doc('studentProfiles/zainab').get()).get('cv');
   assert(assets.has(cv.downloadURL));
   assert(!JSON.stringify([...demo.records]).includes('/v000000/'));
-  console.log('Reset passed with simulated Cloudinary uploads.');
+  const before = await auth.getUser('maryam');
+  await db.doc('stale/nested/children/test').set({old:true});
+  const reset = await replaceFirestoreData(auth,db,await inventory(auth,db),demo);
+  assert.equal(reset.awards,13);
+  assert(!(await db.doc('stale/nested/children/test').get()).exists);
+  const after = await auth.getUser('maryam');
+  assert.equal(after.metadata.creationTime,before.metadata.creationTime);
+  assert.equal(after.emailVerified,before.emailVerified);
+  const signIn = await fetch('http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email:'maryam@ufuq.test',password:'Local-only-test123!',returnSecureToken:true})
+  });
+  assert.equal(signIn.status,200,'Firestore-only reset must preserve passwords');
+  console.log('Full and Firestore-only resets passed; original Auth credentials preserved.');
 } finally {
   await deleteApp(app);
 }

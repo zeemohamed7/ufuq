@@ -14,7 +14,7 @@ async function seed(records) {
 }
 before(async()=>{
  const [host,port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
- env = await initializeTestEnvironment({projectId:'demo-ufuq-stage-fields',firestore:{host,port:Number(port),rules:await readFile('../../firestore.rules','utf8')}});
+ env = await initializeTestEnvironment({projectId:'demo-ufuq-stage-fields',firestore:{host,port:Number(port),rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules', 'utf8')}});
 });
 after(async()=>{await env?.cleanup();});
 beforeEach(async()=>{

@@ -5,7 +5,7 @@ import {doc,setDoc,writeBatch,serverTimestamp} from 'firebase/firestore';
 let env;
 before(async()=>{
  const [host,port]=process.env.FIRESTORE_EMULATOR_HOST.split(':');
- env=await initializeTestEnvironment({projectId:'demo-ufuq-clp-summary',firestore:{host,port:Number(port),rules:await readFile('../../firestore.rules','utf8')}});
+ env=await initializeTestEnvironment({projectId:'demo-ufuq-clp-summary',firestore:{host,port:Number(port),rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules', 'utf8')}});
  await env.withSecurityRulesDisabled(async ctx=>{
   for(const [path,value] of Object.entries({
    'users/coordinator':{status:'active',roles:['coordinator']},

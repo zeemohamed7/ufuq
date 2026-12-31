@@ -15,9 +15,11 @@ enum FirebaseBootstrap {
 
     static private(set) var status: Status = .notConfigured
     private static var emulatorsConfigured = false
+    private static var appConfigured = false
 
     static func configure() {
-        if FirebaseApp.app() == nil {
+        // Querying FirebaseApp.app() before setup itself emits a Firebase error.
+        if !appConfigured {
             guard let path = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") else {
                 status = .notConfigured
                 return
@@ -30,6 +32,7 @@ enum FirebaseBootstrap {
                 return
             }
             FirebaseApp.configure(options: options)
+            appConfigured = true
         }
 
         var backend = "hosted"

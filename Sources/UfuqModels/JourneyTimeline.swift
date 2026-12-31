@@ -52,6 +52,20 @@ public struct JourneyTimeline: Sendable {
 
     public var isComplete: Bool { isAcademicallyComplete && finalSignOffDecision != nil }
 
+    /// Academic approval ends the student's deadline; partner decisions are a separate wait.
+    public var pendingPartnerDecision: PartnerDecisionKind? {
+        guard let current, current.status == .approved else { return nil }
+        if current.stage == .launch, approvedProposal == nil { return .proposalApproval }
+        if current.stage == .landing, finalSignOffDecision == nil { return .finalSignOff }
+        return nil
+    }
+
+    public var currentNeedsStudentSubmission: Bool {
+        guard let current else { return false }
+        return [.upcoming, .inProgress, .changesRequested].contains(current.status)
+    }
+
+
     public func title(for stage: JourneyStage) -> String? {
         nodes.first { $0.stage == stage }?.title
     }

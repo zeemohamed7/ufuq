@@ -1,0 +1,51 @@
+{
+  "software": {
+    "publicID": "opportunity-covers/qmgtdvbu5ryah1znpbiv",
+    "secureURL": "https://res.cloudinary.com/hkzrvbvf/image/upload/v1798724468/opportunity-covers/qmgtdvbu5ryah1znpbiv.jpg",
+    "version": 1798724468,
+    "width": 1536,
+    "height": 1024
+  },
+  "data": {
+    "publicID": "opportunity-covers/rbbbxs1azjqvbbi2ujxw",
+    "secureURL": "https://res.cloudinary.com/hkzrvbvf/image/upload/v1798724483/opportunity-covers/rbbbxs1azjqvbbi2ujxw.jpg",
+    "version": 1798724483,
+    "width": 1536,
+    "height": 1024
+  },
+  "design": {
+    "publicID": "opportunity-covers/cgfq7wdotinq28blgcne",
+    "secureURL": "https://res.cloudinary.com/hkzrvbvf/image/upload/v1798724489/opportunity-covers/cgfq7wdotinq28blgcne.jpg",
+    "version": 1798724489,
+    "width": 1536,
+    "height": 1024
+  },
+  "engineering": {
+    "publicID": "opportunity-covers/bgbsmai9v3frszbl41zu",
+    "secureURL": "https://res.cloudinary.com/hkzrvbvf/image/upload/v1798724494/opportunity-covers/bgbsmai9v3frszbl41zu.jpg",
+    "version": 1798724494,
+    "width": 1536,
+    "height": 1024
+  },
+  "business": {
+    "publicID": "opportunity-covers/ofqe50tfj4gfiicskijh",
+    "secureURL": "https://res.cloudinary.com/hkzrvbvf/image/upload/v1798724497/opportunity-covers/ofqe50tfj4gfiicskijh.jpg",
+    "version": 1798724497,
+    "width": 1536,
+    "height": 1024
+  },
+  "logistics": {
+    "publicID": "opportunity-covers/orhnbgiloalxhmylkkpk",
+    "secureURL": "https://res.cloudinary.com/hkzrvbvf/image/upload/v1798724508/opportunity-covers/orhnbgiloalxhmylkkpk.jpg",
+    "version": 1798724508,
+    "width": 1536,
+    "height": 1024
+  },
+  "media": {
+    "publicID": "opportunity-covers/h6c7kcjmtfih4lmptr6b",
+    "secureURL": "https://res.cloudinary.com/hkzrvbvf/image/upload/v1798724534/opportunity-covers/h6c7kcjmtfih4lmptr6b.jpg",
+    "version": 1798724534,
+    "width": 1536,
+    "height": 1024
+  }
+}

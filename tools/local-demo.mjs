@@ -7,6 +7,7 @@ import {getFirestore} from 'firebase-admin/firestore';
 import {areas,people,listings,journeys,stageInfo} from './demo-catalogue.mjs';
 import {serveFiles,verifyFile} from './demo-files.mjs';
 import {buildDemo,writeDemo} from './demo-data.mjs';
+import {verifySeedRecords} from './demo-reset.mjs';
 
 const projectId = 'ufuq-afa76'; // The existing Debug emulator switch keeps the plist's namespace.
 const env = process.env;
@@ -81,6 +82,8 @@ async function verify(){
     ['zainab','projects/opportunity_network/meetingRequests/past/attendance/zainab'],
     ['jude','projects/opportunity_network/meetingRequests/past/attendance/zainab',403],
     ['eng-fatima','applicationReviews/ali_mobile_eng-fatima'],['ali','applicationReviews/ali_mobile_eng-fatima',403],
+    ['maryam','users/maryam/achievements/firstProjectCompleted_opportunity_archive'],
+    ['yusuf','users/maryam/achievements/firstProjectCompleted_opportunity_archive',403],
     ['maryam','projects/opportunity_archive'],['eng-fatima','studentProfiles/ali'],
     ['noor','users/noor/notifications/application_noor_design'],['ali','users/ali/savedOpportunities/cad'],
     ['zainab','projects/opportunity_network/files/brief-network'],
@@ -193,6 +196,7 @@ try {
   server=await serveFiles();
   await seed();
   await verify();
+  console.log('Read-back seed integrity:',await verifySeedRecords(db,{records}));
   console.log('Local demo ready:',people.length,'accounts,',records.size,'documents. See docs/SEEDING.md for logins and test flows.');
   if (process.argv[2]==='--serve') {
     console.log('Keep this terminal open. Ctrl+C stops the session. Restart npm run demo to reset.');

@@ -59,3 +59,18 @@ and show an error, never report a failed upload as saved.
 
 References: [Cloudinary upload presets](https://cloudinary.com/documentation/upload_presets),
 [client-side uploading](https://cloudinary.com/documentation/client_side_uploading).
+
+## Seeded opportunity photography
+
+The synthetic catalogue uses seven original AI-generated editorial photographs, shared by relevant subject areas across all 25 postings. These illustrate the opportunity topics; they do not depict the named employers' actual premises. Final JPEGs and the built-in generator prompts are stored in [seed-assets/opportunity-covers](../seed-assets/opportunity-covers/). The rejected illustrated variants are not included.
+
+`covers.json` contains verified public Cloudinary metadata. `tools/opportunity-covers.mjs` maps listing IDs to the photographs. Normal local and hosted seeding reuses these URLs and does not upload duplicate cover assets.
+
+To review or intentionally replace hosted covers:
+
+```sh
+node tools/publish-opportunity-covers.mjs --firebase-cli
+node tools/publish-opportunity-covers.mjs --apply --firebase-cli --confirm=ufuq-afa76
+```
+
+Omit `--firebase-cli` to use Application Default Credentials. The apply command checks every hosted listing against the synthetic catalogue, uploads and verifies all seven JPEGs, then changes only `coverImage` in one transaction. It stops if a listing changed during upload. It does not reset Firestore or edit applications, project status, approvals or Auth accounts.

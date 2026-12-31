@@ -1,5 +1,6 @@
 import SwiftUI
-import FirebaseFirestore
+// The SDK listener predates Swift Sendable annotations; removal is safe on termination.
+@preconcurrency import FirebaseFirestore
 import UfuqModels
 
 /// A current profile photo, with initials while absent, loading, or unavailable.

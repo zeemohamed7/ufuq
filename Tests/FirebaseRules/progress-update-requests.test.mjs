@@ -12,7 +12,7 @@ import {
   writeBatch
 } from 'firebase/firestore';
 
-const rules = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
+const rules = readFileSync(process.env.UFUQ_FIRESTORE_RULES_PATH || new URL('../../firestore.rules', import.meta.url), 'utf8');
 const env = await initializeTestEnvironment({
   projectId: 'demo-ufuq',
   firestore: {rules, host: '127.0.0.1', port: 8080}

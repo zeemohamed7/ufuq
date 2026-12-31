@@ -776,9 +776,18 @@ private struct LiveOpportunityDetail: View {
             Button("Retry loading application") { Task { await load() } }
                 .buttonStyle(UfuqPrimaryButtonStyle())
         } else {
-            UfuqPageLoadingView("Loading application…")
-                .font(.subheadline)
-                .frame(maxWidth: .infinity, minHeight: 48)
+            HStack(spacing: 10) {
+                ProgressView().tint(UfuqTheme.action)
+                Text("Loading application…")
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(UfuqTheme.secondaryText)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(UfuqTheme.action.opacity(0.12), in: Capsule())
+            .accessibilityElement(children: .combine)
         }
     }
 

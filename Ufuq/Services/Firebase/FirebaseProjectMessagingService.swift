@@ -338,6 +338,14 @@ struct DiscussionMember: Identifiable {
                     .opportunity(for: project, includeClosed: true),
                     opportunity.publisherID == id {
                     name = opportunity.organizationName
+                } else if id == Auth.auth().currentUser?.uid {
+                    let account = try? await Firestore.firestore().collection("users").document(id)
+                        .getDocument(source: .server)
+                    name = account?.get("displayName") as? String
+                } else {
+                    let identity = try? await Firestore.firestore().collection("participantNames").document(id)
+                        .getDocument(source: .server)
+                    name = identity?.get("displayName") as? String
                 }
             }
             let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

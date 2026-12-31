@@ -287,3 +287,41 @@ The retrieved deployed source matches the generated deployment copy's SHA-256
 A trusted administrator sets `coordinatorAccess/{uid}.programmeID` and the cohort IDs for that programme. Coordinators cannot change this assignment themselves. Academic management, cohort creation/updates, template drafts/publication and cohort-scoped project access must match both the programme assignment and an explicit cohort grant. A stale foreign cohort ID does not grant access.
 
 For existing records, the first legacy `programmeIDs` entry is the assigned programme; cohort-only records resolve the programme of their first granted cohort. A single-cohort legacy grant remains valid for that cohort. Migrate legacy records to an explicit `programmeID` and remove foreign cohort IDs using trusted administration. Reassignment takes effect through backend permission checks. The synthetic coordinator is assigned ICT; other programme records remain available to their own participants.
+
+### Live reconciliation and coordinator deployment · 31 December 2026
+
+Deployed to `ufuq-afa76` at **02:01:01 Bahrain**. Active ruleset: `c9a16f46-6054-4c48-9619-90c4106744fb`. Verified the active release by reading it back and matching its source SHA-256: `9b5578ea1cb2efff24682e7287f6c1d7f6bb1d32f616813fdfd6ccebca93d7d9`.
+
+Baseline was the live ruleset `6d240be3-342b-4dd4-8944-b587e61560ca` (SHA-256 `ad2433d4f51f193fe9e4ab3246353586d43dfa6f27a93c3e855a6482ee7585fe`). Preserved its newer blocker-event and partner-decision notification permissions, approved-proposal prerequisites, revision behavior and completed-project partner approval support. Permission-token comparison confirmed that changes outside the reviewed coordinator programme/access helpers and equivalent group-leave evaluation ordering were absent.
+
+Validation: Firebase compilation accepted the candidate; **87 targeted deployment-source tests passed**, covering programme isolation, grant reassignment, cohort provisioning, membership activity and notifications. The full reconciled-source run passed **243 of 247 tests**. The same four proposal/reflection/sign-off tests also failed against the unchanged live baseline (58/62 in the affected files); those fixtures assume the older submission contract. They were not used to weaken the current live checks.
+
+The first release update exceeded Firebase's 256,000-byte compiled-executable limit. The successful deployment copy retained short function aliases and shortened only collision-checked function parameters/local variables. Normalized permission tokens matched the tested candidate exactly. The readable repository source remains separate from the deployment copy; function-only preparation is insufficient for this larger release. Firestore rules only were published; Storage rules, indexes, Functions and application data were not deployed or reset.
+
+### Chat participant identities · 31 December 2026
+
+At 17:18 Bahrain, added only the `participantNames/{uid}` direct-get projection to
+live ruleset `a4507ef5-1107-4997-9b65-16a3b3d8888d`. Removing the new match block
+from the deployment candidate reproduces the fetched live source byte-for-byte.
+The active release was read back and verified as ruleset
+`f987a3d4-880e-408c-b1d7-b29f9cff3703`, SHA-256
+`9defd39a5efea0ff761dea3bd7fb8da392cb90d519f423f3434e31fcedd88920`.
+
+The projection contains only the trusted account display name. Active accounts may
+get a known participant's name; collection listing, unauthenticated/suspended reads,
+impersonation, extra fields, other-user writes and deletion are denied. Existing
+photo permissions and all other live permissions were preserved. The exact deployment
+source passed all 12 name/photo rules tests; the simulator build and eight seed
+validation tests also passed.
+
+Backfilled 25 existing account name/photo projections using
+`tools/backfill-participant-identities.mjs`. Only names and existing photo metadata
+were copied; missing photos remain null and render name initials. Account records,
+roles, passwords, project membership and registrations were not changed. Storage,
+indexes and Functions were not deployed. Visual acceptance in the rebuilt app remains
+a separate check.
+
+Hosted verification matched all 25 projections to their account records. A real
+Maha session successfully read Sara's and Eng. Fatima's name/photo projections;
+a read of Sara's private account remained denied. No hosted accounts had uploaded
+avatars at verification time, so initials are the expected current presentation.
