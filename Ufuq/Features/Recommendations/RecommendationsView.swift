@@ -51,7 +51,12 @@ struct RecommendationsView: View {
             profile.interests.first.map(RecommendationMatcher.displayInterest),
             profile.skills.first?.displayName,
             profile.developmentGoal?.displayName
-        ].compactMap { $0 }
+        ].compactMap { $0 }.reduce(into: [String]()) { unique, item in
+            // A skill and a development goal can share a name; show it once.
+            if !unique.contains(where: { $0.caseInsensitiveCompare(item) == .orderedSame }) {
+                unique.append(item)
+            }
+        }
         return UfuqGlassCard {
             Label("Ufuq Advisor", systemImage: "sparkles")
                 .font(.headline).foregroundStyle(UfuqTheme.action)
