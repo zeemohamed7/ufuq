@@ -225,12 +225,14 @@ struct SupervisionView: View {
                                 status: student.statusLabel,
                                 statusColor: SupervisionToneStyle.color(for: student.statusTone, colorScheme: colorScheme),
                                 project: student.projectTitle,
-                                milestone: student.applicableMilestonesCount == 0
-                                    ? student.supportingText : student.currentMilestoneTitle,
+                                milestone: student.isPlacementComplete
+                                    ? "Placement complete"
+                                    : (student.applicableMilestonesCount == 0
+                                        ? student.supportingText : student.currentMilestoneTitle),
                                 approved: student.approvedMilestonesCount,
                                 total: student.applicableMilestonesCount,
-                                dueAt: student.approvedMilestonesCount < student.applicableMilestonesCount
-                                    ? student.currentDueAt : nil,
+                                dueAt: student.isPlacementComplete || student.approvedMilestonesCount >= student.applicableMilestonesCount
+                                    ? nil : student.currentDueAt,
                                 compact: true, overdue: entry.isOverdue
                             ) {
                                 VStack(alignment: .leading, spacing: 8) {

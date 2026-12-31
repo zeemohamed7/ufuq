@@ -174,6 +174,7 @@ struct AssignedStudentRecord: Identifiable, Hashable {
     var studentLabel: String
     let projectID: String
     let projectTitle: String
+    let projectStatus: ProjectStatus
     let statusLabel: String
     let statusTone: SupervisionTone
     let supportingText: String
@@ -199,8 +200,15 @@ struct AssignedStudentRecord: Identifiable, Hashable {
         missedMilestonesCount > 0
     }
 
+    var isPlacementComplete: Bool {
+        projectStatus == .completed
+    }
+
     /// Uses "Changes requested" on Student Progress Details while preserving "Revision" in compact Students rows.
     var detailStatusLabel: String {
+        if isPlacementComplete {
+            return "Completed"
+        }
         if currentMilestoneStatus == .changesRequested || statusLabel == "Revision" {
             return "Changes requested"
         }
@@ -213,6 +221,7 @@ struct AssignedStudentRecord: Identifiable, Hashable {
         studentLabel: String,
         projectID: String,
         projectTitle: String,
+        projectStatus: ProjectStatus = .active,
         statusLabel: String,
         statusTone: SupervisionTone,
         supportingText: String,
@@ -239,6 +248,7 @@ struct AssignedStudentRecord: Identifiable, Hashable {
         self.studentLabel = studentLabel
         self.projectID = projectID
         self.projectTitle = projectTitle
+        self.projectStatus = projectStatus
         self.statusLabel = statusLabel
         self.statusTone = statusTone
         self.supportingText = supportingText
@@ -1201,9 +1211,11 @@ final class SupervisorDashboardService {
                     .sorted { ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) }
                 let applicable = studentMilestones.filter { $0.status != .notApplicable }
                 let approved = applicable.filter { $0.status == .approved }
-                let missedCount = applicable.filter {
-                    ($0.status == .inProgress || $0.status == .upcoming) && ($0.dueAt ?? .distantFuture) < now
-                }.count
+                let missedCount = project.status == .active
+                    ? applicable.filter {
+                        ($0.status == .inProgress || $0.status == .upcoming) && ($0.dueAt ?? .distantFuture) < now
+                    }.count
+                    : 0
                 let approvedSummaries = approved
                     .sorted { ($0.approvedAt ?? $0.dueAt ?? .distantPast) > ($1.approvedAt ?? $1.dueAt ?? .distantPast) }
                     .map {
@@ -1218,11 +1230,16 @@ final class SupervisorDashboardService {
 
                 let focus = selectFocusMilestone(
                     from: studentMilestones,
+                    projectStatus: project.status,
                     approvedCount: approved.count,
                     applicableCount: applicable.count,
                     now: now,
                     latestSubmissions: latestSubmissions
                 )
+
+                let isProjectLoading = loadingProjects.contains(project.id)
+                let isProjectUnavailable = unavailableProjects.contains(project.id)
+                let isPlacementComplete = project.status == .completed && !isProjectLoading && !isProjectUnavailable
 
                 records.append(
                     AssignedStudentRecord(
@@ -1231,16 +1248,19 @@ final class SupervisorDashboardService {
                         studentLabel: names[key] ?? "Assigned student",
                         projectID: project.id,
                         projectTitle: project.title,
-                        statusLabel: loadingProjects.contains(project.id) ? "Loading progress" : unavailableProjects.contains(project.id) ? "Progress unavailable" : focus.statusLabel,
-                        statusTone: unavailableProjects.contains(project.id) ? .attention : focus.tone,
-                        supportingText: loadingProjects.contains(project.id) ? "Loading milestone details…" : unavailableProjects.contains(project.id) ? "Your student assignment is available. Pull to refresh to retry progress." : focus.supportingText,
+                        projectStatus: project.status,
+                        statusLabel: isProjectLoading ? "Loading progress" : isProjectUnavailable ? "Progress unavailable" : focus.statusLabel,
+                        statusTone: isProjectUnavailable ? .attention : focus.tone,
+                        supportingText: isProjectLoading ? "Loading milestone details…" : isProjectUnavailable ? "Your student assignment is available. Pull to refresh to retry progress." : focus.supportingText,
                         actionKind: focus.actionKind,
                         currentMilestoneID: focus.milestone?.id,
                         currentMilestoneStatus: focus.milestone?.status,
-                        currentMilestoneTitle: focus.milestone?.stage.workspaceTitle ?? (loadingProjects.contains(project.id) ? "Loading progress" : unavailableProjects.contains(project.id) ? "Progress unavailable" : "No milestones assigned"),
+                        currentMilestoneTitle: isPlacementComplete
+                            ? "Placement complete"
+                            : (focus.milestone?.stage.workspaceTitle ?? (isProjectLoading ? "Loading progress" : isProjectUnavailable ? "Progress unavailable" : "No milestones assigned")),
                         currentStageName: focus.milestone?.stage.workspaceName ?? "Project",
                         currentInstructions: focus.milestone?.instructions ?? "",
-                        currentDueAt: focus.milestone?.dueAt,
+                        currentDueAt: isPlacementComplete ? nil : focus.milestone?.dueAt,
                         moodleURL: Self.validHTTPSURL(focus.milestone?.moodleURL),
                         latestSubmission: focus.submission,
                         revisions: focus.milestone.map { revisionsByMilestone[$0.id] ?? [] } ?? [],
@@ -1273,6 +1293,7 @@ final class SupervisorDashboardService {
 
     private func selectFocusMilestone(
         from milestones: [Milestone],
+        projectStatus: ProjectStatus,
         approvedCount: Int,
         applicableCount: Int,
         now: Date,
@@ -1334,7 +1355,13 @@ final class SupervisorDashboardService {
             return (upcoming, submission, upcoming.status.workspaceTitle, .neutral, supporting, .progress, 4)
         }
 
-        if let approved = milestones.first(where: { $0.status == .approved }) {
+        if projectStatus == .completed {
+            let latestApproved = milestones.last(where: { $0.status == .approved })
+            let submission = latestApproved.flatMap { Self.makeSubmissionSummary(latestSubmissions[$0.id]) }
+            return (latestApproved, submission, "Completed", .approved, "Placement complete", .progress, 6)
+        }
+
+        if let approved = milestones.last(where: { $0.status == .approved }) {
             let submission = Self.makeSubmissionSummary(latestSubmissions[approved.id])
             let supporting = "\(approvedCount) of \(applicableCount) approved"
             return (approved, submission, approved.status.workspaceTitle, .approved, supporting, .progress, 5)
