@@ -63,3 +63,24 @@ import Testing
         #expect(!pending(.active, status))
     }
 }
+
+@Test func placementCompletionDistinguishesAcademicApprovalPartnerSignOffAndProjectClosure() {
+    #expect(PlacementCompletionStatus.evaluate(
+        academicComplete: false, hasPartnerFinalSignOff: false, projectStatus: .active
+    ) == .inProgress)
+    #expect(PlacementCompletionStatus.evaluate(
+        academicComplete: false, hasPartnerFinalSignOff: true, projectStatus: .completed
+    ) == .inProgress)
+    #expect(PlacementCompletionStatus.evaluate(
+        academicComplete: true, hasPartnerFinalSignOff: false, projectStatus: .active
+    ) == .academicallyCompleteAwaitingSignOff)
+    #expect(PlacementCompletionStatus.evaluate(
+        academicComplete: true, hasPartnerFinalSignOff: false, projectStatus: .completed
+    ) == .academicallyCompleteAwaitingSignOff)
+    #expect(PlacementCompletionStatus.evaluate(
+        academicComplete: true, hasPartnerFinalSignOff: true, projectStatus: .active
+    ) == .signedOffAwaitingProjectClosure)
+    #expect(PlacementCompletionStatus.evaluate(
+        academicComplete: true, hasPartnerFinalSignOff: true, projectStatus: .completed
+    ) == .placementComplete)
+}

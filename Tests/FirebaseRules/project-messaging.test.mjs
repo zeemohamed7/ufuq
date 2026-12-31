@@ -1765,8 +1765,9 @@ test('student group admins must record coordinator invitations atomically and re
   await seed({
     ['projects/'+project]:data,
     ['users/'+other]:{status:'active',roles:['coordinator']},
-    ['coordinatorAccess/'+other]:{cohortIDs:[cohort]},
-    ['cohorts/'+cohort]:{createdBy:other}
+    ['coordinatorAccess/'+other]:{programmeID:'invitation-programme',cohortIDs:[cohort]},
+    ['coordinatorAccess/'+coordinator]:{programmeID:'invitation-programme',cohortIDs:[cohort]},
+    ['cohorts/'+cohort]:{programmeID:'invitation-programme',createdBy:other}
   });
   await assertSucceeds(setDoc(room(student),{memberIDs:[student,peer,supervisor],adminID:student,
     title:'Weekly update',createdAt:serverTimestamp()}));

@@ -89,6 +89,7 @@ final class RecommendationsViewModel {
                 AnalysisCache.cvLines[cvKey] = CVTextReader.lines(of: text)
             }
             let cvLines = AnalysisCache.cvLines[cvKey] ?? []
+            var extractionFailed = false
 
             for match in matches {
                 guard let listing = opportunities[match.opportunityID] else { continue }
@@ -103,10 +104,19 @@ final class RecommendationsViewModel {
                         AnalysisCache.listingSkills[key] = found.filter {
                             $0.split(separator: " ").count <= 3
                         }
+                    } else {
+                        extractionFailed = true
                     }
                 }
                 evidence[listing.id] = CVEvidenceMatcher.match(
                     requirements: AnalysisCache.listingSkills[key] ?? [], cvLines: cvLines)
+            }
+            // If the on-device model failed for any listing, do not claim AI matching:
+            // fall back to the profile-based results and say so.
+            if extractionFailed {
+                evidence = [:]
+                aiStatus = .unavailable
+                return
             }
             // Re-rank: rule score + verified CV points. Ties keep the old order.
             let order = Dictionary(uniqueKeysWithValues: matches.enumerated().map { ($1.id, $0) })

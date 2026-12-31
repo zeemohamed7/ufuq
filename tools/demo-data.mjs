@@ -58,8 +58,8 @@ export function buildDemo(suffix = '') {
       const key = [programmeID,academicYear,name.toLowerCase()].join('|');
       create('cohortNameReservations/'+key,{id:key,cohortID:id,programmeID,academicYear,normalizedName:name.toLowerCase()});
     }
-    create('coordinatorAccess/coordinator',{id:coordinator,cohortIDs:cohorts.map(c=>c[0]),
-      programmeIDs:Object.keys(programmes),updatedAt:now});
+    create('coordinatorAccess/coordinator',{id:coordinator,programmeID:'ict',
+      cohortIDs:cohorts.filter(c=>c[1]==='ict').map(c=>c[0]),updatedAt:now});
     for(const [index,[id,displayName,role]] of people.entries()){
       const identity = {id,displayName,email:email(id)};
 

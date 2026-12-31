@@ -5,14 +5,27 @@ import UfuqModels
 
 struct PartnerProjectApprovalsView: View {
     let project: Project
+    @State private var currentProject: Project?
     @State private var items: [PartnerProjectApprovalService.Item] = []
     @State private var names: [String: String] = [:]
     @State private var loading = true
     @State private var error: String?
 
+    private var liveProject: Project { currentProject ?? project }
+
     var body: some View {
         WorkspacePage(title: "Partner approvals") {
-            Text(project.title).font(.title2.bold())
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(liveProject.title).font(.title2.bold())
+                Spacer(minLength: 0)
+                Label(
+                    liveProject.status.rawValue.capitalized,
+                    systemImage: liveProject.status == .active ? "circle.fill"
+                        : liveProject.status == .completed ? "checkmark.circle.fill" : "xmark.circle"
+                )
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(liveProject.status == .active ? UfuqTheme.success : UfuqTheme.action)
+            }
             if loading {
                 ForEach(0..<2, id: \.self) { _ in
                     UfuqGlassCard {
@@ -99,6 +112,7 @@ struct PartnerProjectApprovalsView: View {
             let roster = await DiscussionMember.roster(current, ids: current.studentIDs)
             let result = try await PartnerProjectApprovalService.items(project: current)
             try Task.checkCancellation()
+            currentProject = current
             names = Dictionary(roster.map { ($0.id, $0.name == $0.role ? "Name unavailable" : $0.name) }, uniquingKeysWith: { first, _ in first })
             items = result
         } catch { if !Task.isCancelled { self.error = "Couldn’t load the approval details. Check your connection and project access, then try again." } }

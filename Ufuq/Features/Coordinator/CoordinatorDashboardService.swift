@@ -121,6 +121,7 @@ struct CoordinatorCohortStudentRecord: Identifiable, Hashable {
         case checkpointOverdue
         case awaitingReview
         case onTrack
+        case completed
         case noProject
         case statusUnavailable
     }
@@ -161,6 +162,8 @@ struct CoordinatorCohortStudentRecord: Identifiable, Hashable {
             return 2
         case .awaitingReview, .onTrack:
             return 3
+        case .completed:
+            return 4
         }
     }
 
@@ -509,22 +512,11 @@ final class CoordinatorDashboardService {
     // MARK: - Firestore Queries
 
     private func fetchGrantedCohorts(uid: String) async throws -> [String] {
-        let snapshot = try await Firestore.firestore()
-            .collection("coordinatorAccess")
-            .document(uid)
-            .getDocument(source: .server)
-
-        guard snapshot.exists else { return [] }
-        let record = try snapshot.data(as: CoordinatorAccessRecord.self)
-        var seen: Set<String> = []
-        var ordered: [String] = []
-        for raw in record.cohortIDs {
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty, seen.insert(trimmed).inserted {
-                ordered.append(trimmed)
-            }
-        }
-        return ordered
+        let catalogue = try await FirebaseAcademicAccessService().catalogue(includeInactiveCohorts: true)
+        return catalogue.cohorts.sorted {
+            if $0.isActive != $1.isActive { return $0.isActive }
+            return $0.id < $1.id
+        }.map(\.id)
     }
 
     private func fetchProjects(forCohort cohortID: String) async throws -> [Project] {
@@ -756,7 +748,9 @@ final class CoordinatorDashboardService {
             now: now
         )
 
-        let onTrackCount = cohortStudents.filter { $0.statusKind == .onTrack }.count
+        let onTrackCount = cohortStudents.filter {
+            $0.statusKind == .onTrack || $0.statusKind == .completed
+        }.count
         let needsActionStudentsCount = cohortStudents.filter(\.needsAction).count
         let overdueStudentsCount = cohortStudents.filter(\.hasOverdueCheckpoint).count
 
@@ -851,7 +845,7 @@ final class CoordinatorDashboardService {
             let hasUnassignedProject = unassignedProject != nil
 
             var allOverdueForStudent: [(Project, Milestone)] = []
-            for project in studentProjects {
+            for project in studentProjects where project.status == .active {
                 let key = "\(project.id)#\(studentID)"
                 if let milestone = currentByStudentProject[key],
                    milestone.isSubmissionOverdue(at: now) {
@@ -903,6 +897,10 @@ final class CoordinatorDashboardService {
                     ? "CHECKING MILESTONES"
                     : "STATUS UNAVAILABLE"
                 statusTone = .neutral
+            } else if primaryProject.status == .completed {
+                statusKind = .completed
+                statusHeaderText = "COMPLETED"
+                statusTone = .approved
             } else {
                 statusKind = .onTrack
                 statusHeaderText = "ON TRACK"
@@ -911,10 +909,11 @@ final class CoordinatorDashboardService {
 
             let detailMilestone = allOverdueForStudent.first?.1 ?? focusMilestone
             let detailProject = allOverdueForStudent.first?.0 ?? primaryProject
+            let detailDueAt = statusKind == .completed ? nil : detailMilestone?.dueAt
             let detailItem = detailMilestone.map { milestone in
                 makeProgressDetailItem(
                     milestone: milestone,
-                    dueAt: milestone.dueAt,
+                    dueAt: detailDueAt,
                     statusBadgeText: statusHeaderText,
                     project: detailProject,
                     profilesByID: profilesByID,
@@ -939,8 +938,12 @@ final class CoordinatorDashboardService {
                 projectTitle: primaryProject.title,
                 stageOrder: orderedStages.map(\.stage),
                 currentStage: focusMilestone?.stage,
-                currentMilestoneTitle: focusMilestone?.stage.workspaceTitle ?? "No milestones assigned",
-                currentDueAt: (allOverdueForStudent.first?.1 ?? focusMilestone)?.dueAt,
+                currentMilestoneTitle: statusKind == .completed
+                    ? "Placement complete"
+                    : (focusMilestone?.stage.workspaceTitle ?? "No milestones assigned"),
+                currentDueAt: statusKind == .completed
+                    ? nil
+                    : (allOverdueForStudent.first?.1 ?? focusMilestone)?.dueAt,
                 approvedMilestonesCount: approved.count,
                 applicableMilestonesCount: applicable.count,
                 supervisorDisplay: Self.makeSupervisorSummary(for: primaryProject),

@@ -58,28 +58,32 @@ struct UfuqActionQueueCard: View {
     var subtitle: String? = nil
     var urgent = false
 
+    private var detail: String {
+        guard let subtitle, !subtitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return title
+        }
+        return "\(title) · \(subtitle)"
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: UfuqTheme.contentSpacing) {
-                Image(systemName: symbol)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 40, height: 40)
-                    .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-                    .background { if urgent { UrgentGlow(tint: tint) } }
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(status).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
-                    Text(title).font(.subheadline.weight(.medium))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let subtitle {
-                        Text(subtitle).font(.caption).foregroundStyle(UfuqTheme.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.bold())
-                    .foregroundStyle(.secondary).accessibilityHidden(true)
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: 40, height: 40)
+                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .background { if urgent { UrgentGlow(tint: tint) } }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(status).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
+                Text(detail).font(.subheadline.weight(.medium))
+                    .foregroundStyle(UfuqTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.caption.bold())
+                .foregroundStyle(UfuqTheme.secondaryText).accessibilityHidden(true)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

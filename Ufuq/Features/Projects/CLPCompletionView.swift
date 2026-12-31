@@ -4,6 +4,8 @@ import UfuqModels
 struct CLPCompletionView: View {
     let projectTitle: String
     let timeline: JourneyTimeline
+    var projectStatus: ProjectStatus = .active
+    private var finalSignOffDecision: PartnerProjectDecision? { timeline.finalSignOffDecision }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
     @State private var landed = false
@@ -11,11 +13,19 @@ struct CLPCompletionView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     private var completed: Bool { timeline.isComplete }
+    private var placementStatus: PlacementCompletionStatus {
+        PlacementCompletionStatus.evaluate(
+            academicComplete: timeline.isAcademicallyComplete,
+            hasPartnerFinalSignOff: finalSignOffDecision?.kind == .finalSignOff,
+            projectStatus: projectStatus
+        )
+    }
     private var stages: [JourneyTimeline.Node] { timeline.nodes.filter { $0.milestone != nil } }
 
     var body: some View {
         WorkspacePage(title: "CLP Completion") {
             celebration
+            partnerClosureCard
             VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Your journey").font(.title3.bold())
@@ -35,7 +45,7 @@ struct CLPCompletionView: View {
             .ufuqGlass()
         }
         .overlay {
-            if completed { JourneyStarConfetti() }
+            if placementStatus == .placementComplete { JourneyStarConfetti() }
         }
         .onAppear {
             if completed, let first = timeline.milestones.first {
@@ -103,7 +113,7 @@ struct CLPCompletionView: View {
                     .font(.title2).foregroundStyle(UfuqTheme.action)
                     .accessibilityHidden(true)
             }
-            Text(completed ? "What a journey." : "Your next chapter awaits.")
+            Text(headlineTitle)
                 .font(.largeTitle.bold())
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -133,23 +143,99 @@ struct CLPCompletionView: View {
         .ufuqGlass(tint: UfuqTheme.action.opacity(0.08))
     }
 
+    private var headlineTitle: String {
+        switch placementStatus {
+        case .placementComplete: "Placement complete."
+        case .signedOffAwaitingProjectClosure: "Final delivery signed off."
+        case .academicallyCompleteAwaitingSignOff: "Academic milestones complete."
+        case .inProgress: "Your next chapter awaits."
+        }
+    }
+
+    private var completionSubtitle: String {
+        switch placementStatus {
+        case .placementComplete:
+            "All academic milestones approved, partner signed off, and project closed."
+        case .signedOffAwaitingProjectClosure:
+            "Your academic milestones and partner sign-off are complete. The shared project will close once all teammates finish."
+        case .academicallyCompleteAwaitingSignOff:
+            "All academic milestones are approved. Awaiting industry partner final sign-off."
+        case .inProgress:
+            "Keep going, one stage at a time."
+        }
+    }
+
+    private var stampTitle: String {
+        switch placementStatus {
+        case .placementComplete: "PLACEMENT COMPLETE"
+        case .signedOffAwaitingProjectClosure: "SIGNED OFF"
+        case .academicallyCompleteAwaitingSignOff: "ACADEMIC COMPLETE"
+        case .inProgress: "IN PROGRESS"
+        }
+    }
+
+    private var stampColor: Color {
+        switch placementStatus {
+        case .placementComplete, .signedOffAwaitingProjectClosure: UfuqTheme.success
+        case .academicallyCompleteAwaitingSignOff: UfuqTheme.gold
+        case .inProgress: UfuqTheme.action
+        }
+    }
+
+    @ViewBuilder
+    private var partnerClosureCard: some View {
+        UfuqGlassCard {
+            HStack(spacing: 8) {
+                Label("Industry partner final sign-off", systemImage: "building.2")
+                    .font(.headline)
+                Spacer(minLength: 0)
+                Text(projectStatus.rawValue.capitalized)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(projectStatus == .completed ? UfuqTheme.success : UfuqTheme.action)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(
+                        (projectStatus == .completed ? UfuqTheme.success : UfuqTheme.action).opacity(0.14),
+                        in: Capsule()
+                    )
+            }
+            if let decision = finalSignOffDecision, decision.kind == .finalSignOff {
+                Label("Signed off by \(decision.partnerName)", systemImage: "checkmark.seal.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UfuqTheme.success)
+                Text(decision.createdAt.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption)
+                    .foregroundStyle(UfuqTheme.secondaryText)
+                if !decision.feedback.isEmpty {
+                    Text(decision.feedback)
+                        .font(.subheadline)
+                        .foregroundStyle(UfuqTheme.ink)
+                }
+            } else {
+                Text("Awaiting industry partner final sign-off on Demo & viva voce.")
+                    .font(.subheadline)
+                    .foregroundStyle(UfuqTheme.secondaryText)
+            }
+        }
+    }
+
     private var completionSummary: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Milestones approved").font(.caption)
                 .foregroundStyle(UfuqTheme.secondaryText)
             Text("\(timeline.approvedCount) / \(timeline.applicableCount)")
                 .font(.title2.bold()).monospacedDigit()
-            Text(completed ? "Every stage. Every step. Yours." : "Keep going, one stage at a time.")
+            Text(completionSubtitle)
                 .font(.caption).foregroundStyle(UfuqTheme.secondaryText)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
     private var journeyStamp: some View {
-        Label(completed ? "JOURNEY COMPLETE" : "IN PROGRESS",
+        Label(stampTitle,
               systemImage: completed ? "checkmark.seal.fill" : "paperplane")
             .font(.caption.weight(.heavy))
-            .foregroundStyle(completed ? UfuqTheme.success : UfuqTheme.action)
+            .foregroundStyle(stampColor)
             .padding(.horizontal, 12).padding(.vertical, 10)
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(lineWidth: 2) }
             .padding(4)

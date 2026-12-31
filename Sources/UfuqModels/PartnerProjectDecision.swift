@@ -41,3 +41,21 @@ public struct PartnerProjectDecision: Codable, Identifiable, Sendable {
         self.proposalMilestoneID = proposalMilestoneID; self.createdAt = createdAt
     }
 }
+
+/// Distinguishes academic milestone completion from partner final sign-off and final project closure.
+public enum PlacementCompletionStatus: Equatable, Sendable {
+    case inProgress
+    case academicallyCompleteAwaitingSignOff
+    case signedOffAwaitingProjectClosure
+    case placementComplete
+
+    public static func evaluate(
+        academicComplete: Bool,
+        hasPartnerFinalSignOff: Bool,
+        projectStatus: ProjectStatus
+    ) -> PlacementCompletionStatus {
+        guard academicComplete else { return .inProgress }
+        guard hasPartnerFinalSignOff else { return .academicallyCompleteAwaitingSignOff }
+        return projectStatus == .completed ? .placementComplete : .signedOffAwaitingProjectClosure
+    }
+}

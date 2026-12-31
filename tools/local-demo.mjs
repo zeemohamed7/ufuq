@@ -90,7 +90,7 @@ async function verify(){
     ['leena','progressSubmissions/sarah_portal_stage_4_v2'],['sarah','submissionReviews/sarah_portal_stage_4_v1'],
     ['fatima','projects/opportunity_audit/blockers/device'],
     ['eng-fatima','projects/opportunity_audit/blockers/device',403],
-    ['coordinator','studentEnrollments/mariam_biz'],['coordinator','projects/opportunity_maps'],
+    ['coordinator','studentEnrollments/mariam_biz',403],['coordinator','projects/opportunity_maps'],
     ['leena','projects/opportunity_maps'],['leena','milestones/ahmed_maps_stage_0'],['sami','projects/opportunity_maps',403],
     ['coordinator','journeyTemplates/spring_v2'],['noora','projects/opportunity_maps/messages/intro',403]
   ];

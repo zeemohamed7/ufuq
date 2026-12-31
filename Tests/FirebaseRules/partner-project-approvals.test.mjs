@@ -89,10 +89,11 @@ test('final sign-off requires current proposal approval and academic demo approv
  await no(setDoc(ref,receipt('finalSignOff')));
  await ok(setDoc(doc(db('ip'),'partnerProjectDecisions/launch-sub'),receipt()));
  await no(setDoc(ref,receipt('finalSignOff')));
- await seed({'milestones/launch':{projectID:'p',studentID:'s',stage:'launch',status:'approved',currentSubmissionID:'launch-sub'}});
  await seed({'milestones/demo':{projectID:'p',studentID:'s',stage:'landing',status:'pendingReview',currentSubmissionID:'demo-sub'}});
  await no(setDoc(ref,receipt('finalSignOff')));
  await seed({'milestones/demo':{projectID:'p',studentID:'s',stage:'landing',status:'approved',currentSubmissionID:'demo-sub'}});
+ await no(setDoc(ref,receipt('finalSignOff')));
+ await seed({'milestones/launch':{projectID:'p',studentID:'s',stage:'launch',status:'approved',currentSubmissionID:'launch-sub',reviewerID:'t'}});
  await ok(setDoc(ref,receipt('finalSignOff')));
  await no(setDoc(doc(db('ip'),'partnerProjectDecisions/launch-sub'),receipt('finalSignOff',{id:'launch-sub',submissionID:'launch-sub',milestoneID:'launch'})));
 });
@@ -157,7 +158,10 @@ test('partner decisions notify the student or supervisor and exclude teammates',
     'Partner Reviewer approved your project proposal.', 'launch');
   await no(approve('peer'));
   await ok(approve('s'));
-  await seed({'milestones/launch':{projectID:'p',studentID:'s',stage:'launch',status:'approved',currentSubmissionID:'launch-sub'}});
+  await no(notify('ip', 'partnerProjectDecisions/demo-sub', receipt('finalSignOff'),
+    't', 'demo-sub_partnerSignedOff', 'Partner final sign-off',
+    'Partner Reviewer signed off on the final delivery.', 'demo'));
+  await seed({'milestones/launch':{projectID:'p',studentID:'s',stage:'launch',status:'approved',currentSubmissionID:'launch-sub',reviewerID:'t'}});
   await ok(notify('ip', 'partnerProjectDecisions/demo-sub', receipt('finalSignOff'),
     't', 'demo-sub_partnerSignedOff', 'Partner final sign-off',
     'Partner Reviewer signed off on the final delivery.', 'demo'));
@@ -209,4 +213,35 @@ test('completed project accepts a late proposal receipt before final sign-off wi
 test('cancelled projects cannot receive outstanding partner approvals', async () => {
   await seed({'projects/p':{cohortID:'cohort',status:'cancelled',studentIDs:['s'],supervisorIDs:['t'],industryPartnerIDs:['ip']}});
   await no(setDoc(doc(db('ip'),'partnerProjectDecisions/launch-sub'),receipt()));
+});
+
+test('direct client project closure is denied for all roles and completed projects preserve historical read access', async () => {
+  await ok(setDoc(doc(db('ip'), 'partnerProjectDecisions/launch-sub'), receipt()));
+  await seed({'milestones/launch':{projectID:'p',studentID:'s',stage:'launch',status:'approved',currentSubmissionID:'launch-sub',reviewerID:'t'}});
+  await ok(setDoc(doc(db('ip'), 'partnerProjectDecisions/demo-sub'), receipt('finalSignOff')));
+
+  // No client role may directly update projects/{id}.status to completed (server-authoritative only).
+  for (const uid of ['s', 'peer', 't', 'ip', 'c', 'other']) {
+    await no(updateDoc(doc(db(uid), 'projects/p'), {status: 'completed'}));
+  }
+
+  // Simulate server-authoritative closure to status: 'completed'.
+  await seed({
+    'projects/p': {cohortID: 'cohort', status: 'completed', studentIDs: ['s', 'peer'], supervisorIDs: ['t'], industryPartnerIDs: ['ip']}
+  });
+
+  // Historical records remain readable by authorized participants after closure.
+  for (const uid of ['s', 'ip', 't', 'c']) {
+    await ok(read(uid, 'projects/p'));
+    await ok(read(uid, 'partnerProjectDecisions/launch-sub'));
+    await ok(read(uid, 'partnerProjectDecisions/demo-sub'));
+  }
+  await ok(read('s', 'milestones/demo'));
+  await ok(read('s', 'progressSubmissions/demo-sub'));
+  await ok(read('t', 'submissionReviews/launch-sub'));
+
+  // Closed project prevents new partner proposal approvals or new student blockers.
+  await no(setDoc(doc(db('s'), 'projects/p/blockers/b_after_close'), {
+    studentID: 's', id: 'b_after_close', text: 'Late blocker', createdAt: serverTimestamp(), status: 'open'
+  }));
 });

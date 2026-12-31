@@ -33,7 +33,8 @@ public struct JourneyTimeline: Sendable {
     public let applicableCount: Int
     public let approvedCount: Int
     public let approvedProposal: Milestone?
-    public let finalSignOffDate: Date?
+    public let finalSignOffDecision: PartnerProjectDecision?
+    public var finalSignOffDate: Date? { finalSignOffDecision?.createdAt }
 
     public func proposalAllows(_ milestone: Milestone) -> Bool {
         milestone.stage == .launch || (approvedProposal?.studentID == milestone.studentID &&
@@ -44,10 +45,12 @@ public struct JourneyTimeline: Sendable {
     }
     public var hasUnassignedStages: Bool { nodes.count > milestones.count }
 
-    public var isComplete: Bool {
+    public var isAcademicallyComplete: Bool {
         hasPublishedTemplate && !templateUnavailable && approvedProposal != nil &&
-        finalSignOffDate != nil && approvedCount == applicableCount
+        approvedCount == applicableCount && milestones.contains { $0.stage == .landing && $0.status == .approved }
     }
+
+    public var isComplete: Bool { isAcademicallyComplete && finalSignOffDecision != nil }
 
     public func title(for stage: JourneyStage) -> String? {
         nodes.first { $0.stage == stage }?.title
@@ -95,10 +98,10 @@ public struct JourneyTimeline: Sendable {
         let proposal = launch.flatMap { verified($0, .proposalApproval)?.proposalMilestoneID == $0.id ? $0 : nil }
         approvedProposal = proposal
         let signOff = landing.flatMap { verified($0, .finalSignOff) }
-        finalSignOffDate = signOff.flatMap { receipt in
+        finalSignOffDecision = signOff.flatMap { receipt in
             guard let proposal, receipt.proposalMilestoneID == proposal.id,
                   receipt.studentID == proposal.studentID, receipt.projectID == proposal.projectID else { return nil }
-            return receipt.createdAt
+            return receipt
         }
         if let launch, proposal == nil, launch.status != .notApplicable {
             current = launch
@@ -106,7 +109,7 @@ public struct JourneyTimeline: Sendable {
         }
         current = milestones.first {
             $0.status == .inProgress || $0.status == .pendingReview || $0.status == .changesRequested
-        } ?? milestones.first { $0.status == .upcoming } ?? (finalSignOffDate == nil ? landing : nil)
+        } ?? milestones.first { $0.status == .upcoming } ?? (finalSignOffDecision == nil ? landing : nil)
     }
 }
 

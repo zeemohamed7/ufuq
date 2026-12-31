@@ -21,6 +21,7 @@ struct EditProfileView: View {
             recommendationsSection
         }
         .onAppear { viewModel.startEditing() }
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
     }
     
@@ -138,12 +139,8 @@ struct EditProfileView: View {
     private var contactSection: some View {
         VStack(alignment: .leading, spacing: 22) {
             heading("Contact & links")
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Contact email").font(.subheadline.weight(.semibold))
-                Text(viewModel.profile?.contactEmail ?? viewModel.account.email)
-                    .textSelection(.enabled)
-                    .foregroundStyle(UfuqTheme.secondaryText)
-            }
+            ProfileReadOnlyField(title: "Contact email",
+                                 value: viewModel.profile?.contactEmail ?? viewModel.account.email)
             field("GitHub", prompt: "github.com/username",
                   text: $viewModel.draftGitHub, keyboard: .URL)
             if let error = viewModel.githubError { validation(error) }
@@ -156,6 +153,7 @@ struct EditProfileView: View {
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: 22) {
             heading("About you")
+            ProfileReadOnlyField(title: "Your name", value: viewModel.account.displayName)
             VStack(alignment: .leading, spacing: 8) {
                 field("About me", prompt: "A short introduction in your own words",
                       text: $viewModel.draftIntroduction, multiline: true)

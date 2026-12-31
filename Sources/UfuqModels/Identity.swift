@@ -170,11 +170,16 @@ public struct CoordinatorAccess: Codable, Identifiable, Sendable {
     public var id: String
     public var cohortIDs: [String]
     public var programmeIDs: [String]?
+    public var programmeID: String?
 
-    public init(id: String, cohortIDs: [String], programmeIDs: [String]? = nil) {
+    /// Legacy grants retain only their first programme until migrated by trusted staff.
+    public var assignedProgrammeID: String? { programmeID ?? programmeIDs?.first }
+
+    public init(id: String, cohortIDs: [String], programmeIDs: [String]? = nil, programmeID: String? = nil) {
         self.id = id
         self.cohortIDs = cohortIDs
         self.programmeIDs = programmeIDs
+        self.programmeID = programmeID
     }
 }
 

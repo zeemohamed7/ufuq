@@ -138,7 +138,9 @@ func timelineUsesTemplateLengthAndRepeatsOnlyArtwork(count: Int) {
     let receipts = [approvedLaunchReceipt, testReceipt(final, launch: approved)]
     let records = [approved, stage(.orbit, .notApplicable), final]
     #expect(JourneyTimeline(milestones: records, template: plan, partnerDecisions: receipts).isComplete)
-    #expect(!JourneyTimeline(milestones: records, template: plan, partnerDecisions: [approvedLaunchReceipt]).isComplete)
+    let awaitingPartner = JourneyTimeline(milestones: records, template: plan, partnerDecisions: [approvedLaunchReceipt])
+    #expect(awaitingPartner.isAcademicallyComplete)
+    #expect(!awaitingPartner.isComplete)
     #expect(!JourneyTimeline(milestones: records, template: plan, partnerDecisions: [receipts[1]]).isComplete)
     var changed = final
     changed.currentSubmissionID = "revised"

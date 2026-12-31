@@ -58,7 +58,6 @@ struct StructureView: View {
     @State private var customRequirementTitle = ""
     @State private var customSubmissionType: StageSubmissionType = .pdf
     @State private var showingAddStageSheet = false
-    @State private var showingScopeSheet = false
     @State private var selectedCohortID: String?
     @State private var semesterStartDate: Date?
     @State private var loadID = UUID()
@@ -260,9 +259,6 @@ struct StructureView: View {
         }
         .sheet(isPresented: $showingAddStageSheet) {
             addStageSheet
-        }
-        .sheet(isPresented: $showingScopeSheet) {
-            scopeSheet
         }
         .ufuqConfirmation("Delete stage?", isPresented: Binding(
             get: { stagePendingDeletion != nil },
@@ -476,89 +472,46 @@ struct StructureView: View {
     }
 
     private func scopeSelector(_ snapshot: CoordinatorStructureSnapshot) -> some View {
-        Button { showingScopeSheet = true } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "graduationcap.fill")
-                    .foregroundStyle(UfuqTheme.action)
-                    .frame(width: 38, height: 38)
-                    .background(UfuqTheme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 11))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(snapshot.selectableScopes.first { $0.cohortID == snapshot.primaryCohortID }?.cohortName
-                         ?? "Cohort \(snapshot.primaryCohortID ?? "—")")
-                        .font(.headline).foregroundStyle(UfuqTheme.action)
-                    Text(snapshot.programmeTitle)
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.down").foregroundStyle(UfuqTheme.action)
-            }
-            .multilineTextAlignment(.leading)
-            .padding(12)
-            .ufuqGlass(radius: 16, tint: UfuqTheme.accent.opacity(0.15), interactive: true)
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Choose programme and cohort")
-    }
-
-    private var scopeSheet: some View {
-        NavigationStack {
-            List {
-                if let snapshot, Set(snapshot.selectableScopes.map(\.programmeName)).count > 1 {
-                    Section("Programmes") {
-                        ForEach(Array(Set(snapshot.selectableScopes.map(\.programmeName))).sorted(), id: \.self) { name in
-                            Text(name).font(.subheadline.weight(.semibold))
-                        }
-                    }
-                }
-                Section("Cohorts") {
-                    ForEach(snapshot?.selectableScopes ?? []) { scope in
+        VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
+            Label(snapshot.programmeTitle, systemImage: "graduationcap")
+                .font(.headline)
+                .foregroundStyle(UfuqTheme.action)
+            if snapshot.selectableScopes.count > 1 {
+                UfuqFilterMenu(label: "Cohort",
+                               value: snapshot.selectableScopes.first { $0.cohortID == snapshot.primaryCohortID }?.cohortName,
+                               fallback: "Select cohort") {
+                    ForEach(snapshot.selectableScopes) { cohort in
                         Button {
-                            guard scope.cohortID != snapshot?.primaryCohortID else {
-                                showingScopeSheet = false
-                                return
-                            }
-                            if hasLocalEdits { pendingScope = scope.cohortID }
-                            else { switchScope(scope.cohortID) }
+                            guard cohort.cohortID != snapshot.primaryCohortID else { return }
+                            if hasLocalEdits { pendingScope = cohort.cohortID }
+                            else { switchScope(cohort.cohortID) }
                         } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("\(scope.programmeName) · \(scope.cohortName)")
-                                    Text(scope.academicYear.isEmpty ? (scope.isActive ? "Active" : "Inactive") : "\(scope.academicYear) · \(scope.isActive ? "Active" : "Inactive")")
-                                        .font(.caption)
-                                        .foregroundStyle(UfuqTheme.secondaryText)
-                                }
-                                Spacer()
-                                if scope.cohortID == snapshot?.primaryCohortID { Image(systemName: "checkmark") }
-                            }
+                            if cohort.cohortID == snapshot.primaryCohortID {
+                                Label(cohort.cohortName, systemImage: "checkmark")
+                            } else { Text(cohort.cohortName) }
                         }
                     }
                 }
+            } else if let cohort = snapshot.selectableScopes.first {
+                Text(cohort.cohortName).font(.subheadline).foregroundStyle(UfuqTheme.secondaryText)
             }
-            .ufuqConfirmation("Save changes before switching cohorts?", isPresented: Binding(
-                get: { pendingScope != nil }, set: { if !$0 { pendingScope = nil } }
-            ), presenting: pendingScope) { id in
-                Button("Save draft") {
-                    showingScopeSheet = false
-                    Task {
-                        await saveDraft()
-                        if saveStatusMessage == nil { switchScope(id) }
-                    }
-                }
-                Button("Discard", role: .destructive) { switchScope(id) }
-            } message: { _ in
-                Text("Discarding will remove your unsaved changes to this cohort’s draft.")
-            }
-            .scrollContentBackground(.hidden)
-            .background { WorkspaceBackground() }
-            .navigationTitle("Choose scope")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingScopeSheet = false } } }
         }
-        .presentationDetents([.medium, .large])
+        .ufuqConfirmation("Save changes before switching cohorts?", isPresented: Binding(
+            get: { pendingScope != nil }, set: { if !$0 { pendingScope = nil } }
+        ), presenting: pendingScope) { id in
+            Button("Save draft") {
+                Task {
+                    await saveDraft()
+                    if saveStatusMessage == nil { switchScope(id) }
+                }
+            }
+            Button("Discard", role: .destructive) { switchScope(id) }
+        } message: { _ in
+            Text("Discarding will remove your unsaved changes to this cohort’s draft.")
+        }
     }
 
     private func switchScope(_ id: String) {
-        showingScopeSheet = false
         selectedCohortID = id
         snapshot = nil
         draftStages = []

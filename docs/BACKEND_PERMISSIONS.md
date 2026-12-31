@@ -281,3 +281,9 @@ Verified deployment: 27 Dec 2026 at 20:13 Bahrain, ruleset
 `188e3b29-c5a5-4b96-85ae-da84c898d4dc` in `ufuq-afa76`.
 The retrieved deployed source matches the generated deployment copy's SHA-256
 `66895c4463c98b3b58b3f05459afcd4fa78bb234f00aac7897fedff7eac05ea8`.
+
+### Single-programme coordinator assignment
+
+A trusted administrator sets `coordinatorAccess/{uid}.programmeID` and the cohort IDs for that programme. Coordinators cannot change this assignment themselves. Academic management, cohort creation/updates, template drafts/publication and cohort-scoped project access must match both the programme assignment and an explicit cohort grant. A stale foreign cohort ID does not grant access.
+
+For existing records, the first legacy `programmeIDs` entry is the assigned programme; cohort-only records resolve the programme of their first granted cohort. A single-cohort legacy grant remains valid for that cohort. Migrate legacy records to an explicit `programmeID` and remove foreign cohort IDs using trusted administration. Reassignment takes effect through backend permission checks. The synthetic coordinator is assigned ICT; other programme records remain available to their own participants.
