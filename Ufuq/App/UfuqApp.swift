@@ -1,7 +1,9 @@
 import SwiftUI
+import UIKit
 
 @main
 struct UfuqApp: App {
+    @UIApplicationDelegateAdaptor(UfuqAppDelegate.self) private var appDelegate
     @State private var authentication = AuthenticatedSession()
     @State private var widgetRouter = WidgetNavigationRouter()
     @State private var showingSplash = true
@@ -47,3 +49,7 @@ struct UfuqApp: App {
         }
     }
 }
+
+/// Supplies UIKit lifecycle integration for Firebase in the SwiftUI app.
+@MainActor
+final class UfuqAppDelegate: NSObject, UIApplicationDelegate {}
