@@ -11,6 +11,7 @@ enum WorkspaceStyle {
 struct WorkspacePage<Content: View>: View {
     let title: String
     var presentation: WorkspacePresentation = .pushed
+    var keyboardDismissMode: ScrollDismissesKeyboardMode = .automatic
     @ViewBuilder var content: Content
     var body: some View {
         ScrollView {
@@ -19,6 +20,7 @@ struct WorkspacePage<Content: View>: View {
                 .frame(maxWidth: 650)
                 .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(keyboardDismissMode)
         .background { WorkspaceBackground() }
         .foregroundStyle(UfuqTheme.ink)
         .workspaceScreenTitle(title, presentation: presentation)

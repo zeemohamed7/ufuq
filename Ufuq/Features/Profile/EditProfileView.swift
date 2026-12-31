@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UfuqModels
 
 struct EditProfileView: View {
@@ -11,17 +12,32 @@ struct EditProfileView: View {
         viewModel.draftIntroduction.count > ProfileViewModel.introductionLimit
     }
 
+    private func dismissKeyboard() {
+        focused = nil
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil,
+            from: nil,
+            for: nil
+        )
+    }
+
     var body: some View {
-        WorkspacePage(title: "Edit profile") {
-            ProfilePhotoPicker()
-            studentSummary
-            progress
-            contactSection
-            aboutSection
-            recommendationsSection
+        WorkspacePage(title: "Edit profile", keyboardDismissMode: .immediately) {
+            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+                ProfilePhotoPicker()
+                studentSummary
+                progress
+                contactSection
+                aboutSection
+                recommendationsSection
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                dismissKeyboard()
+            }
         }
         .onAppear { viewModel.startEditing() }
-        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
     }
     
@@ -107,7 +123,7 @@ struct EditProfileView: View {
                     .foregroundStyle(UfuqTheme.destructive)
             }
             Button {
-                focused = nil
+                dismissKeyboard()
                 Task {
                     if await viewModel.save() {
                         showSuccess("Profile updated")
