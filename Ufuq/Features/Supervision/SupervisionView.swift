@@ -9,8 +9,25 @@ import FirebaseFirestore
 import SwiftUI
 import UfuqModels
 
+// A card can have two actions. Keep navigation on the list's parent so
+// SwiftUI never treats the entire row as a link to both destinations.
+enum SupervisorCardDestination: Hashable {
+    case progress(AssignedStudentRecord)
+    case submission(SupervisorMoodleItem)
+
+    @MainActor @ViewBuilder func destination(isDemo: Bool) -> some View {
+        switch self {
+        case .progress(let student):
+            SupervisorStudentProgressView(student: student, isDemo: isDemo)
+        case .submission(let item):
+            SupervisorMoodleSubmissionView(item: item, isDemo: isDemo)
+        }
+    }
+}
+
 struct SupervisionView: View {
     let isDemo: Bool
+    @State private var selectedAction: SupervisorCardDestination?
 
     @Environment(AuthenticatedSession.self) private var authentication
     @Environment(\.colorScheme) private var colorScheme
@@ -127,42 +144,36 @@ struct SupervisionView: View {
     // MARK: - Body
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                if isDemo {
-                    Label("Preview data", systemImage: "eye").font(.caption).foregroundStyle(UfuqTheme.action)
-                }
-                let all = entries
-                UfuqSearchFilters {
-                    StudentListSearchBar(search: $search, sort: $sort, includesStudentID: false) {
-                        filter = .all
-                    }
-                    UfuqFilterBar(label: "Student status", selection: $filter, options: StudentFilter.allCases,
-                                  title: { option in
-                        guard let snapshot, !snapshot.isLoadingDetails else { return option.rawValue }
-                        return "\(option.rawValue) \(all.filter { $0.matches(option) }.count)"
-                    }, symbol: { $0.symbol })
-                }
-                if missedStudentsCount > 0 {
-                    Label(
-                        missedStudentsCount == 1
-                            ? "1 student has a missed progress update"
-                            : "\(missedStudentsCount) students have missed progress updates",
-                        systemImage: "exclamationmark.circle.fill"
-                    )
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme))
-                }
-                if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
-                studentsContentSection(filtered(all), hasEntries: !all.isEmpty)
+        WorkspaceList(title: "Students", presentation: .root) {
+            if isDemo {
+                Label("Preview data", systemImage: "eye").font(.caption).foregroundStyle(UfuqTheme.action)
             }
-            .padding(UfuqTheme.spacing)
-            .padding(.bottom, UfuqTheme.spacing * 2)
-            .foregroundStyle(UfuqTheme.ink)
+            let all = entries
+            UfuqSearchFilters {
+                StudentListSearchBar(search: $search, sort: $sort, includesStudentID: false) {
+                    filter = .all
+                }
+                UfuqFilterBar(label: "Student status", selection: $filter, options: StudentFilter.allCases,
+                              title: { option in
+                    guard let snapshot, !snapshot.isLoadingDetails else { return option.rawValue }
+                    return "\(option.rawValue) \(all.filter { $0.matches(option) }.count)"
+                }, symbol: { $0.symbol })
+            }
+            if missedStudentsCount > 0 {
+                Label(
+                    missedStudentsCount == 1
+                        ? "1 student has a missed progress update"
+                        : "\(missedStudentsCount) students have missed progress updates",
+                    systemImage: "exclamationmark.circle.fill"
+                )
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(SupervisionToneStyle.color(for: .attention, colorScheme: colorScheme))
+            }
+            if let snapshot { SupervisionLoadNotice(snapshot: snapshot) }
+            studentsContentSection(filtered(all), hasEntries: !all.isEmpty)
         }
-        .background {
-            WorkspaceBackground()
-                .ignoresSafeArea()
+        .navigationDestination(item: $selectedAction) { action in
+            action.destination(isDemo: isDemo)
         }
         .navigationDestination(item: $selectedEntry) { entry in
             SupervisorContactView(studentID: entry.studentID, name: entry.name,
@@ -170,7 +181,6 @@ struct SupervisionView: View {
                                   student: entry.record, isDemo: isDemo)
         }
         .scrollDismissesKeyboard(.interactively)
-        .workspaceScreenTitle("Students", presentation: .root)
         .onChange(of: search) { visibleCount = 10 }
         .onChange(of: filter) { visibleCount = 10 }
         .onChange(of: sort) { visibleCount = 10 }
@@ -220,7 +230,7 @@ struct SupervisionView: View {
                                        description: Text("Students assigned to you will appear here."))
             }
         } else {
-            LazyVStack(spacing: UfuqTheme.contentSpacing) {
+            Section {
                 ForEach(students.prefix(visibleCount)) { entry in
                     Group {
                         if let student = entry.record {
@@ -279,17 +289,13 @@ struct SupervisionView: View {
     }
 
     @ViewBuilder private func studentActionLink(_ student: AssignedStudentRecord) -> some View {
-        NavigationLink {
-            SupervisorStudentProgressView(student: student, isDemo: isDemo)
-        } label: {
+        Button { selectedAction = .progress(student) } label: {
             Text("Progress")
         }
         .buttonStyle(.bordered)
         .accessibilityLabel("View progress for \(student.studentLabel)")
         if student.actionKind == .moodle {
-            NavigationLink {
-                SupervisorMoodleSubmissionView(item: SupervisorMoodleItem(student: student), isDemo: isDemo)
-            } label: {
+            Button { selectedAction = .submission(SupervisorMoodleItem(student: student)) } label: {
                 Text("Review")
             }
             .buttonStyle(.borderedProminent)

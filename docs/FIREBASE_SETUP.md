@@ -1,6 +1,6 @@
 # Firebase setup
 
-The iOS app uses Firebase Authentication and Cloud Firestore for sign-in, academic access management and catalogue data. Academic onboarding and cohort management use rules-validated Firestore transactions; they do not depend on Cloud Functions. Existing Functions remain for unrelated trusted triggers. Cloud project creation is a console setup step; no rules or Functions are deployed by the app or its builds.
+The iOS app uses Firebase Authentication, Cloud Firestore and Firebase Storage (only as a compatibility path for older private CV files). Current CV, profile-photo, opportunity-cover and encrypted project-PDF media flows use Cloudinary. Live updates use Cloud Firestore snapshot listeners; Firebase Realtime Database and Firebase Analytics are not integrated. Academic onboarding and cohort management use rules-validated Firestore transactions and do not depend on Cloud Functions. No rules, indexes or Functions are deployed by the app or its builds.
 
 ## Create the shared development project
 
@@ -11,7 +11,17 @@ The iOS app uses Firebase Authentication and Cloud Firestore for sign-in, academ
 5. Create the default Cloud Firestore database in production mode. Choose the region deliberately with the team before creating it.
 6. Review `firestore.rules` and test with the Firebase emulator before deploying. Coordinators can perform only direct email lookups in the protected university registry; rules validate academic onboarding, cohort and supervisor-assignment transactions, and protect account roles, coordinator scope and partner registration. These local rules are not deployed automatically.
 
-The app remains in demo mode without the plist. A present configuration with a mismatched bundle identifier is rejected without initializing Firebase. This configuration check is local; it does not verify network connectivity.
+Without the plist, Firebase is not configured and authenticated features cannot run; the app does not enter an in-app demo-role mode. A plist with a mismatched bundle identifier is rejected. Local emulator use also requires the plist so Firebase can initialize. This configuration check is local and does not verify network connectivity.
+
+## Choose hosted Firebase or local emulators
+
+| Target | App configuration |
+| --- | --- |
+| Hosted project | Use a matching `GoogleService-Info.plist` and disable `--use-firebase-emulators` in the Debug scheme's Run arguments. The signed-in account, current Firestore rules and required indexes must exist in that hosted project. |
+| Local simulator demo | Start the seeded local services using [Seeding and test accounts](SEEDING.md). Enable `--use-firebase-emulators` in the Debug Run arguments. The app connects Auth on port 9099, Firestore on 8080 and Storage on 9199 at `127.0.0.1`. |
+| Physical device | Hosted Firebase uses the same plist with the emulator argument disabled. For local emulators, set the app's `UFUQ_FIREBASE_EMULATOR_HOST` environment variable to the Mac's reachable LAN address and ensure the emulator processes accept LAN connections. The checked-in `firebase.json` binds them to `127.0.0.1`, so changing the app variable alone is not sufficient for a physical device. |
+
+`--use-firebase-emulators` is honored by Debug builds only. Check the actual Run arguments before testing; the scheme name alone does not select the backend. `FirebaseBootstrap` records which backend was last used and signs out an existing Firebase session when switching between hosted and emulator endpoints, so sign in again after switching. The emulator does not replace Cloudinary: existing synthetic demo assets are served locally by the demo setup, while new media uploads can still reach Cloudinary. Use synthetic files and photos.
 
 ## Prepare coordinator and academic demo accounts
 
@@ -66,17 +76,19 @@ The first and last commands are read-only; apply only after reviewing the previe
 
 The app does not create Auth identities, reset passwords, change email verification, send invitations, sign students in, or interrupt the coordinator's authenticated session. It associates only the UID in a matching enabled registry record with its permitted Ufuq role and selected cohort through an atomic transaction. Missing registry entries, disabled accounts, duplicate emails and role mismatches are reported as failed results; they are not reported as successfully onboarded. Firestore rules cannot confirm that an Auth UID still exists after the migration, so trusted operators must keep registry records synchronized with the university source. Student numbers remain optional; names are not inferred from email.
 
-For the local `demo-ufuq` emulators, the seeder creates `coordinator@ufuq.test`, `student.alpha@ufuq.test` and `supervisor.alpha@ufuq.test` with password `123456` only when each Auth account is absent, and never resets an existing password. It seeds email-keyed synthetic university records, two demo programmes, a demo cohort and the coordinator's programme/cohort permissions. The Auth and Firestore emulators are required for seeding; the academic transaction and rules tests do not require the Functions emulator.
+The `demo-ufuq` setup below describes the rules-test emulator seeder: it creates `coordinator@ufuq.test`, `student.alpha@ufuq.test` and `supervisor.alpha@ufuq.test` with password `123456` only when each Auth account is absent, and never resets an existing password. It seeds email-keyed synthetic university records, two demo programmes, a demo cohort and the coordinator's programme/cohort permissions. The Auth and Firestore emulators are required for seeding; the academic transaction and rules tests do not require the Functions emulator. The app's seeded demo uses the separate `npm run demo` workflow documented in [Seeding and test accounts](SEEDING.md).
 
 ## App-side integration
 
-`FirebaseBootstrap.configure()` runs at app initialization. `FirebaseAccountService` handles sign-in, restoration and sign-out. The shared coordinator academic access service reads the assigned programme/cohort catalogue, validates pasted emails against the university registry, and uses Firestore transactions for student/supervisor access grants, cohort create/update and project supervisor assignments. Academic directories read only the minimal projection for selected authorized cohorts. The partner directory permits active coordinators to query complete partner account documents, including inactive and multi-role accounts; other roles and broader user queries remain denied. Coordinators can suspend or restore only partner-only accounts with an atomic audit. Firestore rules remain authoritative on every read and write; client-side role and cohort selections are not authorization.
+`FirebaseBootstrap.configure()` runs at app initialization. Firebase Authentication persists its session across launches; the app restores it and verifies current account access before opening a role workspace. `FirebaseAccountService` handles sign-in, restoration and sign-out. The app uses Firestore reads, writes, transactions and snapshot listeners for records and real-time updates. The shared coordinator academic access service reads the assigned programme/cohort catalogue, validates pasted emails against the university registry, and uses Firestore transactions for student/supervisor access grants, cohort create/update and project supervisor assignments. Academic directories read only the minimal projection for selected authorized cohorts. The partner directory permits active coordinators to query complete partner account documents, including inactive and multi-role accounts; other roles and broader user queries remain denied. Coordinators can suspend or restore only partner-only accounts with an atomic audit. Firestore rules remain authoritative on every read and write; client-side role and cohort selections are not authorization.
 
-Pictures will use Cloudinary through a separate upload service. No Cloudinary secrets belong in the app. Private CV/evidence storage remains a separate decision.
+Cloudinary stores current CV uploads, profile photos, opportunity cover images, and encrypted project briefs/evidence. The app uses unsigned upload presets and stores the resulting media references separately in Firestore; no Cloudinary API secret belongs in the app. Firebase Storage is retained only for legacy private CV downloads.
+
+CV and encrypted project-PDF uploads require local `Ufuq/CVServiceConfig.plist` based on `Ufuq/CVServiceConfig.example.plist`, with the Cloudinary cloud name and unsigned presets configured. Profile-photo and opportunity-cover uploads use their app-defined unsigned presets. The local config is ignored by Git; do not add API secrets. See [Cloudinary CV setup](CLOUDINARY_CV_SETUP.md).
 
 ## Verification before live use
 
-- Build once without the plist and confirm demo launch.
+- Without the plist, verify the app reports that Firebase is unavailable; this is not a demo mode. Use the local emulator setup for a seeded demo.
 - Build with the real plist and verify sign-in for an active provisioned test account.
 - Verify wrong password, absent account record, suspended account and offline failures.
 - Test rules in the emulator: unauthenticated reads denied; own get allowed; other-user get denied except for explicitly authorized flows; broad user collection listing denied; partner queries allowed only to active coordinators; role writes remain restricted; partner access changes require an atomic audit and reject multi-role accounts.
@@ -85,11 +97,9 @@ Pictures will use Cloudinary through a separate upload service. No Cloudinary se
 
 Reference: https://firebase.google.com/docs/ios/setup and https://firebase.google.com/docs/firestore/security/rules-conditions
 
-## Interactive connection check
+## Verify a Firebase connection
 
-In a Debug build, the temporary role selector includes **Test Firebase connection**. Enter a development account directly in this sheet. The check signs in, reads the matching `users/{UID}` document from the server, validates its ID/status/roles, and signs out. It clears the entered password after the attempt. It does not write database records or open live feature screens. Configuration loaded is not itself proof of backend access.
-
-If Authentication succeeds but Firestore reports permission denied, production-mode rules may still be denying the read. The local rules file is not automatically deployed. Do not enable broad test-mode access to work around that error; deploy the reviewed, tested policy explicitly when authorized.
+`FirebaseCheckView` is a Debug-only developer view, but it is not linked from the current app navigation. Do not expect a connection-check button in the sign-in flow. Verify setup by signing in with an active provisioned test account. If Authentication succeeds but Firestore reports permission denied, the hosted rules may not allow the required read or may not have been deployed. Do not enable broad test-mode access; deploy only the reviewed, tested policy when authorized.
 
 ## Run the local rules tests
 
@@ -115,24 +125,21 @@ Validation on 13 December 2026: the Ufuq scheme built for the iPhone 17 / iOS 26
 
 ## Sign-in flow
 
-The launch screen now opens Sign in. An active, provisioned account opens the four tabs for its first assigned role. Profile shows the verified name/email, permits switching only among assigned roles, and signs out. This iteration deliberately asks for sign-in on each fresh app launch; automatic restoration is not enabled yet.
+At launch, the app checks for a persisted Firebase Authentication session and restores it, then verifies that the account is active and provisioned before opening the assigned role's workspace. The splash retries a failed restore once; if it still fails, Sign in offers **Retry session check**. Signed-out users see Sign in. Profile shows the verified account details, permits switching only among assigned roles, and supports sign-out. A restore failure never grants workspace access.
 
-Explore demo instead clears any persisted Firebase authentication session before offering demo roles. Demo data and bookmarks remain local. Live feature tabs currently show explicit placeholders; their repositories will be connected in later features. A Firebase account is not shown sample opportunity records as though they were live data.
+There is no in-app demo-role selector. For synthetic test accounts and records, use the local emulator workflow in [Seeding and test accounts](SEEDING.md); do not use seeded records as hosted data.
 
 
 ## Live student applications
 
-Signed-in students now use Firestore opportunities and applications from Home and Explore.
-Provision complete records matching `Opportunity` and `StudentProfile` in
-`Sources/UfuqModels`. IDs must match their document IDs. A student profile lives at
-`studentProfiles/{AuthUID}`. The account must be active and have the student role.
-A profile CV is a private `DocumentReference`, with an immutable storage object/version.
-The review screen shows that metadata; the trusted submission action will capture the submitted snapshot. CV upload and download
-remain the Profile/storage integration's responsibility.
+Signed-in students use Firestore opportunities, profiles and applications from Home and Explore. Records must match the shared models in `Sources/UfuqModels`, and record IDs must match their Firestore document IDs. A student profile lives at `studentProfiles/{AuthUID}`. The account must be active and have the student role. Incomplete application drafts can be saved; final submission uses a rules-validated Firestore transaction with a frozen profile/CV snapshot and an atomic event. Publisher decisions and post-submission edits are also constrained by Firestore rules. See [Application submissions](APPLICATION_SUBMISSIONS.md) for the deployed data contract and rollout requirements.
 
 After running the emulator tests, deploy the reviewed rules explicitly to the intended
 project with separate authorization. The app reports permission errors until the project
-permits the new reads and writes. The local rules permit students to initialize and edit their own profiles under the shared contract. Application submission, publisher decisions and post-submission student edits remain protected backend operations.
+permits the new reads and writes. The local rules permit students to initialize and edit
+their own profiles under the shared contract. Application submission, publisher decisions
+and post-submission student edits use client Firestore operations protected by deployed
+security rules; they are not callable Cloud Function endpoints.
 
 New applications use `{studentUID}_{opportunityID}` document IDs. Before deploying
 against existing application data, reconcile duplicates and migrate older auto-ID

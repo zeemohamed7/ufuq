@@ -39,6 +39,17 @@ Screens show synthetic demonstration data. The completion image is a design refe
 | **Industry partner** | Publish opportunities, review applicants, make offers and complete partner project approvals. |
 | **Programme coordinator** | Manage students, supervisors, cohorts and CLP structures within an assigned programme, and oversee escalations. |
 
+### Current navigation
+
+| Role | Tabs | Secondary access |
+| --- | --- | --- |
+| Student | Home, Explore (Journey while an active placement is confirmed), Chat, Profile | Applications, saved opportunities, recommendations and notifications open from their relevant screens and header actions. |
+| Supervisor | Home, Students, Chat, Profile | Reviews, follow-up and meetings open from Home; assigned project tools are available from the student/project views. |
+| Industry Partner | Home, Postings, Chat, Profile | Applicants open from a posting; project approvals and meetings are available from assigned project workflows. |
+| Coordinator | Home, Cohort, Chat, Profile | CLP Structure, meetings, directories, partner administration and blocker escalation open from Home; cohort tools are available from Cohort. |
+
+Industry partner self-registration and coordinator review are implemented. See [Partner onboarding](docs/IP_ONBOARDING.md) for required configuration and rule deployment.
+
 The shared project workspace brings together discussion, files, meetings and stage progress. Individual submissions and private blockers retain their own access rules.
 
 ### The placement journey
@@ -57,11 +68,11 @@ Planet-based stage navigation, a placement boarding pass and completion celebrat
 
 ### Run in Xcode
 
-1. Open **`Ufuq.xcodeproj`**, select the **Ufuq** scheme and choose an available iOS simulator.
-2. Complete the configuration in [Firebase setup](docs/FIREBASE_SETUP.md). For CV/PDF uploads, also follow [Cloudinary setup](docs/CLOUDINARY_CV_SETUP.md).
-3. Run and sign in with a provisioned account, or use the local demo below.
+1. Open **`Ufuq.xcodeproj`** in Xcode 26.6 or later, select the **Ufuq** scheme and choose an available iOS 26+ simulator. Xcode resolves the Firebase Swift packages and the local package at `Sources/UfuqModels`.
+2. Configure `Ufuq/GoogleService-Info.plist` for the intended Firebase project as described in [Firebase setup](docs/FIREBASE_SETUP.md). With `--use-firebase-emulators` enabled in the Run action's launch arguments, the app uses local Auth, Firestore and Storage emulators; without it, the app uses the configured hosted Firebase project. Rules and indexes must already be deployed to the hosted project.
+3. Sign in with an active provisioned account. CV and encrypted project-PDF uploads additionally require a local `Ufuq/CVServiceConfig.plist` based on the example file; this is not needed to launch the app. See [Cloudinary setup](docs/CLOUDINARY_CV_SETUP.md).
 
-For a physical device, select your own development team in Signing & Capabilities and adjust the bundle identifier if needed. Do not commit signing files or credentials.
+For a physical device, select your own development team in Signing & Capabilities. Hosted Firebase is reachable over the device's network connection. Local emulator testing requires a host reachable from the device and emulator services configured to accept network connections; the checked-in emulator configuration binds to localhost, so use the hosted backend unless you configure a local network-accessible emulator. Do not commit signing files or credentials.
 
 ### Try the local demo
 
@@ -84,6 +95,16 @@ Run that scheme on each simulator you want to use. Both must use the emulator ar
 The [demo guide](docs/SEEDING.md) contains synthetic accounts for all four roles, passwords, feature walkthroughs and reset instructions. The running app uses database records; there is no in-app role picker or fabricated success mode.
 
 ## Architecture
+
+### Repository map
+
+- `Ufuq/App`: app entry point, authenticated session and role-based tabs.
+- `Ufuq/Shared`: adaptive theme and reusable UI components.
+- `Ufuq/Features`: feature views, view models and feature services.
+- `Sources/UfuqModels`: shared Codable records, enums and progress calculations.
+- `Tests/UfuqModelsTests`: shared-model tests.
+- `docs/DATA_MODEL.md`: collection names, relationships, lifecycle and access requirements.
+- `docs/CONTRIBUTING.md`: feature ownership and Git workflow.
 
 Ufuq uses SwiftUI with feature-focused views and view models, Firebase services and a local **UfuqModels** Swift package. The separation keeps presentation, persistence and shared business rules understandable and testable.
 
@@ -151,5 +172,13 @@ Use the [testing plan](docs/TESTING.md) for feature acceptance, appearance, acce
 | [Design principles](docs/DESIGN_PRINCIPLES.md) | Layout, typography, motion and accessibility |
 | [Contributing](docs/CONTRIBUTING.md) | Ownership, branches and review workflow |
 | [Testing](docs/TESTING.md) | Acceptance cases and the team's test log |
+
+The [Firestore index configuration](firestore.indexes.json) covers enrolments, milestones, submissions, team meetings, reviewer notes and offers. For a hosted release, review the index differences for the target project, deploy the indexes and wait for them to finish building. Local emulator tests verify query results and permissions. They cannot confirm hosted index readiness or speed.
+
+## Backend status
+
+Firebase Authentication restores its persisted session on launch and verifies the account's active status and assigned role before opening the workspace. Cloud Firestore stores the app's operational records and enforces access through the deployed security rules; selected features use Firestore snapshot listeners for live updates. Builds do not deploy rules or indexes. Check [Firebase setup](docs/FIREBASE_SETUP.md) before connecting to hosted data.
+
+Current media flows use Cloudinary for CVs, profile photos, opportunity cover images and encrypted project PDFs. Firebase Storage remains a compatibility path for older private CV files. Cloudinary configuration and upload-preset requirements are documented in [Cloudinary CV setup](docs/CLOUDINARY_CV_SETUP.md), [profile photos](docs/PROFILE_PHOTOS.md) and [opportunity images](docs/OPPORTUNITY_IMAGES.md). Firebase Analytics and Firebase Realtime Database are not integrated.
 
 Work on a focused `feature/...` branch, preserve unrelated changes and validate the affected flows before requesting review. Keep credentials, local configuration, rosters and real student data out of Git. Deployments require a review of the target project's current live permissions.

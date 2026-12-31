@@ -8,10 +8,10 @@ struct UfuqUnreadBadge: View {
     var body: some View {
         Text(count > 99 ? "99+" : String(count))
             .font(.caption2.bold()).monospacedDigit()
-            .foregroundStyle(.white)
+            .foregroundStyle(UfuqTheme.onAction)
             .padding(.horizontal, 5)
             .frame(minWidth: 20, minHeight: 20)
-            .background(Color.red, in: Capsule())
+            .background(UfuqTheme.destructive, in: Capsule())
             .fixedSize()
             .scaleEffect(shown || reduced ? 1 : 0.55)
             .animation(reduced ? nil : .bouncy(duration: 0.35), value: shown)

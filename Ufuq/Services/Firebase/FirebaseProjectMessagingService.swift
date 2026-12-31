@@ -330,7 +330,15 @@ struct DiscussionMember: Identifiable {
                 name = project.supervisorDisplayName(for: id)
             } else {
                 role = "Industry partner"
-                if id == Auth.auth().currentUser?.uid {
+                let savedName = project.industryPartnerOrganizationName?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if let savedName, !savedName.isEmpty, !savedName.contains("@") {
+                    name = savedName
+                } else if let opportunity = try? await FirebasePlacementOnboardingService()
+                    .opportunity(for: project, includeClosed: true),
+                    opportunity.publisherID == id {
+                    name = opportunity.organizationName
+                } else if id == Auth.auth().currentUser?.uid {
                     let account = try? await Firestore.firestore().collection("users").document(id)
                         .getDocument(source: .server)
                     name = account?.get("displayName") as? String

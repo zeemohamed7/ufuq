@@ -46,7 +46,7 @@ struct PublishingView: View {
     var body: some View {
         let searched = matches
         let results = searched.filter { filter == nil || $0.status == filter }
-        WorkspacePage(title: "Postings", presentation: presentation) {
+        WorkspaceList(title: "Postings", presentation: presentation) {
             if authorized {
                 UfuqSearchFilters {
                     HStack(spacing: UfuqTheme.compactSpacing) {
@@ -101,7 +101,7 @@ struct PublishingView: View {
                         }
                     }
                 } else {
-                    LazyVStack(spacing: UfuqTheme.spacing) {
+                    Section {
                         ForEach(results.prefix(visibleCount)) { listing in listingCard(listing) }
                     }
                     if results.count > 10 {

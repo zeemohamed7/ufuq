@@ -101,8 +101,8 @@ struct MeetingsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+        TimelineView(.periodic(from: .now, by: 60)) { clock in
+            WorkspaceList(title: "Meetings") {
                 if loading {
                     UfuqPageLoadingView("Loading meetings…").frame(maxWidth: .infinity)
                 } else if failed {
@@ -130,16 +130,10 @@ struct MeetingsView: View {
                             .font(.subheadline).foregroundStyle(UfuqTheme.destructive)
                         Button("Retry team meetings") { Task { await load() } }
                     }
-                    TimelineView(.periodic(from: .now, by: 60)) { clock in
-                        sections(at: clock.date)
-                    }
+                    sections(at: clock.date)
                 }
-            }.padding(UfuqTheme.spacing).frame(maxWidth: 650, alignment: .leading).frame(maxWidth: .infinity)
+            }
         }
-        .foregroundStyle(UfuqTheme.ink)
-        .background { WorkspaceBackground() }
-        .navigationTitle("Meetings")
-        .navigationBarTitleDisplayMode(.inline)
         .task(id: key) {
             loading = true
             visibleCount = 5
@@ -195,7 +189,7 @@ struct MeetingsView: View {
             let upcoming = upcomingItems.sorted { $0.startsAt < $1.startsAt }
             let history = historyItems.sorted { $0.startsAt > $1.startsAt }
             let shown = Set((responses + waiting + upcoming + history).prefix(visibleCount).map(\.id))
-            VStack(alignment: .leading, spacing: 20) {
+            Group {
                 if items.isEmpty && !teamFailed {
                     ContentUnavailableView("No meetings yet", systemImage: "calendar")
                 }
@@ -519,8 +513,8 @@ struct TeamMeetingComposer: View {
                     .frame(minHeight: 44).frame(maxWidth: .infinity, alignment: .leading)
                     .disabled(saving)
             }.padding(.horizontal, 20).padding(.top, 24)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+            WorkspaceForm {
+                Section {
                     if let project {
                         field("Project") {
                             if session.role == .student {
@@ -567,7 +561,7 @@ struct TeamMeetingComposer: View {
                                 .foregroundStyle(UfuqTheme.destructive)
                         }
                     }
-                }.padding(20).disabled(saving)
+                }.disabled(saving)
             }
             .scrollDismissesKeyboard(.interactively)
             Divider()

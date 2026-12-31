@@ -86,6 +86,13 @@ struct FirebaseMeetingService {
                     inbox.namesUnavailable = true
                 }
             }
+            if resolveNames {
+                let partnerResolution = try await resolvePartnerNames(uid: uid, role: role, projects: projects)
+                for (id, name) in partnerResolution.names {
+                    inbox.names[id] = name
+                }
+                inbox.namesUnavailable = inbox.namesUnavailable || partnerResolution.unavailable
+            }
             return inbox
         }
         if role != .industryPartner {
@@ -109,21 +116,73 @@ struct FirebaseMeetingService {
                     projectsByStudent[student, default: []].append(project.id)
                 }
             }
-            try await concurrentReads(Array(projectsByStudent), read: { entry -> (String, String?) in
+            try await concurrentReads(Array(projectsByStudent), read: { entry -> (String, String?, Bool) in
+                var lookupFailed = false
                 for id in entry.value {
                     try Task.checkCancellation()
-                    if let name = try? await directory.studentDisplayName(projectID: id, studentID: entry.key) {
-                        return (entry.key, name)
+                    do {
+                        if let name = try await directory.studentDisplayName(projectID: id, studentID: entry.key) {
+                            return (entry.key, name, false)
+                        }
+                    } catch {
+                        try Task.checkCancellation()
+                        lookupFailed = true
                     }
                 }
-                return (entry.key, nil)
+                return (entry.key, nil, lookupFailed)
             }, consume: { result in
                 inbox.names[result.0] = result.1
-                if result.1 == nil { inbox.namesUnavailable = true }
+                if result.2 { inbox.namesUnavailable = true }
             })
+
+            let partnerResolution = try await resolvePartnerNames(uid: uid, role: role, projects: projects)
+            for (id, name) in partnerResolution.names {
+                inbox.names[id] = name
+            }
+            inbox.namesUnavailable = inbox.namesUnavailable || partnerResolution.unavailable
         }
         inbox.requests.sort { $0.startsAt < $1.startsAt }
         return inbox
+    }
+
+    private func resolvePartnerNames(
+        uid: String,
+        role: UserRole,
+        projects: [Project]
+    ) async throws -> (names: [String: String], unavailable: Bool) {
+        let placementService = FirebasePlacementOnboardingService()
+        var names: [String: String] = [:]
+        var unavailable = false
+        for project in projects where !project.industryPartnerIDs.isEmpty {
+            try Task.checkCancellation()
+            let savedName = project.industryPartnerOrganizationName?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if let savedName, !savedName.isEmpty, !savedName.contains("@") {
+                for partnerID in project.industryPartnerIDs {
+                    names[partnerID] = savedName
+                }
+            }
+            let hasSavedName = savedName.map { !$0.isEmpty && !$0.contains("@") } ?? false
+            let isPartnerSession = role == .industryPartner && project.industryPartnerIDs.contains(uid)
+            guard !hasSavedName || isPartnerSession else { continue }
+            do {
+                guard let opportunity = try await placementService.opportunity(for: project, includeClosed: true),
+                      project.industryPartnerIDs.contains(opportunity.publisherID) else { continue }
+                let organizationName = opportunity.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !organizationName.isEmpty, !organizationName.contains("@") else { continue }
+                for partnerID in project.industryPartnerIDs {
+                    names[partnerID] = organizationName
+                }
+                if savedName != organizationName {
+                    try await Firestore.firestore().collection("projects").document(project.id)
+                        .updateData(["industryPartnerOrganizationName": organizationName])
+                }
+            } catch {
+                try Task.checkCancellation()
+                unavailable = true
+            }
+        }
+        return (names, unavailable)
     }
 
     func send(id: String, project: Project, uid: String, role: UserRole, participant: String,

@@ -20,7 +20,7 @@ struct SupervisorProfileView: View {
     @State private var pendingReviews: Int?
 
     var body: some View {
-        WorkspacePage(title: "Profile") {
+        WorkspaceList(title: "Profile") {
             if let account = authentication.account {
                 ProfileIdentityHeader(
                     account: account,

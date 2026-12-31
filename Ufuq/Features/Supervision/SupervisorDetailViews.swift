@@ -610,6 +610,7 @@ struct SupervisorStudentProgressView: View {
     let isDemo: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AuthenticatedSession.self) private var session
 
     @State private var feedbackState: SupervisorReviewFeedbackState = .noSubmission
@@ -1027,7 +1028,7 @@ struct SupervisorStudentProgressView: View {
                 )
             } else {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                         expanded.toggle()
                     }
                 } label: {

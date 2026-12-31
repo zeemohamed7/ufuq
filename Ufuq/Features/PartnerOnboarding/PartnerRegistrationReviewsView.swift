@@ -7,7 +7,7 @@ struct PartnerRegistrationList: View {
     @Binding var visibleCount: Int
 
     var body: some View {
-        VStack(spacing: UfuqTheme.contentSpacing) {
+        Section {
             ForEach(Array(requests.prefix(visibleCount))) { request in
                 NavigationLink {
                     PartnerRegistrationReviewView(request: request)
@@ -257,33 +257,60 @@ private struct ApprovalActionButtonStyle: ButtonStyle {
 
 private struct RegistrationListRow: View {
     let request: IndustryPartnerRegistration
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: 12) {
-            RegistrationAvatar(name: request.organizationName, size: 36)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(request.organizationName)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                Text("\(request.contactName) · \(request.email)")
-                    .font(.caption)
-                    .foregroundStyle(UfuqTheme.secondaryText)
-                    .lineLimit(1)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
+                    HStack(alignment: .top, spacing: 12) {
+                        RegistrationAvatar(name: request.organizationName, size: 36)
+                        registrationDetails
+                    }
+                    HStack(spacing: UfuqTheme.compactSpacing) {
+                        Spacer(minLength: 0)
+                        submissionDate
+                        chevron
+                    }
+                }
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    RegistrationAvatar(name: request.organizationName, size: 36)
+                    registrationDetails
+                    Spacer(minLength: 4)
+                    submissionDate
+                    chevron
+                }
             }
-            Spacer(minLength: 4)
-            Text(request.createdAt.formatted(.relative(presentation: .named)))
-                .font(.caption2)
-                .foregroundStyle(UfuqTheme.secondaryText)
-                .lineLimit(1)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(UfuqTheme.secondaryText)
-                .accessibilityHidden(true)
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 10)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    private var registrationDetails: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(request.organizationName).font(.subheadline.weight(.semibold))
+            Text("\(request.contactName) · \(request.email)")
+                .font(.caption)
+                .foregroundStyle(UfuqTheme.secondaryText)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var submissionDate: some View {
+        Text(request.createdAt.formatted(.relative(presentation: .named)))
+            .font(.caption2)
+            .foregroundStyle(UfuqTheme.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(UfuqTheme.secondaryText)
+            .accessibilityHidden(true)
     }
 }
 

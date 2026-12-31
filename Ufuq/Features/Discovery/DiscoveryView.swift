@@ -216,7 +216,7 @@ private struct LiveDiscoveryContent: View {
             opportunities.first { $0.id == match.opportunityID }?.title
         }
         return NavigationLink {
-            RecommendationsView(account: store.account, profile: profile)
+            RecommendationsView(account: store.account)
         } label: {
             UfuqGlassCard {
                 HStack {

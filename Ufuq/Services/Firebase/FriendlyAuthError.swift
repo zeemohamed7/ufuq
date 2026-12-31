@@ -4,11 +4,11 @@ import Foundation
 /// Turns raw Firebase sign-in errors into short messages a student can act on.
 /// Errors from our own account checks already have friendly text and pass through.
 enum FriendlyAuthError {
-    static func message(for error: Error) -> String {
+    static func message(for error: Error, fallback: String = "We couldn't sign you in. Please try again.") -> String {
         let nsError = error as NSError
         guard nsError.domain == AuthErrorDomain else {
             if error is LocalizedError { return error.localizedDescription }
-            return "We couldn't sign you in. Please try again."
+            return fallback
         }
         switch nsError.code {
         case AuthErrorCode.invalidCredential.rawValue,
@@ -27,7 +27,7 @@ enum FriendlyAuthError {
              AuthErrorCode.userTokenExpired.rawValue:
             return "Your session has expired. Please sign in again."
         default:
-            return "We couldn't sign you in. Please try again."
+            return fallback
         }
     }
 }

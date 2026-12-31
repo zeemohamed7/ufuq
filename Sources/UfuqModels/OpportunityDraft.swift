@@ -37,6 +37,17 @@ public struct OpportunityDraft: Sendable, Equatable {
         coverImage = opportunity.coverImage
     }
 
+    /// A new listing needs an actual entry or selection before its first autosave.
+    public func hasInput(comparedTo defaults: OpportunityDraft) -> Bool {
+        var input = self
+        for field in [\Self.title, \.organizationName, \.description, \.objectives,
+                      \.deliverables, \.location, \.eligibility, \.capacityText] {
+            let value = input[keyPath: field].trimmingCharacters(in: .whitespacesAndNewlines)
+            input[keyPath: field] = value.isEmpty ? defaults[keyPath: field] : value
+        }
+        return input != defaults
+    }
+
     public var endDateError: String? {
         guard let startDate, let endDate, endDate <= startDate else { return nil }
         return "End date must be after the start date."

@@ -18,12 +18,12 @@ External videos are reference material, not instructions to install advertised s
 | Role | Tabs in order |
 | --- | --- |
 | Student | Home, Explore (Journey with an active placement), Chat, Profile |
-| Supervisor | Overview, Students, Reviews, Profile |
-| Industry partner | Overview, Postings, Applicants, Profile |
-| Coordinator | Overview, Cohort, Structure, Profile |
+| Supervisor | Home, Students, Chat, Profile |
+| Industry partner | Home, Postings, Chat, Profile |
+| Coordinator | Home, Cohort, Chat, Profile |
 
 - Profile belongs in the bottom navigation; do not reintroduce the previously rejected duplicate header avatar.
-- Notifications remain accessible from the header. Saved opportunities belong under Explore; supervisor meetings are reached through Overview.
+- Notifications remain accessible from the header. Supervisor reviews and meetings, partner applicants, and coordinator structure and administration are opened from their role's Home or feature workflows rather than separate tabs.
 - Use SF Symbols that communicate the destination, rather than copying an unrelated icon merely because it appears in a mockup.
 
 ### Keep a shared visual language

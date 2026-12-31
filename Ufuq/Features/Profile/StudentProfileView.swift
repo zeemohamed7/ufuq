@@ -7,6 +7,8 @@ struct StudentProfileView: View {
     @State private var viewModel: ProfileViewModel
     @AppStorage(AppearancePreference.storageKey)
     private var appearanceRawValue = AppearancePreference.defaultValue.rawValue
+    private enum MenuDestination: Hashable { case cv, launch, horizon, applications, recommendations }
+    @State private var selectedDestination: MenuDestination?
     @State private var showingEditProfile = false
     @State private var showingAppearance = false
 
@@ -15,7 +17,7 @@ struct StudentProfileView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: "Profile") {
+        WorkspaceList(title: "Profile") {
             header
             statusCard
             readyMenu
@@ -28,6 +30,15 @@ struct StudentProfileView: View {
             if let error = authentication.errorMessage { errorCard(error) }
         }
         .task { await viewModel.load() }
+        .navigationDestination(item: $selectedDestination) { destination in
+            switch destination {
+            case .cv: CVChecklistView(viewModel: viewModel)
+            case .launch: LaunchChecklistView(viewModel: viewModel)
+            case .horizon: AchievementsView()
+            case .applications: ApplicationsView()
+            case .recommendations: RecommendationsView(profileViewModel: viewModel)
+            }
+        }
         .navigationDestination(isPresented: $showingEditProfile) {
             EditProfileView(viewModel: viewModel)
         }
@@ -135,29 +146,19 @@ struct StudentProfileView: View {
     // MARK: - Menu cards
     private var readyMenu: some View {
         menuGroup {
-            menuRow("CV & preparation checklist", symbol: "doc.text") {
-                CVChecklistView(viewModel: viewModel)
-            }
+            menuRow("CV & preparation checklist", symbol: "doc.text", destination: .cv)
             Divider()
-            menuRow("Launch checklist", symbol: "checklist.checked") {
-                LaunchChecklistView(viewModel: viewModel)
-            }
+            menuRow("Launch checklist", symbol: "checklist.checked", destination: .launch)
             Divider()
-            menuRow("Horizon", symbol: "sparkles") {
-                AchievementsView()
-            }
+            menuRow("Horizon", symbol: "sparkles", destination: .horizon)
         }
     }
 
     private var opportunitiesMenu: some View {
         menuGroup {
-            menuRow("My applications", symbol: "doc.text.magnifyingglass") {
-                ApplicationsView()
-            }
+            menuRow("My applications", symbol: "doc.text.magnifyingglass", destination: .applications)
             Divider()
-            menuRow("Recommendations", symbol: "sparkle.magnifyingglass") {
-                RecommendationsView(account: viewModel.account, profile: viewModel.profile)
-            }
+            menuRow("Recommendations", symbol: "sparkle.magnifyingglass", destination: .recommendations)
         }
     }
     
@@ -202,14 +203,8 @@ struct StudentProfileView: View {
 
     }
 
-    private func menuRow<Destination: View>(
-        _ title: String,
-        symbol: String,
-        @ViewBuilder destination: () -> Destination
-    ) -> some View {
-        NavigationLink {
-            destination()
-        } label: {
+    private func menuRow(_ title: String, symbol: String, destination: MenuDestination) -> some View {
+        Button { selectedDestination = destination } label: {
             HStack(spacing: UfuqTheme.contentSpacing) {
                 Image(systemName: symbol)
                     .font(.title3)

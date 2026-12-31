@@ -6,6 +6,7 @@ struct EditProfileView: View {
     @Bindable var viewModel: ProfileViewModel
     @Environment(\.showSuccess) private var showSuccess
     @Environment(\.dismiss) private var dismiss
+    @State private var startedEditing = false
     @FocusState private var focused: String?
 
     private var introTooLong: Bool {
@@ -23,21 +24,24 @@ struct EditProfileView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: "Edit profile", keyboardDismissMode: .immediately) {
-            VStack(alignment: .leading, spacing: UfuqTheme.spacing) {
-                ProfilePhotoPicker()
-                studentSummary
-                progress
-                contactSection
-                aboutSection
-                recommendationsSection
-            }
-            .contentShape(Rectangle())
-            .onTapGesture {
-                dismissKeyboard()
-            }
+        WorkspaceForm {
+            ProfilePhotoPicker()
+            studentSummary
+            progress
+            contactSection
+            aboutSection
+            recommendationsSection
         }
-        .onAppear { viewModel.startEditing() }
+        .workspaceScreenTitle("Edit profile", presentation: .pushed)
+        .onAppear {
+            guard !startedEditing else { return }
+            viewModel.startEditing()
+            startedEditing = true
+        }
+        .disabled(viewModel.saving)
+        .protectFormEdits(startedEditing && viewModel.hasProfileEdits, saving: viewModel.saving)
+        .formKeyboardDone { focused = nil }
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
     }
     
@@ -54,7 +58,7 @@ struct EditProfileView: View {
 
     private func field(_ title: String, prompt: String, text: Binding<String>,
                        keyboard: UIKeyboardType = .default,
-                       multiline: Bool = false) -> some View {
+                       multiline: Bool = false, next: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.subheadline.weight(.semibold))
             TextField(prompt, text: text, axis: multiline ? .vertical : .horizontal)
@@ -63,6 +67,8 @@ struct EditProfileView: View {
                 .textInputAutocapitalization(keyboard == .default ? .sentences : .never)
                 .autocorrectionDisabled(keyboard != .default)
                 .focused($focused, equals: title)
+                .submitLabel(multiline ? .return : (next == nil ? .done : .next))
+                .onSubmit { if !multiline { focused = next } }
                 .accessibilityLabel(title)
                 .padding(14)
                 .frame(minHeight: 48)
@@ -158,10 +164,10 @@ struct EditProfileView: View {
             ProfileReadOnlyField(title: "Contact email",
                                  value: viewModel.profile?.contactEmail ?? viewModel.account.email)
             field("GitHub", prompt: "github.com/username",
-                  text: $viewModel.draftGitHub, keyboard: .URL)
+                  text: $viewModel.draftGitHub, keyboard: .URL, next: "LinkedIn")
             if let error = viewModel.githubError { validation(error) }
             field("LinkedIn", prompt: "linkedin.com/in/username",
-                  text: $viewModel.draftLinkedIn, keyboard: .URL)
+                  text: $viewModel.draftLinkedIn, keyboard: .URL, next: "About me")
             if let error = viewModel.linkedInError { validation(error) }
         }
     }
@@ -179,6 +185,7 @@ struct EditProfileView: View {
             }
             field("Interests (separated by commas)", prompt: "Mobile apps, Accessibility",
                   text: $viewModel.draftInterests)
+            if viewModel.tooManyInterests { validation("Enter up to 30 interests.") }
         }
     }
 

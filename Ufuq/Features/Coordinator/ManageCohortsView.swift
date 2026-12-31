@@ -48,7 +48,7 @@ struct ManageCohortsView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: "Manage Cohorts") {
+        WorkspaceList(title: "Manage Cohorts") {
             UfuqDashboardKPIGrid {
                 UfuqDashboardKPICard(title: "Total", symbol: "person.3",
                                      value: countValue(scopedCohorts.count), color: UfuqTheme.action)

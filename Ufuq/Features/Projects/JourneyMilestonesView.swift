@@ -500,6 +500,16 @@ struct JourneyPlanetarySummary: View {
                 }
                 ForEach(timeline.nodes) { node in
                     let t = count == 1 ? 0.5 : CGFloat(node.index) / CGFloat(max(1, count - 1))
+                    let y = count == 1 ? 50 : 30 + 184 * (t - 0.5) * (t - 0.5)
+                    let targetWidth = timeline.nodes.reduce(CGFloat(44)) { currentWidth, other in
+                        let otherT = count == 1 ? 0.5 : CGFloat(other.index) / CGFloat(max(1, count - 1))
+                        let otherY = count == 1 ? 50 : 30 + 184 * (otherT - 0.5) * (otherT - 0.5)
+                        let horizontalDistance = abs(span * (t - otherT))
+                        guard other.id != node.id, other.milestone != nil, abs(y - otherY) < 44 else {
+                            return currentWidth
+                        }
+                        return min(currentWidth, horizontalDistance)
+                    }
                     let current = node.milestone != nil && node.milestone?.id == timeline.current?.id
                     let approved = node.milestone?.status == .approved
                     let size = current ? diameter * 1.4 : diameter
@@ -526,7 +536,7 @@ struct JourneyPlanetarySummary: View {
                         if let onSelect, let stage = node.milestone {
                             Button { onSelect(stage) } label: {
                                 artwork
-                                    .frame(width: min(44, spacing), height: 44)
+                                    .frame(width: targetWidth, height: 44)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -537,7 +547,7 @@ struct JourneyPlanetarySummary: View {
                             artwork
                         }
                     }
-                    .position(x: inset + span * t, y: count == 1 ? 50 : 30 + 184 * (t - 0.5) * (t - 0.5))
+                    .position(x: inset + span * t, y: y)
                 }
                 if let destination {
                     JourneyRocket(progress: launched || reduceMotion ? destination : (origin ?? destination),

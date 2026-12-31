@@ -314,15 +314,18 @@ struct CoordinatorView: View {
         guard !isPreview, let uid = authentication.account?.id, authentication.role == .coordinator else { return }
         let request = UUID()
         registrationRequest = request
+        registrationFailed = false
         do {
             let result = try await FirebasePartnerRegistrationService().pendingRequests()
             guard registrationRequest == request, authentication.account?.id == uid,
                   authentication.role == .coordinator else { return }
             registrations = result
             registrationOwner = uid
-            registrationFailed = false
         } catch {
-            guard !Task.isCancelled, registrationRequest == request, authentication.account?.id == uid else { return }
+            guard !Task.isCancelled, registrationRequest == request, authentication.account?.id == uid,
+                  authentication.role == .coordinator else { return }
+            registrations = []
+            registrationOwner = nil
             registrationFailed = true
         }
     }

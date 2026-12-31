@@ -16,7 +16,7 @@ struct ProfileView: View {
     }
 
     private var accountList: some View {
-        WorkspacePage(title: "Profile") {
+        WorkspaceList(title: "Profile") {
             if let account = authentication.account {
                 ProfileIdentityHeader(
                     account: account,

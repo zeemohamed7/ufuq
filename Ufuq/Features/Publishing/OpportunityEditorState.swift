@@ -29,7 +29,9 @@ import UfuqModels
     var savedAt: Date?
     private var uncertainWrite: OpportunityDraft?
     private var autosave: Task<Void, Never>?
-    var dirty: Bool { draft != baseline }
+    var dirty: Bool {
+        record == nil ? draft.hasInput(comparedTo: baseline) : draft != baseline
+    }
     var editable: Bool { record == nil || record?.status == .draft }
 
     init(original: Opportunity?) {
@@ -43,12 +45,18 @@ import UfuqModels
         savedAt = original?.updatedAt
     }
 
+    func prefillOrganization(_ name: String) {
+        // Only this field is a default. Preserve any edits made during the lookup.
+        baseline.organizationName = name
+        draft.organizationName = name
+    }
+
     func schedule(uid: String, onSaved: @escaping () -> Void) {
         autosave?.cancel()
         guard dirty, editable else { return }
         autosave = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(1.2)) } catch { return }
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, self.dirty else { return }
             if await self.save(uid: uid) { onSaved() }
             if self.dirty && self.error == nil { self.schedule(uid: uid, onSaved: onSaved) }
         }

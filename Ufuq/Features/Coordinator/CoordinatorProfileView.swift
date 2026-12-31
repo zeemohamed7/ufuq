@@ -8,6 +8,8 @@ struct CoordinatorProfileView: View {
     @AppStorage(AppearancePreference.storageKey)
     private var appearanceRawValue = AppearancePreference.defaultValue.rawValue
     @State private var showingAppearance = false
+    private enum MenuDestination: Hashable { case cohorts, assignments, structure }
+    @State private var selectedDestination: MenuDestination?
     @State private var showingEditProfile = false
 
     private var appearance: AppearancePreference {
@@ -19,7 +21,7 @@ struct CoordinatorProfileView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: "Profile") {
+        WorkspaceList(title: "Profile") {
             VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                 ProfileIdentityHeader(
                     account: account,
@@ -38,15 +40,11 @@ struct CoordinatorProfileView: View {
             }
 
             menuGroup {
-                navigationRow("Manage cohorts", symbol: "person.3") { ManageCohortsView() }
+                navigationRow("Manage cohorts", symbol: "person.3", destination: .cohorts)
                 Divider()
-                navigationRow("Supervisor assignments", symbol: "person.crop.circle.badge.checkmark") {
-                    SupervisorAssignmentsView()
-                }
+                navigationRow("Supervisor assignments", symbol: "person.crop.circle.badge.checkmark", destination: .assignments)
                 Divider()
-                navigationRow("CLP structure", symbol: "list.bullet.indent") {
-                    StructureView(presentation: .pushed)
-                }
+                navigationRow("CLP structure", symbol: "list.bullet.indent", destination: .structure)
             }
             .padding(.top, UfuqTheme.contentSpacing)
 
@@ -104,19 +102,20 @@ struct CoordinatorProfileView: View {
             }
         }
         .sheet(isPresented: $showingAppearance) { AppearancePickerSheet() }
+        .navigationDestination(item: $selectedDestination) { destination in
+            switch destination {
+            case .cohorts: ManageCohortsView()
+            case .assignments: SupervisorAssignmentsView()
+            case .structure: StructureView(presentation: .pushed)
+            }
+        }
         .navigationDestination(isPresented: $showingEditProfile) {
             CoordinatorEditProfileView(account: account)
         }
     }
 
-    private func navigationRow<Destination: View>(
-        _ title: String,
-        symbol: String,
-        @ViewBuilder destination: () -> Destination
-    ) -> some View {
-        NavigationLink {
-            destination()
-        } label: {
+    private func navigationRow(_ title: String, symbol: String, destination: MenuDestination) -> some View {
+        Button { selectedDestination = destination } label: {
             row(title, symbol: symbol) {
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))

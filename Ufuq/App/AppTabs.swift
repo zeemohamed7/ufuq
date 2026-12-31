@@ -24,27 +24,59 @@ final class AppTabController {
 @Observable
 private final class StudentPlacementTabStore {
     private(set) var project: Project?
+    private var placementError: String?
+    private var projectError: String?
+    var listenerError: String? { placementError ?? projectError }
     @ObservationIgnored private var placementListener: ListenerRegistration?
     @ObservationIgnored private var projectListener: ListenerRegistration?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var observedProjectID: String?
+    @ObservationIgnored private var studentID: String?
 
     func start(studentID: String, initialProjects: [Project]) {
         stop()
+        self.studentID = studentID
         project = PlacementOnboarding.nextUnacknowledgedProject(
             from: initialProjects, studentID: studentID, acknowledgedProjectIDs: [])
         if let project { observeProject(project.id, studentID: studentID) }
+        observePlacement(studentID: studentID)
+    }
+
+    func retry() {
+        guard let studentID else { return }
+        generation = UUID()
+        placementListener?.remove()
+        placementListener = nil
+        projectListener?.remove()
+        projectListener = nil
+        observedProjectID = nil
+        if let project { observeProject(project.id, studentID: studentID) }
+        observePlacement(studentID: studentID)
+    }
+
+    private func observePlacement(studentID: String) {
         let session = generation
         placementListener = Firestore.firestore().collection("activePlacements").document(studentID)
             .addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
                 Task { @MainActor in
-                    guard let self, self.generation == session,
-                          error == nil, let snapshot, !snapshot.metadata.isFromCache,
+                    guard let self, self.generation == session else { return }
+                    if let error {
+                        if self.isAccessDenied(error) {
+                            self.clearProjectAccess()
+                            self.placementError = nil
+                        } else {
+                            self.placementError = "Couldn’t refresh placement access. Retry to check your current Journey."
+                        }
+                        return
+                    }
+                    guard let snapshot, !snapshot.metadata.isFromCache,
                           !snapshot.metadata.hasPendingWrites else { return }
+                    self.placementError = nil
                     if let id = snapshot.get("projectID") as? String, !id.isEmpty, !id.contains("/") {
                         self.observeProject(id, studentID: studentID)
                     } else if snapshot.exists {
-                        self.project = nil
+                        self.clearProjectAccess()
+                        self.placementError = "We couldn’t verify your placement. Retry to check your current Journey."
                     }
                     // Older valid placements may not have a pointer. Their project
                     // listener still checks status, membership and live permissions.
@@ -56,24 +88,55 @@ private final class StudentPlacementTabStore {
         guard observedProjectID != id else { return }
         projectListener?.remove()
         observedProjectID = id
+        projectError = nil
         if project?.id != id { project = nil }
         let session = generation
         projectListener = Firestore.firestore().collection("projects").document(id)
             .addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
                 Task { @MainActor in
                     guard let self, self.generation == session, self.observedProjectID == id else { return }
-                    guard error == nil else { self.project = nil; return }
-                    guard let snapshot, !snapshot.metadata.isFromCache,
-                          !snapshot.metadata.hasPendingWrites else { return }
-                    guard let current = try? snapshot.data(as: Project.self),
-                          current.id == id, current.status == .active,
-                          current.studentIDs.contains(studentID) else {
-                        self.project = nil
+                    if let error {
+                        if self.isAccessDenied(error) {
+                            self.clearProjectAccess()
+                            self.projectError = nil
+                        } else {
+                            self.projectError = "Couldn’t refresh placement access. Retry to check your current Journey."
+                        }
                         return
                     }
+                    guard let snapshot, !snapshot.metadata.isFromCache,
+                          !snapshot.metadata.hasPendingWrites else { return }
+                    guard snapshot.exists else {
+                        self.clearProjectAccess()
+                        return
+                    }
+                    guard let current = try? snapshot.data(as: Project.self), current.id == id else {
+                        self.projectError = "We couldn’t verify your placement. Retry to check your current Journey."
+                        return
+                    }
+                    guard current.status == .active, current.studentIDs.contains(studentID) else {
+                        self.clearProjectAccess()
+                        return
+                    }
+                    self.projectError = nil
                     self.project = current
                 }
             }
+    }
+
+    private func isAccessDenied(_ error: Error) -> Bool {
+        let firestoreError = error as NSError
+        return firestoreError.domain == FirestoreErrorDomain &&
+            firestoreError.code == FirestoreErrorCode.permissionDenied.rawValue
+    }
+
+    private func clearProjectAccess() {
+        projectListener?.remove()
+        projectListener = nil
+        observedProjectID = nil
+        project = nil
+        placementError = nil
+        projectError = nil
     }
 
     func stop() {
@@ -81,6 +144,9 @@ private final class StudentPlacementTabStore {
         placementListener?.remove(); placementListener = nil
         projectListener?.remove(); projectListener = nil
         observedProjectID = nil
+        studentID = nil
+        placementError = nil
+        projectError = nil
         project = nil
     }
 }
@@ -332,6 +398,16 @@ struct AppTabs: View {
                 Tab(value: AppTab.profile) { destination("Profile") { ProfileView() } } label: { tabLabel("Profile", "person.crop.circle", .profile) }
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if authentication.role == .student, let listenerError = studentPlacement.listenerError {
+                UfuqFeedback(kind: .warning, message: listenerError) {
+                    studentPlacement.retry()
+                }
+                .padding(.horizontal, UfuqTheme.spacing)
+                .padding(.vertical, UfuqTheme.compactSpacing)
+                .background(UfuqTheme.background)
+            }
+        }
         // Retain dashboard state on back navigation only within this signed-in session.
         .id(authentication.account?.id)
         .sensoryFeedback(.selection, trigger: selectedTab)
@@ -375,7 +451,10 @@ struct AppTabs: View {
         } catch {
             guard !Task.isCancelled, authentication.account?.id == account.id,
                   authentication.role == .student else { return }
-            studentLaunchState = StudentLaunchState(accountID: account.id, outcome: .failed(error.localizedDescription))
+            studentLaunchState = StudentLaunchState(
+                accountID: account.id,
+                outcome: .failed("We couldn’t check your placement. Check your connection and try again.")
+            )
         }
     }
 

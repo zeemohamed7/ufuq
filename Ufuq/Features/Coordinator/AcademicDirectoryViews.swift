@@ -17,6 +17,7 @@ struct AcademicDirectoryView: View {
         _selectedCohortID = State(initialValue: initialCohort?.id)
     }
 
+    @State private var showingAssignments = false
     @State private var showingOnboarding = false
     @State private var catalogue: AcademicAccessCatalogue?
     @State private var selectedProgrammeID: String?
@@ -66,8 +67,8 @@ struct AcademicDirectoryView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: title) {
-            VStack(alignment: .leading, spacing: 14) {
+        WorkspaceList(title: title, spacing: 14) {
+            Section {
                 if loadingCatalogue {
                     UfuqLoadingView("Loading assigned cohorts…")
                 } else if let catalogueError {
@@ -149,14 +150,15 @@ struct AcademicDirectoryView: View {
                 }
                 .buttonStyle(.plain)
                 if role == .supervisor {
-                    NavigationLink {
-                        SupervisorAssignmentsView()
-                    } label: {
+                    Button { showingAssignments = true } label: {
                         directoryAction("Manage Project Assignments", icon: "folder.badge.person.crop")
                     }
                     .buttonStyle(.plain)
                 }
             }
+        }
+        .navigationDestination(isPresented: $showingAssignments) {
+            SupervisorAssignmentsView()
         }
         .sheet(isPresented: $showingOnboarding) {
             AcademicAccountOnboardingView(

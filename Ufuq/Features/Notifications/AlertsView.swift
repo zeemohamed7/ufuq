@@ -174,7 +174,7 @@ private struct RoleNotificationsView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: "Notifications") {
+        WorkspaceList(title: "Notifications") {
             // Figma order: All / Unread tabs, the unread count with Mark all as read, then the groups.
             filterPicker
             if !conversations.isEmpty {
@@ -256,11 +256,14 @@ private struct RoleNotificationsView: View {
             ForEach(DayGroup.allCases, id: \.self) { group in
                 let groupEntries = entries(in: group)
                 if !groupEntries.isEmpty {
-                    Text(group.rawValue)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(UfuqTheme.secondaryText)
-                    ForEach(groupEntries) { entry in
-                        entryRow(entry)
+                    Section {
+                        Text(group.rawValue)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(UfuqTheme.secondaryText)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(groupEntries) { entry in
+                            entryRow(entry)
+                        }
                     }
                 }
             }

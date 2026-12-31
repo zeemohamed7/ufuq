@@ -17,7 +17,7 @@ struct NotificationSettingsView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: "Notification settings") {
+        WorkspaceForm {
             VStack(alignment: .leading, spacing: UfuqTheme.compactSpacing) {
                 Text("Choose your updates")
                     .font(.title2.bold())
@@ -58,6 +58,7 @@ struct NotificationSettingsView: View {
                 .foregroundStyle(UfuqTheme.secondaryText)
                 .padding(.horizontal, 4)
         }
+        .workspaceScreenTitle("Notification settings", presentation: .pushed)
         .task { await systemNotifications.refreshAuthorizationStatus() }
     }
 }

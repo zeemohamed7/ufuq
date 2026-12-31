@@ -22,79 +22,102 @@ struct IndustryPartnerSignUpView: View {
         _draft = State(initialValue: editing.map(PartnerRegistrationDraft.init(registration:)) ?? PartnerRegistrationDraft())
     }
 
+    private var hasEdits: Bool {
+        guard !resuming || editing != nil else { return false }
+        let original = editing.map(PartnerRegistrationDraft.init(registration:)) ?? PartnerRegistrationDraft()
+        return draft != original || !password.isEmpty || !confirmation.isEmpty
+    }
+
+    private func next(after field: Field) -> Field? {
+        switch field {
+        case .contactName: resuming ? .organizationName : .email
+        case .email: .organizationName
+        case .organizationName: .jobTitle
+        case .jobTitle: .phone
+        case .phone: .website
+        case .website: .description
+        case .description: resuming ? nil : .password
+        case .password: .confirmation
+        case .confirmation: nil
+        }
+    }
+
     private var canSubmit: Bool {
         FirebaseBootstrap.status == .ready && !authentication.busy && draft.validationMessage == nil &&
         (resuming || (password.count >= 8 && password == confirmation))
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                Text(editing == nil ? "Create Your Partner Account" : "Update Your Registration")
-                    .font(.title2.bold())
-                statusCard
-                formSection("Your details") {
-                    field("Your name", text: $draft.contactName, focus: .contactName)
-                        .textContentType(.name)
-                    if resuming {
-                        readOnlyField("Work email", value: draft.email)
-                    } else {
-                        field("Work email", text: $draft.email, focus: .email)
-                            .textContentType(.emailAddress).keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+        WorkspaceForm(spacing: 32) {
+            Text(editing == nil ? "Create Your Partner Account" : "Update Your Registration")
+                .font(.title2.bold())
+            statusCard
+            formSection("Your details") {
+                field("Your name", text: $draft.contactName, focus: .contactName)
+                    .textContentType(.name)
+                if resuming {
+                    readOnlyField("Work email", value: draft.email)
+                } else {
+                    field("Work email", text: $draft.email, focus: .email)
+                        .textContentType(.emailAddress).keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+            }.disabled(authentication.busy)
+            formSection("Organisation") {
+                field("Organisation name", text: $draft.organizationName, focus: .organizationName)
+                    .textContentType(.organizationName)
+                field("Job title", text: $draft.jobTitle, focus: .jobTitle)
+                    .textContentType(.jobTitle)
+                field("Phone (optional)", text: $draft.phone, focus: .phone)
+                    .keyboardType(.phonePad).textContentType(.telephoneNumber)
+                field("Website (optional)", text: $draft.website, focus: .website)
+                    .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                field("About your organisation", text: $draft.organizationDescription, focus: .description, multiline: true)
+                    .textContentType(.none)
+            }.disabled(authentication.busy)
+            if !resuming {
+                formSection("Sign-in details") {
+                    field("Password", text: $password, focus: .password, secure: true)
+                        .textContentType(.newPassword)
+                    field("Confirm password", text: $confirmation, focus: .confirmation, secure: true)
+                        .textContentType(.newPassword)
+                    if !password.isEmpty && password.count < 8 {
+                        validation("Password must be at least 8 characters.")
+                    } else if !confirmation.isEmpty && password != confirmation {
+                        validation("Passwords do not match.")
                     }
                 }.disabled(authentication.busy)
-                formSection("Organisation") {
-                    field("Organisation name", text: $draft.organizationName, focus: .organizationName)
-                        .textContentType(.organizationName)
-                    field("Job title", text: $draft.jobTitle, focus: .jobTitle)
-                        .textContentType(.jobTitle)
-                    field("Phone (optional)", text: $draft.phone, focus: .phone)
-                        .keyboardType(.phonePad).textContentType(.telephoneNumber)
-                    field("Website (optional)", text: $draft.website, focus: .website)
-                        .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    field("About your organisation", text: $draft.organizationDescription, focus: .description, multiline: true)
-                        .textContentType(.none)
-                }.disabled(authentication.busy)
-                if !resuming {
-                    formSection("Sign-in details") {
-                        field("Password", text: $password, focus: .password, secure: true)
-                            .textContentType(.newPassword)
-                        field("Confirm password", text: $confirmation, focus: .confirmation, secure: true)
-                            .textContentType(.newPassword)
-                        if !password.isEmpty && password.count < 8 {
-                            validation("Password must be at least 8 characters.")
-                        } else if !confirmation.isEmpty && password != confirmation {
-                            validation("Passwords do not match.")
-                        }
-                    }
-                }
-                if let message = draft.validationMessage, !draft.contactName.isEmpty {
-                    Text(message).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
-                }
-                if let error = authentication.errorMessage {
-                    Label(error, systemImage: "exclamationmark.circle").font(.footnote)
-                }
-                if editing == nil {
-                    Text("A coordinator will review your registration before you can access Ufuq.")
-                        .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
-                }
-                footer
             }
-            .padding(UfuqTheme.spacing)
-            .padding(.bottom, 24)
-            .frame(maxWidth: 650, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            if !resuming, !draft.email.isEmpty, focused != .email, !EmailRecipient.isValidAccountAddress(draft.email) {
+                validation("Enter a valid work email address.")
+            } else if let message = draft.validationMessage, !draft.contactName.isEmpty {
+                Text(message).font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+            }
+            if let error = authentication.errorMessage {
+                validation(error)
+            }
+            if editing == nil {
+                Text("A coordinator will review your registration before you can access Ufuq.")
+                    .font(.footnote).foregroundStyle(UfuqTheme.secondaryText)
+            }
+            footer
         }
-        .background { WorkspaceBackground() }
-        .foregroundStyle(UfuqTheme.ink)
         .navigationTitle(editing == nil ? "Partner signup" : "Edit registration")
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
         .onAppear {
             if resuming && editing == nil { draft.email = Auth.auth().currentUser?.email ?? "" }
         }
-        .navigationBarBackButtonHidden(authentication.busy)
+        .protectFormEdits(hasEdits, saving: authentication.busy && (!resuming || editing != nil))
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                if let focused, let nextField = next(after: focused) {
+                    Button("Next") { self.focused = nextField }
+                }
+                Button("Done") { focused = nil }
+            }
+        }
     }
 
     private var statusCard: some View {
@@ -109,7 +132,8 @@ struct IndustryPartnerSignUpView: View {
     }
 
     private var footer: some View {
-        Button(authentication.busy ? (editing == nil ? "Submitting…" : "Saving…") : (editing == nil ? "Submit registration →" : "Save changes →")) {
+        Button(authentication.busy ? (editing == nil ? "Submitting…" : "Saving…") : (editing == nil ? "Submit registration" : "Save changes")) {
+            guard canSubmit else { return }
             focused = nil
             Task {
                 if let editing {
@@ -127,7 +151,7 @@ struct IndustryPartnerSignUpView: View {
     }
 
     private func formSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 22) {
+        Section {
             HStack(spacing: 10) {
                 RoundedRectangle(cornerRadius: 2).fill(UfuqTheme.action)
                     .frame(width: 4, height: 26).accessibilityHidden(true)
@@ -150,6 +174,8 @@ struct IndustryPartnerSignUpView: View {
                 }
             }
             .focused($focused, equals: focus)
+            .submitLabel(multiline ? .return : (next(after: focus) == nil ? .done : .next))
+            .onSubmit { if !multiline { focused = next(after: focus) } }
             .padding(14).frame(minHeight: 48)
             .ufuqGlass(radius: UfuqTheme.controlRadius)
             .overlay {

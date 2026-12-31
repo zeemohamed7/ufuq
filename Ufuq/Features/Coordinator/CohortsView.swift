@@ -58,6 +58,7 @@ struct CohortsView: View {
     @State private var visibleCount: Int
 
     @State private var assignmentSelection: CohortAssignmentSelection?
+    @State private var selectedProgress: CoordinatorOverdueCheckpointItem?
     @State private var selectedStudentRecord: CoordinatorCohortStudentRecord?
 
     init(
@@ -114,31 +115,21 @@ struct CohortsView: View {
     // MARK: - Body
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if isPreview {
-                    Label("Preview data", systemImage: "eye")
-                        .font(.caption)
-                        .foregroundStyle(UfuqTheme.action)
-                }
-                searchSection
-
-                if let snapshot, !snapshot.warnings.isEmpty {
-                    warningsBanner(snapshot.warnings)
-                }
-
-                studentsListSection
+        WorkspaceList(title: "Cohort", presentation: presentation, spacing: 14) {
+            if isPreview {
+                Label("Preview data", systemImage: "eye")
+                    .font(.caption)
+                    .foregroundStyle(UfuqTheme.action)
             }
-            .padding(UfuqTheme.spacing)
-            .padding(.bottom, UfuqTheme.spacing * 2)
-            .foregroundStyle(UfuqTheme.ink)
+            searchSection
+
+            if let snapshot, !snapshot.warnings.isEmpty {
+                warningsBanner(snapshot.warnings)
+            }
+
+            studentsListSection
         }
         .scrollDismissesKeyboard(.interactively)
-        .background {
-            WorkspaceBackground()
-                .ignoresSafeArea()
-        }
-        .workspaceScreenTitle("Cohort", presentation: presentation)
         .task(id: sessionTaskKey) {
             await loadCohorts()
         }
@@ -167,6 +158,9 @@ struct CohortsView: View {
                 focusStudent: selection.student,
                 observedSupervisors: snapshot?.observedSupervisors ?? []
             )
+        }
+        .navigationDestination(item: $selectedProgress) { detail in
+            CoordinatorCheckpointProgressView(item: detail, isDemo: isPreview)
         }
         .navigationDestination(item: $selectedStudentRecord) { record in
             StudentDirectoryDestination(studentID: record.student.id,
@@ -309,7 +303,7 @@ struct CohortsView: View {
         } else if filteredAndSortedStudents.isEmpty {
             emptyFilteredState
         } else {
-            LazyVStack(alignment: .leading, spacing: UfuqTheme.spacing) {
+            Section {
                 ForEach(visibleStudents) { record in
                     CoordinatorCohortStudentCard(
                         record: record,
@@ -323,7 +317,8 @@ struct CohortsView: View {
                         },
                         onViewStudent: {
                             selectedStudentRecord = record
-                        }
+                        },
+                        onViewProgress: { selectedProgress = $0 }
                     )
                 }
 
@@ -542,6 +537,7 @@ struct CoordinatorCohortStudentCard: View {
     let isPreview: Bool
     var onAssignSupervisor: (CoordinatorUnassignedProjectItem) -> Void = { _ in }
     var onViewStudent: () -> Void = {}
+    var onViewProgress: (CoordinatorOverdueCheckpointItem) -> Void = { _ in }
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -600,9 +596,7 @@ struct CoordinatorCohortStudentCard: View {
                 .foregroundStyle(UfuqTheme.onAction)
                 .accessibilityLabel("Grant supervisor access for \(record.student.label)")
         } else if let detail = record.progressDetailItem {
-            NavigationLink("Progress") {
-                CoordinatorCheckpointProgressView(item: detail, isDemo: isPreview)
-            }
+            Button("Progress") { onViewProgress(detail) }
             .buttonStyle(.bordered)
         }
     }

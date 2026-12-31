@@ -7,6 +7,7 @@ struct SupervisorEditProfileView: View {
     @Environment(\.showSuccess) private var showSuccess
     @Environment(\.dismiss) private var dismiss
     @State private var introduction: String
+    @FocusState private var editingIntroduction: Bool
     @State private var saving = false
     @State private var errorMessage: String?
 
@@ -22,7 +23,7 @@ struct SupervisorEditProfileView: View {
     }
 
     var body: some View {
-        WorkspacePage(title: "Edit profile") {
+        WorkspaceForm {
             ProfilePhotoPicker()
             VStack(alignment: .leading, spacing: 8) {
                 Text("Name").font(.subheadline.weight(.semibold))
@@ -48,6 +49,7 @@ struct SupervisorEditProfileView: View {
                 prompt: "Tell students a little about yourself",
                 axis: .vertical, lines: 4...8,
                 error: tooLong ? "Use 1,000 characters or fewer." : nil, counter: 1000)
+                .focused($editingIntroduction)
                 .disabled(saving)
                 .padding(.top, UfuqTheme.contentSpacing)
 
@@ -63,9 +65,14 @@ struct SupervisorEditProfileView: View {
             .disabled(!canSave)
             .padding(.top, UfuqTheme.contentSpacing)
         }
+        .workspaceScreenTitle("Edit profile", presentation: .pushed)
+        .protectFormEdits(introduction != (account.introduction ?? ""), saving: saving)
+        .scrollDismissesKeyboard(.interactively)
+        .formKeyboardDone { editingIntroduction = false }
     }
 
     private func save() {
+        guard canSave else { return }
         saving = true
         errorMessage = nil
         let text = cleaned

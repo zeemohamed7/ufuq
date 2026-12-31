@@ -13,6 +13,7 @@ final class AuthenticatedSession {
     private(set) var busy = false
     private(set) var signingIn = false
     private(set) var sendingPasswordReset = false
+    private(set) var sessionRestoreFailed = false
     private(set) var partnerOnboarding = false
     private(set) var partnerRegistration: IndustryPartnerRegistration?
     private(set) var statusMessage: String?
@@ -24,6 +25,7 @@ final class AuthenticatedSession {
         guard !busy else { return }
         busy = true
         signingIn = true
+        sessionRestoreFailed = false
         errorMessage = nil
         statusMessage = nil
         defer {
@@ -54,7 +56,7 @@ final class AuthenticatedSession {
             try await service.sendPasswordReset(email: email)
             statusMessage = "If an account exists for that email, password reset instructions have been sent."
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = FriendlyAuthError.message(for: error, fallback: "Couldn’t request a reset link. Please try again.")
         }
     }
 
@@ -102,9 +104,18 @@ final class AuthenticatedSession {
         guard !busy else { return }
         busy = true
         errorMessage = nil
+        sessionRestoreFailed = false
         defer { busy = false }
-        do { if let access = try await service.restoreAccess() { apply(access) } }
-        catch { errorMessage = error.localizedDescription }
+        do {
+            if let access = try await service.restoreAccess() { apply(access) }
+        } catch {
+            sessionRestoreFailed = true
+            if let serviceError = error as? FirebaseAccountService.ServiceError {
+                errorMessage = serviceError.localizedDescription
+            } else {
+                errorMessage = "We couldn’t verify your Ufuq access. Check your connection and try again."
+            }
+        }
     }
 
     private func apply(_ access: FirebaseAccountService.Access) {
@@ -175,6 +186,7 @@ final class AuthenticatedSession {
             role = nil
             errorMessage = nil
             statusMessage = nil
+            sessionRestoreFailed = false
             partnerOnboarding = false
             partnerRegistration = nil
             ProgressWidgetBridge.clearForNonStudentOrSignedOut()
