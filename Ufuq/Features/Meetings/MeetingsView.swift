@@ -215,10 +215,10 @@ struct MeetingsView: View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: UfuqTheme.contentSpacing) {
                 Text(title.uppercased()).font(.caption.bold()).foregroundStyle(UfuqTheme.secondaryText)
-                VStack(spacing: asTimeline ? 0 : UfuqTheme.contentSpacing) {
+                VStack(alignment: .leading, spacing: asTimeline ? 0 : UfuqTheme.contentSpacing) {
                     ForEach(items) { item in
                         if asTimeline {
-                            HStack(alignment: .top, spacing: 12) {
+                            HStack(alignment: .center, spacing: UfuqTheme.contentSpacing) {
                                 VStack(spacing: 2) {
                                     Text(item.startsAt, format: .dateTime.month(.abbreviated))
                                         .font(.caption2.weight(.semibold)).textCase(.uppercase)
@@ -228,20 +228,20 @@ struct MeetingsView: View {
                                         .font(.caption2).foregroundStyle(UfuqTheme.secondaryText)
                                 }
                                 .foregroundStyle(UfuqTheme.action)
-                                .frame(width: 52, height: 64)
-                                .background(UfuqTheme.action.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                                .padding(.vertical, 8)
+                                .frame(width: 56)
+                                .frame(minHeight: 64, maxHeight: .infinity)
+                                .background(UfuqTheme.action.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
                                 .accessibilityElement(children: .combine)
                                 meetingItemCard(item, now, uid, role, compactDate: true)
                             }
-                            .padding(.bottom, item.id == items.last?.id ? 0 : 12)
-                            .background(alignment: .topLeading) {
-                                if item.id != items.last?.id {
-                                    Rectangle().fill(UfuqTheme.action.opacity(0.25))
-                                        .frame(width: 1)
-                                        .padding(.top, 64)
-                                        .offset(x: 26)
-                                        .accessibilityHidden(true)
-                                }
+                            .fixedSize(horizontal: false, vertical: true)
+                            if item.id != items.last?.id {
+                                Rectangle()
+                                    .fill(UfuqTheme.action.opacity(0.25))
+                                    .frame(width: 1, height: UfuqTheme.contentSpacing)
+                                    .frame(width: 56)
+                                    .accessibilityHidden(true)
                             }
                         } else {
                             meetingItemCard(item, now, uid, role)
