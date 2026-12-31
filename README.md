@@ -64,35 +64,19 @@ Planet-based stage navigation, a placement boarding pass and completion celebrat
 
 - **Xcode 26.6 or later** and an **iOS 26+** simulator or device.
 - The project's Firebase configuration. Follow [Firebase setup](docs/FIREBASE_SETUP.md); local configuration files are ignored by Git.
-- For the local demo: **Node.js 22 or 24** and **Java 21**.
+- Only for optional emulator tests: **Node.js 22 or 24** and **Java 21**.
 
 ### Run in Xcode
 
 1. Open **`Ufuq.xcodeproj`** in Xcode 26.6 or later, select the **Ufuq** scheme and choose an available iOS 26+ simulator. Xcode resolves the Firebase Swift packages and the local package at `Sources/UfuqModels`.
-2. Configure `Ufuq/GoogleService-Info.plist` for the intended Firebase project as described in [Firebase setup](docs/FIREBASE_SETUP.md). With `--use-firebase-emulators` enabled in the Run action's launch arguments, the app uses local Auth, Firestore and Storage emulators; without it, the app uses the configured hosted Firebase project. Rules and indexes must already be deployed to the hosted project.
+2. Configure `Ufuq/GoogleService-Info.plist` for the intended Firebase project as described in [Firebase setup](docs/FIREBASE_SETUP.md). Leave `--use-firebase-emulators` **disabled** in the Run arguments. The team uses hosted Firebase on both simulators and physical devices. Rules and indexes must already be deployed to the hosted project.
 3. Sign in with an active provisioned account. CV and encrypted project-PDF uploads additionally require a local `Ufuq/CVServiceConfig.plist` based on the example file; this is not needed to launch the app. See [Cloudinary setup](docs/CLOUDINARY_CV_SETUP.md).
 
-For a physical device, select your own development team in Signing & Capabilities. Hosted Firebase is reachable over the device's network connection. Local emulator testing requires a host reachable from the device and emulator services configured to accept network connections; the checked-in emulator configuration binds to localhost, so use the hosted backend unless you configure a local network-accessible emulator. Do not commit signing files or credentials.
+For a physical device, select your own development team in Signing & Capabilities. Hosted Firebase is reachable over the device's network connection. Do not commit signing files or credentials.
 
-### Try the local demo
+### Hosted demo
 
-From the repository root:
-
-```sh
-npm ci
-npm ci --prefix Tests/FirebaseRules
-npm run demo
-```
-
-Keep the terminal running. In Xcode, duplicate the Ufuq scheme as an **unshared** local scheme and enable this launch argument under **Run → Arguments**:
-
-```text
---use-firebase-emulators
-```
-
-Run that scheme on each simulator you want to use. Both must use the emulator argument to share the same local backend. Launching from the Home Screen may use the hosted backend instead.
-
-The [demo guide](docs/SEEDING.md) contains synthetic accounts for all four roles, passwords, feature walkthroughs and reset instructions. The running app uses database records; there is no in-app role picker or fabricated success mode.
+Use the [hosted demo guide](docs/SEEDING.md#hosted-setup) for the account directory and walkthroughs. Obtain credentials privately from the maintainer. All devices share the same hosted records. No local server or database reset is needed.
 
 ## Architecture
 
@@ -159,7 +143,7 @@ Use the [testing plan](docs/TESTING.md) for feature acceptance, appearance, acce
 
 | Guide | Start here for… |
 | --- | --- |
-| [Demo & seeding](docs/SEEDING.md) | Local setup, test accounts and walkthroughs |
+| [Demo & seeding](docs/SEEDING.md) | Hosted setup, test accounts and walkthroughs |
 | [Firebase setup](docs/FIREBASE_SETUP.md) | Authentication and backend configuration |
 | [Cloudinary setup](docs/CLOUDINARY_CV_SETUP.md) | CV/PDF upload configuration |
 | [University account import](docs/UNIVERSITY_ACCOUNT_IMPORT.md) | Trusted roster imports and cohort onboarding |

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="23084" targetRuntime="iOS.CocoaTouch" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" colorMatched="YES" initialViewController="ufq-vc-001">
+    <device id="retina6_12" orientation="portrait" appearance="dark"/>
+    <dependencies>
+        <deployment identifier="iOS"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="23084"/>
+    </dependencies>
+    <scenes>
+        <scene sceneID="ufq-sc-001">
+            <objects>
+                <viewController id="ufq-vc-001" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="ufq-bg-001">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="LaunchLogo" translatesAutoresizingMaskIntoConstraints="NO" id="ufq-lg-001">
+                                <rect key="frame" x="76.5" y="346" width="240" height="160"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" constant="240" id="ufq-wd-001"/>
+                                    <constraint firstAttribute="height" constant="160" id="ufq-ht-001"/>
+                                </constraints>
+                            </imageView>
+                        </subviews>
+                        <color key="backgroundColor" red="0.02352941176" green="0.03529411765" blue="0.07843137255" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        <constraints>
+                            <constraint firstItem="ufq-lg-001" firstAttribute="centerX" secondItem="ufq-bg-001" secondAttribute="centerX" id="ufq-cx-001"/>
+                            <constraint firstItem="ufq-lg-001" firstAttribute="centerY" secondItem="ufq-bg-001" secondAttribute="centerY" id="ufq-cy-001"/>
+                        </constraints>
+                    </view>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="ufq-fr-001" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+    </scenes>
+    <resources>
+        <image name="LaunchLogo" width="288" height="192"/>
+    </resources>
+</document>
