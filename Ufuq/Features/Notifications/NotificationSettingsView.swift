@@ -24,9 +24,6 @@ struct NotificationSettingsView: View {
                     .foregroundStyle(UfuqTheme.ink)
                     .accessibilityAddTraits(.isHeader)
 
-                Text("Keep the updates that matter to you.")
-                    .font(.subheadline)
-                    .foregroundStyle(UfuqTheme.secondaryText)
             }
 
             UfuqCard {

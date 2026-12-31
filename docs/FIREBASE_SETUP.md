@@ -13,12 +13,14 @@ The iOS app uses Firebase Authentication, Cloud Firestore and Firebase Storage (
 
 Without the plist, Firebase is not configured and authenticated features cannot run; the app does not enter an in-app demo-role mode. A plist with a mismatched bundle identifier is rejected. Local emulator use also requires the plist so Firebase can initialize. This configuration check is local and does not verify network connectivity.
 
-## Choose hosted Firebase or local emulators
+## Hosted Firebase setup
+
+Use hosted Firebase for the team demo and assessment. Leave `--use-firebase-emulators` disabled. Emulator instructions are for isolated development tests only.
 
 | Target | App configuration |
 | --- | --- |
 | Hosted project | Use a matching `GoogleService-Info.plist` and disable `--use-firebase-emulators` in the Debug scheme's Run arguments. The signed-in account, current Firestore rules and required indexes must exist in that hosted project. |
-| Local simulator demo | Start the seeded local services using [Seeding and test accounts](SEEDING.md). Enable `--use-firebase-emulators` in the Debug Run arguments. The app connects Auth on port 9099, Firestore on 8080 and Storage on 9199 at `127.0.0.1`. |
+| Local simulator demo | Start isolated test services separately. Enable `--use-firebase-emulators` in the Debug Run arguments. The app connects Auth on port 9099, Firestore on 8080 and Storage on 9199 at `127.0.0.1`. |
 | Physical device | Hosted Firebase uses the same plist with the emulator argument disabled. For local emulators, set the app's `UFUQ_FIREBASE_EMULATOR_HOST` environment variable to the Mac's reachable LAN address and ensure the emulator processes accept LAN connections. The checked-in `firebase.json` binds them to `127.0.0.1`, so changing the app variable alone is not sufficient for a physical device. |
 
 `--use-firebase-emulators` is honored by Debug builds only. Check the actual Run arguments before testing; the scheme name alone does not select the backend. `FirebaseBootstrap` records which backend was last used and signs out an existing Firebase session when switching between hosted and emulator endpoints, so sign in again after switching. The emulator does not replace Cloudinary: existing synthetic demo assets are served locally by the demo setup, while new media uploads can still reach Cloudinary. Use synthetic files and photos.
@@ -76,7 +78,7 @@ The first and last commands are read-only; apply only after reviewing the previe
 
 The app does not create Auth identities, reset passwords, change email verification, send invitations, sign students in, or interrupt the coordinator's authenticated session. It associates only the UID in a matching enabled registry record with its permitted Ufuq role and selected cohort through an atomic transaction. Missing registry entries, disabled accounts, duplicate emails and role mismatches are reported as failed results; they are not reported as successfully onboarded. Firestore rules cannot confirm that an Auth UID still exists after the migration, so trusted operators must keep registry records synchronized with the university source. Student numbers remain optional; names are not inferred from email.
 
-The `demo-ufuq` setup below describes the rules-test emulator seeder: it creates `coordinator@ufuq.test`, `student.alpha@ufuq.test` and `supervisor.alpha@ufuq.test` with password `123456` only when each Auth account is absent, and never resets an existing password. It seeds email-keyed synthetic university records, two demo programmes, a demo cohort and the coordinator's programme/cohort permissions. The Auth and Firestore emulators are required for seeding; the academic transaction and rules tests do not require the Functions emulator. The app's seeded demo uses the separate `npm run demo` workflow documented in [Seeding and test accounts](SEEDING.md).
+The `demo-ufuq` setup below describes the rules-test emulator seeder: it creates `coordinator@ufuq.test`, `student.alpha@ufuq.test` and `supervisor.alpha@ufuq.test` only when each Auth account is absent, and never resets an existing password. It seeds email-keyed synthetic university records, two demo programmes, a demo cohort and the coordinator's programme/cohort permissions. The Auth and Firestore emulators are required for seeding; the academic transaction and rules tests do not require the Functions emulator. For the shared app demo, see [Hosted setup](SEEDING.md#hosted-setup).
 
 ## App-side integration
 
@@ -88,7 +90,7 @@ CV and encrypted project-PDF uploads require local `Ufuq/CVServiceConfig.plist` 
 
 ## Verification before live use
 
-- Without the plist, verify the app reports that Firebase is unavailable; this is not a demo mode. Use the local emulator setup for a seeded demo.
+- Without the plist, verify the app reports that Firebase is unavailable; this is not a demo mode. Restore the project plist before using the hosted demo.
 - Build with the real plist and verify sign-in for an active provisioned test account.
 - Verify wrong password, absent account record, suspended account and offline failures.
 - Test rules in the emulator: unauthenticated reads denied; own get allowed; other-user get denied except for explicitly authorized flows; broad user collection listing denied; partner queries allowed only to active coordinators; role writes remain restricted; partner access changes require an atomic audit and reject multi-role accounts.
@@ -127,7 +129,7 @@ Validation on 13 December 2026: the Ufuq scheme built for the iPhone 17 / iOS 26
 
 At launch, the app checks for a persisted Firebase Authentication session and restores it, then verifies that the account is active and provisioned before opening the assigned role's workspace. The splash retries a failed restore once; if it still fails, Sign in offers **Retry session check**. Signed-out users see Sign in. Profile shows the verified account details, permits switching only among assigned roles, and supports sign-out. A restore failure never grants workspace access.
 
-There is no in-app demo-role selector. For synthetic test accounts and records, use the local emulator workflow in [Seeding and test accounts](SEEDING.md); do not use seeded records as hosted data.
+There is no in-app demo-role selector. For synthetic test accounts and records, follow the [hosted demo guide](SEEDING.md#hosted-setup).
 
 
 ## Live student applications

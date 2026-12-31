@@ -1,10 +1,10 @@
 # Ufuq team testing plan
 
-Section 05 · Group 01 · Use with the [seed setup and demo routes](SEEDING.md#start-or-reset).
+Section 05 · Group 01 · Use with the [seed setup and demo routes](SEEDING.md#hosted-setup).
 
 **Start here.** Find your name, run your assigned cases, then complete your integration checks. These are proposed test responsibilities for rehearsal. The developer and tester assignments follow the final feature list. A box means **to test**. Only tick it after checking the result.
 
-All logins below use `@ufuq.test` and the local password `123456`. For example, `noora` means `noora@ufuq.test`. Use **Ufuq Local** in Debug. Use synthetic files. Run each person's cases from a fresh seed when possible. Two simulators on one Mac share changes.
+Use **Ufuq** with hosted Firebase and the emulator launch argument disabled. For example, `noora` means `noora@ufuq.test`. Request credentials privately. Coordinate shared changes, use synthetic files and choose separate records for irreversible decisions. Historical emulator results below describe past tests only.
 
 ## Who tests what
 
@@ -64,12 +64,12 @@ These pairings cover integration. They do not change the feature-list assignment
 
 | Done | Lead and partner | Handoff and expected result |
 | --- | --- | --- |
-| [x] | Dana + Widad · Shared access | Try a wrong password, retry correctly, request a reset and check the local Auth output. Switch between all four roles. Previous data and restricted actions must disappear. |
+| [x] | Dana + Widad · Shared access | Try a wrong password, retry correctly, test recovery with a controlled inbox. Switch between all four roles. Previous data and restricted actions must disappear. |
 | [x] | Shahad + Sara · [A1 Messaging](SEEDING.md#a1) | As Zainab, confirm the Admin label under Traffic analysis. Test a mention, read receipt, edit and delete. Add Hamed, remove him, then transfer to Noora. Verify Hamed loses access and only Noora has admin controls. |
 | [x] | Shahad + Sara · A1 Admin by role | Use the [five seeded groups](SEEDING.md#a1). Compare Zainab’s permissions in Traffic analysis and Reflection clinic. Check Noora, Hamed and Ghassan each control their own project group. In Placement advice, only Ali can rename and nobody can change the roster. |
 | [x] | Shahad + Sara · A1 Scope | Before accepting a placement, Ali should see Noora and the cohort coordinator only. Create that group and exchange messages with both. Verify Ali's private Noora chat stays separate. As Zainab, verify Jude, Noora, Pearl Systems and the coordinator are eligible and Dana is absent. Switching projects must clear selections. |
 | [x] | Widad + Dana · [A2 Meetings](SEEDING.md#a2) | Check Leena's response badge, accept Dana's request and compare both calendars. Have Noora respond to Jude's proposed time. Verify individual replies and separately displayed cards. Test date and time pickers, participant search and the agenda with the keyboard open. *(Core scenarios passed on 30 Dec 2026; valid Microsoft Teams link opening remains blocked and requires retest.)* |
-| [x] | Zainab + Shahad · [A3 Partner registration](SEEDING.md#a3) | As Aisha, verify pending status blocks posting. As Ghassan, approve and confirm posting access. Reset and reject with a reason. Check Aisha still cannot post. |
+| [x] | Zainab + Shahad · [A3 Partner registration](SEEDING.md#a3) | As Aisha, verify pending status blocks posting. As Ghassan, approve and confirm posting access. Reject a separate request with a reason. Check Aisha still cannot post. |
 
 ## Integration board checklist
 
@@ -82,7 +82,7 @@ These pairings cover integration. They do not change the feature-list assignment
 | Test end-to-end user workflows | All five | Run the handoffs below and capture both sides of each change. |
 | Check app in light mode | Sara, Zainab and Dana | Check glass cards, borders, placeholders, selected filters, badges, disabled buttons, errors and success feedback on each assigned route. |
 | Keyboard testing | All five | Complete the keyboard case under your name with the on-screen keyboard visible. In Simulator use **I/O → Keyboard → Toggle Software Keyboard** if needed. Repeat with hardware input where available. |
-| README | Widad, cross-checked by Sara | Follow [README](../README.md) and [local setup](SEEDING.md#start-or-reset) from a clean checkout. Check commands, plist location, links, current limitations and all four sign-ins. Report any missing step. |
+| README | Widad, cross-checked by Sara | Follow [README](../README.md) and [hosted setup](SEEDING.md#hosted-setup) from a clean checkout. Check commands, plist location, links, current limitations and all four sign-ins. Report any missing step. |
 
 ### Rehearse these handoffs
 
@@ -107,7 +107,7 @@ These pairings cover integration. They do not change the feature-list assignment
 |Keyboard (editing and reopening)|Widad Mohammed|6894c83, iPhone 18 Pro Max, iOS 27.2, Dark|`reema`: Edit Profile with software keyboard open — edit URL and multiline biography, switch focus between fields, reopen keyboard, and save (30 Dec 2026).|Fields remain editable when switching focus, reopening keyboard, and saving.|Worked as expected.|Pass|Local screenshots ``| |
 |Keyboard (dismissal)|Widad Mohammed|6894c83, iPhone 18 Pro Max, iOS 27.2, Dark|`reema`: Edit Profile — attempt to dismiss the software keyboard normally after editing bio/URL (30 Dec 2026).|Software keyboard can be dismissed normally via scroll/tap or Done action.|Keyboard cannot be dismissed normally on Edit Profile.|Fail|Local screenshots ``|Pending retest|
 |Accessibility (larger text)|Widad Mohammed|6894c83, iPhone 18 Pro Max, iOS 27.2, Dark|`reema`: enable larger Dynamic Type text sizes on Edit Profile — check text wrapping, scrolling, long URL editing, validation messages, and Save button visibility (30 Dec 2026).|Text wraps cleanly, form scrolls, validation feedback and Save button remain visible and reachable.|Worked as expected.|Pass|Local screenshots ``| |
-|Shared access|Widad Mohammed|6894c83, iPhone 18 Pro Max, iOS 27.2, Dark|`reema`: attempt wrong password, retry with `123456`, tap Forgot password?, and check local Auth emulator output (30 Dec 2026).|Wrong password rejected with friendly error; valid retry signs in; reset confirmation shown and local Auth emulator logs reset link.|Worked as expected; local Auth emulator (`127.0.0.1:9099`) generated reset link for `reema@ufuq.test`.|Pass|Local screenshots ``| |
+|Shared access|Widad Mohammed|6894c83, iPhone 18 Pro Max, iOS 27.2, Dark|`reema`: attempt wrong password, retry with the correct password, tap Forgot password?, and check local Auth emulator output (30 Dec 2026).|Wrong password rejected with friendly error; valid retry signs in; reset confirmation shown and local Auth emulator logs reset link.|Worked as expected; local Auth emulator (`127.0.0.1:9099`) generated reset link for `reema@ufuq.test`.|Pass|Local screenshots ``| |
 |Shared access (role switching)|Widad Mohammed|6894c83, iPhone 18 Pro Max, iOS 27.2, Dark|`reema` → `leena` → `eng-fatima` → `coordinator` → `reema`: sign out and switch across all four roles (30 Dec 2026).|Each role loads its own dashboard and role-specific navigation with previous user data cleared.|Correct dashboards and role-specific navigation displayed for all four roles. Backend permission enforcement was not independently tested.|Pass|Local screenshots ``| |
 |05 Workspace — permission regression|Dana Alajmi|[07e52ee](https://github.com/zeemohamed7/ufuq/commit/07e52ee), isolated Firestore/Storage emulators, 30 Dec 2026; UI mode N/A|Synthetic team accounts: read shared discussion/files, attempt another student's private blockers, revoke membership, attempt academic review as partner.|Shared resources accessible to assigned team; private blockers and academic approval restricted.|Zainab and Jude shared files and discussion while retaining separate progress and private blockers. Hamed could not approve academic evidence. Manual checks passed, confirmed by Dana on 30 Dec 2026; automated permission tests also passed.|Pass|Tests/FirebaseRules/project-messaging.test.mjs; supervisor-reviews.test.mjs|Pass (manual, 30 Dec 2026)|
 |05 Workspace — shared-files refresh fix|Dana Alajmi|[d28f6c3](https://github.com/zeemohamed7/ufuq/commit/d28f6c3), iPhone 17 Pro Max simulator build, iOS 26.5|Earlier two-device session showed a newly uploaded PDF only after dashboard refresh. Added a view-owned server listener and refreshable paging.|Open shared-files view updates without refreshing dashboard.|Fixed: shared files update within the open view without dashboard refresh. Upload/delete propagation passed manual retest, confirmed by Dana on 30 Dec 2026.|Pass|ProjectFilesView.swift; FirebaseProjectFileService.swift|Pass (manual, 30 Dec 2026)|

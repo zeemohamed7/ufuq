@@ -333,8 +333,10 @@ struct MeetingsView: View {
             async let team = try? FirebaseTeamMeetingService().load(
                 projects: projects, uid: uid, coordinator: role == .coordinator
             )
-            let value = try await service.loadInbox(uid: uid, role: role, projects: projects, resolveNames: true)
-            let meetings = await team
+            async let requests = service.loadInbox(uid: uid, role: role, projects: projects)
+            let (loaded, meetings) = try await (requests, team)
+            var value = loaded
+            try await service.resolveParticipantNames(inbox: &value, uid: uid, role: role, meetings: meetings ?? [])
             guard refreshID == token, key == scope, !Task.isCancelled else { return }
             inbox = value
             teamMeetings = meetings ?? []
@@ -402,6 +404,7 @@ private struct MeetingParticipantPicker: View {
                         limit = 5
                     }.foregroundStyle(UfuqTheme.action).frame(minHeight: 48)
                 }
+                .padding(.vertical, 12)
                 .onAppear { searching = true }
                 Divider()
                 results(roster)

@@ -62,7 +62,6 @@ struct FirebaseMeetingService {
     }
 
     func loadInbox(uid: String, role: UserRole, projects: [Project], resolveNames: Bool = false) async throws -> Inbox {
-        let directory = FirebaseProjectMessagingService()
         var inbox = Inbox(projects: projects)
         if role == .coordinator {
             // Coordinators never query private student–supervisor requests or chat projections.
@@ -86,16 +85,7 @@ struct FirebaseMeetingService {
                     inbox.namesUnavailable = true
                 }
             }
-            if resolveNames {
-                let partnerResolution = try await resolvePartnerNames(uid: uid, role: role, projects: projects)
-                for (id, name) in partnerResolution.names {
-                    inbox.names[id] = name
-                }
-                inbox.namesUnavailable = inbox.namesUnavailable || partnerResolution.unavailable
-            }
-            return inbox
-        }
-        if role != .industryPartner {
+        } else if role != .industryPartner {
             try await concurrentReads(projects, read: { project -> [MeetingRequest] in
                 let page = try await self.collection(project.id)
                     .whereField(role == .student ? "studentID" : "supervisorID", isEqualTo: uid)
@@ -109,80 +99,114 @@ struct FirebaseMeetingService {
                 }
             }, consume: { inbox.requests.append(contentsOf: $0) })
         }
-        if resolveNames {
-            var projectsByStudent: [String: [String]] = [:]
-            for project in projects {
-                for student in project.studentIDs where student != uid {
-                    projectsByStudent[student, default: []].append(project.id)
-                }
-            }
-            try await concurrentReads(Array(projectsByStudent), read: { entry -> (String, String?, Bool) in
-                var lookupFailed = false
-                for id in entry.value {
-                    try Task.checkCancellation()
-                    do {
-                        if let name = try await directory.studentDisplayName(projectID: id, studentID: entry.key) {
-                            return (entry.key, name, false)
-                        }
-                    } catch {
-                        try Task.checkCancellation()
-                        lookupFailed = true
-                    }
-                }
-                return (entry.key, nil, lookupFailed)
-            }, consume: { result in
-                inbox.names[result.0] = result.1
-                if result.2 { inbox.namesUnavailable = true }
-            })
-
-            let partnerResolution = try await resolvePartnerNames(uid: uid, role: role, projects: projects)
-            for (id, name) in partnerResolution.names {
-                inbox.names[id] = name
-            }
-            inbox.namesUnavailable = inbox.namesUnavailable || partnerResolution.unavailable
-        }
         inbox.requests.sort { $0.startsAt < $1.startsAt }
+        if resolveNames {
+            try await resolveParticipantNames(inbox: &inbox, uid: uid, role: role, meetings: [])
+        }
         return inbox
     }
 
-    private func resolvePartnerNames(
-        uid: String,
-        role: UserRole,
-        projects: [Project]
-    ) async throws -> (names: [String: String], unavailable: Bool) {
-        let placementService = FirebasePlacementOnboardingService()
-        var names: [String: String] = [:]
-        var unavailable = false
-        for project in projects where !project.industryPartnerIDs.isEmpty {
-            try Task.checkCancellation()
-            let savedName = project.industryPartnerOrganizationName?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if let savedName, !savedName.isEmpty, !savedName.contains("@") {
-                for partnerID in project.industryPartnerIDs {
-                    names[partnerID] = savedName
+    func resolveParticipantNames(inbox: inout Inbox, uid: String, role: UserRole,
+                                 meetings: [ProjectMeeting]) async throws {
+        // Only resolve historical participants who actually appear in the inbox.
+        var needed: [String: Set<String>] = [:]
+        for meeting in meetings {
+            needed[meeting.projectID, default: []].formUnion(meeting.participantIDs)
+        }
+        for request in inbox.requests {
+            needed[request.projectID, default: []].insert(request.studentID)
+        }
+        var students: [String: [String]] = [:]
+        var partners: [String: [Project]] = [:]
+        for project in inbox.projects {
+            let visible = needed[project.id] ?? []
+            let inviting = project.status == .active && role != .coordinator
+            if role != .coordinator {
+                for id in project.studentIDs where id != uid && (inviting || visible.contains(id)) {
+                    students[id, default: []].append(project.id)
                 }
             }
-            let hasSavedName = savedName.map { !$0.isEmpty && !$0.contains("@") } ?? false
-            let isPartnerSession = role == .industryPartner && project.industryPartnerIDs.contains(uid)
-            guard !hasSavedName || isPartnerSession else { continue }
-            do {
-                guard let opportunity = try await placementService.opportunity(for: project, includeClosed: true),
-                      project.industryPartnerIDs.contains(opportunity.publisherID) else { continue }
-                let organizationName = opportunity.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !organizationName.isEmpty, !organizationName.contains("@") else { continue }
-                for partnerID in project.industryPartnerIDs {
-                    names[partnerID] = organizationName
-                }
-                if savedName != organizationName {
-                    try await Firestore.firestore().collection("projects").document(project.id)
-                        .updateData(["industryPartnerOrganizationName": organizationName])
-                }
-            } catch {
-                try Task.checkCancellation()
-                unavailable = true
+            for id in project.industryPartnerIDs where id != uid && (inviting || visible.contains(id)) {
+                partners[id, default: []].append(project)
             }
         }
-        return (names, unavailable)
+
+        let directory = FirebaseProjectMessagingService()
+        var names = inbox.names
+        var failed = false
+        try await concurrentReads(Array(students), read: { entry -> (String, String?, Bool) in
+            var readFailed = false
+            for projectID in entry.value {
+                do {
+                    if let name = try await directory.studentDisplayName(projectID: projectID, studentID: entry.key) {
+                        return (entry.key, name, false)
+                    }
+                } catch {
+                    try Task.checkCancellation()
+                    readFailed = true
+                }
+            }
+            let identity = try await self.participantName(entry.key)
+            return (entry.key, identity.name, identity.name == nil && (readFailed || identity.failed))
+        }, consume: { result in
+            names[result.0] = result.1
+            failed = failed || result.2
+        })
+
+        for (id, projects) in partners {
+            try Task.checkCancellation()
+            let identity = try await participantName(id)
+            if let name = identity.name {
+                names[id] = name
+                continue
+            }
+            // A shared organisation label cannot identify individual partners on a team.
+            let saved = projects.compactMap { Self.label($0.industryPartnerOrganizationName, id: id) }
+            if let name = saved.first {
+                names[id] = name
+                continue
+            }
+            var readFailed = identity.failed
+            for project in projects {
+                do {
+                    if let opportunity = try await FirebasePlacementOnboardingService()
+                        .opportunity(for: project, includeClosed: true),
+                       opportunity.publisherID == id,
+                       let name = Self.label(opportunity.organizationName, id: id) {
+                        names[id] = name
+                        break
+                    }
+                } catch {
+                    try Task.checkCancellation()
+                    readFailed = true
+                }
+            }
+            if names[id] == nil && readFailed { failed = true }
+        }
+        inbox.names = names
+        inbox.namesUnavailable = inbox.namesUnavailable || failed
+    }
+
+    private static func label(_ raw: String?, id: String) -> String? {
+        guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty, name != id, !name.contains("@") else { return nil }
+        return name
+    }
+
+    private func participantName(_ id: String) async throws -> (name: String?, failed: Bool) {
+        guard !id.isEmpty, !id.contains("/") else { return (nil, false) }
+        do {
+            let snapshot = try await Firestore.firestore().collection("participantNames")
+                .document(id).getDocument(source: .server)
+            return (Self.label(snapshot.get("displayName") as? String, id: id), false)
+        } catch {
+            try Task.checkCancellation()
+            let failure = error as NSError
+            // An optional projection may be restricted. Keep the role label in that case.
+            let restricted = failure.domain == FirestoreErrorDomain &&
+                failure.code == FirestoreErrorCode.permissionDenied.rawValue
+            return (nil, !restricted)
+        }
     }
 
     func send(id: String, project: Project, uid: String, role: UserRole, participant: String,
