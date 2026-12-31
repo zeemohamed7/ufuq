@@ -300,6 +300,23 @@ struct StudentStageBucket {
 
 @MainActor
 final class CoordinatorDashboardService {
+    static func loadMessage(for error: Error) -> String {
+        let failure = error as NSError
+        if failure.domain == FirestoreErrorDomain {
+            switch failure.code {
+            case FirestoreErrorCode.permissionDenied.rawValue:
+                return "We couldn’t verify your access. Try signing in again."
+            case FirestoreErrorCode.unauthenticated.rawValue:
+                return "Sign in again to refresh your access."
+            case FirestoreErrorCode.unavailable.rawValue, FirestoreErrorCode.deadlineExceeded.rawValue:
+                return "Check your internet connection and try again."
+            default:
+                break
+            }
+        }
+        return "Please try again in a moment."
+    }
+
     private let projectService = FirebaseProjectService()
 
     func assignSupervisor(
