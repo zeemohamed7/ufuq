@@ -151,3 +151,17 @@ test('partner can edit organisation details while account identity stays locked'
  for(const uid of ['coordinator','supervisor','student','other-partner'])
   await no(updateDoc(doc(env.authenticatedContext(uid).firestore(),'industryPartnerProfiles/partner'),fields));
 });
+
+test('participant names expose only trusted names through direct gets',async()=>{
+ const db=env.authenticatedContext('partner').firestore();
+ const ref=doc(db,'participantNames/partner');
+ await ok(setDoc(ref,{displayName:'Original name'}));
+ await ok(getDoc(doc(env.authenticatedContext('student').firestore(),'participantNames/partner')));
+ await no(getDocs(collection(db,'participantNames')));
+ await no(getDoc(doc(env.unauthenticatedContext().firestore(),'participantNames/partner')));
+ await no(getDoc(doc(env.authenticatedContext('blocked').firestore(),'participantNames/partner')));
+ await no(setDoc(ref,{displayName:'Impersonated name'}));
+ await no(setDoc(ref,{displayName:'Original name',email:'private@example.test'}));
+ await no(setDoc(doc(db,'participantNames/student'),{displayName:'Original name'}));
+ await no(deleteDoc(ref));
+});

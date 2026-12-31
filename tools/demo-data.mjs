@@ -88,6 +88,7 @@ export function buildDemo(suffix = '') {
       create('users/'+id,{...identity,roles:[role],status,...dates,
         ...(role==='supervisor'?{introduction:id==='noora'?'I’m a mobile and game developer and tutor. I help students turn early ideas into playable prototypes and accessible mobile apps.':'I supervise student research and product delivery.'}:{}),
         ...(academic?{academicProvisioningOperationID:cohortID}:{})});
+      create('participantNames/'+id,{displayName});
       if(!academic) continue;
       const entry = {...identity,cohortID,role,accountStatus:status,updatedAt:now};
       if(student) profiles[id]=academicProfile(id,index);
