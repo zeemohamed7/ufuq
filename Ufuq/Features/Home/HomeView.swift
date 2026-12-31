@@ -159,10 +159,14 @@ private struct StudentDashboard: View {
                         .font(.title3.bold())
                     Text(project.title).font(.subheadline).foregroundStyle(UfuqTheme.glassCaption)
                 }
-                if current.status == .pendingReview || current.status == .changesRequested {
+                if let decision = timeline.pendingPartnerDecision {
+                    Text(decision == .proposalApproval ? "Awaiting partner approval" : "Awaiting partner sign-off")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(UfuqTheme.action)
+                } else if current.status == .pendingReview || current.status == .changesRequested {
                     Text(current.status.workspaceTitle).font(.subheadline.weight(.semibold))
                 }
-                if current.status != .pendingReview,
+                if timeline.currentNeedsStudentSubmission,
                    let due = timeline.nodes.first(where: { $0.milestone?.id == current.id })?.dueDate {
                     deadline(due, at: now)
                 }

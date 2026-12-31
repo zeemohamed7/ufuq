@@ -267,7 +267,7 @@ private struct StaffProjectWorkspaceView: View {
                         if let current {
                             Text("CURRENT · \((timeline.title(for: current.stage) ?? current.stage.workspaceName).uppercased())")
                                 .font(.caption.weight(.semibold)).foregroundStyle(JourneyAppearance.muted)
-                            if let due = current.dueAt {
+                            if timeline.currentNeedsStudentSubmission, let due = current.dueAt {
                                 Text("Due \(due.formatted(date: .abbreviated, time: .omitted))")
                                     .font(.headline)
                                 TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -277,7 +277,9 @@ private struct StaffProjectWorkspaceView: View {
                                         .font(.subheadline).foregroundStyle(JourneyAppearance.muted)
                                 }
                             }
-                            Text(current.status.workspaceTitle).font(.subheadline)
+                            Text(timeline.pendingPartnerDecision.map {
+                                $0 == .proposalApproval ? "Awaiting partner approval" : "Awaiting partner sign-off"
+                            } ?? current.status.workspaceTitle).font(.subheadline)
                             if !current.instructions.isEmpty { Text(current.instructions).font(.subheadline) }
                             if let url = current.moodleURL, url.scheme == "https" {
                                 Link("Go to Moodle", destination: url).buttonStyle(WorkspaceActionStyle(primary: true))
