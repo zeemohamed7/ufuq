@@ -112,6 +112,7 @@ final class AuthenticatedSession {
         case .active(let verified):
             account = verified; role = verified.roles.first
             Task { try? await FirebaseProfilePhotoService().synchronizeProjection(uid: verified.id) }
+            Task { try? await FirebaseProfilePhotoService().synchronizeName(uid: verified.id) }
             partnerOnboarding = false; partnerRegistration = nil
             if role != .student {
                 ProgressWidgetBridge.clearForNonStudentOrSignedOut()

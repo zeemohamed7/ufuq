@@ -112,7 +112,25 @@ struct ProjectBlockersView: View {
                         .buttonStyle(DirectoryGlassButtonStyle())
                         .disabled(loading || saving)
                     } else if project.status != .active {
-                        Label("Project closed · Read only", systemImage: "lock")
+                        UfuqGlassCard {
+                            HStack(alignment: .top, spacing: 12) {
+                                Image(systemName: project.status == .completed ? "checkmark.seal.fill" : "lock.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(UfuqTheme.action)
+                                    .frame(width: 40, height: 40)
+                                    .background(UfuqTheme.action.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(project.status == .completed ? "Project completed" : "Project closed")
+                                        .font(.subheadline.weight(.semibold))
+                                    Text("Blocker history is read-only.")
+                                        .font(.footnote)
+                                        .foregroundStyle(UfuqTheme.secondaryText)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
                     }
                 }
                 if let error, selected == nil {

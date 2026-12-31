@@ -1141,6 +1141,17 @@ service cloud.firestore {
          (B().fromStatus == 'suspended' && B().toStatus == 'active'));
       allow update, delete: if false;
     }
+    // Names only: no account email, role, status or organisation details.
+    match /participantNames/{uid} {
+      allow get: if J();
+      allow list: if false;
+      allow create, update: if I(uid) &&
+        B().keys().hasOnly(['displayName']) &&
+        B().displayName is string && B().displayName.size() > 0 &&
+        B().displayName.size() <= 120 &&
+        B().displayName == H(uid).displayName;
+      allow delete: if false;
+    }
     // Photo-only, direct-get projection. Never exposes private users/profile fields.
     match /profilePhotos/{uid} {
       allow get: if J();
