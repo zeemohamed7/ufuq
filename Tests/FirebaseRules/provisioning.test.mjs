@@ -74,7 +74,7 @@ before(async () => {
     firestore: {
       host,
       port: Number(port),
-      rules: await readFile(new URL('../../firestore.rules', import.meta.url), 'utf8')
+      rules: await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || new URL('../../firestore.rules', import.meta.url), 'utf8')
     }
   });
 

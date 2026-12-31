@@ -20,7 +20,7 @@ async function seed(records) {
 before(async () => {
   const [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
   env = await initializeTestEnvironment({projectId: 'demo-ufuq', firestore: {
-    host, port: Number(port), rules: await readFile(new URL('../../firestore.rules', import.meta.url), 'utf8')
+    host, port: Number(port), rules: await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || new URL('../../firestore.rules', import.meta.url), 'utf8')
   }});
   const stamp = Timestamp.fromMillis(1000);
   await seed({

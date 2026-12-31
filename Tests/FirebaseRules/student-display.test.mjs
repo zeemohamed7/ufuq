@@ -6,7 +6,7 @@ let env;
 const read=(uid,path)=>getDoc(doc(env.authenticatedContext(uid).firestore(),path));
 before(async()=>{
  const [host,port]=process.env.FIRESTORE_EMULATOR_HOST.split(':');
- env=await initializeTestEnvironment({projectId:'demo-ufuq-display',firestore:{host,port:Number(port),rules:await readFile('../../firestore.rules','utf8')}});
+ env=await initializeTestEnvironment({projectId:'demo-ufuq-display',firestore:{host,port:Number(port),rules:await readFile(process.env.UFUQ_FIRESTORE_RULES_PATH || '../../firestore.rules', 'utf8')}});
  await env.withSecurityRulesDisabled(async ctx=>{
   const records={
    'users/t':{status:'active',roles:['supervisor']},'users/other':{status:'active',roles:['supervisor']},
